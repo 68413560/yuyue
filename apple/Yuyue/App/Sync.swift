@@ -407,7 +407,10 @@ final class Sync {
                     UserDefaults.standard.set(lastSynced, forKey: Keys.last)
                     // Notes and progress went across; a book file that didn't come down isn't 已同步.
                     state = missed > 0 ? .failed(String(localized: "有 \(missed) 本书的文件未下载完成，将在下次同步时重试")) : .idle
-                    if applied > 0 { changed?() }
+                    if applied > 0 {
+                        CaptionEngine.shared.reloadSettings()
+                        changed?()
+                    }
                 } catch is CancellationError {
                     state = .idle
                 } catch {

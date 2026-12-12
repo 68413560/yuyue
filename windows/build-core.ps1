@@ -59,6 +59,9 @@ if (-not $SkipReader) {
     New-Item -ItemType Directory -Force -Path $ReaderAssets | Out-Null
     Copy-Item (Join-Path $Root "reader\dist\reader.js") $ReaderAssets -Force
     Copy-Item (Join-Path $Root "reader\dist\reader.css") $ReaderAssets -Force
+    Copy-Item (Join-Path $Root "reader\dist\caption.html") $ReaderAssets -Force
+    Copy-Item (Join-Path $Root "reader\dist\caption.js") $ReaderAssets -Force
+    Copy-Item (Join-Path $Root "reader\dist\caption.css") $ReaderAssets -Force
 }
 
 Write-Host "▸ Rust core for $RustTarget ($Profile)"

@@ -1527,6 +1527,10 @@ final class Player {
         render()
     }
 
+    func speakerName(for spot: Spot) -> String? {
+        script.roles?.speakerName(section: spot.section, sentence: spot.sentence)
+    }
+
     private func restartHere() {
         preRenderedNext = nil
         guard let spot, state != .stopped else { return }

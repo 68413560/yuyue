@@ -85,6 +85,8 @@ public interface IMiniPlayerSource
     void SkipPrevious();
     void SkipNext();
     void CycleRate();
+    /// <summary>Sets an exact rate (the caption speed menu picks from its preset list).</summary>
+    void SetRate(double rate);
     void JumpToSource();
 }
 

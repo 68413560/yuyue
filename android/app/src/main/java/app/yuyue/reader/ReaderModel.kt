@@ -400,7 +400,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
             p.onStepModeChanged = { on -> pager.stepMode = on }
             p.onSentence = { spot, duration, elapsed, playing -> setListening(playing, spot.section); reading(spot, duration, elapsed, playing) }
             p.onSentenceCompleted = { spot -> recordHeardSentence(spot) }
-            p.onStop = { lastSpokenSpot = null; flush(); pager.clearInk(); setListening(false) }
+            p.onStop = { lastSpokenSpot = null; flush(); pager.clearInk(); setListening(false); app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.BOOK) }
             p.onSmartRewind = { _ ->
                 show(Library.Toast(Library.Toast.Icon.Check, t("已为你回退一句"), t("接上暂停前的语境")))
             }
@@ -814,6 +814,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
             return
         }
         pager.setInk(spot.section, spot.sentence, durationMs, elapsedMs, playing, wordTimes(spot))
+        publishCaption(spot, durationMs, elapsedMs, playing)
         // Into the next chapter with the voice; in scrolled mode keep the active sentence in view;
         // in paginated mode `activePage` turns the page at the exact line-box crossing.
         if (following) {
@@ -826,6 +827,66 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     }
 
     val paper: Paper get() = settings.paper
+
+    private fun publishCaption(spot: app.yuyue.speech.Player.Spot, durationMs: Double, elapsedMs: Double, playing: Boolean) {
+        val all = runCatching { core.sentences(bookID, spot.section.toUInt()) }.getOrDefault(emptyList())
+        val text = all.getOrNull(spot.sentence) ?: return
+        val prev = all.getOrNull(spot.sentence - 1).orEmpty()
+        val next = all.getOrNull(spot.sentence + 1).orEmpty()
+        val roles = runCatching { core.sectionRoles(bookID, spot.section.toUInt()) }.getOrDefault(emptyList())
+        val speaker = roles.getOrNull(spot.sentence).orEmpty()
+        val mgr = app.yuyue.caption.CaptionManager
+        mgr.onTogglePlay = { togglePlay() }
+        mgr.onPrevious = { player?.skip(forward = false) }
+        mgr.onNext = { player?.skip(forward = true) }
+        mgr.onMarkHeard = {
+            val cur = player?.spot ?: lastSpokenSpot
+            if (cur != null) {
+                val curText = runCatching { core.sentences(bookID, cur.section.toUInt()).getOrNull(cur.sentence) }.getOrNull().orEmpty().trim()
+                if (curText.isNotEmpty()) {
+                    runCatching {
+                        core.markHeard(
+                            bookID,
+                            cur.section.toUInt(),
+                            uniffi.yuyue_core.TextPoint(cur.sentence.toUInt(), 0u),
+                            uniffi.yuyue_core.TextPoint(cur.sentence.toUInt(), curText.length.toUInt()),
+                            curText,
+                            uniffi.yuyue_core.MarkStyle.YELLOW,
+                        )
+                    }
+                    reloadNotes()
+                }
+            }
+        }
+        mgr.onChangeRate = { r ->
+            player?.changeRate(r.toFloat())
+        }
+        mgr.onJumpToSource = {
+            library.presented = bookID
+            mgr.bringAppToFront()
+        }
+        mgr.updatePlayback(
+            nextLine = app.yuyue.caption.CaptionLiveLine(
+                source = app.yuyue.caption.CaptionSourceKind.BOOK,
+                bookId = bookID,
+                bookTitle = detail?.summary?.title.orEmpty(),
+                author = detail?.summary?.authors?.firstOrNull().orEmpty(),
+                coverPath = detail?.summary?.coverPath,
+                chapterTitle = detail?.toc?.lastOrNull { it.section.toInt() <= spot.section }?.title.orEmpty(),
+                text = text,
+                prevText = prev,
+                nextText = next,
+                speaker = speaker,
+                seqLabel = String.format(java.util.Locale.US, "%02d / %02d", spot.sentence + 1, maxOf(1, all.size)),
+                lineIndex = spot.sentence,
+            ),
+            durationMs = if (durationMs > 0) durationMs else maxOf(1200.0, text.length * 210.0),
+            elapsedMs = elapsedMs,
+            playing = playing,
+            rate = (player?.rate ?: 1f).toDouble(),
+            context = app.yuyue.YuyueApp.instance,
+        )
+    }
 
     // MARK: Moving around
 

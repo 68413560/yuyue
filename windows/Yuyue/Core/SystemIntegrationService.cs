@@ -69,6 +69,12 @@ public sealed class SystemIntegrationService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, out int pvParam, uint fWinIni);
 
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateBitmap(int nWidth, int nHeight, uint nPlanes, uint nBitCount, IntPtr lpBits);
 
@@ -138,9 +144,16 @@ public sealed class SystemIntegrationService : IDisposable
     private const uint NIF_ICON = 0x00000002;
     private const uint NIF_TIP = 0x00000004;
     private const uint WM_SETTINGCHANGE = 0x001A;
+    private const uint WM_HOTKEY = 0x0312;
     private const uint WM_APP_TRAY = 0x8000 + 42;
     private const uint WM_LBUTTONUP = 0x0202;
     private const uint WM_RBUTTONUP = 0x0205;
+    private const uint MOD_ALT = 0x0001;
+    private const uint MOD_SHIFT = 0x0004;
+    private const int HOTKEY_CAPTION_TOGGLE = 0x6101;
+    private const int HOTKEY_CAPTION_LOCK = 0x6102;
+    private const int HOTKEY_CAPTION_MARK = 0x6103;
+    private const int HOTKEY_CAPTION_JUMP = 0x6104;
     private const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
     private const uint MF_STRING = 0x0000;
     private const uint MF_GRAYED = 0x0001;
@@ -161,6 +174,7 @@ public sealed class SystemIntegrationService : IDisposable
     private IntPtr[] _playingIcons = [];
     private int _animFrameIndex;
     private bool _trayAdded;
+    private bool _captionHotKeysRegistered;
     private bool _disposed;
     private System.Threading.Timer? _animTimer;
 
@@ -173,6 +187,13 @@ public sealed class SystemIntegrationService : IDisposable
     public Action? TogglePlaybackCallback { get; set; }
     public Action? ShowShelfCallback { get; set; }
     public Action? OpenSettingsCallback { get; set; }
+    public Action? ToggleCaptionCallback { get; set; }
+    public Action? ToggleCaptionLockCallback { get; set; }
+    public Action? MarkCaptionHeardCallback { get; set; }
+    public Action? JumpToCaptionSourceCallback { get; set; }
+    public Action? OpenCaptionSettingsCallback { get; set; }
+    public Func<bool>? IsCaptionVisible { get; set; }
+    public Func<bool>? IsCaptionLocked { get; set; }
     public Action? ExitAppCallback { get; set; }
     public Action<string>? PlayPodcastIssueCallback { get; set; }
 
@@ -494,6 +515,49 @@ public sealed class SystemIntegrationService : IDisposable
         });
     }
 
+    private void EnsureMessageWindowLocked()
+    {
+        if (_msgHwnd != IntPtr.Zero) return;
+        _taskbarCreatedMsg = RegisterWindowMessageW("TaskbarCreated");
+        _wndProc = OnTrayWndProc;
+        string cls = "YuyueTrayMsgWnd_" + Environment.ProcessId;
+        var wc = new WNDCLASS { lpfnWndProc = _wndProc, lpszClassName = cls };
+        RegisterClassW(ref wc);
+        _msgHwnd = CreateWindowExW(0, cls, "YuyueTray", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public void RegisterCaptionHotKeys()
+    {
+        RunOnTrayThread(() =>
+        {
+            EnsureMessageWindowLocked();
+            if (_msgHwnd == IntPtr.Zero || _captionHotKeysRegistered) return;
+            _captionHotKeysRegistered = true;
+            try
+            {
+                RegisterHotKey(_msgHwnd, HOTKEY_CAPTION_TOGGLE, MOD_ALT | MOD_SHIFT, 'D');
+                RegisterHotKey(_msgHwnd, HOTKEY_CAPTION_LOCK, MOD_ALT | MOD_SHIFT, 'L');
+                RegisterHotKey(_msgHwnd, HOTKEY_CAPTION_MARK, MOD_ALT | MOD_SHIFT, 'M');
+                RegisterHotKey(_msgHwnd, HOTKEY_CAPTION_JUMP, MOD_ALT | MOD_SHIFT, 'B');
+            }
+            catch { }
+        });
+    }
+
+    private void UnregisterCaptionHotKeysLocked()
+    {
+        if (!_captionHotKeysRegistered || _msgHwnd == IntPtr.Zero) return;
+        _captionHotKeysRegistered = false;
+        try
+        {
+            UnregisterHotKey(_msgHwnd, HOTKEY_CAPTION_TOGGLE);
+            UnregisterHotKey(_msgHwnd, HOTKEY_CAPTION_LOCK);
+            UnregisterHotKey(_msgHwnd, HOTKEY_CAPTION_MARK);
+            UnregisterHotKey(_msgHwnd, HOTKEY_CAPTION_JUMP);
+        }
+        catch { }
+    }
+
     private void ShowOrUpdateTrayLocked(int? frameIndex = null, bool forceReadd = false)
     {
         try
@@ -509,15 +573,7 @@ public sealed class SystemIntegrationService : IDisposable
                 return;
             }
 
-            if (_msgHwnd == IntPtr.Zero)
-            {
-                _taskbarCreatedMsg = RegisterWindowMessageW("TaskbarCreated");
-                _wndProc = OnTrayWndProc;
-                string cls = "YuyueTrayMsgWnd_" + Environment.ProcessId;
-                var wc = new WNDCLASS { lpfnWndProc = _wndProc, lpszClassName = cls };
-                RegisterClassW(ref wc);
-                _msgHwnd = CreateWindowExW(0, cls, "YuyueTray", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            }
+            EnsureMessageWindowLocked();
 
             EnsureTrayIconsLoadedLocked();
             IntPtr iconToShow = (frameIndex is int idx && _playingIcons.Length > 0)
@@ -679,6 +735,15 @@ public sealed class SystemIntegrationService : IDisposable
                 return IntPtr.Zero;
             }
         }
+        else if (msg == WM_HOTKEY)
+        {
+            int id = unchecked((int)wParam.ToInt64());
+            if (id == HOTKEY_CAPTION_TOGGLE) ToggleCaptionCallback?.Invoke();
+            else if (id == HOTKEY_CAPTION_LOCK) ToggleCaptionLockCallback?.Invoke();
+            else if (id == HOTKEY_CAPTION_MARK) MarkCaptionHeardCallback?.Invoke();
+            else if (id == HOTKEY_CAPTION_JUMP) JumpToCaptionSourceCallback?.Invoke();
+            return IntPtr.Zero;
+        }
         else if (msg == WM_SETTINGCHANGE)
         {
             PostTrayRefresh(forceReadd: false);
@@ -722,6 +787,10 @@ public sealed class SystemIntegrationService : IDisposable
                 AppendMenuW(menu, MF_SEPARATOR, 0, null);
             }
 
+            AppendMenuW(menu, MF_STRING, 10, (IsCaptionVisible?.Invoke() == true) ? L10n.Tr("隐藏桌面书词 (Alt+Shift+D)", "Hide Book Lyrics") : L10n.Tr("显示桌面书词 (Alt+Shift+D)", "Show Book Lyrics"));
+            AppendMenuW(menu, MF_STRING, 11, (IsCaptionLocked?.Invoke() == true) ? L10n.Tr("解锁鼠标穿透 (Alt+Shift+L)", "Unlock Click-Through") : L10n.Tr("锁定鼠标穿透 (Alt+Shift+L)", "Lock Click-Through"));
+            AppendMenuW(menu, MF_STRING, 12, L10n.Tr("桌面书词设置…", "Book Lyrics Settings…"));
+            AppendMenuW(menu, MF_SEPARATOR, 0, null);
             AppendMenuW(menu, MF_STRING, 2, L10n.Tr("打开书架", "Open Shelf"));
             AppendMenuW(menu, MF_STRING, 3, L10n.Tr("设置…", "Settings…"));
             AppendMenuW(menu, MF_SEPARATOR, 0, null);
@@ -731,6 +800,9 @@ public sealed class SystemIntegrationService : IDisposable
             SetForegroundWindow(_msgHwnd);
             int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.X, pt.Y, 0, _msgHwnd, IntPtr.Zero);
             if (cmd == 1) TogglePlaybackCallback?.Invoke();
+            else if (cmd == 10) ToggleCaptionCallback?.Invoke();
+            else if (cmd == 11) ToggleCaptionLockCallback?.Invoke();
+            else if (cmd == 12) OpenCaptionSettingsCallback?.Invoke();
             else if (cmd == 2) ShowShelfCallback?.Invoke();
             else if (cmd == 3) OpenSettingsCallback?.Invoke();
             else if (cmd == 4) ExitAppCallback?.Invoke();
@@ -768,6 +840,7 @@ public sealed class SystemIntegrationService : IDisposable
             _disposed = true;
             try { SetThreadExecutionState(ES_CONTINUOUS); } catch { }
             RemoveTrayLocked();
+            UnregisterCaptionHotKeysLocked();
             DestroyIconSet(_stillIcon, _playingIcons);
             _stillIcon = IntPtr.Zero;
             _playingIcons = [];

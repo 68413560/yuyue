@@ -42,14 +42,15 @@ struct MacSettings: View {
                 .ignoresSafeArea(.container, edges: .top)
                 .zIndex(1)
             VStack(spacing: 0) {
-                if page == .listening, ListeningFocus.shared.source != nil {
-                    // One source's voices: no page title, and it scrolls only its own list.
+                if page == .listening, ListeningFocus.shared.source != nil || ListeningFocus.shared.captionOpen {
+                    // Subpage owns its own pinned header & scroll (voices or Desktop Book-Lyrics).
                     ListeningPage(library: library)
                         .padding(.leading, 24)
-                        .padding(.trailing, 24)
-                        .padding(.top, 24)
+                        .padding(.trailing, ListeningFocus.shared.captionOpen ? 18 : 24)
+                        .padding(.top, 20)
                         .padding(.bottom, 12)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        .buttonStyle(SettingsActionStyle())
                         .ignoresSafeArea(.container, edges: .top)
                 } else if page == .update {
                     MacUpdateSettings(reveal: pendingReveal)
@@ -138,6 +139,10 @@ struct MacSettings: View {
         .onAppear {
             SettingsLog.shared.library = library
             Task { _ = await LoginItem.refresh() }
+            if CaptionEngine.shared.consumePendingOpenSettings() {
+                page = .listening
+                ListeningFocus.shared.openCaption()
+            }
             #if DEBUG
             if let q = UserDefaults.standard.string(forKey: "debugSettingsSearch") {
                 searchInitialQuery = q
@@ -216,9 +221,17 @@ struct MacSettings: View {
             AppLanguage.handOverWhenClear(window, to: to)
         }
         .onChange(of: page) { old, next in
+            if old == .listening, next != .listening {
+                ListeningFocus.shared.close()
+            }
             if old == .foreign, next != .foreign {
                 ForeignFocus.shared.selected = nil
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openCaptionSettings)) { _ in
+            _ = CaptionEngine.shared.consumePendingOpenSettings()
+            page = .listening
+            ListeningFocus.shared.openCaption()
         }
     }
 
@@ -283,6 +296,8 @@ struct MacSettings: View {
         switch item.anchor {
         case .listeningCloneVoice:
             ListeningFocus.shared.open(.neural)
+        case .listeningCaption:
+            ListeningFocus.shared.openCaption()
         case .listeningSources, .listeningAddSource, .listeningRate, .listeningHighlight:
             ListeningFocus.shared.close()
         case .syncICloud:

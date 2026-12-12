@@ -696,6 +696,7 @@ public sealed partial class ReaderPaneView
         if (!wantActive)
         {
             try { _translateCts?.Cancel(); } catch { }
+            CacheSectionTranslationsForCaption(uint.MaxValue, []);
             if (_pager.IsInitialized) await _pager.Current.SetTranslationsAsync(null);
             return;
         }

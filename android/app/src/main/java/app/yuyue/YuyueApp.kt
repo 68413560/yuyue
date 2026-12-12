@@ -28,6 +28,7 @@ class YuyueApp : Application() {
         })
         lap("l10n")
         library = Library(this)
+        app.yuyue.caption.CaptionManager.attach(library)
         app.yuyue.reader.EInk.checkDevice()
         app.yuyue.me.SettingsLog.init(library.core)
         app.yuyue.reader.FontShelf.load()

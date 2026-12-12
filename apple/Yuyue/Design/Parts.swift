@@ -2789,3 +2789,48 @@ struct YYInlineMenuOverlay<MenuContent: View>: View {
     }
 }
 #endif
+
+// MARK: - Playback speed (one preset list, one menu)
+
+/// The speeds every player offers: 桌面书词, 播客 and the reader's voice all pick from `presets`.
+/// 跟读 slows a line down for practice, so it offers `practice` instead.
+enum YYPlaybackRate {
+    static let presets: [Double] = [0.8, 1.0, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0]
+    static let practice: [Double] = [0.75, 0.9, 1.0]
+
+    /// "1×", "1.2×", "0.75×".
+    static func label(_ rate: Double) -> String {
+        (rate == rate.rounded() ? String(format: "%.0f", rate) : String(format: "%g", rate)) + "×"
+    }
+
+    static func matches(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.04 }
+}
+
+/// Tap → the preset menu with the speed in use ticked. `label` keeps each player's own look.
+struct YYSpeedMenu<Label: View>: View {
+    let rate: Double
+    var presets: [Double] = YYPlaybackRate.presets
+    let choose: (Double) -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Menu {
+            ForEach(presets, id: \.self) { r in
+                Button { choose(r) } label: {
+                    if YYPlaybackRate.matches(r, rate) {
+                        SwiftUI.Label(YYPlaybackRate.label(r), systemImage: "checkmark")
+                    } else {
+                        Text(YYPlaybackRate.label(r))
+                    }
+                }
+            }
+        } label: {
+            label()
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(String(localized: "朗读倍速"))
+    }
+}

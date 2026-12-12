@@ -31,6 +31,7 @@ public partial class App : Application
     private LibraryView? _libraryView;
     private readonly List<MainWindow> _secondaryWindows = [];
     private MiniPlayerWindow? _miniPlayerWindow;
+    private DesktopCaptionWindow? _captionWindow;
 
     private DispatcherTimer? _syncTimer;
     private Microsoft.UI.Dispatching.DispatcherQueue? _uiQueue;
@@ -40,16 +41,92 @@ public partial class App : Application
     private readonly ConditionalWeakTable<object, object> _claimOwners = new();
     private bool _exitingApp;
     private bool _isHiddenInTray;
+    private IMiniPlayerSource? _captionSubscribedSource;
+    private bool _captionLocallyHidden;
 
     public bool IsExitingApp => _exitingApp;
     public IMiniPlayerSource? ActiveMiniPlayerSource { get; private set; }
 
     public void SetActiveMiniPlayerSource(IMiniPlayerSource? source)
     {
+        var prev = _captionSubscribedSource;
+        if (prev is not null)
+        {
+            try { prev.StateChanged -= OnMiniPlayerSourceStateChanged; } catch { }
+            _captionSubscribedSource = null;
+        }
+
         ActiveMiniPlayerSource = source;
         _miniPlayerWindow?.BindSource(source);
+
+        if (source is not null)
+        {
+            _captionSubscribedSource = source;
+            source.StateChanged += OnMiniPlayerSourceStateChanged;
+            if (!DesktopCaptionService.Shared.IsSessionActive
+                || string.IsNullOrEmpty(DesktopCaptionService.Shared.Line.Text))
+            {
+                DesktopCaptionService.Shared.UpdateFromMiniPlayerSource(source);
+            }
+            if (source.IsPlaying)
+                TryAutoShowDesktopCaption();
+        }
+        else if (prev is not null && DesktopCaptionService.Shared.IsSessionActive
+            && MatchesMiniPlayerSource(DesktopCaptionService.Shared.Line, prev))
+        {
+            DesktopCaptionService.Shared.EndPlayback();
+        }
+
         foreach (var w in EnumerateAllShellWindows())
             w.DispatcherQueue.TryEnqueue(w.UpdateTaskbarThumbToolbar);
+    }
+
+    private static bool MatchesMiniPlayerSource(CaptionLiveLine line, IMiniPlayerSource src)
+    {
+        if (string.IsNullOrEmpty(line.BookId)) return false;
+        if (string.Equals(line.BookId, src.SourceId, StringComparison.Ordinal)) return true;
+        int colon = src.SourceId.IndexOf(':');
+        return colon > 0
+            && string.Equals(line.BookId, src.SourceId[(colon + 1)..], StringComparison.Ordinal);
+    }
+
+    private void OnMiniPlayerSourceStateChanged()
+    {
+        var q = _uiQueue;
+        void Sync()
+        {
+            var src = _captionSubscribedSource;
+            if (src is null) return;
+            var cap = DesktopCaptionService.Shared;
+            if (!cap.IsSessionActive || string.IsNullOrEmpty(cap.Line.Text))
+            {
+                cap.UpdateFromMiniPlayerSource(src);
+            }
+            else if (MatchesMiniPlayerSource(cap.Line, src)
+                && cap.IsPlaying != src.IsPlaying)
+            {
+                cap.SetPlaying(src.IsPlaying);
+            }
+            if (src.IsPlaying)
+                TryAutoShowDesktopCaption();
+        }
+        if (q is not null && !q.HasThreadAccess) q.TryEnqueue(Sync);
+        else Sync();
+    }
+
+    private void TryAutoShowDesktopCaption()
+    {
+        if (_captionWindow is not null || _captionLocallyHidden) return;
+        var settings = DesktopCaptionService.Shared.Settings;
+        if (!settings.Enabled) return;
+        if (settings.TriggerMode == CaptionTriggerMode.AlwaysWhilePlaying)
+        {
+            ShowDesktopCaption();
+        }
+        else if (settings.TriggerMode == CaptionTriggerMode.WhenReaderBackground && !HasForegroundShellWindow())
+        {
+            ShowDesktopCaption();
+        }
     }
 
     public void ClearActiveMiniPlayerSource(IMiniPlayerSource? source)
@@ -109,6 +186,44 @@ public partial class App : Application
         _miniPlayerWindow.ApplyAppearance();
         _miniPlayerWindow.Activate();
         BringWindowToFront(_miniPlayerWindow);
+    }
+
+    public bool IsDesktopCaptionOpen => _captionWindow is not null;
+
+    public void ShowDesktopCaption()
+    {
+        _captionLocallyHidden = false;
+        if (_captionWindow is null)
+        {
+            _captionWindow = new DesktopCaptionWindow(Library);
+            _captionWindow.Closed += (_, _) => _captionWindow = null;
+        }
+        _captionWindow.SyncGeometry(snap: false);
+        _captionWindow.Activate();
+    }
+
+    public void CloseDesktopCaption()
+    {
+        if (_captionWindow is not null)
+        {
+            try { _captionWindow.Close(); } catch { }
+            _captionWindow = null;
+        }
+    }
+
+    public void ToggleDesktopCaption()
+    {
+        if (_captionWindow is not null)
+        {
+            _captionLocallyHidden = true;
+            _captionWindow.Close();
+            _captionWindow = null;
+            return;
+        }
+        _captionLocallyHidden = false;
+        if (!DesktopCaptionService.Shared.Settings.Enabled)
+            DesktopCaptionService.Shared.UpdateSettings(s => s with { Enabled = true });
+        ShowDesktopCaption();
     }
 
     private IEnumerable<MainWindow> EnumerateAllShellWindows()
@@ -223,7 +338,11 @@ public partial class App : Application
         ApplyUiTypography();
         ApplyAccentResources();
 
-        Library.Sync.LibraryChanged += () => _mainWindow?.DispatcherQueue.TryEnqueue(() => _libraryView?.RefreshBooks());
+        Library.Sync.LibraryChanged += () => _uiQueue?.TryEnqueue(() =>
+        {
+            _libraryView?.RefreshBooks();
+            DesktopCaptionService.Shared.ReloadSettings();
+        });
         Library.Sync.StatusChanged += () => _mainWindow?.DispatcherQueue.TryEnqueue(() => _libraryView?.UpdateSyncFooter());
         Library.WatchedFolder.Imported += () => _mainWindow?.DispatcherQueue.TryEnqueue(() => _libraryView?.RefreshBooks());
         Library.Fonts.Changed += () =>
@@ -283,6 +402,20 @@ public partial class App : Application
             OpenSettings("general");
         });
         Library.SystemIntegration.PlayPodcastIssueCallback = id => uiQueue.TryEnqueue(() => OpenPodcastIssue(id));
+        DesktopCaptionService.Shared.Attach(Library, uiQueue);
+        DesktopCaptionService.Shared.OnOpenSettings = () => uiQueue.TryEnqueue(() => OpenSettings("listening"));
+        DesktopCaptionService.Shared.OnPlaybackBecameActive = () => uiQueue.TryEnqueue(TryAutoShowDesktopCaption);
+        Library.SystemIntegration.ToggleCaptionCallback = () => uiQueue.TryEnqueue(ToggleDesktopCaption);
+        Library.SystemIntegration.ToggleCaptionLockCallback = () => uiQueue.TryEnqueue(() =>
+            DesktopCaptionService.Shared.SetLocked(!DesktopCaptionService.Shared.Locked));
+        Library.SystemIntegration.MarkCaptionHeardCallback = () => uiQueue.TryEnqueue(() =>
+            DesktopCaptionService.Shared.OnMarkHeard?.Invoke());
+        Library.SystemIntegration.JumpToCaptionSourceCallback = () => uiQueue.TryEnqueue(() =>
+            DesktopCaptionService.Shared.TriggerJumpToSource());
+        Library.SystemIntegration.OpenCaptionSettingsCallback = () => uiQueue.TryEnqueue(() => OpenSettings("listening"));
+        Library.SystemIntegration.IsCaptionVisible = () => IsDesktopCaptionOpen;
+        Library.SystemIntegration.IsCaptionLocked = () => DesktopCaptionService.Shared.Locked;
+        Library.SystemIntegration.RegisterCaptionHotKeys();
         Library.SystemIntegration.ExitAppCallback = () => uiQueue.TryEnqueue(ExitApplicationCleanly);
 
         try { Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().Activated += OnInstanceActivated; } catch { }
@@ -706,6 +839,7 @@ public partial class App : Application
             Library.SavePrefs();
         }
         try { _miniPlayerWindow?.Close(); } catch { }
+        try { _captionWindow?.Close(); } catch { }
         foreach (var w in _secondaryWindows.ToArray())
             try { w.ForceCloseWindow(); } catch { }
         try { _mainWindow?.ForceCloseWindow(); } catch { }
@@ -905,18 +1039,21 @@ public partial class App : Application
     {
         win.Activated += (_, args) =>
         {
-            if (_exitingApp || Library?.Sync is not { IsEnabled: true } sync) return;
+            if (_exitingApp) return;
+            var sync = Library?.Sync is { IsEnabled: true } enabledSync ? enabledSync : null;
             if (args.WindowActivationState != WindowActivationState.Deactivated)
             {
-                sync.OnForeground();
+                sync?.OnForeground();
             }
             else
             {
                 // Defer slightly so switching between primary/secondary Yuyue windows settles first.
                 win.DispatcherQueue?.TryEnqueue(() =>
                 {
-                    if (!_exitingApp && !HasForegroundShellWindow())
-                        sync.PushIfDirty();
+                    if (_exitingApp || HasForegroundShellWindow()) return;
+                    sync?.PushIfDirty();
+                    if (DesktopCaptionService.Shared.IsPlaying)
+                        TryAutoShowDesktopCaption();
                 });
             }
         };
@@ -1049,6 +1186,7 @@ public partial class App : Application
         ApplyAccentResources();
         foreach (var w in EnumerateAllShellWindows()) w.ApplyAppearance();
         _miniPlayerWindow?.ApplyAppearance();
+        _captionWindow?.ApplyAppearance();
     }
 
     public void BroadcastReaderSettingsChanged(object? excludeSender = null)

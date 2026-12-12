@@ -175,6 +175,18 @@ class AppActivity : ComponentActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.yuyue.caption.CaptionManager.setAppInBackground(false, applicationContext)
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            app.yuyue.caption.CaptionManager.setAppInBackground(true, applicationContext)
+        }
+        super.onStop()
+    }
+
     // The pen engine sends gestures to the registered app instead of the system,
     // so hold the registration only while 语阅 is in front (as Xiaomi's guide does).
     override fun onResume() {

@@ -113,6 +113,12 @@ public sealed class DevicePrefs
     public bool StepBySentence { get; set; } = false;
     public bool SmartRewind { get; set; } = true;
     public bool StepGuideSeen { get; set; } = false;
+    public double CaptionXRatio { get; set; } = 0.5;
+    public double CaptionYRatio { get; set; } = 0.78;
+    public bool CaptionLocked { get; set; } = false;
+    public bool CaptionShowCover { get; set; } = true;
+    public string CaptionBackdrop { get; set; } = "frost";
+    public double CaptionBackdropOpacity { get; set; } = 0.72;
     public string CloudVoiceAzureRegion { get; set; } = "eastasia";
     public bool DramaPreRenderPhone { get; set; } = false;
     public HashSet<string> DramaPreparingBooks { get; set; } = new();
@@ -892,6 +898,15 @@ public sealed class LibraryService : IDisposable
     {
         Core.SetReaderSettings(settings);
         ReaderSettingsSaved?.Invoke();
+    }
+    public CaptionSettings GetCaptionSettings()
+    {
+        try { return Core.CaptionSettings(); }
+        catch { return YuyueCoreMethods.CaptionDefaultSettings(); }
+    }
+    public void SaveCaptionSettings(CaptionSettings settings)
+    {
+        Core.SetCaptionSettings(settings);
     }
     public ReaderSettings? GetBookReaderSettings(string bookId) => Core.BookReaderSettings(bookId);
     public void SetBookReaderSettings(string bookId, ReaderSettings? settings) => Core.SetBookReaderSettings(bookId, settings);

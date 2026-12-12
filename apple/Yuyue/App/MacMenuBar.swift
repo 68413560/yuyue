@@ -8,8 +8,9 @@ import YuyueCore
 final class MacMenuBar: NSObject, NSMenuDelegate {
     private let library: Library
     private var item: NSStatusItem?
-    /// SwiftUI's way to open a window, handed over by the shelf when it first shows.
+    /// SwiftUI's way to open a window or Settings, handed over by the shelf when it first shows.
     static var openWindow: OpenWindowAction?
+    static var openSettings: OpenSettingsAction?
     private var podcastHub: PodcastHub { library.podcastHub }
 
     init(library: Library) {
@@ -19,10 +20,10 @@ final class MacMenuBar: NSObject, NSMenuDelegate {
         followPlaying()
     }
 
-    /// Shown while a podcast issue is active or a book is playing.
+    /// Shown while a podcast issue is active, a book is playing, or Desktop Book-Lyrics is showing.
     private func follow() {
         let on = withObservationTracking {
-            podcastHub.isPlaying || podcastHub.activeIssueID != nil || library.nowPlaying != nil
+            podcastHub.isPlaying || podcastHub.activeIssueID != nil || library.nowPlaying != nil || CaptionEngine.shared.shouldDisplayOverlay || CaptionEngine.shared.locked
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
@@ -122,6 +123,33 @@ final class MacMenuBar: NSObject, NSMenuDelegate {
             }
             menu.addItem(.separator())
         }
+        let caption = CaptionEngine.shared
+        menu.addItem(.sectionHeader(title: String(localized: "桌面书词")))
+        menu.addItem(action(caption.shouldDisplayOverlay ? String(localized: "隐藏桌面书词 (⌥⇧D)") : String(localized: "显示桌面书词 (⌥⇧D)")) {
+            caption.toggleEnabledFromUI()
+        })
+        let lockItem = action(caption.locked ? String(localized: "解锁鼠标穿透 (⌥⇧L)") : String(localized: "锁定鼠标穿透 (⌥⇧L)")) {
+            caption.locked.toggle()
+        }
+        lockItem.state = caption.locked ? .on : .off
+        menu.addItem(lockItem)
+        let dodgeItem = action(String(localized: "穿透时鼠标避让")) {
+            caption.updateSettings { $0.cursorDodge.toggle() }
+        }
+        dodgeItem.state = caption.settings.cursorDodge ? .on : .off
+        menu.addItem(dodgeItem)
+        if caption.isSessionActive {
+            menu.addItem(action(String(localized: "一键金句划线 (⌥⇧M)")) {
+                caption.triggerMarkHeard()
+            })
+            menu.addItem(action(String(localized: "跳回原书定位 (⌥⇧B)")) {
+                caption.onJumpToSource?()
+            })
+        }
+        menu.addItem(action(String(localized: "桌面书词设置…")) {
+            caption.openCaptionSettings()
+        })
+        menu.addItem(.separator())
         menu.addItem(action(String(localized: "打开书架")) {
             Self.openWindow?(id: "library")
             NSApp.activate()

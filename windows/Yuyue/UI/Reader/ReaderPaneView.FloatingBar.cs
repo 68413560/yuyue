@@ -1013,6 +1013,7 @@ public sealed partial class ReaderPaneView
             return btn;
         }
 
+        stack.Children.Add(MakeActionRow("text-quote", "桌面书词", fg1, () => App.CurrentApp?.ToggleDesktopCaption()));
         stack.Children.Add(MakeActionRow("pip", "弹出迷你听书浮窗", fg1, OpenMiniPlayer));
 
         if (_ttsSessionActive)

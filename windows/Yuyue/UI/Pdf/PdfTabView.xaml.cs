@@ -254,7 +254,36 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             if (playing && durMs > 0) _speechOverlayTimer.Start();
             else _speechOverlayTimer.Stop();
             if (idx >= 0 && idx < _currentPageSentences.Count)
-                TtsLineText.Text = _currentPageSentences[idx];
+            {
+                string lineText = _currentPageSentences[idx];
+                TtsLineText.Text = lineText;
+                string prevTxt = idx > 0 ? _currentPageSentences[idx - 1] : "";
+                string nextTxt = idx + 1 < _currentPageSentences.Count ? _currentPageSentences[idx + 1] : "";
+                var cap = DesktopCaptionService.Shared;
+                cap.ClearSourceActions();
+                cap.OnMarkHeard = () =>
+                {
+                    if (_disposed || _listeningPage < 0) return;
+                    try { _library.AddBookmark(_bookId, (uint)_listeningPage, (uint)Math.Max(0, idx)); } catch { }
+                };
+                cap.UpdatePlayback(
+                    new CaptionLiveLine(
+                        Source: CaptionSourceKind.Pdf,
+                        BookId: _bookId,
+                        BookTitle: _detail.Summary.Title,
+                        ChapterTitle: L10n.T($"第 {Math.Max(1, _listeningPage + 1)} 页"),
+                        Text: lineText,
+                        PrevText: prevTxt,
+                        NextText: nextTxt,
+                        SeqLabel: $"{idx + 1:00} / {Math.Max(1, _currentPageSentences.Count):00}",
+                        LineIndex: idx,
+                        Author: _detail.Summary.Authors.FirstOrDefault() ?? "",
+                        CoverPath: _detail.Summary.CoverPath),
+                    durationMs: durMs > 0 ? durMs : Math.Max(1200.0, lineText.Length * 210.0),
+                    elapsedMs: 0,
+                    playing: playing,
+                    rate: _audio.Rate);
+            }
             if (_listeningPage >= 0) RefreshPageOverlay(_listeningPage);
             StateChanged?.Invoke();
         });
@@ -273,6 +302,15 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             if (playing && durMs > 0 && elapsedMs < durMs) _speechOverlayTimer.Start();
             else _speechOverlayTimer.Stop();
             if (_listeningPage >= 0) RefreshPageOverlay(_listeningPage);
+            double fallbackDur = idx >= 0 && idx < _currentPageSentences.Count
+                ? Math.Max(1200.0, _currentPageSentences[idx].Length * 210.0)
+                : 1500.0;
+            DesktopCaptionService.Shared.SyncProgress(
+                CaptionSourceKind.Pdf,
+                durationMs: durMs > 0 ? durMs : fallbackDur,
+                elapsedMs: elapsedMs,
+                playing: playing,
+                rate: _audio.Rate);
         });
     }
 
@@ -298,6 +336,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
                 App.CurrentApp.SetActiveMiniPlayerSource(this);
             }
             _library.SystemIntegration.SetAudioPlaying(this, playing, _detail.Summary.Title, ToggleListen);
+            DesktopCaptionService.Shared.SetPlaying(playing, CaptionSourceKind.Pdf);
             UpdateTtsIcons();
             TabMetaChanged?.Invoke();
             StateChanged?.Invoke();
@@ -314,6 +353,10 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             {
                 JumpToPage(_currentPage + 1);
                 StartReadCurrentPage();
+            }
+            else
+            {
+                DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Pdf);
             }
         });
     }
@@ -1326,7 +1369,13 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         if (_disposed) return;
         double[] rates = [0.8, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
         int idx = Array.FindIndex(rates, r => Math.Abs(r - _audio.Rate) < 0.05);
-        double next = rates[(idx + 1) % rates.Length];
+        ApplyTtsRate(rates[(idx + 1) % rates.Length]);
+    }
+
+    private void ApplyTtsRate(double rate)
+    {
+        if (_disposed) return;
+        double next = Math.Clamp(rate, 0.5, 3.0);
         _audio.SetRate(next);
         _library.Prefs.SpeechRate = next;
         _library.SavePrefs();
@@ -1345,6 +1394,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         int prevPg = _listeningPage;
         _listeningPage = -1;
         _audio.Pause();
+        DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Pdf);
         TtsBarHost.Visibility = Visibility.Collapsed;
         if (prevPg >= 0) RefreshPageOverlay(prevPg);
         ApplyAppearance();
@@ -1522,6 +1572,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
     void IMiniPlayerSource.SkipPrevious() { if (!_disposed) _audio.Previous(); }
     void IMiniPlayerSource.SkipNext() { if (!_disposed) _audio.Next(); }
     void IMiniPlayerSource.CycleRate() { if (!_disposed) TtsRate_Click(this, new RoutedEventArgs()); }
+    void IMiniPlayerSource.SetRate(double rate) => ApplyTtsRate(rate);
     void IMiniPlayerSource.JumpToSource()
     {
         if (_disposed) return;
@@ -1544,6 +1595,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         _audio.SentenceProgressSynced -= OnAudioSentenceProgressSynced;
         _audio.PlayStateChanged -= OnAudioPlayStateChanged;
         _audio.SectionFinished -= OnAudioSectionFinished;
+        try { DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Pdf); } catch { }
         try { App.CurrentApp.ClearActiveMiniPlayerSource(this); } catch { }
         try { App.CurrentApp.ReleaseAudioClaim(this); } catch { }
         try { _audio.Pause(); _library.SystemIntegration.ClearAudioSource(this); _audio.Dispose(); } catch { }

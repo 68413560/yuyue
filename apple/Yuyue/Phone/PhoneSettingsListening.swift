@@ -89,6 +89,16 @@ struct PhoneListening: View {
                 }
                 .buttonStyle(.plain)
             }
+            PhoneSettingsHeading(String(localized: "桌面书词"))
+            YYGroup {
+                NavigationLink {
+                    PhoneCaptionSettingsPage()
+                } label: {
+                    CaptionSettingsNavRow(macCardStyle: false)
+                }
+                .buttonStyle(.plain)
+            }
+            YYNote(String(localized: "支持 17 款同步书词样式与跨 App 画中画悬浮书词。"))
         }
         .navigationTitle("朗读")
         .navigationBarTitleDisplayMode(.inline)

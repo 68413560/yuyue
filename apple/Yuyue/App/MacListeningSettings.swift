@@ -235,6 +235,8 @@ final class ListeningFocus {
     var source: VoiceSource?
     /// Whether the in-place 朗读高亮 subpage is pushed inside 朗读 settings.
     var highlightOpen = false
+    /// Whether the in-place 桌面书词 subpage is pushed inside 朗读 settings.
+    var captionOpen = false
     /// Which kind of book the voices are being chosen for.
     var book = VoiceBook.defaultForUI
     /// The voice last clicked to listen to, for the right column's card.
@@ -347,6 +349,7 @@ final class ListeningFocus {
         Voices.stopPreview()
         syncDefaultBookIfNeeded()
         highlightOpen = false
+        captionOpen = false
         source = s
         listening = nil
         macPanel = false
@@ -358,13 +361,24 @@ final class ListeningFocus {
         source = nil
         page = nil
         macPanel = false
+        captionOpen = false
         highlightOpen = true
+    }
+
+    func openCaption() {
+        Voices.stopPreview()
+        source = nil
+        page = nil
+        macPanel = false
+        highlightOpen = false
+        captionOpen = true
     }
 
     func close() {
         Voices.stopPreview()
         source = nil
         highlightOpen = false
+        captionOpen = false
         listening = nil
         macPanel = false
     }

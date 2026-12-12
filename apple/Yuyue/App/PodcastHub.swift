@@ -1193,6 +1193,7 @@ final class PodcastHub {
         releaseRemote()
         activeIssueID = nil
         sentencePlayState = .stopped
+        CaptionEngine.shared.endPlayback(source: .podcast)
     }
 
     func skip(by delta: Double) {
@@ -1984,6 +1985,7 @@ final class PodcastHub {
                 let next = sents[curIdx + 1]
                 if next.skipReason == nil && t >= next.t0 && t <= next.t1 {
                     activeSentenceID = next.id
+                    if let issue = activeIssue { publishCaption(issue) }
                     return
                 }
             }
@@ -2016,6 +2018,7 @@ final class PodcastHub {
         }
         if let chosen, activeSentenceID != chosen.id {
             activeSentenceID = chosen.id
+            if let issue = activeIssue { publishCaption(issue) }
         }
     }
 
@@ -2048,6 +2051,7 @@ final class PodcastHub {
         isPlaying = false
         savePlaybackProgress(force: true)
         if let issue = activeIssue { updateNowPlaying(issue) }
+        CaptionEngine.shared.endPlayback(source: .podcast)
         reload()
     }
 
@@ -2060,6 +2064,66 @@ final class PodcastHub {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0.0,
         ]
+        publishCaption(issue)
+    }
+
+    private func publishCaption(_ issue: PodcastIssue) {
+        let caption = CaptionEngine.shared
+        caption.onTogglePlay = { [weak self] in self?.togglePlay() }
+        caption.onPrevious = { [weak self] in self?.stepSentence(by: -1, for: issue, play: true) }
+        caption.onNext = { [weak self] in self?.stepSentence(by: 1, for: issue, play: true) }
+        caption.onMarkHeard = nil
+        caption.onJumpToSource = {
+            #if os(macOS)
+            NSApp.activate(ignoringOtherApps: true)
+            #endif
+        }
+        caption.onChangeRate = { [weak self] r in self?.rate = Float(r) }
+
+        let all = sentences(for: issue.id)
+        if let cur = activeSentence(for: issue.id),
+           let idx = all.firstIndex(where: { $0.id == cur.id })
+        {
+            let dur = max(0.5, cur.t1 - cur.t0)
+            let elapsed = max(0, min(dur, currentTime - cur.t0))
+            let mm = Int(currentTime) / 60
+            let ss = Int(currentTime) % 60
+            caption.updatePlayback(
+                line: CaptionLiveLine(
+                    source: .podcast,
+                    bookID: issue.id,
+                    bookTitle: issue.showTitle,
+                    chapterTitle: issue.title,
+                    text: cur.textOrig,
+                    prevText: idx > 0 ? all[idx - 1].textOrig : "",
+                    nextText: idx + 1 < all.count ? all[idx + 1].textOrig : "",
+                    translation: cur.textTrans ?? "",
+                    speaker: cur.speaker ?? "",
+                    timeLabel: String(format: "%02d:%02d", mm, ss),
+                    seqLabel: String(format: "%02d / %02d", idx + 1, max(1, all.count)),
+                    lineIndex: idx
+                ),
+                durationMs: dur * 1000.0,
+                elapsedMs: elapsed * 1000.0,
+                playing: isPlaying,
+                rate: Double(rate)
+            )
+        } else {
+            caption.updatePlayback(
+                line: CaptionLiveLine(
+                    source: .podcast,
+                    bookID: issue.id,
+                    bookTitle: issue.showTitle,
+                    chapterTitle: issue.title,
+                    text: issue.title,
+                    lineIndex: 0
+                ),
+                durationMs: max(1000, duration * 1000.0),
+                elapsedMs: currentTime * 1000.0,
+                playing: isPlaying,
+                rate: Double(rate)
+            )
+        }
     }
 
     private func sliceLocalClip(from sourceURL: URL, t0: Double, t1: Double) async -> String? {

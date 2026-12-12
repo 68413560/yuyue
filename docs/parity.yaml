@@ -506,6 +506,37 @@ features:
           - reader:ink.spec.ts
           - windows:Yuyue.Tests/ReaderBridgeContractTests.cs::ReaderBridgeContractTests
 
+  - id: listening.desktop_caption
+    title: 桌面书词（17 款卡片悬浮动态排印、字样册字体、锁定穿透/鼠标避让、一键金句划线与跨端同步）
+    owner_layer: core+reader+native
+    testing_ref: 二.1b
+    platforms:
+      mac:
+        status: done
+        tests:
+          - rust:yuyue-core/src/caption.rs::caption_settings_sync_under_settings_part
+          - rust:yuyue-core/src/caption.rs::token_timings_preserve_exact_text_and_weight_punctuation
+          - reader:caption.spec.ts
+          - apple:YuyueSnapshotTests/CaptionTests.swift::CaptionTests
+      ios:
+        status: done
+        tests:
+          - rust:yuyue-core/src/caption.rs::caption_settings_sync_under_settings_part
+          - reader:caption.spec.ts
+          - apple:YuyueSnapshotTests/CaptionTests.swift::CaptionTests
+      android:
+        status: done
+        tests:
+          - rust:yuyue-core/src/caption.rs::caption_settings_sync_under_settings_part
+          - reader:caption.spec.ts
+          - android:app/src/test/java/app/yuyue/caption/CaptionManagerTest.kt::CaptionManagerTest
+      windows:
+        status: done
+        tests:
+          - rust:yuyue-core/src/caption.rs::caption_settings_sync_under_settings_part
+          - reader:caption.spec.ts
+          - windows:Yuyue.Tests/DesktopCaptionTests.cs::DesktopCaptionTests
+
   - id: listening.sentence_step_mode
     title: TTS 逐句朗读模式（句末自动暂停、上下句立即播、点句跳播、竖状悬浮胶囊与媒体键映射）
     owner_layer: core+reader+native

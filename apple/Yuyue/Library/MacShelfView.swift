@@ -213,6 +213,7 @@ struct MacShelfView: View {
         .onAppear {
             AppAppearance.apply()
             MacMenuBar.openWindow = openWindow
+            MacMenuBar.openSettings = openSettings
             // 启动时继续上次阅读: 上次退出时仍停在书籍窗口，打开后直接回到那本书；若已关闭书窗则停在书架.
             guard reopenLast, !reopened else { return }
             reopened = true

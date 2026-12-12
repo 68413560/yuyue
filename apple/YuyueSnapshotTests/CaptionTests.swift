@@ -1,0 +1,291 @@
+import Foundation
+import SwiftUI
+import Testing
+import YuyueCore
+#if os(macOS)
+import AppKit
+#endif
+@testable import Yuyue
+
+struct CaptionTests {
+    @MainActor @Test func all17CaptionStylesHaveDistinctKeysAndDisplayNames() {
+        let styles = CaptionStyleId.allOrdered
+        #expect(styles.count == 17)
+        #expect(Set(styles.map(\.jsKey)).count == 17)
+        #expect(styles.allSatisfy { !$0.displayName.isEmpty && !$0.shortTag.isEmpty && $0.signatureHex.hasPrefix("#") })
+        #expect(captionDefaultSettings().accentHex.isEmpty)
+        #expect(CaptionStyleId.margin.isVertical)
+        #expect(!CaptionStyleId.classic.isVertical)
+    }
+
+    @MainActor @Test func captionSettingsPersistAndSyncAcrossCoreInstances() throws {
+        let rootA = FileManager.default.temporaryDirectory.appending(path: "caption-a-\(UUID())")
+        let rootB = FileManager.default.temporaryDirectory.appending(path: "caption-b-\(UUID())")
+        defer {
+            try? FileManager.default.removeItem(at: rootA)
+            try? FileManager.default.removeItem(at: rootB)
+        }
+        let coreA = try YuyueCore.open(dataDir: rootA.path, deviceName: "Mac", platform: "macos")
+        let coreB = try YuyueCore.open(dataDir: rootB.path, deviceName: "iPhone", platform: "ios")
+
+        var settings = captionDefaultSettings()
+        settings.enabled = true
+        settings.style = .prism
+        settings.fontId = "serif"
+        settings.fontSize = 34
+        try coreA.setCaptionSettings(settings: settings)
+
+        let vB = try coreB.syncVersion()
+        let delta = try coreA.exportChanges(version: vB)
+        _ = try coreB.importChanges(batch: delta)
+
+        let synced = try coreB.captionSettings()
+        #expect(synced.enabled)
+        #expect(synced.style == .prism)
+        #expect(synced.fontId == "serif")
+        #expect(synced.fontSize == 34)
+    }
+
+    @MainActor @Test func captionTokenTimingsClampFrameAndSpeakerColorAreDeterministic() {
+        let sentence = "天下真有这样标致的人物，我今儿才算见了！"
+        let spans = captionTokenTimings(text: sentence)
+        #expect(spans.map(\.text).joined() == sentence)
+        #expect(spans.first?.startRatio == 0.0)
+        #expect(spans.last?.endRatio == 1.0)
+
+        let snapped = captionClampFrame(
+            xRatio: 0.502, yRatio: 0.782, width: 640, height: 140,
+            screenW: 1440, screenH: 900, insetTop: 28, insetBottom: 64, snapCenter: true
+        )
+        #expect(snapped.snappedX)
+        #expect(snapped.snappedY)
+        #expect(snapped.left >= 0 && snapped.left + snapped.width <= 1440)
+
+        let c1 = captionSpeakerColorHex(speaker: "王熙凤")
+        let c2 = captionSpeakerColorHex(speaker: "王熙凤")
+        #expect(c1 == c2)
+        #expect(c1.hasPrefix("#") && c1.count == 7)
+    }
+
+    @MainActor @Test func captionEngineBuildsValidBridgeJSONForAllStyles() throws {
+        let engine = CaptionEngine.shared
+        let expectedLabels = ["prismPeek", "prismBilingual", "nextLine", "reading", "prevLine", "brand"]
+        for style in CaptionStyleId.allOrdered {
+            let line = CaptionEngine.sampleLine(for: style)
+            let json = engine.buildBridgeJSON(
+                lightBg: false,
+                lit: false,
+                altPeek: false,
+                animateLine: false,
+                previewMode: true,
+                overrideLine: line
+            )
+            let data = try #require(json.data(using: .utf8))
+            let obj = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(obj["style"] as? String != nil)
+            #expect(obj["line"] as? [String: Any] != nil)
+            // v2 contract: removed v1 frameless keys & excluded live progress from structural JSON
+            #expect(obj["cardHosted"] == nil)
+            #expect(obj["autoContrast"] == nil)
+            #expect(obj["widthPx"] == nil)
+            #expect(obj["progress"] == nil)
+            let labels = try #require(obj["labels"] as? [String: String])
+            for key in expectedLabels {
+                #expect(!(labels[key] ?? "").isEmpty)
+            }
+        }
+        #expect(CaptionStyleId.classic.defaultFontSize == 26)
+        #expect(CaptionStyleId.stage.defaultFontSize == 16)
+    }
+
+    @MainActor @Test func captionV2ClampsWidthAndStripsV1Params() throws {
+        var narrow = captionDefaultSettings()
+        narrow.widthPx = 200
+        narrow.styleParamsJson = #"{"outline":true,"cloud":true,"bilingual":true,"glow":true}"#
+        let sanitizedNarrow = CaptionEngine.sanitizeSettings(narrow)
+        #expect(sanitizedNarrow.widthPx == 556)
+        let paramsData = try #require(sanitizedNarrow.styleParamsJson.data(using: .utf8))
+        let params = try #require(JSONSerialization.jsonObject(with: paramsData) as? [String: Any])
+        #expect(params["outline"] == nil)
+        #expect(params["cloud"] == nil)
+        #expect(params["bilingual"] as? Bool == true)
+        #expect(params["glow"] as? Bool == true)
+
+        var wide = sanitizedNarrow
+        wide.widthPx = 1280
+        let sanitizedWide = CaptionEngine.sanitizeSettings(wide)
+        #expect(sanitizedWide.widthPx == 860)
+
+        let engine = CaptionEngine.shared
+        let original = engine.settings
+        defer { engine.updateSettings { $0 = original } }
+        engine.updateSettings {
+            $0.widthPx = 200
+            $0.styleParamsJson = #"{"outline":true,"cloud":true,"glow":true}"#
+        }
+        #expect(engine.settings.widthPx == 556)
+        let exported = engine.styleParamsDict()
+        #expect(exported["outline"] == nil)
+        #expect(exported["cloud"] == nil)
+        #expect(exported["glow"] as? Bool == true)
+    }
+
+    @MainActor @Test func captionProgressDoesNotInvalidateStructuralJSONAndHidePreservesSyncedEnabled() {
+        let engine = CaptionEngine.shared
+        let originalEnabled = engine.settings.enabled
+        let originalShown = engine.manuallyShown
+        let originalHidden = engine.manuallyHidden
+        defer {
+            engine.endPlayback(source: .book)
+            engine.manuallyShown = originalShown
+            engine.manuallyHidden = originalHidden
+            engine.updateSettings { $0.enabled = originalEnabled }
+        }
+
+        engine.updateSettings { $0.enabled = true }
+        let line = CaptionEngine.sampleLine(for: .classic)
+        engine.updatePlayback(line: line, durationMs: 1000, elapsedMs: 100, playing: true, rate: 1.0)
+        let first = engine.structuralBridgeJSON(lightBg: true)
+        let firstProgress = engine.progress
+        engine.updatePlayback(line: line, durationMs: 1000, elapsedMs: 850, playing: true, rate: 1.0)
+        let second = engine.structuralBridgeJSON(lightBg: true)
+        #expect(engine.progress > firstProgress)
+        #expect(first == second)
+
+        engine.manuallyShown = true
+        engine.hideTemporarily()
+        #expect(engine.settings.enabled == true)
+        #expect(engine.manuallyHidden == true)
+        #expect(!engine.manuallyShown)
+
+        // Master UI switch ON must immediately show the overlay even while app is foreground & idle;
+        // turning it OFF must hide it immediately.
+        engine.endPlayback(source: .book)
+        engine.appIsActive = true
+        engine.setEnabledFromUI(true)
+        #expect(engine.settings.enabled == true)
+        #expect(engine.shouldDisplayOverlay == true)
+        engine.setEnabledFromUI(false)
+        #expect(engine.settings.enabled == false)
+        #expect(engine.shouldDisplayOverlay == false)
+    }
+
+    #if os(macOS)
+    @MainActor @Test func captionMacSettingsViewRendersWithoutLayoutOverflow() async throws {
+        let composite = HStack(spacing: 0) {
+            ScrollView {
+                CaptionSettingsSections(isMac: true)
+                    .padding(20)
+            }
+            .frame(width: 560, height: 700)
+            .background(YYColor.bg)
+
+            Rectangle().fill(YYColor.line).frame(width: 0.5)
+
+            ScrollView {
+                MacCaptionSettingsInspector()
+            }
+            .frame(width: 304, height: 700)
+            .background(Color(nsColor: SettingsSidebar.header))
+        }
+        .frame(width: 864.5, height: 700)
+        .environment(\.colorScheme, .light)
+
+        let hosting = NSHostingView(rootView: composite)
+        hosting.appearance = NSAppearance(named: .aqua)
+        hosting.frame = NSRect(x: 0, y: 0, width: 865, height: 700)
+        hosting.layoutSubtreeIfNeeded()
+        #expect(hosting.fittingSize.width > 0 && hosting.fittingSize.height > 0)
+
+        if ProcessInfo.processInfo.environment["YY_CAPTURE_UI"] == "1" {
+            let win = NSWindow(
+                contentRect: hosting.frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            win.appearance = NSAppearance(named: .aqua)
+            win.contentView = hosting
+            win.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(400))
+            hosting.layoutSubtreeIfNeeded()
+            if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("real-mac-caption-settings.png")
+                    try png.write(to: url)
+                    print("CAPTURED_UI_PATH=\(url.path)")
+                }
+            }
+            win.orderOut(nil)
+
+            // Also verify WKWebView bridge actually renders caption HTML/CSS/JS via takeSnapshot
+            let bridge = CaptionWebBridge(allowInteraction: false)
+            let wvWin = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 320, height: 164),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            wvWin.backgroundColor = NSColor(srgbRed: 235/255, green: 240/255, blue: 246/255, alpha: 1)
+            bridge.webView.frame = NSRect(x: 0, y: 0, width: 320, height: 164)
+            wvWin.contentView = bridge.webView
+            wvWin.displayIfNeeded()
+            let json = CaptionEngine.shared.buildBridgeJSON(
+                lightBg: true, lit: false, altPeek: false, animateLine: false,
+                previewMode: true, overridePlaying: true
+            )
+            bridge.updateState(json: json)
+            bridge.setProgress(0.45)
+            try await Task.sleep(for: .milliseconds(1500))
+            let hostLen = try await bridge.webView.evaluateJavaScript("document.getElementById('caption-host')?.innerHTML?.length ?? -1") as? Int ?? -1
+            print("WKWEBVIEW_HOST_LEN=\(hostLen)")
+            #expect(hostLen > 100)
+            let img = try await bridge.webView.takeSnapshot(configuration: nil)
+            if let tiff = img.tiffRepresentation,
+               let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                let wvUrl = FileManager.default.temporaryDirectory.appendingPathComponent("real-mac-wkwebview-caption.png")
+                try png.write(to: wvUrl)
+                print("CAPTURED_WKWEBVIEW_PATH=\(wvUrl.path)")
+            }
+            wvWin.orderOut(nil)
+        }
+    }
+
+    @MainActor @Test func floatingCaptionPanelDoesNotCrashOnLayoutAndQuickSheetToggle() async throws {
+        let engine = CaptionEngine.shared
+        let controller = MacCaptionPanelController.shared
+        let originalStyle = engine.settings.style
+        let originalShown = engine.manuallyShown
+        let originalEnabled = engine.settings.enabled
+        defer {
+            controller.quickSheetOpen = false
+            controller.isHovered = false
+            engine.manuallyShown = originalShown
+            engine.updateSettings {
+                $0.style = originalStyle
+                $0.enabled = originalEnabled
+            }
+        }
+
+        // Show the real FloatingCaptionPanel, hover, open QuickSheet, switch tall/vertical styles, and close.
+        engine.manuallyShown = true
+        try await Task.sleep(for: .milliseconds(150))
+        controller.isHovered = true
+        try await Task.sleep(for: .milliseconds(120))
+        controller.toggleQuickSheet()
+        try await Task.sleep(for: .milliseconds(180))
+        for style in [CaptionStyleId.stage, .margin, .prism, .depth, .classic] {
+            engine.updateSettings { $0.style = style }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        controller.toggleQuickSheet()
+        try await Task.sleep(for: .milliseconds(120))
+        controller.isHovered = false
+        engine.manuallyShown = false
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(!controller.quickSheetOpen)
+    }
+    #endif
+}

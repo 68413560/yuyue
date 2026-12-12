@@ -457,6 +457,7 @@ class PodcastHub(
     private var speechRecognizer: SpeechRecognizer? = null
     private var wasPlayingBeforeInterrupt = false
     private var lastSavedSec = -999.0
+    private var lastCaptionKey: String? = null
 
     val allIssues: List<PodcastIssue>
         get() = deskIssues + newsstandIssues + archiveIssues
@@ -824,6 +825,7 @@ class PodcastHub(
             sentencePlayState = SentencePlayState.PLAYING
             app.yuyue.analytics.AirTraffic.trackAudioFeatureUsed("podcast_play")
         }
+        publishCaption(force = true)
         sessionPlayer.refresh()
     }
 
@@ -856,6 +858,7 @@ class PodcastHub(
                                 pollJob?.cancel()
                                 saveCurrentProgress(force = true)
                             }
+                            publishCaption(force = true)
                             sessionPlayer.refresh()
                         }
                     }
@@ -869,6 +872,7 @@ class PodcastHub(
                             pollJob?.cancel()
                             currentTime = duration
                             saveCurrentProgress(force = true)
+                            app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.PODCAST)
                             sessionPlayer.refresh()
                         }
                     }
@@ -1002,6 +1006,7 @@ class PodcastHub(
                     if (stepMode) {
                         followSentenceID = sentence.id
                     }
+                    publishCaption(force = true)
                     saveCurrentProgress(force = false)
                     sessionPlayer.refresh()
 
@@ -1026,6 +1031,7 @@ class PodcastHub(
                             nextDeferred?.cancel()
                             isPlaying = false
                             sentencePlayState = SentencePlayState.PAUSED_AT_END
+                            publishCaption(force = true)
                             saveCurrentProgress(force = true)
                             sessionPlayer.refresh()
                             return@launch
@@ -1041,6 +1047,7 @@ class PodcastHub(
                     isPlaying = false
                     sentencePlayState = SentencePlayState.STOPPED
                     saveCurrentProgress(force = true)
+                    app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.PODCAST)
                     sessionPlayer.refresh()
                 }
             } catch (e: CancellationException) {
@@ -1151,12 +1158,14 @@ class PodcastHub(
         exo?.playWhenReady = false
         stopSpokenEngine()
         saveCurrentProgress(force = true)
+        publishCaption(force = true)
         sessionPlayer.refresh()
     }
 
     fun stopPlayback() {
         pause()
         sentencePlayState = SentencePlayState.STOPPED
+        app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.PODCAST)
         Session.releasePodcast(this)
     }
 
@@ -1171,6 +1180,7 @@ class PodcastHub(
         } else {
             exo?.seekTo((clamped * 1000.0).roundToLong())
         }
+        publishCaption(force = true)
         sessionPlayer.refresh()
     }
 
@@ -1188,6 +1198,7 @@ class PodcastHub(
         spokenTrack?.let { tr ->
             runCatching { tr.playbackParams = PlaybackParams().setSpeed(r).setPitch(1f) }
         }
+        if (activeIssueID != null) publishCaption(force = true)
         sessionPlayer.refresh()
     }
 
@@ -1204,6 +1215,77 @@ class PodcastHub(
             ?: list.first()
         if (activeSentenceID != match.id) {
             activeSentenceID = match.id
+            publishCaption(force = false)
+        }
+    }
+
+    private fun publishCaption(force: Boolean) {
+        val issue = activeIssueID?.let { issue(it) } ?: return
+        val mgr = app.yuyue.caption.CaptionManager
+        mgr.onTogglePlay = { togglePlay() }
+        mgr.onPrevious = { activeIssue?.let { stepSentence(-1, it, play = isPlaying) } }
+        mgr.onNext = { activeIssue?.let { stepSentence(1, it, play = isPlaying) } }
+        mgr.onMarkHeard = { scope.launch { markCurrentMoment() } }
+        mgr.onChangeRate = { r -> setPlaybackRate(r.toFloat()) }
+        mgr.onJumpToSource = {
+            requestedOpenIssueID = issue.id
+            mgr.bringAppToFront()
+        }
+        val effRate = rate.toDouble().coerceAtLeast(0.5)
+        val spoken = transcriptCache[issue.id]?.filter { it.skipReason == null }.orEmpty()
+        val idx = activeSentenceID?.let { sid -> spoken.indexOfFirst { it.id == sid } }?.takeIf { it >= 0 }
+            ?: spoken.indexOfFirst { currentTime >= it.t0 && currentTime <= it.t1 }.takeIf { it >= 0 }
+            ?: spoken.indexOfLast { currentTime >= it.t0 }.takeIf { it >= 0 }
+            ?: if (spoken.isNotEmpty()) 0 else -1
+        if (idx >= 0) {
+            val s = spoken[idx]
+            val key = "${issue.id}:${s.id}:$isPlaying:${s.textTrans.orEmpty()}"
+            if (!force && key == lastCaptionKey) return
+            lastCaptionKey = key
+            val rawDurSec = max(0.6, s.t1 - s.t0)
+            val rawElapsedSec = (currentTime - s.t0).coerceIn(0.0, rawDurSec)
+            mgr.updatePlayback(
+                nextLine = app.yuyue.caption.CaptionLiveLine(
+                    source = app.yuyue.caption.CaptionSourceKind.PODCAST,
+                    bookId = issue.id,
+                    bookTitle = issue.showTitle.ifBlank { issue.title },
+                    chapterTitle = issue.title,
+                    text = s.textOrig,
+                    prevText = if (idx > 0) spoken[idx - 1].textOrig else "",
+                    nextText = if (idx + 1 < spoken.size) spoken[idx + 1].textOrig else "",
+                    translation = s.textTrans.orEmpty(),
+                    speaker = s.speaker.orEmpty(),
+                    timeLabel = PodcastFormat.clock(currentTime),
+                    seqLabel = String.format(java.util.Locale.US, "%02d / %02d", idx + 1, max(1, spoken.size)),
+                    lineIndex = idx,
+                ),
+                durationMs = (rawDurSec * 1000.0) / effRate,
+                elapsedMs = (rawElapsedSec * 1000.0) / effRate,
+                playing = isPlaying,
+                rate = effRate,
+                context = context,
+            )
+        } else {
+            val key = "${issue.id}:title:$isPlaying"
+            if (!force && key == lastCaptionKey) return
+            lastCaptionKey = key
+            val totalDur = max(1.0, max(duration, issue.durationSec.toDouble()))
+            mgr.updatePlayback(
+                nextLine = app.yuyue.caption.CaptionLiveLine(
+                    source = app.yuyue.caption.CaptionSourceKind.PODCAST,
+                    bookId = issue.id,
+                    bookTitle = issue.showTitle.ifBlank { issue.title },
+                    chapterTitle = issue.showTitle,
+                    text = issue.title,
+                    timeLabel = PodcastFormat.clock(currentTime),
+                    lineIndex = 0,
+                ),
+                durationMs = (totalDur * 1000.0) / effRate,
+                elapsedMs = (max(0.0, currentTime) * 1000.0) / effRate,
+                playing = isPlaying,
+                rate = effRate,
+                context = context,
+            )
         }
     }
 

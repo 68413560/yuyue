@@ -223,6 +223,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
     private var dynamics: android.media.audiofx.DynamicsProcessing? = null
     private var heardCoverage = AlignedPlaybackCoverage(emptyList())
     private var heardBookID: String? = null
+    private var lastCaptionKey: String? = null
 
     private val exo: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
@@ -836,6 +837,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         main.removeCallbacks(tick)
         main.post(tick)
         armSleep()
+        publishCaption(force = true)
     }
 
     fun pause() {
@@ -873,6 +875,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
             shake = null
             applyExoVolume(fadeFactor = 1f)
         }
+        publishCaption(force = true)
     }
 
     private fun checkElsewhere() {
@@ -894,6 +897,9 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         seekExo(time)
         if (wasFilling && isPlaying) exo.play()
         save(now = !isPlaying)
+        if (isPlaying || app.yuyue.caption.CaptionManager.line.bookId == bookID) {
+            publishCaption(force = true)
+        }
     }
 
     fun goToChapter(i: Int) {
@@ -906,6 +912,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         rate = r
         Prefs.set(RATE_KEY, r)
         exo.playbackParameters = PlaybackParameters(r, 1f)
+        if (isPlaying) publishCaption(force = true)
     }
 
     fun changeSleep(s: Player.Sleep) {
@@ -966,6 +973,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         closed = true
         main.removeCallbacksAndMessages(null)
         Session.releaseAudio(this)
+        app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.AUDIOBOOK)
         exo.removeListener(listener)
         exo.release()
     }
@@ -1024,6 +1032,81 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         val now = System.currentTimeMillis()
         if (now - savedAt > 10_000) save()
         if (listenSince > 0 && now - listenSince > 60_000) listened()
+        publishCaption(force = false)
+    }
+
+    private fun publishCaption(force: Boolean) {
+        val mgr = app.yuyue.caption.CaptionManager
+        mgr.onTogglePlay = { toggle() }
+        mgr.onPrevious = { step(false) }
+        mgr.onNext = { step(true) }
+        mgr.onMarkHeard = { highlightHeard() }
+        mgr.onChangeRate = { r -> changeRate(r.toFloat()) }
+        mgr.onJumpToSource = {
+            library.presented = bookID
+            mgr.bringAppToFront()
+        }
+        val effRate = rate.toDouble().coerceAtLeast(0.5)
+        val heard = if (hasMap) runCatching { core.audiobookHeardSentence(bookID, time) }.getOrNull() else null
+        val all = heard?.let { runCatching { core.sentences(it.book, it.section) }.getOrNull() }
+        val sentIdx = heard?.sentence?.toInt()
+        if (heard != null && all != null && sentIdx != null && sentIdx in all.indices) {
+            val key = "s:${heard.section}:$sentIdx:$isPlaying"
+            if (!force && key == lastCaptionKey) return
+            lastCaptionKey = key
+            val text = all[sentIdx]
+            val prev = if (sentIdx > 0) all[sentIdx - 1] else ""
+            val next = if (sentIdx + 1 < all.size) all[sentIdx + 1] else ""
+            val bounds = runCatching { core.audiobookSentenceBounds(bookID, time) }.getOrNull()
+            val rawDurSec = bounds?.let { it.t1 - it.t0 }?.takeIf { it > 0.2 } ?: maxOf(1.4, text.length * 0.2)
+            val rawElapsedSec = bounds?.let { (time - it.t0).coerceAtLeast(0.0) } ?: 0.0
+            mgr.updatePlayback(
+                nextLine = app.yuyue.caption.CaptionLiveLine(
+                    source = app.yuyue.caption.CaptionSourceKind.AUDIOBOOK,
+                    bookId = bookID,
+                    bookTitle = summary.title,
+                    author = summary.authors.firstOrNull().orEmpty(),
+                    coverPath = summary.coverPath,
+                    chapterTitle = title(chapter),
+                    text = text,
+                    prevText = prev,
+                    nextText = next,
+                    timeLabel = clock(inChapter.first),
+                    seqLabel = String.format(java.util.Locale.US, "%02d / %02d", sentIdx + 1, maxOf(1, all.size)),
+                    lineIndex = sentIdx,
+                ),
+                durationMs = (rawDurSec * 1000.0) / effRate,
+                elapsedMs = (rawElapsedSec * 1000.0) / effRate,
+                playing = isPlaying,
+                rate = effRate,
+                context = context,
+            )
+        } else {
+            val ch = chapter
+            val key = "c:$ch:$isPlaying"
+            if (!force && key == lastCaptionKey) return
+            lastCaptionKey = key
+            val chTitle = title(ch)
+            val chDur = maxOf(1.0, inChapter.second)
+            mgr.updatePlayback(
+                nextLine = app.yuyue.caption.CaptionLiveLine(
+                    source = app.yuyue.caption.CaptionSourceKind.AUDIOBOOK,
+                    bookId = bookID,
+                    bookTitle = summary.title,
+                    author = summary.authors.firstOrNull().orEmpty(),
+                    coverPath = summary.coverPath,
+                    chapterTitle = chTitle,
+                    text = chTitle.ifBlank { summary.title },
+                    timeLabel = clock(inChapter.first),
+                    lineIndex = ch,
+                ),
+                durationMs = (chDur * 1000.0) / effRate,
+                elapsedMs = (maxOf(0.0, inChapter.first) * 1000.0) / effRate,
+                playing = isPlaying,
+                rate = effRate,
+                context = context,
+            )
+        }
     }
 
     private fun recordPlayback(previous: Double, current: Double) {
@@ -1059,6 +1142,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         if (library.listening == bookID) library.listening = null
         sleep = Player.Sleep.Off
         main.removeCallbacks(tick)
+        app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.AUDIOBOOK)
     }
 
     // MARK: Progress and time listened

@@ -54,6 +54,9 @@ struct SettingsSidebar: View {
     private func row(_ p: SettingsPage) -> some View {
         let on = page == p
         return Button {
+            if p == .listening, page == .listening {
+                withAnimation(YYMotion.standard) { ListeningFocus.shared.close() }
+            }
             page = p
         } label: {
             HStack(spacing: 9) {
@@ -194,7 +197,9 @@ struct SettingsInspector: View {
                             ForeignInspector(core: library.core, paper: ReadingSample.paper(reader))
                                 .animation(.easeOut(duration: 0.18), value: ForeignFocus.shared.selected)
                         } else if page == .listening {
-                            if ListeningFocus.shared.macPanel {
+                            if ListeningFocus.shared.captionOpen {
+                                MacCaptionSettingsInspector()
+                            } else if ListeningFocus.shared.macPanel {
                                 MacVoicePanel()
                             } else if ListeningFocus.shared.page != nil {
                                 ListeningInspector()

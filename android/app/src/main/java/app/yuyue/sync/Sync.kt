@@ -464,6 +464,7 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
                 if (applied > 0) {
                     library.reload()
                     library.recordings.adopt()
+                    app.yuyue.caption.CaptionManager.reloadSettings()
                     _revision.value += 1
                 }
             } catch (e: CancellationException) {

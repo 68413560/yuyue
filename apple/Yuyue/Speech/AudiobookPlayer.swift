@@ -300,6 +300,9 @@ final class AudiobookPlayer {
     private func loadMap() {
         heardCoverage = AlignedPlaybackCoverage(rows: [])
         heardBookID = nil
+        captionSyncRows = []
+        cachedCaptionSection = nil
+        lastCaptionSentence = nil
         settings = (try? core.audiobookSkipSettings(bookId: bookID)) ?? settings
         tap.clearer = settings.clearerVoice
         saved = (try? core.audiobookSaved(bookId: bookID)) ?? 0
@@ -313,6 +316,9 @@ final class AudiobookPlayer {
         hasMap = true
         heardBookID = map.bookId
         heardCoverage = AlignedPlaybackCoverage(rows: map.rows)
+        captionSyncRows = map.rows
+            .filter { $0.by != .unread && $0.t0Ms < $0.t1Ms }
+            .sorted { $0.t0Ms < $1.t0Ms }
         unreadCount = map.rows.count { $0.by == .unread }
         if let detail = try? core.book(id: map.bookId) {
             var titles: [Int: String] = [:]
@@ -492,6 +498,7 @@ final class AudiobookPlayer {
         save()
         if library.listening == bookID { library.listening = nil }
         updateNowPlaying()
+        publishCaption()
     }
 
     func skip(_ by: Double) { seek(to: time + by) }
@@ -566,6 +573,7 @@ final class AudiobookPlayer {
         observers = []
         if Self.remoteOwner === self { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
         releaseRemote()
+        CaptionEngine.shared.endPlayback(source: .audiobook)
         queue.removeAllItems()
         items = []
         itemsStart = 0
@@ -588,6 +596,7 @@ final class AudiobookPlayer {
         observers = []
         if Self.remoteOwner === self { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
         releaseRemote()
+        CaptionEngine.shared.endPlayback(source: .audiobook)
         queue.removeAllItems()
         items = []
         itemsStart = 0
@@ -822,12 +831,18 @@ final class AudiobookPlayer {
         if library.listening == bookID { library.listening = nil }
         sleep = .off
         updateNowPlaying()
+        CaptionEngine.shared.endPlayback(source: .audiobook)
     }
 
     /// Tracks the aligned sentence currently being listened to continuously (cleared on seek/jump
     /// so scrubbing never backfills skipped sentences into read coverage).
     @ObservationIgnored private var heardCoverage = AlignedPlaybackCoverage(rows: [])
     @ObservationIgnored private var heardBookID: String?
+    /// Sorted synced rows used to resolve live caption timings without main-thread FFI on every 0.15s tick.
+    @ObservationIgnored private var captionSyncRows: [SyncRow] = []
+    /// Cached sentences for the active `(book, section)` so `publishCaption()` never re-fetches a chapter every tick.
+    @ObservationIgnored private var cachedCaptionSection: (book: String, section: UInt32, sentences: [String])?
+    @ObservationIgnored private var lastCaptionSentence: (book: String, section: UInt32, sentence: UInt32, startedAt: Double)?
 
     /// To `t` within the file playing when it's there (a pause cut short, 片头 passed), else the
     /// queue from its file.
@@ -866,8 +881,133 @@ final class AudiobookPlayer {
             return
         }
         if chapter != before { updateNowPlaying() }
+        publishCaption()
         if Date().timeIntervalSince(savedAt) > 10 { save() }
         if let since = listenSince, Date().timeIntervalSince(since) > 60 { listened() }
+    }
+
+    private func cachedSentences(book: String, section: UInt32) -> [String] {
+        if let cached = cachedCaptionSection, cached.book == book, cached.section == section {
+            return cached.sentences
+        }
+        let fetched = (try? core.sentences(bookId: book, section: section)) ?? []
+        cachedCaptionSection = (book, section, fetched)
+        return fetched
+    }
+
+    private func captionSyncRow(at seconds: Double) -> SyncRow? {
+        guard !captionSyncRows.isEmpty else { return nil }
+        let ms = seconds * 1000.0
+        var lo = 0
+        var hi = captionSyncRows.count - 1
+        var best = -1
+        while lo <= hi {
+            let mid = lo + ((hi - lo) >> 1)
+            if Double(captionSyncRows[mid].t0Ms) <= ms {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        if best >= 0 {
+            let candidate = captionSyncRows[best]
+            if ms <= Double(candidate.t1Ms) + 350.0 {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private func publishCaption() {
+        let caption = CaptionEngine.shared
+        caption.onTogglePlay = { [weak self] in self?.togglePlay() }
+        caption.onPrevious = { [weak self] in self?.skip(-15) }
+        caption.onNext = { [weak self] in self?.skip(15) }
+        caption.onMarkHeard = { [weak self] in self?.highlightHeard() }
+        caption.onJumpToSource = {
+            #if os(macOS)
+            NSApp.activate(ignoringOtherApps: true)
+            #endif
+        }
+        caption.onChangeRate = { [weak self] r in self?.rate = Float(r) }
+
+        if hasMap, let book = heardBookID {
+            let matchedRow = captionSyncRow(at: time)
+            let resolvedTarget: (book: String, section: UInt32, sentence: UInt32, row: SyncRow?)? = if let row = matchedRow {
+                (book, row.section, row.sentence, row)
+            } else if let s = (try? core.audiobookHeardSentence(bookId: bookID, seconds: time)) ?? nil {
+                (s.book, s.section, s.sentence, captionSyncRows.first { $0.section == s.section && $0.sentence == s.sentence })
+            } else {
+                nil
+            }
+            if let target = resolvedTarget {
+                let all = cachedSentences(book: target.book, section: target.section)
+                let idx = Int(target.sentence)
+                if all.indices.contains(idx) {
+                    let text = all[idx]
+                    let prev = idx > 0 ? all[idx - 1] : ""
+                    let next = idx + 1 < all.count ? all[idx + 1] : ""
+                    let durationMs: Double
+                    let elapsedMs: Double
+                    if let row = target.row, row.t1Ms > row.t0Ms {
+                        durationMs = max(600, Double(row.t1Ms - row.t0Ms))
+                        elapsedMs = max(0, min(durationMs, time * 1000.0 - Double(row.t0Ms)))
+                    } else {
+                        durationMs = max(1400, Double(text.count) * 200)
+                        if let prevKey = lastCaptionSentence,
+                           prevKey.book == target.book,
+                           prevKey.section == target.section,
+                           prevKey.sentence == target.sentence {
+                            elapsedMs = max(0, min(durationMs, (time - prevKey.startedAt) * 1000.0))
+                        } else {
+                            lastCaptionSentence = (target.book, target.section, target.sentence, time)
+                            elapsedMs = 0
+                        }
+                    }
+                    caption.updatePlayback(
+                        line: CaptionLiveLine(
+                            source: .audiobook,
+                            bookID: bookID,
+                            bookTitle: summary.title,
+                            author: summary.authors.first ?? "",
+                            coverPath: summary.coverPath,
+                            chapterTitle: title(chapter),
+                            text: text,
+                            prevText: prev,
+                            nextText: next,
+                            timeLabel: Self.clock(inChapter.at),
+                            seqLabel: String(format: "%02d / %02d", idx + 1, max(1, all.count)),
+                            lineIndex: idx
+                        ),
+                        durationMs: durationMs,
+                        elapsedMs: elapsedMs,
+                        playing: isPlaying,
+                        rate: Double(rate)
+                    )
+                    return
+                }
+            }
+        }
+        let chTitle = title(chapter)
+        let chDur = max(1.0, inChapter.of)
+        caption.updatePlayback(
+            line: CaptionLiveLine(
+                source: .audiobook,
+                bookID: bookID,
+                bookTitle: summary.title,
+                author: summary.authors.first ?? "",
+                coverPath: summary.coverPath,
+                chapterTitle: chTitle,
+                text: chTitle.isEmpty ? summary.title : chTitle,
+                timeLabel: Self.clock(inChapter.at),
+                lineIndex: chapter
+            ),
+            durationMs: chDur * 1000.0,
+            elapsedMs: inChapter.at * 1000.0,
+            playing: isPlaying,
+            rate: Double(rate)
+        )
     }
 
     private func recordPlayback(from previous: Double, to current: Double) {

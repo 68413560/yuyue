@@ -9,6 +9,7 @@ pub mod api;
 pub mod audio;
 pub mod book;
 mod book_archive;
+pub mod caption;
 pub mod changelog;
 pub mod color_rules;
 pub mod companion;
@@ -60,6 +61,7 @@ pub mod words;
 
 pub use api::*;
 pub use align::*;
+pub use caption::*;
 pub use audio::*;
 pub use shelf::*;
 pub use notes::*;

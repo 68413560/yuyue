@@ -576,7 +576,10 @@ public sealed partial class ReaderPaneView
                             cachedItems.Add((para.last, cached));
                     }
                     if (cachedItems.Count > 0 && !_disposed)
+                    {
+                        CacheSectionTranslationsForCaption(section, cachedItems);
                         await host.SetTranslationsAsync(cachedItems, _translateOnly);
+                    }
                 }
             }
         }
@@ -3408,6 +3411,7 @@ public sealed partial class ReaderPaneView
 
         if (results.Count > 0 && !cts.IsCancellationRequested && !_disposed && _currentSection == targetSec && _translationsActive)
         {
+            CacheSectionTranslationsForCaption(targetSec, results);
             _pageTurnOverlay.InvalidateSnapshots();
             await _pager.Current.SetTranslationsAsync(results, _translateOnly);
         }
@@ -3452,6 +3456,7 @@ public sealed partial class ReaderPaneView
                     SaveTranslationCache(cache);
                     if (!cts.IsCancellationRequested && !_disposed && _translationsActive && _currentSection == targetSec)
                     {
+                        CacheSectionTranslationsForCaption(targetSec, results);
                         _pageTurnOverlay.InvalidateSnapshots();
                         await _pager.Current.SetTranslationsAsync(results.OrderBy(x => x.Last), _translateOnly);
                     }
@@ -3526,6 +3531,7 @@ public sealed partial class ReaderPaneView
                 SaveTranslationCache(cache);
                 if (!cts.IsCancellationRequested && !_disposed && _translationsActive && _currentSection == targetSec)
                 {
+                    CacheSectionTranslationsForCaption(targetSec, results);
                     _pageTurnOverlay.InvalidateSnapshots();
                     await _pager.Current.SetTranslationsAsync(results.OrderBy(x => x.Last), _translateOnly);
                 }

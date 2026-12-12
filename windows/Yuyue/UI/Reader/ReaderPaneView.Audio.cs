@@ -158,6 +158,27 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
         catch { }
     }
 
+    private uint _captionTransSection = uint.MaxValue;
+    private List<(int Last, string Text)> _captionSectionTranslations = [];
+
+    private void CacheSectionTranslationsForCaption(uint section, IEnumerable<(int Last, string Text)> items)
+    {
+        _captionTransSection = section;
+        _captionSectionTranslations = items.OrderBy(x => x.Last).ToList();
+    }
+
+    private string ResolveSentenceTranslationForCaption(int sentenceIdx)
+    {
+        if (_captionTransSection != _currentSection || _captionSectionTranslations.Count == 0)
+            return "";
+        foreach (var (last, text) in _captionSectionTranslations)
+        {
+            if (sentenceIdx <= last)
+                return text;
+        }
+        return "";
+    }
+
     private void OnAudioSentenceStarted(int idx, int durMs, bool playing)
     {
         if (_disposed) return;
@@ -186,7 +207,32 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
                     _ = _pager.Current.ScrollToSentenceAsync(idx, animated: !_library.Prefs.GlobalEinkMode, align: "third");
             }
             if (idx >= 0 && idx < _currentSentences.Count)
+            {
                 TtsLiveSentenceText.Text = _currentSentences[idx];
+                string prevTxt = idx > 0 ? _currentSentences[idx - 1] : "";
+                string nextTxt = idx + 1 < _currentSentences.Count ? _currentSentences[idx + 1] : "";
+                var cap = DesktopCaptionService.Shared;
+                cap.ClearSourceActions();
+                cap.OnMarkHeard = () => { if (!_disposed) MarkHeardSentence(idx); };
+                cap.UpdatePlayback(
+                    new CaptionLiveLine(
+                        Source: CaptionSourceKind.Book,
+                        BookId: _bookId,
+                        BookTitle: _detail?.Summary.Title ?? "",
+                        ChapterTitle: ResolveCurrentChapterTitle(),
+                        Text: _currentSentences[idx],
+                        PrevText: prevTxt,
+                        NextText: nextTxt,
+                        Translation: ResolveSentenceTranslationForCaption(idx),
+                        SeqLabel: $"{idx + 1:00} / {Math.Max(1, _currentSentences.Count):00}",
+                        LineIndex: idx,
+                        Author: _detail?.Summary.Authors.FirstOrDefault() ?? "",
+                        CoverPath: _detail?.Summary.CoverPath),
+                    durationMs: durMs > 0 ? durMs : Math.Max(1200.0, _currentSentences[idx].Length * 210.0),
+                    elapsedMs: 0,
+                    playing: playing,
+                    rate: _audio?.Rate ?? 1.0);
+            }
             RefreshSleepCountdown();
             UpdateFloatingBarContent();
             StateChanged?.Invoke();
@@ -228,6 +274,15 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             _speakingSentence = idx;
             if (_pager.IsInitialized)
                 _ = _pager.Current.SetActiveAsync(idx, durMs, elapsedMs, playing);
+            double fallbackDur = idx >= 0 && idx < _currentSentences.Count
+                ? Math.Max(1200.0, _currentSentences[idx].Length * 210.0)
+                : 1500.0;
+            DesktopCaptionService.Shared.SyncProgress(
+                CaptionSourceKind.Book,
+                durationMs: durMs > 0 ? durMs : fallbackDur,
+                elapsedMs: elapsedMs,
+                playing: playing,
+                rate: _audio?.Rate);
         });
     }
 
@@ -258,7 +313,32 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
                     _ = _pager.Current.ScrollToSentenceAsync(idx, animated: !_library.Prefs.GlobalEinkMode, align: "third");
             }
             if (idx >= 0 && idx < _currentSentences.Count)
+            {
                 TtsLiveSentenceText.Text = _currentSentences[idx];
+                string prevTxt = idx > 0 ? _currentSentences[idx - 1] : "";
+                string nextTxt = idx + 1 < _currentSentences.Count ? _currentSentences[idx + 1] : "";
+                var cap = DesktopCaptionService.Shared;
+                cap.ClearSourceActions();
+                cap.OnMarkHeard = () => { if (!_disposed) MarkHeardSentence(idx); };
+                cap.UpdatePlayback(
+                    new CaptionLiveLine(
+                        Source: CaptionSourceKind.Book,
+                        BookId: _bookId,
+                        BookTitle: _detail?.Summary.Title ?? "",
+                        ChapterTitle: ResolveCurrentChapterTitle(),
+                        Text: _currentSentences[idx],
+                        PrevText: prevTxt,
+                        NextText: nextTxt,
+                        Translation: ResolveSentenceTranslationForCaption(idx),
+                        SeqLabel: $"{idx + 1:00} / {Math.Max(1, _currentSentences.Count):00}",
+                        LineIndex: idx,
+                        Author: _detail?.Summary.Authors.FirstOrDefault() ?? "",
+                        CoverPath: _detail?.Summary.CoverPath),
+                    durationMs: durMs > 0 ? durMs : Math.Max(1200.0, _currentSentences[idx].Length * 210.0),
+                    elapsedMs: elapsedMs,
+                    playing: playing,
+                    rate: _audio?.Rate ?? 1.0);
+            }
             RefreshSleepCountdown();
             UpdateFloatingBarContent();
             StateChanged?.Invoke();
@@ -277,6 +357,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
                 App.CurrentApp.SetActiveMiniPlayerSource(this);
             }
             _library.SystemIntegration.SetAudioPlaying(this, playing, _detail.Summary.Title, ToggleListenPlayback);
+            DesktopCaptionService.Shared.SetPlaying(playing, CaptionSourceKind.Book);
             if (_pager.IsInitialized && _speakingSentence >= 0 && !_audio.PausedAtSentenceEnd)
                 _ = _pager.Current.SetPlayingAsync(playing);
             bool pDark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
@@ -319,6 +400,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             {
                 ShowReaderAlert("本书已朗读完毕");
                 _ttsSessionActive = false;
+                DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Book);
                 SyncBottomChromeMode();
                 SyncReaderStepMode();
                 UpdateFloatingBarContent();
@@ -2344,6 +2426,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
         StepGuideHost.Visibility = Visibility.Collapsed;
         _audio.Pause();
         _ttsSessionActive = false;
+        DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Book);
         ListenOnlyCover.Visibility = Visibility.Collapsed;
         SyncBottomChromeMode();
         SyncReaderStepMode();
@@ -2357,6 +2440,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
     void IMiniPlayerSource.SkipPrevious() { if (_disposed) return; _ttsFollowPage = true; _audio.Previous(); }
     void IMiniPlayerSource.SkipNext() { if (_disposed) return; _ttsFollowPage = true; _audio.Next(); }
     void IMiniPlayerSource.CycleRate() { if (!_disposed) TtsRate_Click(this, new RoutedEventArgs()); }
+    void IMiniPlayerSource.SetRate(double rate) { if (!_disposed) ApplyTtsRate(Math.Clamp(rate, 0.5, 3.0)); }
     void IMiniPlayerSource.JumpToSource()
     {
         if (_disposed) return;

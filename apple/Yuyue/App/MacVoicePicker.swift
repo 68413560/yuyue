@@ -18,6 +18,8 @@ struct ListeningPage: View {
                 VoiceSourcePage(source: source)
             } else if focus.highlightOpen {
                 highlightSubpage
+            } else if focus.captionOpen {
+                captionSubpage
             } else {
                 sources
             }
@@ -107,6 +109,13 @@ struct ListeningPage: View {
                 }
             }
             .settingsAnchor(.listeningHighlight, card: true)
+            SettingsHeading(String(localized: "桌面书词"), note: String(localized: "17 款悬浮书词样式、字样册、锁定穿透与一键金句划线"))
+            FlatCard {
+                CaptionSettingsNavRow(macCardStyle: true) {
+                    withAnimation(YYMotion.standard) { focus.openCaption() }
+                }
+            }
+            .settingsAnchor(.listeningCaption, card: true)
             Spacer(minLength: 0)
         }
     }
@@ -128,6 +137,46 @@ struct ListeningPage: View {
             SettingsNote(String(localized: "默认使用「文字变色」，干净无下划线；所有样式与颜色都会自动适配日间与夜间纸色，在读书窗口的「听书」或「更多」中也能随时切换。"))
             Spacer(minLength: 0)
         }
+    }
+
+    private var captionSubpage: some View {
+        let engine = CaptionEngine.shared
+        let _ = engine.stateRevision
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                SquareBackButton(help: String(localized: "回到朗读")) {
+                    withAnimation(YYMotion.standard) { focus.close() }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("桌面书词")
+                        .font(.yy(size: 15.5, weight: .semibold))
+                        .foregroundStyle(YYColor.t1)
+                    Text(engine.triggerModeSubtitle)
+                        .font(.yy(size: 11.5))
+                        .foregroundStyle(YYColor.t2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    Text(engine.settings.enabled ? String(localized: "已开启") : String(localized: "已关闭"))
+                        .font(.yy(size: 11.5))
+                        .foregroundStyle(YYColor.t2)
+                    SettingsSwitch(isOn: Binding(
+                        get: { engine.settings.enabled },
+                        set: { on in engine.setEnabledFromUI(on) }
+                    ))
+                }
+            }
+            .padding(.trailing, 6)
+
+            ScrollView {
+                CaptionSettingsSections(isMac: true)
+                    .padding(.bottom, 20)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.trailing, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// The value doubles as a menu of the reading window's marks, plus wherever the slider left it.

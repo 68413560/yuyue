@@ -573,6 +573,7 @@ final class PdfModel {
             self?.readingTask = nil
             self?.reading = nil
             self?.listened(playing: false)
+            CaptionEngine.shared.endPlayback(source: .pdf)
         }
         player.onSleep = { [weak self] spot in
             guard let self else { return }
@@ -643,6 +644,38 @@ final class PdfModel {
         )
         if reading != initial { reading = initial }
         listened(playing: playing)
+        let caption = CaptionEngine.shared
+        caption.onTogglePlay = { [weak self] in self?.togglePlay() }
+        caption.onPrevious = { [weak self] in self?.player?.skip(forward: false) }
+        caption.onNext = { [weak self] in self?.player?.skip(forward: true) }
+        caption.onMarkHeard = { [weak self] in
+            guard let self, let cur = self.player?.spot else { return }
+            self.markHeard(cur)
+        }
+        caption.onJumpToSource = { [weak self] in
+            #if os(macOS)
+            NSApp.activate(ignoringOtherApps: true)
+            #endif
+            self?.go(to: p)
+        }
+        caption.onChangeRate = { [weak self] r in self?.rate = Float(r) }
+        caption.updatePlayback(
+            line: CaptionLiveLine(
+                source: .pdf,
+                bookID: bookID,
+                bookTitle: title,
+                chapterTitle: String(localized: "第 \(label(of: p)) 页"),
+                text: s.text,
+                prevText: spot.sentence > 0 ? all[spot.sentence - 1].text : "",
+                nextText: spot.sentence + 1 < all.count ? all[spot.sentence + 1].text : "",
+                seqLabel: String(format: "%02d / %02d", spot.sentence + 1, max(1, all.count)),
+                lineIndex: spot.sentence
+            ),
+            durationMs: durationMs > 0 ? durationMs : max(1200, Double(s.text.count) * 210),
+            elapsedMs: elapsedMs,
+            playing: playing,
+            rate: Double(rate)
+        )
 
         guard playing, durationMs > 0, elapsedMs < durationMs, totalLen > 0 else { return }
         let anchorAt = Date()

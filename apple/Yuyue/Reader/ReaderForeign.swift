@@ -692,6 +692,9 @@ extension ReaderModel {
         let suffix = MultiEngineTranslator.cacheSuffix(for: preferred)
         let cacheURL = ParagraphTranslation.cacheFile(dataDir: library?.dataDir, bookID: bookID, section: section, target: target, engineSuffix: suffix)
         var cache = await ParagraphTranslation.loadCache(at: cacheURL)
+        if !cache.isEmpty {
+            cachedSectionTranslations[section] = cache
+        }
         var seen = Set<String>()
         let missing = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && cache[$0] == nil && seen.insert($0).inserted }
@@ -722,7 +725,10 @@ extension ReaderModel {
                             wroteAny = true
                         }
                     }
-                    if wrote { await ParagraphTranslation.saveCache(cache, to: cacheURL) }
+                    if wrote {
+                        cachedSectionTranslations[section] = cache
+                        await ParagraphTranslation.saveCache(cache, to: cacheURL)
+                    }
                 } catch {
                     lastError = Companion.message(for: error)
                     break
@@ -743,6 +749,7 @@ extension ReaderModel {
                     }
                 }
                 if wrote {
+                    cachedSectionTranslations[section] = cache
                     await ParagraphTranslation.saveCache(cache, to: cacheURL)
                     return true
                 }

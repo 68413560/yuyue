@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import app.yuyue.caption.CaptionManager
 import app.yuyue.design.Icons
 import app.yuyue.design.YY
 import app.yuyue.speech.BookVoice
@@ -141,6 +143,20 @@ fun ListenSheet(model: ReaderModel, dismiss: () -> Unit) {
             if (model.hasDialogue && player.spot != null) {
                 Row(Modifier.fillMaxWidth()) {
                     Tile(Icons.stop, t("停止朗读"), t("回到翻页"), false, Modifier.fillMaxWidth()) { player.stop(); dismiss() }
+                }
+            }
+            run {
+                val ctx = LocalContext.current
+                val capOn = CaptionManager.overlayVisible
+                val capInfo = CaptionManager.styleInfo(CaptionManager.settings.style)
+                Tile(
+                    Icons.quote,
+                    t("悬浮书词"),
+                    if (capOn) t(capInfo.name) else t("关"),
+                    capOn,
+                    Modifier.fillMaxWidth(),
+                ) {
+                    CaptionManager.toggleOverlay(ctx)
                 }
             }
             }

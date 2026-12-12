@@ -1273,6 +1273,44 @@ public sealed partial class SettingsView
         hlRight.Children.Add(hlOpenBtn);
         PageBodyStack.Children.Add(new FluentSettingsCard("朗读高亮", hlSummary, "highlighter", hlRight, dark: dark));
 
+        // 桌面书词（单行紧凑入口，含快捷开关 + 完整 17 款样式与字样工作台）
+        var capSvc = global::Yuyue.UI.Shell.DesktopCaptionService.Shared;
+        var capCfg = capSvc.Settings;
+        var capMeta = global::Yuyue.UI.Shell.DesktopCaptionService.GetStyleMeta(capCfg.Style);
+        string capSummary = capCfg.Enabled
+            ? $"{L10n.T(capMeta.Name)} · {L10n.T(capMeta.Tag)}"
+            : L10n.T("17 款悬浮书词样式、锁定穿透与一键金句划线");
+        var capRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var capSw = new ToggleSwitch { IsOn = capCfg.Enabled, MinWidth = 0, OnContent = null, OffContent = null };
+        capSw.Toggled += (_, _) =>
+        {
+            capSvc.UpdateSettings(s => s with { Enabled = capSw.IsOn });
+            if (capSw.IsOn)
+            {
+                if (!App.CurrentApp.IsDesktopCaptionOpen) App.CurrentApp.ShowDesktopCaption();
+            }
+            else
+            {
+                App.CurrentApp.CloseDesktopCaption();
+            }
+        };
+        var capOpenBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+            Height = 28,
+            MinHeight = 28,
+            Content = YYChrome.MakeOpenContent("调整", dark),
+        };
+        capOpenBtn.Click += async (_, _) =>
+        {
+            if (RootGrid.XamlRoot is not { } xr) return;
+            await DesktopCaptionDialog.ShowAsync(xr, _library, dark);
+            RenderActivePage();
+        };
+        capRight.Children.Add(capSw);
+        capRight.Children.Add(capOpenBtn);
+        PageBodyStack.Children.Add(new FluentSettingsCard("桌面书词", capSummary, "text-quote", capRight, dark: dark));
+
         // 2. Unified Voice Sources Section (Offline Kokoro + Active Cloud/Local + Add Catalog)
         var activeSources = CloudVoiceService.AllProviders
             .Where(pr => _library.CloudVoices.IsConfigured(pr) || (CloudVoiceService.IsLocalProvider(pr) && LocalVoiceProbe.Shared.IsLive(pr)))

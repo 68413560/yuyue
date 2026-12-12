@@ -56,6 +56,13 @@ import YuyueCore
         return TunedVoice(base: voice, rate: Float(role.rate), pitch: Float(role.pitch))
     }
 
+    /// The speaker's name for one sentence when dialogue roles exist, or nil for narrator.
+    func speakerName(section: UInt32, sentence: Int) -> String? {
+        if speakers[section] == nil { speakers[section] = (try? core.sectionRoles(bookId: bookID, section: section)) ?? [] }
+        guard let list = speakers[section], list.indices.contains(sentence) else { return nil }
+        return list[sentence]
+    }
+
     /// The voice for one sentence, or nil for the narrator's.
     func voice(section: UInt32, sentence: Int, language: String, narrator: () -> (any Voice)?) -> (any Voice)? {
         guard any else { return nil }

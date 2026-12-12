@@ -73,6 +73,10 @@ final class ReaderModel {
     /// Last active translation style remembered for one-tap toolbar toggle.
     var lastActiveTranslateMode: TranslateMode = .bilingual
     var translateShown: Bool { translateMode != .off }
+    /// In-memory paragraph translation cache per section (populated by `translateParagraphs` or disk warmup)
+    /// so Desktop Book-Lyrics can show bilingual translations without blocking playback.
+    @ObservationIgnored var cachedSectionTranslations: [UInt32: [String: String]] = [:]
+    @ObservationIgnored private var warmedTranslationSections: Set<UInt32> = []
     @ObservationIgnored let translator = Translator()
     @ObservationIgnored var speaker: AVSpeechSynthesizer?
     /// 只听: the text hidden while the voice reads.
@@ -433,6 +437,7 @@ final class ReaderModel {
                 self?.pager.clearInk()
                 self?.pager.clearFlag()
                 self?.setListening(false)
+                CaptionEngine.shared.endPlayback(source: .book)
             }
             player.onSleep = { [weak self] spot in self?.fellAsleep(at: spot) }
             player.onMarkHeard = { [weak self] spot in self?.markHeard(spot) }
@@ -1287,6 +1292,106 @@ final class ReaderModel {
         }
         pager.setInk(section: spot.section, sentence: spot.sentence, durationMs: durationMs, elapsedMs: elapsedMs, playing: playing, words: wordTimes(spot))
         followSpoken(spot, spotChanged: spotChanged, elapsedMs: elapsedMs)
+        publishCaption(spot, durationMs: durationMs, elapsedMs: elapsedMs, playing: playing)
+    }
+
+    private func cachedTranslation(for text: String, section: UInt32) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if let st = sentenceTranslation,
+           st.section == section,
+           st.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed,
+           let translated = st.translated,
+           !translated.isEmpty {
+            return translated
+        }
+        if let map = cachedSectionTranslations[section] {
+            if let exact = map[trimmed], !exact.isEmpty {
+                return exact
+            }
+            if trimmed.count >= 4 {
+                for (paragraph, translated) in map where !translated.isEmpty && paragraph.contains(trimmed) {
+                    return translated
+                }
+            }
+        }
+        return ""
+    }
+
+    private func warmCachedTranslationsIfNeeded(section: UInt32, sampleText: String, spot: Player.Spot, durationMs: Double, elapsedMs: Double, playing: Bool) {
+        guard cachedSectionTranslations[section] == nil,
+              warmedTranslationSections.insert(section).inserted,
+              let dataDir = library?.dataDir else { return }
+        let uiChinese = (Bundle.main.preferredLocalizations.first ?? "zh").hasPrefix("zh")
+        let target = ParagraphTranslation.target(texts: [sampleText], bookLanguage: detail?.summary.language, uiChinese: uiChinese)
+        let suffix = MultiEngineTranslator.cacheSuffix(for: TranslatePrefs.bilingualEngine)
+        let cacheURL = ParagraphTranslation.cacheFile(dataDir: dataDir, bookID: bookID, section: section, target: target, engineSuffix: suffix)
+        Task { [weak self] in
+            let loaded = await ParagraphTranslation.loadCache(at: cacheURL)
+            guard let self, !loaded.isEmpty else { return }
+            self.cachedSectionTranslations[section] = loaded
+            if self.lastSpokenSpot == spot {
+                self.publishCaption(spot, durationMs: durationMs, elapsedMs: elapsedMs, playing: self.isPlaying)
+            }
+        }
+    }
+
+    private func publishCaption(_ spot: Player.Spot, durationMs: Double, elapsedMs: Double, playing: Bool) {
+        let all = (try? core.sentences(bookId: bookID, section: spot.section)) ?? []
+        guard all.indices.contains(spot.sentence) else { return }
+        let text = all[spot.sentence]
+        let prev = spot.sentence > 0 ? all[spot.sentence - 1] : ""
+        let next = spot.sentence + 1 < all.count ? all[spot.sentence + 1] : ""
+        let translation = cachedTranslation(for: text, section: spot.section)
+        if translation.isEmpty {
+            warmCachedTranslationsIfNeeded(section: spot.section, sampleText: text, spot: spot, durationMs: durationMs, elapsedMs: elapsedMs, playing: playing)
+        }
+        let speaker = player?.speakerName(for: spot) ?? ""
+        let chapter = detail?.chapterTitle(for: spot.section) ?? ""
+        let caption = CaptionEngine.shared
+        caption.onTogglePlay = { [weak self] in self?.togglePlay() }
+        caption.onPrevious = { [weak self] in self?.stepSentence(forward: false) }
+        caption.onNext = { [weak self] in self?.stepSentence(forward: true) }
+        caption.onMarkHeard = { [weak self] in
+            guard let self, let cur = self.player?.spot ?? self.lastSpokenSpot else { return }
+            self.markHeard(cur)
+        }
+        caption.onJumpToSource = { [weak self] in
+            guard let self else { return }
+            #if os(macOS)
+            NSApp.activate(ignoringOtherApps: true)
+            #endif
+            self.followFrom = .distantPast
+            if let cur = self.player?.spot ?? self.lastSpokenSpot {
+                self.pager.show(section: cur.section, target: .sentence(cur.sentence, align: .third), animated: true)
+            }
+        }
+        caption.onChangeRate = { [weak self] r in
+            self?.player?.rate = Float(r)
+            UserDefaults.standard.set(Float(r), forKey: Self.rateKey)
+        }
+        caption.updatePlayback(
+            line: CaptionLiveLine(
+                source: .book,
+                bookID: bookID,
+                bookTitle: detail?.summary.title ?? "",
+                author: detail?.summary.authors.first ?? "",
+                coverPath: detail?.summary.coverPath,
+                chapterTitle: chapter,
+                text: text,
+                prevText: prev,
+                nextText: next,
+                translation: translation,
+                speaker: speaker,
+                timeLabel: "",
+                seqLabel: String(format: "%02d / %02d", spot.sentence + 1, max(1, all.count)),
+                lineIndex: spot.sentence
+            ),
+            durationMs: durationMs > 0 ? durationMs : max(1200, Double(text.count) * 210),
+            elapsedMs: elapsedMs,
+            playing: playing,
+            rate: Double(player?.rate ?? 1.0)
+        )
     }
 
     /// Brings `spot` into view when following the voice: crosses chapters, turns pages in paginated

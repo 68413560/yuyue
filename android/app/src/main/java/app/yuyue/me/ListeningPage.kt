@@ -87,6 +87,8 @@ import app.yuyue.design.rateLabel
 import app.yuyue.design.rememberPref
 import app.yuyue.library.Keys
 import app.yuyue.library.Library
+import app.yuyue.caption.CaptionSettingsRow
+import app.yuyue.caption.CaptionSettingsSheet
 import app.yuyue.reader.ReadHighlightSettingsRow
 import app.yuyue.reader.ReadHighlightSettingsSheet
 import app.yuyue.shelf.Field
@@ -400,6 +402,8 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var highlightOpen by remember { mutableStateOf(false) }
     var highlightTick by remember { mutableIntStateOf(0) }
+    var captionOpen by remember { mutableStateOf(false) }
+    var captionTick by remember { mutableIntStateOf(0) }
     var neuralCount by remember { mutableIntStateOf(0) }
     var systemCount by remember { mutableIntStateOf(0) }
     var reading by remember { mutableStateOf<Map<VoiceBook, BookVoice>>(emptyMap()) }
@@ -513,11 +517,21 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
         YYGroup {
             row { ReadHighlightSettingsRow(library, highlightTick) { highlightOpen = true } }
         }
+        YYLabel(t("桌面书词"))
+        YYGroup {
+            row { CaptionSettingsRow(library, captionTick) { captionOpen = true } }
+        }
     }
     if (highlightOpen) {
         ReadHighlightSettingsSheet(library) {
             highlightOpen = false
             highlightTick++
+        }
+    }
+    if (captionOpen) {
+        CaptionSettingsSheet(library) {
+            captionOpen = false
+            captionTick++
         }
     }
     if (adding) {

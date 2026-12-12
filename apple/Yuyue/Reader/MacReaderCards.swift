@@ -1137,6 +1137,26 @@ struct ListenCard: View {
                 }
             }
             #if os(macOS)
+            Tile(
+                icon: "captions.bubble",
+                title: String(localized: "桌面书词"),
+                detail: CaptionEngine.shared.shouldDisplayOverlay ? CaptionEngine.shared.settings.style.displayName : String(localized: "关"),
+                on: CaptionEngine.shared.shouldDisplayOverlay
+            ) {
+                CaptionEngine.shared.toggleEnabledFromUI()
+            }
+            .help(String(localized: "开启或关闭桌面悬浮书词 (⌥⇧D)"))
+            #elseif os(iOS)
+            Tile(
+                icon: "pip",
+                title: String(localized: "悬浮书词"),
+                detail: IOSCaptionPiPController.shared.isPiPActive ? String(localized: "画中画开") : CaptionEngine.shared.settings.style.displayName,
+                on: IOSCaptionPiPController.shared.isPiPActive
+            ) {
+                IOSCaptionPiPController.shared.togglePiP()
+            }
+            #endif
+            #if os(macOS)
             let timerOn = ReaderTimerSummary.isAnyActive(player: player)
             Tile(
                 icon: player.sleep != .off ? "moon.zzz.fill" : "timer",

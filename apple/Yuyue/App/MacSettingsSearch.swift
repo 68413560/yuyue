@@ -70,6 +70,7 @@ enum SettingsAnchor: String, CaseIterable, Hashable, Identifiable, Sendable {
     case listeningCloneVoice
     case listeningRate
     case listeningHighlight
+    case listeningCaption
 
     // 书伴
     case companionProviders
@@ -133,7 +134,7 @@ enum SettingsAnchor: String, CaseIterable, Hashable, Identifiable, Sendable {
         case .foreignSystemDict, .foreignAutoSpeak, .foreignAccent, .foreignMDict, .foreignGloss,
              .foreignLevel, .foreignGlossVocabOnly, .foreignMarkVocab, .foreignWebSearch, .foreignAITranslate:
             .foreign
-        case .listeningSources, .listeningAddSource, .listeningCloneVoice, .listeningRate, .listeningHighlight:
+        case .listeningSources, .listeningAddSource, .listeningCloneVoice, .listeningRate, .listeningHighlight, .listeningCaption:
             .listening
         case .companionProviders, .companionAddProvider, .companionGlobalPrompt, .companionSelectionAction,
              .companionQuickPrompts, .companionUsage, .companionTierRouting, .companionDailyLimit:
@@ -685,6 +686,14 @@ enum SettingsSearchIndex {
                 detail: String(localized: "切换文字变色、底色高亮、流光扫读、聚光专注或墨线并选择高亮颜色"),
                 section: nil,
                 keywords: ["highlight", "read aloud", "ink", "text color", "focus", "sweep", "朗读高亮", "文字变色", "底色高亮", "流光扫读", "聚光专注", "墨线", "朗读颜色"],
+                isPopular: true
+            ),
+            SettingsSearchItem(
+                anchor: .listeningCaption,
+                title: String(localized: "桌面书词"),
+                detail: String(localized: "17 款悬浮书词样式、字样册、锁定鼠标穿透、光标避让与一键金句划线"),
+                section: nil,
+                keywords: ["caption", "lyrics", "desktop lyrics", "floating", "subtitle", "pip", "桌面书词", "书词", "桌面歌词", "悬浮歌词", "悬浮字幕", "双语镜", "竖笺", "锁定穿透", "鼠标避让", "金句划线"],
                 isPopular: true
             ),
             SettingsSearchItem(

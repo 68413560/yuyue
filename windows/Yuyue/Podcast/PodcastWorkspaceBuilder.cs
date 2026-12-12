@@ -22,6 +22,7 @@ using Yuyue.Reader;
 using Yuyue.Shelf;
 using Yuyue.Speech;
 using Yuyue.UI.Controls;
+using Yuyue.UI.Shell;
 using TimeSpan = System.TimeSpan;
 using XamlLine = Microsoft.UI.Xaml.Shapes.Line;
 
@@ -450,6 +451,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         _ttsPlayer.SentenceFinished -= OnStudioTurnFinished;
         _ttsPlayer.Dispose();
         _library.SystemIntegration.SetAudioPlaying(_shelf, false);
+        try { DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Podcast); } catch { }
         try { _mediaPlayer.SystemMediaTransportControls.ButtonPressed -= OnSmtcButtonPressed; } catch { }
         try { _mediaPlayer.Pause(); _mediaPlayer.Source = null; _mediaPlayer.Dispose(); } catch { }
         try { _clipPreviewPlayer.Pause(); _clipPreviewPlayer.Source = null; _clipPreviewPlayer.Dispose(); } catch { }
@@ -6835,6 +6837,92 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         return _library.Prefs.GetVoiceForLanguage(useEn ? "en-US" : "zh-Hans");
     }
 
+    private void PushPodcastCaption(PodcastIssue issue, MagazineSentence[] sentences, int idx, double posSec, bool playing)
+    {
+        if (_disposed) return;
+        var cap = DesktopCaptionService.Shared;
+        cap.OnMarkHeard = () =>
+        {
+            if (!_disposed && _playingIssueId is string pid)
+                _ = ClipCurrentTurnAsync(pid);
+        };
+        cap.OnTogglePlayPause = () => _shelf.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            if (_playing) StopPlayback();
+            else if (_playingIssueId is string pid && _library.Podcasts.GetIssues().FirstOrDefault(x => x.Id == pid) is { } cur)
+                PlayIssueAtTurn(cur, _playingSentences, _playingTurnIdx);
+            if (OpenIssueId == issue.Id) RefreshPlayButtonsInPlace();
+        });
+        cap.OnSkipPrevious = () => _shelf.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_disposed && _playingIssueId is string pid && _library.Podcasts.GetIssues().FirstOrDefault(x => x.Id == pid) is { } cur)
+                StepPlayback(cur, _playingSentences, forward: false);
+        });
+        cap.OnSkipNext = () => _shelf.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_disposed && _playingIssueId is string pid && _library.Podcasts.GetIssues().FirstOrDefault(x => x.Id == pid) is { } cur)
+                StepPlayback(cur, _playingSentences, forward: true);
+        });
+        cap.OnSetRate = r => _shelf.DispatcherQueue.TryEnqueue(() => { if (!_disposed) SetPlaybackRate(r); });
+        cap.OnJumpToSource = () => _shelf.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            App.CurrentApp?.ActivateActiveAudioSurface();
+            if (OpenIssueId != issue.Id) _shelf.OpenPodcastInline(issue.Id);
+        });
+
+        double effRate = Math.Max(0.5, _rate);
+        if (sentences.Length > 0 && idx >= 0 && idx < sentences.Length)
+        {
+            var s = sentences[idx];
+            string prevTxt = idx > 0 ? sentences[idx - 1].TextOrig : "";
+            string nextTxt = idx + 1 < sentences.Length ? sentences[idx + 1].TextOrig : "";
+            double rawSpanSec = Math.Max(0.6, s.T1 - s.T0);
+            double durWallMs = Math.Max(600.0, rawSpanSec * 1000.0 / effRate);
+            double elWallMs = Math.Clamp((posSec - s.T0) * 1000.0 / effRate, 0.0, durWallMs);
+            cap.UpdatePlayback(
+                new CaptionLiveLine(
+                    Source: CaptionSourceKind.Podcast,
+                    BookId: issue.Id,
+                    BookTitle: issue.Title,
+                    ChapterTitle: issue.ShowTitle,
+                    Text: s.TextOrig,
+                    PrevText: prevTxt,
+                    NextText: nextTxt,
+                    Translation: s.TextTrans ?? "",
+                    Speaker: s.Speaker ?? "",
+                    TimeLabel: FormatClock(posSec),
+                    SeqLabel: $"{idx + 1:00} / {sentences.Length:00}",
+                    LineIndex: idx,
+                    Author: issue.ShowTitle,
+                    CoverPath: null),
+                durationMs: durWallMs,
+                elapsedMs: elWallMs,
+                playing: playing,
+                rate: _rate);
+        }
+        else
+        {
+            double durWallMs = Math.Max(1000.0, Math.Max(1.0, issue.DurationSec) * 1000.0 / effRate);
+            double elWallMs = Math.Clamp(posSec * 1000.0 / effRate, 0.0, durWallMs);
+            cap.UpdatePlayback(
+                new CaptionLiveLine(
+                    Source: CaptionSourceKind.Podcast,
+                    BookId: issue.Id,
+                    BookTitle: issue.Title,
+                    ChapterTitle: issue.ShowTitle,
+                    Text: issue.Title,
+                    TimeLabel: FormatClock(posSec),
+                    Author: issue.ShowTitle,
+                    CoverPath: null),
+                durationMs: durWallMs,
+                elapsedMs: elWallMs,
+                playing: playing,
+                rate: _rate);
+        }
+    }
+
     private void PlayIssueAtTurn(PodcastIssue issue, MagazineSentence[] sentences, int idx, double? exactSeekSec = null, bool fromAutoAdvance = false)
     {
         StopDrawerAudioPreviews();
@@ -6923,6 +7011,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 UpdateLiveProgressInPlace(seekSec);
                 if (OpenIssueId == issue.Id)
                     UpdateActiveWordHighlightInPlace(_readerTurnIdx, seekSec);
+                PushPodcastCaption(issue, sentences, _playingTurnIdx, seekSec, playing: true);
                 return;
             }
             catch { }
@@ -6956,6 +7045,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             UpdateLiveProgressInPlace(s.T0);
             if (OpenIssueId == issue.Id)
                 UpdateActiveWordHighlightInPlace(_readerTurnIdx, s.T0);
+            PushPodcastCaption(issue, sentences, _playingTurnIdx, s.T0, playing: true);
             _ = _ttsPlayer.SpeakSentenceAsync(text, issue.Title, issue.ShowTitle, issue.Id, targetLang);
         }
     }
@@ -7009,6 +7099,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             else
             {
                 StopPlayback();
+                DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Podcast);
                 _sentencePlayState = SentencePlayState.Stopped;
                 try { _library.Core.PodcastSavePlayback(issue.Id, issue.DurationSec, issue.DurationSec); } catch { }
                 if (OpenIssueId == issue.Id)
@@ -7120,6 +7211,16 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     _readerTurnIdx = idx;
                     UpdateActiveTurnVisualsInPlace(prevIdx, idx, bringIntoView: true);
                 }
+                if (_library.Podcasts.GetIssues().FirstOrDefault(x => x.Id == _playingIssueId) is { } liveIss)
+                    PushPodcastCaption(liveIss, _playingSentences, idx, pos, playing: true);
+            }
+            else if (_playingTurnIdx >= 0 && _playingTurnIdx < _playingSentences.Length)
+            {
+                var curS = _playingSentences[_playingTurnIdx];
+                double effRate = Math.Max(0.5, _rate);
+                double durWallMs = Math.Max(600.0, Math.Max(0.6, curS.T1 - curS.T0) * 1000.0 / effRate);
+                double elWallMs = Math.Clamp((pos - curS.T0) * 1000.0 / effRate, 0.0, durWallMs);
+                DesktopCaptionService.Shared.SyncProgress(CaptionSourceKind.Podcast, durWallMs, elWallMs, playing: true, rate: _rate);
             }
             if (OpenIssueId == _playingIssueId)
             {
@@ -7158,6 +7259,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         _ttsPlayer.Stop();
         try { _mediaPlayer.Pause(); } catch { }
         _library.SystemIntegration.SetAudioPlaying(_shelf, false);
+        DesktopCaptionService.Shared.SetPlaying(false, CaptionSourceKind.Podcast);
         UpdateSmtcState(null, playing: false);
     }
 

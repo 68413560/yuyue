@@ -146,9 +146,12 @@ androidComponents {
 val checkReaderDist = tasks.register("checkReaderDist") {
     val js = file("../../reader/dist/reader.js")
     val css = file("../../reader/dist/reader.css")
+    val capHtml = file("../../reader/dist/caption.html")
+    val capJs = file("../../reader/dist/caption.js")
+    val capCss = file("../../reader/dist/caption.css")
     doLast {
-        if (!js.isFile || !css.isFile) {
-            throw GradleException("Missing reader/dist/reader.js or reader.css. Run `cd reader && pnpm install && pnpm build` before building Android.")
+        if (!js.isFile || !css.isFile || !capHtml.isFile || !capJs.isFile || !capCss.isFile) {
+            throw GradleException("Missing reader/dist assets (reader.{js,css} or caption.{html,js,css}). Run `cd reader && pnpm install && pnpm build` before building Android.")
         }
     }
 }

@@ -334,7 +334,8 @@ class PdfModel(private val library: Library, val bookID: String, private val con
                 dirty = true
                 save()
             }
-            val lineText = pageSentenceSpans(spot.section).getOrNull(spot.sentence)?.text.orEmpty().trim()
+            val spans = pageSentenceSpans(spot.section)
+            val lineText = spans.getOrNull(spot.sentence)?.text.orEmpty().trim()
             readingLine = if (lineText.isEmpty()) null else ReadingLine(
                 page = spot.section,
                 sentence = spot.sentence,
@@ -344,10 +345,40 @@ class PdfModel(private val library: Library, val bookID: String, private val con
                 atMs = android.os.SystemClock.elapsedRealtime(),
                 playing = playing,
             )
+            if (lineText.isNotEmpty()) {
+                val mgr = app.yuyue.caption.CaptionManager
+                mgr.onTogglePlay = { togglePlay() }
+                mgr.onPrevious = { player.skip(forward = false) }
+                mgr.onNext = { player.skip(forward = true) }
+                mgr.onMarkHeard = null
+                mgr.onChangeRate = { r -> player.changeRate(r.toFloat()) }
+                mgr.onJumpToSource = {
+                    library.presented = bookID
+                    mgr.bringAppToFront()
+                }
+                mgr.updatePlayback(
+                    nextLine = app.yuyue.caption.CaptionLiveLine(
+                        source = app.yuyue.caption.CaptionSourceKind.PDF,
+                        bookId = bookID,
+                        bookTitle = title,
+                        chapterTitle = t("第 %d 页", spot.section + 1),
+                        text = lineText,
+                        prevText = spans.getOrNull(spot.sentence - 1)?.text.orEmpty().trim(),
+                        nextText = spans.getOrNull(spot.sentence + 1)?.text.orEmpty().trim(),
+                        lineIndex = spot.sentence,
+                    ),
+                    durationMs = if (durMs > 0) durMs else maxOf(1200.0, lineText.length * 210.0),
+                    elapsedMs = elapsedMs,
+                    playing = playing,
+                    rate = player.rate.toDouble(),
+                    context = app.yuyue.YuyueApp.instance,
+                )
+            }
         }
         player?.onStop = {
             readingLine = null
             if (library.listening == bookID) library.listening = null
+            app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.PDF)
         }
 
         if (failure == null && pageCount > 0) {

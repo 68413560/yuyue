@@ -50,6 +50,9 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
     private double _lastHeardGlobalSec = -1;
     private AlignedPlaybackCoverage _heardCoverage = new(null);
     private string? _heardBookId;
+    private SyncRow[] _captionAlignedRows = [];
+    private uint _captionCachedSection = uint.MaxValue;
+    private string[] _captionCachedSentences = [];
     private DateTime? _lastListenTickUtc;
     private double _accumulatedListenSec;
     private uint _accumulatedListenChapter;
@@ -386,6 +389,9 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
                 FlushListeningTime();
             }
             _library.SystemIntegration.SetAudioPlaying(this, _playing, _detail.Summary.Title, TogglePlayPause);
+            DesktopCaptionService.Shared.SetPlaying(_playing, CaptionSourceKind.Audiobook);
+            if (_playing && _recording is not null)
+                PushAudiobookCaption(GetGlobalPositionSeconds(), _currentChapterIdx);
             SyncPosTimer();
             UpdatePlayVisuals();
             TabMetaChanged?.Invoke();
@@ -559,6 +565,9 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
     {
         _heardCoverage = new AlignedPlaybackCoverage(null);
         _heardBookId = null;
+        _captionAlignedRows = [];
+        _captionCachedSection = uint.MaxValue;
+        _captionCachedSentences = [];
         try
         {
             var map = _library.Core.AudiobookMap(_bookId);
@@ -566,9 +575,115 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
             {
                 _heardBookId = map.BookId;
                 _heardCoverage = new AlignedPlaybackCoverage(map.Rows);
+                _captionAlignedRows = map.Rows
+                    .Where(r => r.T0Ms < r.T1Ms)
+                    .OrderBy(r => r.T0Ms)
+                    .ToArray();
             }
         }
         catch { }
+    }
+
+    private void PushAudiobookCaption(double globalSec, int chapIdx)
+    {
+        if (_disposed || _recording is null) return;
+        var cap = DesktopCaptionService.Shared;
+        cap.ClearSourceActions();
+        cap.OnMarkHeard = () =>
+        {
+            if (_disposed || _recording is null) return;
+            try
+            {
+                var pos = ToChapterPosition(GetGlobalPositionSeconds());
+                _library.AddBookmark(_bookId, pos.ChapterIdx, pos.RelativeMs);
+            }
+            catch { }
+        };
+
+        var chap = _recording.Chapters.Length > 0 ? _recording.Chapters[Math.Clamp(chapIdx, 0, _recording.Chapters.Length - 1)] : null;
+        double chapStart = chap?.Start ?? 0;
+        double chapDur = Math.Max(1.0, chap?.Seconds ?? _recording.Seconds);
+        double chapElapsed = Math.Clamp(globalSec - chapStart, 0.0, chapDur);
+        string chapTitle = !string.IsNullOrWhiteSpace(chap?.Title) ? chap!.Title! : L10n.T($"第 {chapIdx + 1} 集");
+        string author = _detail.Summary.Authors.FirstOrDefault() ?? "";
+        double effRate = Math.Max(0.5, _rate);
+
+        if (!string.IsNullOrEmpty(_heardBookId) && _captionAlignedRows.Length > 0)
+        {
+            double posMs = globalSec * 1000.0;
+            int rowIdx = -1;
+            for (int i = _captionAlignedRows.Length - 1; i >= 0; i--)
+            {
+                if (_captionAlignedRows[i].T0Ms <= posMs)
+                {
+                    rowIdx = i;
+                    break;
+                }
+            }
+            if (rowIdx >= 0)
+            {
+                var row = _captionAlignedRows[rowIdx];
+                if (_captionCachedSection != row.Section)
+                {
+                    _captionCachedSection = row.Section;
+                    try { _captionCachedSentences = _library.Core.Sentences(_heardBookId, row.Section); }
+                    catch { _captionCachedSentences = []; }
+                }
+                int sIdx = (int)row.Sentence;
+                if (sIdx >= 0 && sIdx < _captionCachedSentences.Length)
+                {
+                    string txt = _captionCachedSentences[sIdx];
+                    string prev = sIdx > 0 ? _captionCachedSentences[sIdx - 1] : "";
+                    string next = sIdx + 1 < _captionCachedSentences.Length ? _captionCachedSentences[sIdx + 1] : "";
+                    double durWallMs = Math.Max(600.0, (row.T1Ms - row.T0Ms) / effRate);
+                    double elWallMs = Math.Clamp((posMs - row.T0Ms) / effRate, 0.0, durWallMs);
+                    cap.UpdatePlayback(
+                        new CaptionLiveLine(
+                            Source: CaptionSourceKind.Audiobook,
+                            BookId: _bookId,
+                            BookTitle: _detail.Summary.Title,
+                            ChapterTitle: chapTitle,
+                            Text: txt,
+                            PrevText: prev,
+                            NextText: next,
+                            TimeLabel: FormatClock(chapElapsed),
+                            SeqLabel: $"{sIdx + 1:00} / {Math.Max(1, _captionCachedSentences.Length):00}",
+                            LineIndex: sIdx,
+                            Author: author,
+                            CoverPath: _detail.Summary.CoverPath),
+                        durationMs: durWallMs,
+                        elapsedMs: elWallMs,
+                        playing: _playing,
+                        rate: _rate);
+                    return;
+                }
+            }
+        }
+
+        string prevChap = chapIdx > 0 && chapIdx - 1 < _recording.Chapters.Length
+            ? (_recording.Chapters[chapIdx - 1].Title ?? L10n.T($"第 {chapIdx} 集"))
+            : "";
+        string nextChap = chapIdx + 1 < _recording.Chapters.Length
+            ? (_recording.Chapters[chapIdx + 1].Title ?? L10n.T($"第 {chapIdx + 2} 集"))
+            : "";
+        cap.UpdatePlayback(
+            new CaptionLiveLine(
+                Source: CaptionSourceKind.Audiobook,
+                BookId: _bookId,
+                BookTitle: _detail.Summary.Title,
+                ChapterTitle: chapTitle,
+                Text: chapTitle,
+                PrevText: prevChap,
+                NextText: nextChap,
+                TimeLabel: FormatClock(chapElapsed),
+                SeqLabel: $"{chapIdx + 1:00} / {Math.Max(1, _recording.Chapters.Length):00}",
+                LineIndex: chapIdx,
+                Author: author,
+                CoverPath: _detail.Summary.CoverPath),
+            durationMs: Math.Max(1000.0, chapDur * 1000.0 / effRate),
+            elapsedMs: chapElapsed * 1000.0 / effRate,
+            playing: _playing,
+            rate: _rate);
     }
 
     private void OnAudiobookWorkStatusChanged(AudiobookWorkStatus status)
@@ -804,6 +919,8 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         if (StatusLeftText.Text != nextStatus) StatusLeftText.Text = nextStatus;
 
         if (chapChanged && _rightTab == "chapters") RenderRightPane();
+        if (_playing)
+            PushAudiobookCaption(globalSec, chapIdx);
         StateChanged?.Invoke();
     }
 
@@ -1387,7 +1504,13 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         if (_disposed) return;
         double[] rates = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
         int idx = Array.FindIndex(rates, r => Math.Abs(r - _rate) < 0.05);
-        _rate = rates[(idx + 1) % rates.Length];
+        ApplyRate(rates[(idx + 1) % rates.Length]);
+    }
+
+    private void ApplyRate(double rate)
+    {
+        if (_disposed) return;
+        _rate = Math.Clamp(rate, 0.5, 3.0);
         try { _player.PlaybackSession.PlaybackRate = _rate; } catch { }
         _library.Prefs.AudiobookRate = _rate;
         _library.SavePrefs();
@@ -1514,6 +1637,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
     void IMiniPlayerSource.SkipPrevious() { if (!_disposed) Rewind15_Click(this, new RoutedEventArgs()); }
     void IMiniPlayerSource.SkipNext() { if (!_disposed) Forward30_Click(this, new RoutedEventArgs()); }
     void IMiniPlayerSource.CycleRate() { if (!_disposed) Rate_Click(this, new RoutedEventArgs()); }
+    void IMiniPlayerSource.SetRate(double rate) => ApplyRate(rate);
     void IMiniPlayerSource.JumpToSource()
     {
         if (_disposed) return;
@@ -1544,6 +1668,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
             _player.PlaybackSession.PlaybackStateChanged -= OnPlaybackStateChanged;
         }
         catch { }
+        try { DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Audiobook); } catch { }
         try { App.CurrentApp.ClearActiveMiniPlayerSource(this); } catch { }
         try { App.CurrentApp.ReleaseAudioClaim(this); } catch { }
         try { _player.Pause(); _library.SystemIntegration.ClearAudioSource(this); _player.Dispose(); } catch { }
