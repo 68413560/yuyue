@@ -548,14 +548,18 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
         TtsStepGuideBtn.Background = guideVisible ? ThemeHelper.Brush(tc.AccentSoft) : ThemeHelper.Brush(Colors.Transparent);
         ToolTipService.SetToolTip(TtsStepGuideBtn, L10n.T("逐句朗读"));
         string? sleepTag = FormatActiveSleepTag();
-        var sleepIcon = YYIcons.Make("moon", 13.5, sleepTag is not null ? accent : fg2);
-        if (sleepTag is not null)
+        string? restTag = FormatActiveRestTag();
+        string? activeTag = sleepTag ?? restTag;
+        bool timerOn = activeTag is not null || RestReminderService.Shared.Clock.Enabled;
+        string iconName = sleepTag is not null ? "moon" : (restTag is not null ? "cup.and.saucer" : "clock");
+        var sleepIcon = YYIcons.Make(iconName, 13.5, timerOn ? accent : fg2);
+        if (activeTag is not null)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
             sp.Children.Add(sleepIcon);
             _sleepTagText = L10n.Skip(new TextBlock
             {
-                Text = sleepTag,
+                Text = activeTag,
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = accent,
@@ -589,6 +593,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             if (_sleepTagText is not null)
                 _sleepTagText.Text = FormatActiveSleepTag();
             UpdateFloatingBarContent();
+            RefreshTimerChrome();
         }
     }
 
@@ -823,36 +828,8 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
 
     private void BuildSleepTimerFlyout()
     {
-        var menu = new MenuFlyout();
-        void Add(string lbl, Action act, bool armsSleep = true)
-        {
-            var mi = new MenuFlyoutItem { Text = L10n.T(lbl) };
-            mi.Click += (_, _) =>
-            {
-                if (armsSleep) _sleepArmedSpot = (_currentSection, CurrentReadingSentence());
-                else _sleepArmedSpot = null;
-                act();
-                ApplyPaperAndChrome();
-            };
-            menu.Items.Add(mi);
-        }
-        Add("本句读完", () => { _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.SetSleepAfterSentence(); });
-        Add("本页读完", () =>
-        {
-            _audio.CancelSleepTimer();
-            int curSent = _speakingSentence >= 0 ? _speakingSentence : CurrentReadingSentence();
-            _sleepEndPageTarget = _layout is not null ? _layout.PageOf(Math.Max(0, curSent)) : _currentPage;
-            _sleepStopAtPageEnd = true;
-            ShowReaderAlert("已设定：本页读完自动暂停");
-        });
-        Add("本章结束", () => { _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.SetSleepEndOfChapter(); });
-        menu.Items.Add(new MenuFlyoutSeparator());
-        Add("15 分钟", () => { _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.StartSleepTimer(15); });
-        Add("30 分钟", () => { _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.StartSleepTimer(30); });
-        Add("60 分钟", () => { _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.StartSleepTimer(60); });
-        menu.Items.Add(new MenuFlyoutSeparator());
-        Add("关", () => { _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.CancelSleepTimer(); }, armsSleep: false);
-        TtsSleepBtn.Flyout = menu;
+        // TtsSleepBtn now opens the unified「定时」Flyout (睡眠定时 + 休息提醒) on Click via TtsSleepBtn_Click.
+        ToolTipService.SetToolTip(TtsSleepBtn, L10n.T("定时：睡眠定时与休息提醒"));
     }
 
     private async void TtsVoice_Click(object sender, RoutedEventArgs e)

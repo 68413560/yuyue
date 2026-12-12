@@ -118,6 +118,7 @@ public sealed class AudioPlayer : IDisposable
 
     // Sleep timer with 20s linear volume fade & wall-clock deadline (#28)
     private int _sleepMode; // 0=off, 1=timed, 2=endOfChapter, 3=afterSentence
+    private int _sleepSelectedMinutes;
     private double _sleepRemainingSec;
     private int _lastSleepDisplayedMin = -1;
     private DateTime? _sleepDeadlineUtc;
@@ -310,6 +311,7 @@ public sealed class AudioPlayer : IDisposable
     }
 
     public int SleepMode => _sleepMode;
+    public int SleepSelectedMinutes => _sleepSelectedMinutes;
     public bool FollowSystemVolume => _followSystemVolume;
     public float BookVolume => _bookVolume;
     public BookVolumeState VolumeState => new(_followSystemVolume, _bookVolume);
@@ -675,8 +677,10 @@ public sealed class AudioPlayer : IDisposable
 
     public void StartSleepTimer(int minutes)
     {
-        double secs = Math.Max(1, minutes) * 60.0;
+        int clamped = Math.Max(1, minutes);
+        double secs = clamped * 60.0;
         _sleepMode = 1;
+        _sleepSelectedMinutes = clamped;
         _sleepRemainingSec = secs;
         _lastSleepDisplayedMin = (int)Math.Ceiling(secs / 60.0);
         _sleepDeadlineUtc = DateTime.UtcNow.AddSeconds(secs);
@@ -693,6 +697,7 @@ public sealed class AudioPlayer : IDisposable
     public void SetSleepEndOfChapter()
     {
         _sleepMode = 2;
+        _sleepSelectedMinutes = 0;
         _sleepRemainingSec = 0;
         _lastSleepDisplayedMin = -1;
         _sleepDeadlineUtc = null;
@@ -707,6 +712,7 @@ public sealed class AudioPlayer : IDisposable
     public void SetSleepAfterSentence()
     {
         _sleepMode = 3;
+        _sleepSelectedMinutes = 0;
         _sleepRemainingSec = 0;
         _lastSleepDisplayedMin = -1;
         _sleepDeadlineUtc = null;
@@ -733,6 +739,7 @@ public sealed class AudioPlayer : IDisposable
             : Math.Max(0, _sleepRemainingSec);
         double nextSec = baseRem + addMinutes * 60.0;
         _sleepMode = 1;
+        _sleepSelectedMinutes = (int)Math.Ceiling(nextSec / 60.0);
         _sleepRemainingSec = nextSec;
         _lastSleepDisplayedMin = (int)Math.Ceiling(nextSec / 60.0);
         _sleepDeadlineUtc = DateTime.UtcNow.AddSeconds(nextSec);
@@ -749,6 +756,7 @@ public sealed class AudioPlayer : IDisposable
     public void CancelSleepTimer()
     {
         _sleepMode = 0;
+        _sleepSelectedMinutes = 0;
         _sleepRemainingSec = 0;
         _lastSleepDisplayedMin = -1;
         _sleepDeadlineUtc = null;

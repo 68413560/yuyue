@@ -34,6 +34,8 @@ struct PhoneReaderChrome: View {
     @State private var infoShown = false
     @State private var immersiveShown = false
     @State private var moreShown = false
+    @State private var timerDirectShown = false
+    @State private var restSessionID = UUID()
     @State private var toolbarSettingsShown = false
     @State private var pendingMoreAction: (() -> Void)?
     @State private var reopenTypeset = false
@@ -124,7 +126,8 @@ struct PhoneReaderChrome: View {
 
     /// True while any sheet, popover, panel, search bar, or morphed capsule is open so auto-hide pauses.
     private var chromeBusy: Bool {
-        listenShown || readyVoicePickerShown || hitsShown || infoShown || immersiveShown || moreShown || toolbarSettingsShown
+        listenShown || readyVoicePickerShown || hitsShown || infoShown || immersiveShown || moreShown || timerDirectShown || toolbarSettingsShown
+            || RestReminderManager.shared.bannerVisible
             || model.settingsShown || model.tocShown || model.rulesShown || model.colorRulesShown || model.quickColorSelection != nil || model.txtShown
             || model.panel != nil || model.askingFinished || model.searchShown
             || model.progressJumpShown
@@ -222,7 +225,26 @@ struct PhoneReaderChrome: View {
         .animation(.easeInOut(duration: 0.2), value: eyeCare)
         // The banners sit inside the animations below, so they come and go with the bars.
         .overlay(alignment: .top) {
-            if model.chapterOnlyHere, !model.searchShown {
+            if RestReminderManager.shared.bannerVisible {
+                RestReminderBanner(
+                    paper: paper,
+                    tint: .standard,
+                    intervalMinutes: RestReminderManager.shared.intervalMinutes,
+                    onSnooze: {
+                        withAnimation(YYMotion.standard) {
+                            RestReminderManager.shared.snooze()
+                        }
+                    },
+                    onAcknowledge: {
+                        withAnimation(YYMotion.standard) {
+                            RestReminderManager.shared.acknowledge()
+                        }
+                    }
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, model.chromeShown ? 56 : 10)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            } else if model.chapterOnlyHere, !model.searchShown {
                 ChapterOnlyBanner(paper: paper)
                     .padding(.horizontal, 16)
                     .padding(.top, model.chromeShown ? 52 : 6)
@@ -234,6 +256,7 @@ struct PhoneReaderChrome: View {
                     .transition(.opacity)
             }
         }
+        .animation(YYMotion.standard, value: RestReminderManager.shared.bannerVisible)
         .animation(Self.barMotion, value: model.chromeShown)
         .animation(Self.barMotion, value: model.searchShown)
         .animation(Self.barMotion, value: model.progressJumpShown)
@@ -323,6 +346,22 @@ struct PhoneReaderChrome: View {
         }
         .sheet(isPresented: $toolbarSettingsShown) {
             PhoneReaderToolbarSheet(previewPaper: paper)
+        }
+        .sheet(isPresented: $timerDirectShown) {
+            ScrollView {
+                ReaderTimerView(
+                    player: model.player,
+                    unit: model.detail?.summary.format == .podcast ? String(localized: "集") : String(localized: "章"),
+                    chapterMinutesLeft: model.chapterMinutesLeft,
+                    initialTab: ReaderTimerSummary.defaultTabForDirectOpen(player: model.player)
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 20)
+                .padding(.bottom, 18)
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(YYColor.card)
         }
         .sheet(isPresented: $listenShown) {
             ScrollView { ListenCard(model: model) }
@@ -430,11 +469,30 @@ struct PhoneReaderChrome: View {
         .sheet(item: Binding(get: { exported.map(Shared.init) }, set: { exported = $0?.url })) { item in
             ActivitySheet(items: [item.url]).ignoresSafeArea()
         }
-        .onAppear { applyBrightness(initial: true) }
-        .onDisappear { restoreBrightness() }
+        .onAppear {
+            applyBrightness(initial: true)
+            RestReminderManager.shared.setForeground(scenePhase == .active)
+            RestReminderManager.shared.beginSession(id: restSessionID) { [weak model] in
+                let isListening = model?.isPlaying == true
+                let isSleepArmed = (model?.player?.sleep ?? .off) != .off
+                return RestReminderManager.SessionSnapshot(
+                    isListening: isListening,
+                    isSleepArmed: isSleepArmed,
+                    pauseListening: { model?.player?.pause() }
+                )
+            }
+        }
+        .onDisappear {
+            restoreBrightness()
+            RestReminderManager.shared.endSession(id: restSessionID)
+        }
+        .onChange(of: model.section) { RestReminderManager.shared.recordActivity() }
+        .onChange(of: model.page) { RestReminderManager.shared.recordActivity() }
+        .onChange(of: model.sentence) { RestReminderManager.shared.recordActivity() }
         .onChange(of: brightnessFollow) { _, _ in applyBrightness(initial: false) }
         .onChange(of: readerBrightness) { _, _ in if !brightnessFollow { applyBrightness(initial: false) } }
         .onChange(of: scenePhase) { _, phase in
+            RestReminderManager.shared.setForeground(phase == .active)
             if phase == .active { applyBrightness(initial: false) } else { restoreBrightness() }
         }
     }
@@ -468,6 +526,19 @@ struct PhoneReaderChrome: View {
                 topBar
                     .padding(.horizontal, 12)
                     .frame(maxWidth: 560)
+                if model.chromeShown, !model.searchShown, !RestReminderManager.shared.bannerVisible {
+                    ReaderTimerStatusPill(
+                        player: model.player,
+                        unit: model.detail?.summary.format == .podcast ? String(localized: "集") : String(localized: "章"),
+                        paper: paper,
+                        tint: .standard
+                    ) {
+                        chromeActivity &+= 1
+                        timerDirectShown = true
+                    }
+                    .padding(.top, 6)
+                    .transition(.opacity)
+                }
                 Spacer(minLength: 0)
                 bottom
                     .padding(.horizontal, 12)

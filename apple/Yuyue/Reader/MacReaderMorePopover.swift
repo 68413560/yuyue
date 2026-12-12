@@ -33,6 +33,7 @@ struct MacReaderMorePopover: View {
     @State private var activeRuleCount = 0
     @State private var activeColorRuleCount = 0
     @State private var highlightOpen = false
+    @State private var timerOpen = false
 
     private var dark: Bool { scheme == .dark }
     private var format: BookFormat? { model.detail?.summary.format }
@@ -58,13 +59,25 @@ struct MacReaderMorePopover: View {
                 ReadHighlightMoreSubpage(model: model) {
                     withAnimation(YYMotion.layout) { highlightOpen = false }
                 }
+            } else if timerOpen {
+                ReaderTimerView(
+                    player: model.player,
+                    unit: format == .podcast ? String(localized: "集") : String(localized: "章"),
+                    chapterMinutesLeft: model.chapterMinutesLeft,
+                    initialTab: .rest,
+                    backTitle: String(localized: "更多"),
+                    onBack: {
+                        withAnimation(YYMotion.layout) { timerOpen = false }
+                    }
+                )
             } else {
                 mainMenu
             }
         }
-        .frame(width: 280)
+        .frame(width: timerOpen ? 304 : 280)
         .padding(12)
         .animation(YYMotion.layout, value: highlightOpen)
+        .animation(YYMotion.layout, value: timerOpen)
         .task(id: model.bookID) {
             guard !isPdf else { return }
             let mine = (try? model.core.replaceRules(book: model.bookID)) ?? []
@@ -107,6 +120,28 @@ struct MacReaderMorePopover: View {
 
             // Section 2: Reading Modes & Switches (deduplicated from toolbar)
             VStack(spacing: 4) {
+                let timerActive = ReaderTimerSummary.isAnyActive(player: model.player)
+                let timerUnit = format == .podcast ? String(localized: "集") : String(localized: "章")
+                MacPopoverActionRow(
+                    icon: "timer",
+                    iconColor: timerActive ? YYTint.standard.accent : ink2,
+                    title: String(localized: "定时"),
+                    ink: ink,
+                    hoverBg: rowHover
+                ) {
+                    HStack(spacing: 4) {
+                        Text(ReaderTimerSummary.unifiedDetail(player: model.player, unit: timerUnit))
+                            .font(.yy(size: 11, weight: timerActive ? .semibold : .regular))
+                            .foregroundStyle(timerActive ? YYTint.standard.accent : ink3)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Image(systemName: "chevron.right")
+                            .font(.yy(size: 9.5, weight: .semibold))
+                            .foregroundStyle(ink3)
+                    }
+                } action: {
+                    withAnimation(YYMotion.layout) { timerOpen = true }
+                }
                 if model.effectiveMode == .paginated, !einkOn {
                     pageTurnRow
                     MacPopoverToggleRow(

@@ -1,6 +1,7 @@
 package app.yuyue.speech
 
 import android.media.AudioManager
+import app.yuyue.reader.RestReminderClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -407,5 +408,61 @@ class PlayerLogicTest {
             Player.SmartRewindTarget.None,
             Player.smartRewindTarget(stepMode = true, enabled = true, pausedSeconds = 300.0, heardSeconds = 0.0),
         )
+    }
+
+    @Test
+    fun restReminderClockLifecycleAndSleepDeferral() {
+        assertEquals(RestReminderClock.MIN_MINUTES, RestReminderClock.clampMinutes(1))
+        assertEquals(RestReminderClock.MAX_MINUTES, RestReminderClock.clampMinutes(999))
+
+        var clock = RestReminderClock(enabled = true, intervalMinutes = 20, skipDuringSleep = true, pauseAudioOnRemind = true)
+
+        // Deferred while sleep timer is armed
+        val (afterSleep, firedDuringSleep) = clock.tick(
+            deltaSeconds = 600,
+            isActiveSession = true,
+            isForeground = true,
+            isListening = true,
+            isSleepArmed = true,
+            secondsSinceActivity = 0,
+        )
+        assertFalse(firedDuringSleep)
+        assertEquals(0, afterSleep.elapsedSeconds)
+
+        // Accumulates active reading time
+        val (afterRead, firedRead) = afterSleep.tick(
+            deltaSeconds = 600,
+            isActiveSession = true,
+            isForeground = true,
+            isListening = false,
+            isSleepArmed = false,
+            secondsSinceActivity = 10,
+        )
+        assertFalse(firedRead)
+        assertEquals(600, afterRead.elapsedSeconds)
+        assertEquals(10, afterRead.remainingMinutesCeil)
+
+        // Idle pause + natural break reset after 300s paused
+        val (afterIdle1, _) = afterRead.tick(100, isActiveSession = true, isForeground = true, isListening = false, isSleepArmed = false, secondsSinceActivity = 200)
+        assertEquals(600, afterIdle1.elapsedSeconds)
+        val (afterIdle2, _) = afterIdle1.tick(200, isActiveSession = true, isForeground = true, isListening = false, isSleepArmed = false, secondsSinceActivity = 400)
+        assertEquals(0, afterIdle2.elapsedSeconds)
+
+        // Trigger, snooze 10m, re-trigger while listening, then acknowledge
+        val (triggered, didTrigger) = afterIdle2.tick(1200, isActiveSession = true, isForeground = true, isListening = false, isSleepArmed = false, secondsSinceActivity = 0)
+        assertTrue(didTrigger)
+        assertTrue(triggered.bannerVisible)
+
+        val snoozed = triggered.snooze()
+        assertFalse(snoozed.bannerVisible)
+        assertEquals(RestReminderClock.SNOOZE_SECONDS, snoozed.remainingSeconds)
+
+        val (reTriggered, didReTrigger) = snoozed.tick(600, isActiveSession = true, isForeground = true, isListening = true, isSleepArmed = false, secondsSinceActivity = 500)
+        assertTrue(didReTrigger)
+        assertTrue(reTriggered.bannerVisible)
+
+        clock = reTriggered.acknowledge()
+        assertFalse(clock.bannerVisible)
+        assertEquals(0, clock.elapsedSeconds)
     }
 }

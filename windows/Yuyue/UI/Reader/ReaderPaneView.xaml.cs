@@ -455,6 +455,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
 
         BuildSleepTimerFlyout();
         InitFloatingBar();
+        InitRestReminder();
 
         _timeTracker = new DispatcherTimer { Interval = System.TimeSpan.FromSeconds(30) };
         _timeTracker.Tick += (_, _) => OnTimeTrackerTick();
@@ -831,6 +832,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         MoreBtn.Content = YYIcons.Make("more", 14.5, fg2);
         CloseSplitPaneBtn.Content = YYIcons.Make("xmark", 12, fg2);
         ApplyReaderLightOverlays(pDark, resolved.Preset == Paper.Eink || _library.Prefs.GlobalEinkMode);
+        RefreshTimerChrome();
         ApplyScrolledEdgeScrubberTheme();
         UpdateScrolledEdgeScrubberVisibility();
         UpdateReturnPillUI();
@@ -3174,6 +3176,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         try { _companionWindow?.DestroyWindow(); } catch { }
         _companionWindow = null;
         DisposeFloatingBar();
+        DisposeRestReminder();
         DisposeProgressNav();
         try { _translateCts?.Cancel(); _translateCts?.Dispose(); } catch { }
         try { _sentenceTransCts?.Cancel(); _sentenceTransCts?.Dispose(); } catch { }

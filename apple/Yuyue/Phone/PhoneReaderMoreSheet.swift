@@ -39,6 +39,7 @@ struct PhoneReaderMoreSheet: View {
     @State private var activeColorRuleCount = 0
     @State private var measuredHeight: CGFloat = 0
     @State private var dramaNotice: DramaUnavailableFeature?
+    @State private var timerOpen = false
 
     private var dark: Bool { scheme == .dark }
     private var format: BookFormat? { model.detail?.summary.format }
@@ -87,42 +88,60 @@ struct PhoneReaderMoreSheet: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 10) {
-                // 0. Auto-surfaced folded defaults (搜索 / 书签) when removed from both top bar and thumb orb
-                if !foldedDefaults.isEmpty {
-                    foldedDefaultsRow
-                }
+            Group {
+                if timerOpen {
+                    ReaderTimerView(
+                        player: model.player,
+                        unit: format == .podcast ? String(localized: "集") : String(localized: "章"),
+                        chapterMinutesLeft: model.chapterMinutesLeft,
+                        initialTab: .rest,
+                        backTitle: String(localized: "更多"),
+                        onBack: {
+                            withAnimation(YYMotion.standard) { timerOpen = false }
+                        }
+                    )
+                    .padding(.top, 2)
+                } else {
+                    VStack(spacing: 10) {
+                        // 0. Auto-surfaced folded defaults (搜索 / 书签) when removed from both top bar and thumb orb
+                        if !foldedDefaults.isEmpty {
+                            foldedDefaultsRow
+                        }
 
-                // 1. Brightness micro-header + full-width luminous light-bar + Day/Night + Eye-Care Warmth
-                VStack(spacing: 8) {
-                    brightnessSection
-                    if !einkOn {
-                        paperRow
-                        eyeCareRow
+                        // 1. Brightness micro-header + full-width luminous light-bar + Day/Night + Eye-Care Warmth
+                        VStack(spacing: 8) {
+                            brightnessSection
+                            if !einkOn {
+                                paperRow
+                                eyeCareRow
+                            }
+                            timerRow
+                        }
+
+                        // 2. Core switches (Focus Reading + Dialogue Bubbles) & Action entries (AI Companion + Book Notes)
+                        coreStage
+
+                        if model.chapterSummaries.isSupported {
+                            chapterSummaryTopRow
+                        }
+
+                        // 3. Translation 3-mode strip (原文 / 对照 / 仅译文) + Page Turn strip
+                        if showTranslate {
+                            translationStrip
+                        }
+                        if showTurn {
+                            pageTurnStrip
+                        }
+
+                        // 4. Bottom 3-Card (4-Card for TXT) Bookstore Tool Footer
+                        footerRow
+
+                        // 5. Customize reader toolbar entry
+                        customizeToolbarRow
                     }
                 }
-
-                // 2. Core switches (Focus Reading + Dialogue Bubbles) & Action entries (AI Companion + Book Notes)
-                coreStage
-
-                if model.chapterSummaries.isSupported {
-                    chapterSummaryTopRow
-                }
-
-                // 3. Translation 3-mode strip (原文 / 对照 / 仅译文) + Page Turn strip
-                if showTranslate {
-                    translationStrip
-                }
-                if showTurn {
-                    pageTurnStrip
-                }
-
-                // 4. Bottom 3-Card (4-Card for TXT) Bookstore Tool Footer
-                footerRow
-
-                // 5. Customize reader toolbar entry
-                customizeToolbarRow
             }
+            .animation(YYMotion.standard, value: timerOpen)
             .padding(.horizontal, 16)
             .padding(.top, YYUI.sheetGrabberTop)
             .padding(.bottom, 18)
@@ -372,6 +391,45 @@ struct PhoneReaderMoreSheet: View {
                     onKnob: switchOnKnob,
                     offTrack: switchOffTrack
                 )
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
+            .contentShape(.rect)
+        }
+        .buttonStyle(YYPressStyle(scale: 0.98))
+    }
+
+    private var timerRow: some View {
+        let timerActive = ReaderTimerSummary.isAnyActive(player: model.player)
+        let timerUnit = format == .podcast ? String(localized: "集") : String(localized: "章")
+        let activeTint = einkOn ? ink : YYTint.standard.accent
+        return Button {
+            withAnimation(YYMotion.standard) { timerOpen = true }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "timer")
+                    .font(.yy(size: 14, weight: .medium))
+                    .foregroundStyle(timerActive ? activeTint : ink2)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("定时")
+                        .font(.yy(size: 12.5, weight: .semibold))
+                        .foregroundStyle(ink)
+                    Text("睡眠定时 · 休息提醒")
+                        .font(.yy(size: 10.5))
+                        .foregroundStyle(ink2)
+                }
+                Spacer(minLength: 8)
+                Text(ReaderTimerSummary.unifiedDetail(player: model.player, unit: timerUnit))
+                    .font(.yy(size: 11, weight: timerActive ? .semibold : .regular))
+                    .foregroundStyle(timerActive ? activeTint : ink2)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(ink2)
             }
             .padding(.horizontal, 12)
             .frame(height: 44)

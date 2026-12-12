@@ -77,6 +77,12 @@ public sealed class DevicePrefs
     public double ReaderBrightness { get; set; } = 0.72;
     public bool ReaderEyeCare { get; set; } = false;
 
+    // 休息提醒偏好（对齐 Apple / Android RestReminderPrefs）
+    public bool RestReminderEnabled { get; set; } = false;
+    public int RestReminderIntervalMinutes { get; set; } = 45;
+    public bool RestReminderSkipDuringSleep { get; set; } = true;
+    public bool RestReminderPauseAudio { get; set; } = true;
+
     // 翻页动画与翻页音效偏好（对齐 macOS / Android PageTurnPrefs）
     public string PageTurnAnimation { get; set; } = "slide"; // slide | cover | curl | none
     public bool PageTurnSound { get; set; } = false;

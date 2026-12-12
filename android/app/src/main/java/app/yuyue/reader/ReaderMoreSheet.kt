@@ -114,6 +114,7 @@ fun ReaderMoreSheet(
     var activeColorRuleCount by remember(model.bookID) { mutableIntStateOf(0) }
     var exportMenuOpen by remember { mutableStateOf(false) }
     var dramaNotice by remember { mutableStateOf<app.yuyue.speech.DramaUnavailableFeature?>(null) }
+    var timerOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(model.bookID, isPdf) {
         if (!isPdf) {
@@ -167,6 +168,14 @@ fun ReaderMoreSheet(
                 .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (timerOpen) {
+                ReaderTimerSubpage(
+                    model = model,
+                    initialTab = ReaderTimerTab.Rest,
+                    backTitle = t("更多"),
+                    onBack = { timerOpen = false },
+                )
+            } else {
             // 0. Auto-surfaced folded defaults (搜索 / 书签) when removed from both top bar and thumb orb
             if (foldedDefaults.isNotEmpty()) {
                 Row(
@@ -416,6 +425,64 @@ fun ReaderMoreSheet(
                             onTrack = switchOnTrack,
                             onKnob = switchOnKnob,
                             offTrack = switchOffTrack,
+                        )
+                    }
+                }
+
+                // Unified Timer entry row (睡眠定时 · 休息提醒)
+                run {
+                    val timerShape = RoundedCornerShape(14.dp)
+                    val timerActive = ReaderTimerSummary.isAnyActive(model.player)
+                    val activeInk = if (eink) ink else YY.tint.accent
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(timerShape)
+                            .background(cardBg)
+                            .border(if (eink) 1.dp else 0.5.dp, borderColor, timerShape)
+                            .pressable(scale = 0.98f, label = t("定时")) {
+                                timerOpen = true
+                            }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            Icons.clock,
+                            contentDescription = null,
+                            tint = if (timerActive) activeInk else ink2,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                t("定时"),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ink,
+                                maxLines = 1,
+                            )
+                            Text(
+                                t("睡眠定时 · 休息提醒"),
+                                fontSize = 10.5.sp,
+                                color = ink2,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            ReaderTimerSummary.unifiedDetail(model.player),
+                            fontSize = 11.sp,
+                            fontWeight = if (timerActive) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (timerActive) activeInk else ink2,
+                            style = YY.tnum,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            Icons.chevronRight,
+                            contentDescription = null,
+                            tint = ink2,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
@@ -1093,6 +1160,7 @@ fun ReaderMoreSheet(
                     tint = ink2,
                     modifier = Modifier.size(11.dp),
                 )
+            }
             }
         }
     }

@@ -779,6 +779,7 @@ public sealed partial class ReaderPaneView
 
                     _currentPage = settledPage;
                     _currentSentence = _layout?.FirstSentenceOn(_currentPage) ?? _currentSentence;
+                    RecordRestReminderActivity();
                     SyncPinnedTocOnLocationChanged();
                     if (_autoTurnTargetPage == _currentPage)
                     {
@@ -810,6 +811,7 @@ public sealed partial class ReaderPaneView
                         {
                             _currentPage = clamped;
                             _currentSentence = _layout?.FirstSentenceOn(_currentPage) ?? _currentSentence;
+                            RecordRestReminderActivity();
                             SyncPinnedTocOnLocationChanged();
                             UpdateHeaderAndStatus();
                             if (_leftPaneOpen && _leftPaneTab == "toc") UpdateTocCurrentHighlight();
@@ -842,6 +844,7 @@ public sealed partial class ReaderPaneView
                 }
 
                 case "scroll":
+                    RecordRestReminderActivity();
                     if (msg.Sentence is int scrollSent && scrollSent >= 0)
                         _currentSentence = scrollSent;
                     if (msg.Progress is double scrollProg)

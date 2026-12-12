@@ -1680,6 +1680,16 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
         sleep = Sleep.Until(System.currentTimeMillis() + 600_000, s.minutes)
     }
 
+    /** Extends an active timed sleep countdown by [minutes] (e.g. from the unified 定时 panel). */
+    fun extendSleep(minutes: Int) {
+        if (minutes <= 0) return
+        val s = sleep as? Sleep.Until ?: return
+        val now = System.currentTimeMillis()
+        val nextAt = maxOf(now, s.at) + minutes * 60_000L
+        val totalMin = maxOf(1, kotlin.math.ceil((nextAt - now) / 60_000.0).toInt())
+        sleep = Sleep.Until(nextAt, totalMin)
+    }
+
     private fun failed(message: String, voiceId: String? = null, roleName: String? = null) {
         val resumeAt = spot ?: nextToRender
         stop()

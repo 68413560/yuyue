@@ -882,16 +882,25 @@ struct ListenCard: View {
     var body: some View {
         Group {
             if let player, sleepOpen {
-                sleepPage(player)
-                    .frame(minHeight: mainHeight, alignment: .top)
-                    .transition(
-                        YYMotion.reduce
-                            ? .opacity
-                            : .asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .move(edge: .trailing).combined(with: .opacity)
-                            )
-                    )
+                ReaderTimerView(
+                    player: player,
+                    unit: unit,
+                    chapterMinutesLeft: minutesLeft,
+                    initialTab: .sleep,
+                    backTitle: String(localized: "听书"),
+                    onBack: {
+                        withAnimation(YYMotion.standard) { sleepOpen = false }
+                    }
+                )
+                .frame(minHeight: mainHeight, alignment: .top)
+                .transition(
+                    YYMotion.reduce
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .move(edge: .trailing).combined(with: .opacity),
+                            removal: .move(edge: .trailing).combined(with: .opacity)
+                        )
+                )
             } else if let reader, highlightOpen {
                 ReadHighlightListenSubpage(model: reader) {
                     withAnimation(YYMotion.standard) { highlightOpen = false }
@@ -1128,15 +1137,16 @@ struct ListenCard: View {
                 }
             }
             #if os(macOS)
+            let timerOn = ReaderTimerSummary.isAnyActive(player: player)
             Tile(
-                icon: player.sleep == .off ? "moon.zzz" : "moon.zzz.fill",
-                title: String(localized: "睡眠定时"),
-                detail: sleepBadge(player) ?? String(localized: "关"),
-                on: player.sleep != .off
+                icon: player.sleep != .off ? "moon.zzz.fill" : "timer",
+                title: String(localized: "定时"),
+                detail: ReaderTimerSummary.unifiedDetail(player: player, unit: unit),
+                on: timerOn
             ) {
                 withAnimation(YYMotion.standard) { sleepOpen.toggle() }
             }
-            .help(String(localized: "睡眠定时"))
+            .help(String(localized: "定时：睡眠定时与休息提醒"))
             #endif
         }
         #if os(iOS)
@@ -1355,22 +1365,27 @@ struct ListenCard: View {
 
     #if !os(macOS)
     private func sleepToggleButton(_ player: Player) -> some View {
-        let on = player.sleep != .off
+        let sleepOn = player.sleep != .off
+        let restOn = RestReminderManager.shared.enabled
+        let on = sleepOn || restOn
         let highlighted = on || sleepOpen
+        let badge = ReaderTimerSummary.sleepBadge(player: player, unit: unit)
+            ?? ReaderTimerSummary.restBadge(isSleepArmed: sleepOn)
+        let iconName = sleepOn ? "moon.zzz.fill" : (restOn ? "cup.and.saucer" : "timer")
         return Button {
             withAnimation(YYMotion.standard) { sleepOpen.toggle() }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: on ? "moon.zzz.fill" : "moon.zzz")
+                Image(systemName: iconName)
                     .font(.yy(size: 13, weight: .medium))
-                if let badge = sleepBadge(player) {
+                if let badge {
                     Text(badge)
                         .font(.yy(size: 11, weight: .semibold))
                         .monospacedDigit()
                 }
             }
             .foregroundStyle(highlighted ? tint.accent : YYColor.t2)
-            .padding(.horizontal, on ? 10 : 0)
+            .padding(.horizontal, badge != nil ? 10 : 0)
             .frame(minWidth: 32, minHeight: 32)
             .background(highlighted ? tint.accentSoft : YYColor.inset, in: .capsule)
             .overlay(Capsule().strokeBorder(highlighted ? tint.accent.opacity(0.26) : YYColor.line, lineWidth: 0.5))
@@ -1380,153 +1395,11 @@ struct ListenCard: View {
         }
         .buttonStyle(YYPressStyle(scale: 0.92))
         .fixedSize()
-        .help(String(localized: "睡眠定时"))
-        .accessibilityLabel(String(localized: "睡眠定时"))
-        .accessibilityValue(sleepBadge(player) ?? String(localized: "关"))
+        .help(String(localized: "定时：睡眠定时与休息提醒"))
+        .accessibilityLabel(String(localized: "定时"))
+        .accessibilityValue(ReaderTimerSummary.unifiedDetail(player: player, unit: unit))
     }
     #endif
-
-    private func sleepPage(_ player: Player) -> some View {
-        let chapterTitle = unit == String(localized: "章")
-            ? String(localized: "本章结束")
-            : unit == String(localized: "集")
-                ? String(localized: "本集结束")
-                : String(localized: "本\(unit)读完")
-        return VStack(alignment: .leading, spacing: 12) {
-            ZStack {
-                Text("睡眠定时")
-                    .font(.yy(size: 14, weight: .semibold))
-                    .foregroundStyle(YYColor.t1)
-                HStack {
-                    Button {
-                        withAnimation(YYMotion.standard) { sleepOpen = false }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "chevron.left")
-                                .font(.yy(size: 12, weight: .semibold))
-                            Text("听书")
-                                .font(.yy(size: 13, weight: .medium))
-                        }
-                        .foregroundStyle(tint.accent)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle().inset(by: -6))
-                    }
-                    .buttonStyle(YYPressStyle(scale: 0.94))
-                    Spacer()
-                    if player.sleep != .off {
-                        Button {
-                            #if os(iOS)
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            #endif
-                            withAnimation(YYMotion.standard) {
-                                player.sleep = .off
-                                sleepOpen = false
-                            }
-                        } label: {
-                            Text("关闭")
-                                .font(.yy(size: 13, weight: .medium))
-                                .foregroundStyle(tint.accent)
-                                .frame(minHeight: 32)
-                                .contentShape(Rectangle().inset(by: -6))
-                        }
-                        .buttonStyle(YYPressStyle(scale: 0.94))
-                    }
-                }
-            }
-            .padding(.horizontal, 2)
-
-            VStack(spacing: 0) {
-                sleepOptionRow(player, title: String(localized: "本句读完"), detail: nil, value: .sentence)
-                sleepDivider
-                sleepOptionRow(player, title: chapterTitle, detail: String(localized: "约 \(minutesLeft) 分钟"), value: .chapter)
-                ForEach([15, 30, 60], id: \.self) { m in
-                    let left = minutesLeft(player, of: m)
-                    sleepDivider
-                    sleepOptionRow(
-                        player,
-                        title: String(localized: "\(m) 分钟"),
-                        detail: left.map { String(localized: "还剩 \($0) 分") },
-                        value: .until(Date().addingTimeInterval(Double(m) * 60), minutes: m)
-                    )
-                }
-            }
-            .background(YYColor.inset)
-            .clipShape(.rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(YYColor.line.opacity(0.6), lineWidth: 0.5))
-
-            Text("停止时自动添加书签")
-                .font(.yy(size: 11))
-                .foregroundStyle(YYColor.t3)
-                .padding(.horizontal, 4)
-        }
-    }
-
-    private var sleepDivider: some View {
-        Rectangle()
-            .fill(YYColor.line)
-            .frame(height: 0.5)
-            .padding(.horizontal, 14)
-    }
-
-    private func sleepOptionRow(_ player: Player, title: String, detail: String?, value: Player.Sleep) -> some View {
-        let on: Bool = switch (player.sleep, value) {
-        case (.until(_, let a), .until(_, let b)): a == b
-        default: player.sleep == value
-        }
-        return Button {
-            #if os(iOS)
-            UISelectionFeedbackGenerator().selectionChanged()
-            #endif
-            withAnimation(YYMotion.standard) {
-                player.sleep = on ? .off : value
-                sleepOpen = false
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.yy(size: 13.5, weight: on ? .semibold : .regular))
-                    .foregroundStyle(on ? tint.accent : YYColor.t1)
-                if let detail {
-                    Text(detail)
-                        .font(.yy(size: 11.5))
-                        .foregroundStyle(on ? tint.accent.opacity(0.8) : YYColor.t3)
-                        .monospacedDigit()
-                }
-                Spacer(minLength: 8)
-                if on {
-                    Image(systemName: "checkmark")
-                        .font(.yy(size: 12.5, weight: .bold))
-                        .foregroundStyle(tint.accent)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .background(on ? tint.accentSoft : .clear)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func sleepBadge(_ player: Player) -> String? {
-        switch player.sleep {
-        case .off: nil
-        case .sentence: String(localized: "本句")
-        case .chapter:
-            unit == String(localized: "章")
-                ? String(localized: "本章")
-                : unit == String(localized: "集")
-                    ? String(localized: "本集")
-                    : String(localized: "本\(unit)")
-        case .until(let date, _):
-            String(localized: "\(max(1, Int((date.timeIntervalSinceNow / 60).rounded(.up)))) 分")
-        }
-    }
-
-    private func minutesLeft(_ player: Player, of minutes: Int) -> Int? {
-        guard case .until(let date, let m) = player.sleep, m == minutes else { return nil }
-        return max(1, Int((date.timeIntervalSinceNow / 60).rounded(.up)))
-    }
 
     /// Minutes of listening left in the chapter at this speed (about 220 characters a minute at 1×).
     private static func minutesLeft(_ model: ReaderModel) -> Int {

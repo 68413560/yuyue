@@ -74,7 +74,12 @@ fun ListenSheet(model: ReaderModel, dismiss: () -> Unit) {
     ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = YY.c.card, dragHandle = { YYSheetDragHandle() }) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (page) {
-                ListenPage.Sleep -> SleepPage(model, player) { page = ListenPage.Main }
+                ListenPage.Sleep -> ReaderTimerSubpage(
+                    model = model,
+                    initialTab = ReaderTimerTab.Sleep,
+                    backTitle = t("听书"),
+                    onBack = { page = ListenPage.Main },
+                )
                 ListenPage.Highlight -> ReadHighlightListenSubpage(model) { page = ListenPage.Main }
                 ListenPage.Main -> Unit
             }
@@ -313,108 +318,36 @@ private fun minutesLeft(model: ReaderModel, player: Player): Int {
 
 private enum class ListenPage { Main, Sleep, Highlight }
 
-private fun minutesRemaining(at: Long): Int = maxOf(1, kotlin.math.ceil((at - System.currentTimeMillis()) / 60000.0).toInt())
-
-private fun sleepBadge(player: Player): String? = when (val s = player.sleep) {
-    Player.Sleep.Off -> null
-    Player.Sleep.Sentence -> t("本句")
-    Player.Sleep.Chapter -> t("本章")
-    is Player.Sleep.Until -> t("%lld 分", minutesRemaining(s.at))
-}
-
 @Composable
 private fun ListenHeader(player: Player, onSleep: () -> Unit) {
     val sleepOn = player.sleep != Player.Sleep.Off
+    val restOn = RestReminderManager.enabled
+    val timerOn = sleepOn || restOn
+    val badge = ReaderTimerSummary.sleepBadge(player) ?: ReaderTimerSummary.restBadge(sleepOn)
+    val icon = when {
+        sleepOn -> Icons.sleepFill
+        restOn -> Icons.cup
+        else -> Icons.clock
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(t("听书"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = YY.c.t1)
         Spacer(Modifier.weight(1f))
-        val ink = if (sleepOn) YY.tint.accent else YY.c.t2
+        val ink = if (timerOn) YY.tint.accent else YY.c.t2
         Row(
             Modifier
                 .heightIn(min = 32.dp)
                 .clip(CircleShape)
-                .background(if (sleepOn) YY.tint.accentSoft else YY.c.inset)
-                .clickable(onClickLabel = t("睡眠定时"), onClick = onSleep)
-                .padding(horizontal = if (sleepOn) 10.dp else 8.dp),
+                .background(if (timerOn) YY.tint.accentSoft else YY.c.inset)
+                .clickable(onClickLabel = t("定时"), onClick = onSleep)
+                .padding(horizontal = if (badge != null) 10.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(if (sleepOn) Icons.sleepFill else Icons.sleep, t("睡眠定时"), tint = ink, modifier = Modifier.size(15.dp))
-            sleepBadge(player)?.let { badge ->
-                Text(badge, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ink, style = YY.tnum, maxLines = 1)
+            Icon(icon, t("定时"), tint = ink, modifier = Modifier.size(15.dp))
+            badge?.let { text ->
+                Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ink, style = YY.tnum, maxLines = 1)
             }
         }
-    }
-}
-
-/** Same subpage as iOS/macOS: the chip row moved off the main listen panel. */
-@Composable
-private fun SleepPage(model: ReaderModel, player: Player, back: () -> Unit) {
-    val s = player.sleep
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SubpageHeader(t("睡眠定时"), back, trailing = if (s != Player.Sleep.Off) t("关闭") else null) {
-            player.sleep = Player.Sleep.Off
-            back()
-        }
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(YY.c.inset),
-        ) {
-            SleepRow(t("本句读完"), null, s == Player.Sleep.Sentence) {
-                player.sleep = if (s == Player.Sleep.Sentence) Player.Sleep.Off else Player.Sleep.Sentence
-                back()
-            }
-            SleepDivider()
-            SleepRow(t("本章结束"), t("约 %lld 分钟", minutesLeft(model, player)), s == Player.Sleep.Chapter) {
-                player.sleep = if (s == Player.Sleep.Chapter) Player.Sleep.Off else Player.Sleep.Chapter
-                back()
-            }
-            for (m in listOf(15, 30, 60)) {
-                val on = s is Player.Sleep.Until && s.minutes == m
-                val left = (s as? Player.Sleep.Until)?.takeIf { it.minutes == m }?.let { minutesRemaining(it.at) }
-                SleepDivider()
-                SleepRow(t("%lld 分钟", m), left?.let { t("还剩 %lld 分", it) }, on) {
-                    player.sleep = if (on) Player.Sleep.Off else Player.Sleep.Until(System.currentTimeMillis() + m * 60_000L, m)
-                    back()
-                }
-            }
-        }
-        Text(t("停止时自动添加书签"), fontSize = 11.sp, color = YY.c.t3, modifier = Modifier.padding(horizontal = 4.dp))
-    }
-}
-
-@Composable
-private fun SubpageHeader(title: String, back: () -> Unit, trailing: String? = null, onTrailing: () -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 32.dp), contentAlignment = Alignment.Center) {
-        Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clickable(onClickLabel = t("听书"), onClick = back).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.chevronLeft, null, tint = YY.tint.accent, modifier = Modifier.size(16.dp))
-                Text(t("听书"), fontSize = 13.sp, color = YY.tint.accent)
-            }
-            Spacer(Modifier.weight(1f))
-            if (trailing != null) {
-                Text(trailing, fontSize = 13.sp, color = YY.tint.accent, modifier = Modifier.clickable(onClick = onTrailing).padding(vertical = 6.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SleepDivider() {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(0.5.dp).background(YY.c.line))
-}
-
-@Composable
-private fun SleepRow(title: String, detail: String?, on: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(if (on) YY.tint.accentSoft else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(title, fontSize = 13.5.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) YY.tint.accent else YY.c.t1)
-        if (detail != null) Text(detail, fontSize = 11.5.sp, color = if (on) YY.tint.accent.copy(alpha = 0.8f) else YY.c.t3, style = YY.tnum, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.weight(1f))
-        if (on) Icon(Icons.check, null, tint = YY.tint.accent, modifier = Modifier.size(14.dp))
     }
 }
 

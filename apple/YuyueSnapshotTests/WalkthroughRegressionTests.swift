@@ -2274,6 +2274,51 @@ struct WalkthroughRegressionTests {
         #expect(guide.chapterOnly(1))
         #expect(guide.unsureStretch(1, 1) == nil)
     }
+
+    @Test("Rest reminder clock counts active reading, pauses when idle or sleeping, snoozes and resets")
+    func restReminderClockLifecycle() {
+        #expect(RestReminderClock.clampMinutes(1) == RestReminderClock.minMinutes)
+        #expect(RestReminderClock.clampMinutes(999) == RestReminderClock.maxMinutes)
+
+        var clock = RestReminderClock(enabled: true, intervalMinutes: 20, skipDuringSleep: true, pauseAudioOnRemind: true)
+
+        // Sleep timer active defers rest reminder accumulation when skipDuringSleep is on.
+        let firedDuringSleep = clock.tick(deltaSeconds: 600, isActiveSession: true, isForeground: true, isListening: true, isSleepArmed: true, secondsSinceActivity: 0)
+        #expect(!firedDuringSleep)
+        #expect(clock.elapsedSeconds == 0)
+
+        // Active silent reading accumulates toward 20 min (1200 s).
+        let firedAt600 = clock.tick(deltaSeconds: 600, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 10)
+        #expect(!firedAt600)
+        #expect(clock.elapsedSeconds == 600)
+        #expect(clock.remainingMinutesCeil == 10)
+
+        // Idle >= 180s while not listening pauses accumulation; >= 300s resets as a natural break.
+        let firedIdle1 = clock.tick(deltaSeconds: 100, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 200)
+        #expect(!firedIdle1)
+        #expect(clock.elapsedSeconds == 600)
+        let firedIdle2 = clock.tick(deltaSeconds: 200, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 400)
+        #expect(!firedIdle2)
+        #expect(clock.elapsedSeconds == 0)
+
+        // Reach interval -> triggers banner once.
+        let firedAtLimit = clock.tick(deltaSeconds: 1200, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 0)
+        #expect(firedAtLimit)
+        #expect(clock.bannerVisible)
+
+        // Snooze schedules next reminder in 10 minutes (600 s remaining).
+        clock.snooze()
+        #expect(!clock.bannerVisible)
+        #expect(clock.remainingSeconds == RestReminderClock.snoozeSeconds)
+
+        // Reaching snooze deadline triggers again, acknowledge resets for next full cycle.
+        let firedAfterSnooze = clock.tick(deltaSeconds: 600, isActiveSession: true, isForeground: true, isListening: true, isSleepArmed: false, secondsSinceActivity: 500)
+        #expect(firedAfterSnooze)
+        #expect(clock.bannerVisible)
+        clock.acknowledge()
+        #expect(!clock.bannerVisible)
+        #expect(clock.elapsedSeconds == 0)
+    }
 }
 
 #if os(macOS)

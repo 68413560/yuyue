@@ -1366,6 +1366,15 @@ final class Player {
         sleep = .until(Date().addingTimeInterval(600), minutes: m)
     }
 
+    /// Extends an active timed sleep countdown by `minutes` (e.g. from the unified 定时 panel).
+    func extendSleep(byMinutes minutes: Int) {
+        guard minutes > 0, case .until(let date, _) = sleep else { return }
+        let base = max(Date(), date)
+        let nextDate = base.addingTimeInterval(Double(minutes) * 60)
+        let totalMinutes = max(1, Int((nextDate.timeIntervalSinceNow / 60).rounded(.up)))
+        sleep = .until(nextDate, minutes: totalMinutes)
+    }
+
     /// Stops between sentences for the sleep timer, paused where it would have gone on.
     private func fallAsleep(at spot: Spot) {
         reset()

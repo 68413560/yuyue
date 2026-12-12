@@ -24,6 +24,8 @@ struct MacReaderView: View {
     @State private var progressOverlayBox = YYViewBox()
     @State private var progressTriggerRect: CGRect = .zero
     @State private var moreShown = false
+    @State private var timerDirectShown = false
+    @State private var restSessionID = UUID()
     @State private var infoShown = false
     @State private var listenShown = false
     @State private var hoverListen = false
@@ -457,7 +459,11 @@ struct MacReaderView: View {
             }
             .onDisappear {
                 cancelCapsuleHoverTasks()
+                RestReminderManager.shared.endSession(id: restSessionID)
             }
+            .onChange(of: model.section) { RestReminderManager.shared.recordActivity() }
+            .onChange(of: model.page) { RestReminderManager.shared.recordActivity() }
+            .onChange(of: model.sentence) { RestReminderManager.shared.recordActivity() }
             .onChange(of: panel) { _, new in
                 if DramaSynth.temporarilyUnavailable, new == .cast {
                     panel = nil
@@ -478,6 +484,15 @@ struct MacReaderView: View {
     }
 
     private func handleAppear() {
+        RestReminderManager.shared.beginSession(id: restSessionID) { [weak model] in
+            let isListening = model?.isPlaying == true
+            let isSleepArmed = (model?.player?.sleep ?? .off) != .off
+            return RestReminderManager.SessionSnapshot(
+                isListening: isListening,
+                isSleepArmed: isSleepArmed,
+                pauseListening: { model?.player?.pause() }
+            )
+        }
         // A question from 搜索 · 问 opened this window on 书伴.
         if model.companion.turns.isEmpty {
             panel = ReaderPanel(rawValue: savedPanel).flatMap {
@@ -688,7 +703,26 @@ struct MacReaderView: View {
         }
         .overlay(alignment: .top) {
             ZStack {
-                if model.chapterOnlyHere {
+                if RestReminderManager.shared.bannerVisible {
+                    RestReminderBanner(
+                        paper: paper,
+                        tint: tint,
+                        intervalMinutes: RestReminderManager.shared.intervalMinutes,
+                        onSnooze: {
+                            withAnimation(YYMotion.standard) {
+                                RestReminderManager.shared.snooze()
+                            }
+                        },
+                        onAcknowledge: {
+                            withAnimation(YYMotion.standard) {
+                                RestReminderManager.shared.acknowledge()
+                            }
+                        }
+                    )
+                    .padding(.top, 10)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                } else if model.chapterOnlyHere {
                     ChapterOnlyBanner(paper: paper)
                         .frame(maxWidth: 460)
                         .padding(.top, 2)
@@ -697,6 +731,7 @@ struct MacReaderView: View {
                 }
             }
             .animation(YYMotion.standard, value: model.chapterOnlyHere)
+            .animation(YYMotion.standard, value: RestReminderManager.shared.bannerVisible)
         }
         // 跳过了片头: offered for 5 seconds.
         .task(id: model.player?.skippedHead) {
@@ -891,6 +926,28 @@ struct MacReaderView: View {
             HStack(spacing: 8) {
                 if let recap = model.recap {
                     RecapTopPill(recap: recap, tint: tint, paper: paper) { model.openRecap() }
+                }
+                ReaderTimerStatusPill(
+                    player: model.player,
+                    unit: model.detail?.summary.format == .podcast ? String(localized: "集") : String(localized: "章"),
+                    paper: paper,
+                    tint: tint
+                ) {
+                    typesetShown = false
+                    translateShown = false
+                    moreShown = false
+                    timerDirectShown.toggle()
+                }
+                .popover(isPresented: $timerDirectShown, arrowEdge: .bottom) {
+                    ReaderTimerView(
+                        player: model.player,
+                        unit: model.detail?.summary.format == .podcast ? String(localized: "集") : String(localized: "章"),
+                        chapterMinutesLeft: model.chapterMinutesLeft,
+                        initialTab: ReaderTimerSummary.defaultTabForDirectOpen(player: model.player)
+                    )
+                    .frame(width: 300)
+                    .padding(14)
+                    .presentationBackground(YYColor.card)
                 }
                 tools
             }

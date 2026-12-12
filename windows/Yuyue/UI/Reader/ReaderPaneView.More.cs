@@ -45,12 +45,25 @@ public sealed partial class ReaderPaneView
     private void ShowMoreCard()
     {
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        bool showingTimer = false;
+        string timerTab = "rest";
+
         void RebuildMore()
         {
             double prevY = (host.Content as ScrollViewer)?.VerticalOffset ?? 0;
             bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
             var p = ThemeHelper.Palette(dark);
-            var nextScroller = BuildMoreCardContent(() => _moreFlyout?.Hide(), RebuildMore);
+            ScrollViewer nextScroller = showingTimer
+                ? BuildUnifiedTimerPanel(
+                    timerTab,
+                    onTabChanged: next => { timerTab = next; RebuildMore(); },
+                    backTitle: "更多",
+                    onBack: () => { showingTimer = false; RebuildMore(); },
+                    refresh: RebuildMore)
+                : BuildMoreCardContent(
+                    () => _moreFlyout?.Hide(),
+                    RebuildMore,
+                    openTimer: () => { showingTimer = true; timerTab = "rest"; RebuildMore(); });
             host.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
             host.Content = nextScroller;
             if (VisualTreeHelper.GetParent(host) is FlyoutPresenter fp)
@@ -59,7 +72,7 @@ public sealed partial class ReaderPaneView
                 fp.Background = ThemeHelper.Brush(p.Card);
                 fp.BorderBrush = ThemeHelper.Brush(p.Line);
             }
-            if (prevY > 0.5)
+            if (!showingTimer && prevY > 0.5)
             {
                 nextScroller.Loaded += (_, _) =>
                 {
@@ -78,7 +91,7 @@ public sealed partial class ReaderPaneView
         _moreFlyout.ShowAt(MoreBtn);
     }
 
-    private ScrollViewer BuildMoreCardContent(Action closeFlyout, Action? refreshCard = null)
+    private ScrollViewer BuildMoreCardContent(Action closeFlyout, Action? refreshCard = null, Action? openTimer = null)
     {
         bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
         var p = ThemeHelper.Palette(dark);
@@ -257,6 +270,49 @@ public sealed partial class ReaderPaneView
         }
 
         // Section 2: Reading modes & switches
+        if (openTimer is not null)
+        {
+            var tc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
+            bool timerActive = IsAnyTimerActive();
+            var timerG = new Grid { ColumnSpacing = 8 };
+            timerG.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            timerG.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            timerG.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            timerG.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var timerIc = YYIcons.Make("clock", 13.5, ThemeHelper.Brush(timerActive ? tc.Accent : p.T2));
+            timerIc.VerticalAlignment = VerticalAlignment.Center;
+            timerG.Children.Add(timerIc);
+            var timerTb = new TextBlock { Text = L10n.T("定时"), FontSize = 12.5, Foreground = ThemeHelper.Brush(p.T1), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(timerTb, 1);
+            timerG.Children.Add(timerTb);
+            var timerHint = L10n.Skip(new TextBlock
+            {
+                Text = FormatUnifiedTimerSummary(),
+                FontSize = 11,
+                FontWeight = timerActive ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = ThemeHelper.Brush(timerActive ? tc.Accent : p.T3),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            Grid.SetColumn(timerHint, 2);
+            timerG.Children.Add(timerHint);
+            var timerChev = YYIcons.Make("chevron-right", 11, ThemeHelper.Brush(p.T3));
+            timerChev.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(timerChev, 3);
+            timerG.Children.Add(timerChev);
+            var timerBtn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(8, 5, 8, 5),
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(0),
+                Background = new SolidColorBrush(Colors.Transparent),
+                UseSystemFocusVisuals = false,
+                Content = timerG,
+            };
+            timerBtn.Click += (_, _) => openTimer();
+            root.Children.Add(timerBtn);
+        }
         if (EffectiveLayoutMode == LayoutMode.Paginated && !eink)
         {
             var ptRow = new Grid { ColumnSpacing = 8, Padding = new Thickness(8, 2, 0, 2), MinHeight = 34 };

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Xunit;
 using Yuyue.Core;
+using Yuyue.Reader;
 using Yuyue.Speech;
 
 namespace Yuyue.Tests;
@@ -191,6 +192,46 @@ public sealed class SpeechAndDramaTests : IDisposable
         Assert.Equal(
             AudioPlayer.SmartRewindTarget.None,
             AudioPlayer.EvaluateSmartRewindTarget(stepMode: true, enabled: true, pausedSeconds: 300.0, heardSeconds: 0.0));
+    }
+
+    [Fact]
+    public void RestReminderClock_CountsActiveReadingPausesWhenIdleOrSleepingSnoozesAndResets()
+    {
+        Assert.Equal(RestReminderClock.MinMinutes, RestReminderClock.ClampMinutes(1));
+        Assert.Equal(RestReminderClock.MaxMinutes, RestReminderClock.ClampMinutes(999));
+
+        var clock = new RestReminderClock(enabled: true, intervalMinutes: 20, skipDuringSleep: true, pauseAudioOnRemind: true);
+
+        // Sleep timer active defers rest reminder accumulation when SkipDuringSleep is on.
+        Assert.False(clock.Tick(600, isActiveSession: true, isForeground: true, isListening: true, isSleepArmed: true, secondsSinceActivity: 0));
+        Assert.Equal(0, clock.ElapsedSeconds);
+
+        // Active silent reading accumulates toward 20 min (1200 s).
+        Assert.False(clock.Tick(600, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 10));
+        Assert.Equal(600, clock.ElapsedSeconds);
+        Assert.Equal(10, clock.RemainingMinutesCeil);
+
+        // Idle >= 180s pauses accumulation; >= 300s resets as a natural break.
+        Assert.False(clock.Tick(100, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 200));
+        Assert.Equal(600, clock.ElapsedSeconds);
+        Assert.False(clock.Tick(200, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 400));
+        Assert.Equal(0, clock.ElapsedSeconds);
+
+        // Reach interval -> triggers banner once.
+        Assert.True(clock.Tick(1200, isActiveSession: true, isForeground: true, isListening: false, isSleepArmed: false, secondsSinceActivity: 0));
+        Assert.True(clock.BannerVisible);
+
+        // Snooze schedules next reminder in 10 minutes (600 s remaining).
+        clock.Snooze();
+        Assert.False(clock.BannerVisible);
+        Assert.Equal(RestReminderClock.SnoozeSeconds, clock.RemainingSeconds);
+
+        // Reaching snooze deadline triggers again, acknowledge resets for next full cycle.
+        Assert.True(clock.Tick(600, isActiveSession: true, isForeground: true, isListening: true, isSleepArmed: false, secondsSinceActivity: 500));
+        Assert.True(clock.BannerVisible);
+        clock.Acknowledge();
+        Assert.False(clock.BannerVisible);
+        Assert.Equal(0, clock.ElapsedSeconds);
     }
 
     private static float Rms(ReadOnlySpan<float> span)

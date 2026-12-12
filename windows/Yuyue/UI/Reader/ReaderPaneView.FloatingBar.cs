@@ -824,112 +824,54 @@ public sealed partial class ReaderPaneView
 
         stack.Children.Add(MakeHairline());
 
-        // 3. Sleep timer quick chips
-        var sleepHeader = new Grid { ColumnSpacing = 6 };
-        sleepHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        sleepHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        sleepHeader.Children.Add(new TextBlock
+        // 3. Unified Timer trigger row (睡眠定时 + 休息提醒)
+        bool timerActive = IsAnyTimerActive();
+        var timerRowContent = new Grid { ColumnSpacing = 8 };
+        timerRowContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        timerRowContent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var timerLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        timerLeft.Children.Add(YYIcons.Make(IsAnySleepArmed ? "moon" : "clock", 13.5, timerActive ? accent : fg2));
+        timerLeft.Children.Add(new TextBlock
         {
-            Text = L10n.T("定时关闭"),
+            Text = L10n.T("定时"),
             FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
             Foreground = fg1,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        var sleepStatusTb = L10n.Skip(new TextBlock
+        timerRowContent.Children.Add(timerLeft);
+        var timerRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        timerRight.Children.Add(L10n.Skip(new TextBlock
         {
-            Text = FormatActiveSleepTag() ?? L10n.T("已关闭"),
+            Text = FormatUnifiedTimerSummary(),
             FontSize = 11.5,
-            Foreground = FormatActiveSleepTag() is not null ? accent : fg2,
+            FontWeight = timerActive ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = timerActive ? accent : fg2,
             VerticalAlignment = VerticalAlignment.Center,
-        });
-        Grid.SetColumn(sleepStatusTb, 1);
-        sleepHeader.Children.Add(sleepStatusTb);
-        stack.Children.Add(sleepHeader);
+        }));
+        timerRight.Children.Add(YYIcons.Make("chevron-right", 11, fg2));
+        Grid.SetColumn(timerRight, 1);
+        timerRowContent.Children.Add(timerRight);
 
-        string ActiveSleepKey()
+        var timerRowBtn = new Button
         {
-            if (_sleepStopAtPageEnd) return "page";
-            if (_audio is null) return "off";
-            return _audio.SleepMode switch
-            {
-                2 => "chapter",
-                3 => "sentence",
-                1 => _audio.SleepSecondsRemaining switch
-                {
-                    <= 16 * 60 => "15",
-                    <= 35 * 60 => "30",
-                    _ => "60",
-                },
-                _ => "off",
-            };
-        }
-
-        (string Key, string Label, Action Apply)[] sleepOptions =
-        [
-            ("off", "关", () => { _sleepArmedSpot = null; _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.CancelSleepTimer(); }),
-            ("15", "15分", () => { _sleepArmedSpot = (_currentSection, CurrentReadingSentence()); _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.StartSleepTimer(15); }),
-            ("30", "30分", () => { _sleepArmedSpot = (_currentSection, CurrentReadingSentence()); _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.StartSleepTimer(30); }),
-            ("chapter", "本章完", () => { _sleepArmedSpot = (_currentSection, CurrentReadingSentence()); _sleepStopAtPageEnd = false; _sleepEndPageTarget = -1; _audio.SetSleepEndOfChapter(); }),
-            ("page", "本页完", () =>
-            {
-                _sleepArmedSpot = (_currentSection, CurrentReadingSentence());
-                _audio.CancelSleepTimer();
-                int curSent = _speakingSentence >= 0 ? _speakingSentence : CurrentReadingSentence();
-                _sleepEndPageTarget = _layout is not null ? _layout.PageOf(Math.Max(0, curSent)) : _currentPage;
-                _sleepStopAtPageEnd = true;
-                ShowReaderAlert("已设定：本页读完自动暂停");
-            }),
-        ];
-
-        var sleepBtns = new List<(string Key, Button Btn)>(sleepOptions.Length);
-        var sleepGrid = new Grid { ColumnSpacing = 4 };
-        void SyncSleepChips()
+            Style = (Style)Application.Current.Resources["YYToolbarIconButtonStyle"],
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Height = 32,
+            MinHeight = 32,
+            Padding = new Thickness(6, 0, 6, 0),
+            CornerRadius = new CornerRadius(6),
+            Content = timerRowContent,
+        };
+        timerRowBtn.Click += (_, _) =>
         {
-            string active = ActiveSleepKey();
-            string? tag = FormatActiveSleepTag();
-            sleepStatusTb.Text = tag ?? L10n.T("已关闭");
-            sleepStatusTb.Foreground = tag is not null ? accent : fg2;
-            foreach (var (key, btn) in sleepBtns)
+            flyoutRef?.Hide();
+            DispatcherQueue.TryEnqueue(() =>
             {
-                bool on = key == active;
-                btn.Background = ThemeHelper.Brush(on ? tc.AccentSoft : Colors.Transparent);
-                if (btn.Content is TextBlock tb)
-                {
-                    tb.Foreground = on ? accent : fg2;
-                    tb.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
-                }
-            }
-        }
-
-        for (int i = 0; i < sleepOptions.Length; i++)
-        {
-            sleepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var opt = sleepOptions[i];
-            var sBtn = new Button
-            {
-                Style = (Style)Application.Current.Resources["YYToolbarIconButtonStyle"],
-                Content = L10n.Skip(new TextBlock { Text = L10n.T(opt.Label), FontSize = 11 }),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Center,
-                Height = 26,
-                MinHeight = 26,
-                MinWidth = 0,
-                Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(6),
-            };
-            sBtn.Click += (_, _) =>
-            {
-                opt.Apply();
-                ApplyPaperAndChrome();
-                SyncSleepChips();
-            };
-            Grid.SetColumn(sBtn, i);
-            sleepGrid.Children.Add(sBtn);
-            sleepBtns.Add((opt.Key, sBtn));
-        }
-        SyncSleepChips();
-        stack.Children.Add(sleepGrid);
+                if (!_disposed) ShowUnifiedTimerFlyout(FloatMoreBtn, "sleep");
+            });
+        };
+        stack.Children.Add(timerRowBtn);
 
         stack.Children.Add(MakeHairline());
 

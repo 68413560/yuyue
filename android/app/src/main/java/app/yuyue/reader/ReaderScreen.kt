@@ -243,15 +243,37 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
     }
     // Flush & push reading progress immediately when the screen locks or the user switches apps.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val restSessionId = remember { java.util.UUID.randomUUID() }
     DisposableEffect(lifecycle, model) {
+        RestReminderManager.beginSession(restSessionId) {
+            val player = model.player
+            RestReminderManager.SessionSnapshot(
+                isListening = model.isPlaying,
+                isSleepArmed = (player?.sleep ?: app.yuyue.speech.Player.Sleep.Off) != app.yuyue.speech.Player.Sleep.Off,
+                pauseListening = { player?.pause() },
+            )
+        }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-                model.flush(refreshShelf = true)
-                library.sync.pushIfDirty()
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START,
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> RestReminderManager.setForeground(true)
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> RestReminderManager.setForeground(false)
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    RestReminderManager.setForeground(false)
+                    model.flush(refreshShelf = true)
+                    library.sync.pushIfDirty()
+                }
+                else -> Unit
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            RestReminderManager.endSession(restSessionId)
+        }
+    }
+    LaunchedEffect(model.section, model.page, model.sentence) {
+        RestReminderManager.recordActivity()
     }
     // A downloaded or added font arrived: the open sections load again, now with its @font-face.
     val fonts = WenKai.version + FontShelf.version
@@ -319,11 +341,12 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
     var readyVoicePickerShown by remember { mutableStateOf(false) }
     var pickedReadyVoiceId by remember { mutableStateOf<String?>(null) }
     var moreShown by remember { mutableStateOf(false) }
+    var timerDirectShown by remember { mutableStateOf(false) }
     var toolbarSettingsShown by remember { mutableStateOf(false) }
     var tocInitialTab by remember { mutableIntStateOf(0) }
     var chromeActivity by remember { mutableIntStateOf(0) }
 
-    val chromeBusy = moreShown || toolbarSettingsShown || model.listenShown || model.settingsShown || model.tocShown
+    val chromeBusy = moreShown || timerDirectShown || RestReminderManager.bannerVisible || toolbarSettingsShown || model.listenShown || model.settingsShown || model.tocShown
         || model.progressJumpShown
         || model.castShown || model.immersiveShown || model.rulesShown || model.colorRulesShown || model.quickColorText != null || model.txtShown
         || model.infoShown || model.companionShown || readyVoicePickerShown
@@ -398,6 +421,7 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
                 eyeCare = eyeCare,
                 toggleEyeCare = { eyeCare = !eyeCare },
                 openMore = { moreShown = true },
+                openTimer = { timerDirectShown = true },
                 openToc = { tocInitialTab = 0; model.tocShown = true },
                 openNotes = { tocInitialTab = 2; model.tocShown = true },
                 openReadyVoicePicker = { readyId ->
@@ -464,6 +488,11 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
         if (toolbarSettingsShown) {
             ReaderToolbarDialog(paper = paper) {
                 toolbarSettingsShown = false
+            }
+        }
+        if (timerDirectShown) {
+            ReaderTimerSheet(model = model) {
+                timerDirectShown = false
             }
         }
         if (model.tocShown) TocSheet(model, initialTab = tocInitialTab) { model.tocShown = false }
@@ -629,6 +658,7 @@ private fun Chrome(
     eyeCare: Boolean,
     toggleEyeCare: () -> Unit,
     openMore: () -> Unit,
+    openTimer: () -> Unit,
     openToc: () -> Unit,
     openNotes: () -> Unit,
     openReadyVoicePicker: (String) -> Unit,
@@ -689,7 +719,25 @@ private fun Chrome(
     // The banners move down and up with the bar rather than jumping under it.
     val bannerTop by androidx.compose.animation.core.animateDpAsState(if (topShown) 52.dp else 6.dp, YYMotion.standard(), label = "bannerTop")
     Box(Modifier.fillMaxSize()) {
-        val chapterBanner = model.chapterOnlyHere && !model.searchShown && !popupOpen
+        val restBanner = RestReminderManager.bannerVisible && !popupOpen
+        AnimatedVisibility(
+            visible = restBanner,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = YYMotion.barIn(true, reduce),
+            exit = YYMotion.barOut(true, reduce),
+        ) {
+            RestReminderBanner(
+                paper = paper,
+                intervalMinutes = RestReminderManager.intervalMinutes,
+                onSnooze = { RestReminderManager.snooze() },
+                onAcknowledge = { RestReminderManager.acknowledge() },
+                modifier = Modifier
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = bannerTop)
+                    .padding(horizontal = 16.dp),
+            )
+        }
+        val chapterBanner = !restBanner && model.chapterOnlyHere && !model.searchShown && !popupOpen
         AnimatedVisibility(chapterBanner, Modifier.align(Alignment.TopCenter), enter = androidx.compose.animation.fadeIn(YYMotion.standard()), exit = androidx.compose.animation.fadeOut(YYMotion.exit())) {
             // 只按章跟着走: over a chapter the recording doesn't line up with sentence by sentence.
             Row(
@@ -730,7 +778,10 @@ private fun Chrome(
         AnimatedVisibility(topShown, enter = YYMotion.barIn(fromTop = true, reduce), exit = YYMotion.barOut(toTop = true, reduce), modifier = Modifier.align(Alignment.TopCenter)) {
             // The page fades out under the bar, so a chapter title never shows through the title pill.
             val edge = Brush.verticalGradient(0f to paper.bg, 0.72f to paper.bg, 1f to paper.bg.copy(alpha = 0f))
-            Box(Modifier.fillMaxWidth().background(edge).padding(bottom = 20.dp), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.fillMaxWidth().background(edge).padding(bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp).padding(top = 4.dp).widthIn(max = 560.dp)) {
                     if (model.searchShown) {
                         SearchField(model, paper, haze)
@@ -746,6 +797,17 @@ private fun Chrome(
                             close = close,
                         )
                     }
+                }
+                if (!model.searchShown && !RestReminderManager.bannerVisible) {
+                    ReaderTimerStatusPill(
+                        player = model.player,
+                        paper = paper,
+                        onClick = {
+                            onChromeActivity()
+                            openTimer()
+                        },
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
         }
