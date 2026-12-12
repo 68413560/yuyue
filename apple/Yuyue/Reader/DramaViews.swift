@@ -726,7 +726,7 @@ struct UnsureView: View {
                     .buttonStyle(.plain)
                 }
                 HStack(spacing: 6) {
-                    Button(String(localized: "其他角色…")) { picking = line }
+                    Button { picking = line } label: { YYOpenLabel(String(localized: "其他角色")) }
                         .buttonStyle(YYButtonStyle(kind: .plain, size: .small))
                     Button(String(localized: "不是台词")) { choose(line, .notSpeech, name: String(localized: "不是台词")) }
                         .buttonStyle(YYButtonStyle(kind: .plain, size: .small))

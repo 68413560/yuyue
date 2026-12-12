@@ -47,6 +47,50 @@ public static class YYChrome
     }
 
     /// <summary>
+    /// Action label with a trailing ↗ (<c>arrow-up-right</c>) icon indicating it opens
+    /// a picker, dialog, sheet, or external view — replacing the old trailing <c>…</c> ellipsis.
+    /// </summary>
+    public static FrameworkElement MakeOpenContent(
+        string text,
+        bool dark,
+        double iconSize = 11,
+        double fontSize = 0,
+        Brush? brush = null,
+        FontWeight? fontWeight = null)
+    {
+        var fg = brush ?? ThemeHelper.Brush(ThemeHelper.Palette(dark).T1);
+        return MakeOpenContent(text, fg, iconSize, fontSize, fontWeight, explicitTextBrush: brush is not null);
+    }
+
+    public static FrameworkElement MakeOpenContent(
+        string text,
+        Brush brush,
+        double iconSize = 11,
+        double fontSize = 0,
+        FontWeight? fontWeight = null,
+        bool explicitTextBrush = false)
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var tb = new TextBlock
+        {
+            Text = L10n.T(text),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (fontSize > 0) tb.FontSize = fontSize;
+        if (fontWeight is { } fw) tb.FontWeight = fw;
+        if (explicitTextBrush) tb.Foreground = brush;
+        row.Children.Add(tb);
+        row.Children.Add(YYIcons.Make("arrow-up-right", size: iconSize, stroke: brush));
+        return row;
+    }
+
+    /// <summary>
     /// Native Windows 11 Fluent 2 segmented bar (6px outer track + 4px crisp elevated active thumb).
     /// Set <paramref name="stretch"/> to <c>true</c> for full-width equal-column tracks; otherwise hugs items cleanly on the left.
     /// </summary>
@@ -1071,7 +1115,8 @@ public static class YYChrome
         string kind = "secondary",
         double height = 32,
         double horizontalPadding = 16,
-        bool stretch = false)
+        bool stretch = false,
+        bool opens = false)
     {
         var p = ThemeHelper.Palette(dark);
         var tc = ThemeHelper.TintColors(tint, dark);
@@ -1106,7 +1151,9 @@ public static class YYChrome
         }
 
         UIElement child = content is string s
-            ? new TextBlock { Text = L10n.T(s), FontSize = 13, FontWeight = fw, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
+            ? (opens
+                ? MakeOpenContent(s, ThemeHelper.Brush(fg), iconSize: 11, fontSize: 13, fontWeight: fw)
+                : new TextBlock { Text = L10n.T(s), FontSize = 13, FontWeight = fw, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center })
             : (UIElement)content;
 
         string styleKey = kind switch

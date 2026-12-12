@@ -1770,7 +1770,7 @@ struct CustomPageTurnSoundSheet: View {
                     HStack(spacing: 5) {
                         Image(systemName: "folder")
                             .font(YYUI.font(11, .semibold))
-                        Text("从文件导入…")
+                        YYOpenLabel(String(localized: "从文件导入"))
                             .font(YYUI.font(11, .semibold))
                     }
                     .foregroundStyle(tint.accent)

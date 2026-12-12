@@ -75,7 +75,7 @@ public sealed partial class SettingsView
         var newPaperBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Content = L10n.T("自定义纸张…"),
+            Content = YYChrome.MakeOpenContent("自定义纸张", dark),
         };
         newPaperBtn.Click += async (_, _) =>
         {
@@ -527,7 +527,7 @@ public sealed partial class SettingsView
         var colorRulesBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Content = L10n.T("管理规则…"),
+            Content = YYChrome.MakeOpenContent("管理规则", dark),
         };
         colorRulesBtn.Click += async (_, _) =>
         {
@@ -553,7 +553,7 @@ public sealed partial class SettingsView
         var replaceRulesBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Content = L10n.T("管理规则…"),
+            Content = YYChrome.MakeOpenContent("管理规则", dark),
         };
         replaceRulesBtn.Click += async (_, _) =>
         {
@@ -633,7 +633,7 @@ public sealed partial class SettingsView
 
         PageBodyStack.Children.Add(MakeSectionHeader("MDict 词典", dark));
         var p = ThemeHelper.Palette(dark);
-        var impDictBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("选择文件…") };
+        var impDictBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("选择文件", dark) };
         impDictBtn.Click += async (_, _) =>
         {
             var files = await NativePickerHelper.PickMultipleFilesAsync(_ownerWindow, [".mdx", ".css"]);
@@ -1132,7 +1132,7 @@ public sealed partial class SettingsView
                 Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                 Height = 28,
                 MinHeight = 28,
-                Content = L10n.T("换声音…"),
+                Content = YYChrome.MakeOpenContent("换声音", dark),
             };
             async Task OpenPicker()
             {
@@ -1259,7 +1259,7 @@ public sealed partial class SettingsView
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
             Height = 28,
             MinHeight = 28,
-            Content = L10n.T("调整…"),
+            Content = YYChrome.MakeOpenContent("调整", dark),
         };
         hlOpenBtn.Click += async (_, _) =>
         {
@@ -1445,7 +1445,7 @@ public sealed partial class SettingsView
                 Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
                 Height = 28,
                 MinHeight = 28,
-                Content = L10n.T("管理…"),
+                Content = YYChrome.MakeOpenContent("管理", dark),
             };
             manageBtn.Click += async (_, _) => await ShowVoiceProviderConfigDialogAsync(prCap, dark);
             rowActs.Children.Add(manageBtn);
@@ -1530,7 +1530,7 @@ public sealed partial class SettingsView
         PageBodyStack.Children.Add(liveCard);
         UpdateVoiceModelCards();
 
-        var cloneBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("克隆一个声音…") };
+        var cloneBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("克隆一个声音", dark) };
         cloneBtn.Click += async (_, _) =>
         {
             if (RootGrid.XamlRoot is { } xr)
@@ -1562,7 +1562,7 @@ public sealed partial class SettingsView
         // Drama Sound Effects Library card
         bool sfxOk = SoundLibraryService.IsInstalled(_library.DataDir);
         var sfxPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var sfxImportBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("导入本地音效包…") };
+        var sfxImportBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("导入本地音效包", dark) };
         sfxImportBtn.Click += async (_, _) =>
         {
             if (DramaSynthService.TemporarilyUnavailable)

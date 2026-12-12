@@ -377,7 +377,7 @@ public sealed partial class SettingsView
             _library.Prefs.AiProviderModels[curPid] = _library.Prefs.AiModel;
             _library.SavePrefs();
         };
-        var fetchModelsBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("选择模型…") };
+        var fetchModelsBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("选择模型", dark) };
         fetchModelsBtn.Click += async (_, _) =>
         {
             await ShowCompanionModelPickerDialogAsync(curPid, urlBox.Text, keyBox.Password, modelBox, dark);
@@ -430,7 +430,7 @@ public sealed partial class SettingsView
         var editGpBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Content = L10n.T(string.IsNullOrEmpty(curGlobalPrompt) ? "设置…" : "编辑…"),
+            Content = YYChrome.MakeOpenContent(string.IsNullOrEmpty(curGlobalPrompt) ? "设置" : "编辑", dark),
         };
         editGpBtn.Click += async (_, _) => await ShowCompanionGlobalPromptDialogAsync(dark);
         PageBodyStack.Children.Add(new FluentSettingsCard("全局提示词", gpDesc, "sliders", editGpBtn, dark: dark));
@@ -571,7 +571,7 @@ public sealed partial class SettingsView
             var addQpBtn = new Button
             {
                 Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-                Content = L10n.T("添加…"),
+                Content = YYChrome.MakeOpenContent("添加", dark),
             };
             addQpBtn.Click += async (_, _) => await ShowCompanionPromptEditorAsync(null, dark);
             PageBodyStack.Children.Add(new FluentSettingsCard(
@@ -1797,7 +1797,7 @@ public sealed partial class SettingsView
         }
         else if (_library.Prefs.SyncMethod == "folder")
         {
-            var pickBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("选择文件夹…") };
+            var pickBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("选择文件夹", dark) };
             pickBtn.Click += async (_, _) =>
             {
                 string? dir = await NativePickerHelper.PickSingleFolderAsync(_ownerWindow);
@@ -1965,7 +1965,7 @@ public sealed partial class SettingsView
             };
             PageBodyStack.Children.Add(new FluentSettingsCard("立即同步", "同步进度、笔记、生词与书架", "cloud", syncNowBtn, dark: dark));
 
-            var conflictBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("检查冲突…") };
+            var conflictBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("检查冲突", dark) };
             conflictBtn.Click += async (_, _) =>
             {
                 NoteConflict[] conflicts;
@@ -2025,7 +2025,7 @@ public sealed partial class SettingsView
         PageBodyStack.Children.Add(MakeSectionHeader("导出目标", dark, first: true));
 
         var obsPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var obsPickBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("选择文件夹…") };
+        var obsPickBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("选择文件夹", dark) };
         obsPickBtn.Click += async (_, _) =>
         {
             string? dir = await NativePickerHelper.PickSingleFolderAsync(_ownerWindow);
@@ -2202,7 +2202,7 @@ public sealed partial class SettingsView
             var changeDirBtn = new Button
             {
                 Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-                Content = L10n.T("更改位置…"),
+                Content = YYChrome.MakeOpenContent("更改位置", dark),
             };
             changeDirBtn.Click += (_, _) => _ = ShowChangeLibraryLocationDialogAsync(dark);
             locActions.Children.Add(changeDirBtn);
@@ -2597,7 +2597,7 @@ public sealed partial class SettingsView
         var browseBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Content = L10n.T("选择文件夹…"),
+            Content = YYChrome.MakeOpenContent("选择文件夹", dark),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var pathRow = new Grid { ColumnSpacing = 8 };
@@ -2841,7 +2841,7 @@ public sealed partial class SettingsView
         };
         PageBodyStack.Children.Add(new FluentSettingsCard("生成快照", "打包全部书、进度、划线想法、生词与设置", "cube", backupBtn, dark: dark));
 
-        var restoreBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("导入快照…") };
+        var restoreBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("导入快照", dark) };
         restoreBtn.Click += async (_, _) =>
         {
             if (RootGrid.XamlRoot is { } xr)
@@ -2849,7 +2849,7 @@ public sealed partial class SettingsView
         };
         PageBodyStack.Children.Add(new FluentSettingsCard("导入快照", "从 .yuyue 快照合并或覆盖当前书架", "restore-tab", restoreBtn, dark: dark));
 
-        var csvBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("导出…") };
+        var csvBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("导出", dark) };
         csvBtn.Click += async (_, _) =>
         {
             if (RootGrid.XamlRoot is { } xr)
@@ -3094,7 +3094,7 @@ public sealed partial class SettingsView
         };
         rightStack.Children.Add(new FluentSettingsCard("版本与更新", $"当前版本 {ver} ({build})", "info-circle", checkBtn, dark: dark));
 
-        var fbBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("写反馈…") };
+        var fbBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = YYChrome.MakeOpenContent("写反馈", dark) };
         fbBtn.Click += async (_, _) =>
         {
             if (RootGrid.XamlRoot is { } xr)

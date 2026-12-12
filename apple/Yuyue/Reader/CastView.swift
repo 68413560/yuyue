@@ -725,7 +725,9 @@ struct DramaListenGroup: View {
             }
             if (made?.made ?? 0) > 0 {
                 line("导出成有声书", exporting ?? String(localized: "做好的章，一个 m4b，带章节 · 导出的音频仅供个人收听；自带声音含公有领域录音与合成声音，详见关于页")) {
-                    Button("导出…", action: export).buttonStyle(YYButtonStyle(kind: .plain, size: .small)).disabled(exporting != nil)
+                    Button(action: export) { YYOpenLabel(String(localized: "导出")) }
+                        .buttonStyle(YYButtonStyle(kind: .plain, size: .small))
+                        .disabled(exporting != nil)
                 }
             }
         }

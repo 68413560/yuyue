@@ -2951,7 +2951,7 @@ public static class VoiceCloneAndDramaDialogs
             subActions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             subActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var otherBtn = YYChrome.MakeDialogButton("其他角色…", () => { openPickerNext = true; dlgRef?.Hide(); }, dark, useTint, kind: "secondary", height: 26, horizontalPadding: 11);
+            var otherBtn = YYChrome.MakeDialogButton("其他角色", () => { openPickerNext = true; dlgRef?.Hide(); }, dark, useTint, kind: "secondary", height: 26, horizontalPadding: 11, opens: true);
             var notSpeechBtn = YYChrome.MakeDialogButton("不是台词", () => CommitChoice(cur, new UserChoice.NotSpeech(), "不是台词"), dark, useTint, kind: "secondary", height: 26, horizontalPadding: 11);
             var grpBtn = YYChrome.MakeDialogButton("众人", () => CommitChoice(cur, new UserChoice.Group("众人"), "众人"), dark, useTint, kind: "secondary", height: 26, horizontalPadding: 11);
             Grid.SetColumn(notSpeechBtn, 1);
@@ -3353,8 +3353,8 @@ public static class VoiceCloneAndDramaDialogs
             vMeta.Children.Add(L10n.Skip(new TextBlock { Text = voiceDisplay, FontSize = 11, Foreground = ThemeHelper.Brush(string.IsNullOrEmpty(curVid) ? p.T3 : tint.Accent), TextTrimming = TextTrimming.CharacterEllipsis }));
             vRow.Children.Add(vMeta);
 
-            var pickBtn = YYChrome.MakeDialogButton("换声音…", () => { FlushRoleSave(); pendingAction = "pick"; roleDlg?.Hide(); }, dark, useTint, kind: "warm", height: 27, horizontalPadding: 11);
-            var cloneBtn = YYChrome.MakeDialogButton("录声音…", () => { FlushRoleSave(); pendingAction = "clone"; roleDlg?.Hide(); }, dark, useTint, kind: "secondary", height: 27, horizontalPadding: 11);
+            var pickBtn = YYChrome.MakeDialogButton("换声音", () => { FlushRoleSave(); pendingAction = "pick"; roleDlg?.Hide(); }, dark, useTint, kind: "warm", height: 27, horizontalPadding: 11, opens: true);
+            var cloneBtn = YYChrome.MakeDialogButton("录声音", () => { FlushRoleSave(); pendingAction = "clone"; roleDlg?.Hide(); }, dark, useTint, kind: "secondary", height: 27, horizontalPadding: 11, opens: true);
             Grid.SetColumn(pickBtn, 1);
             Grid.SetColumn(cloneBtn, 2);
             vRow.Children.Add(pickBtn);

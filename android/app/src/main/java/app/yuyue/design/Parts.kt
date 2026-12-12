@@ -79,6 +79,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -430,6 +431,26 @@ private fun primaryButtonPalette(tintId: String, dark: Boolean): PrimaryButtonPa
  *    `Idle → Saving (spinner + 保存中) → Saved (jade wash + drawn ✓ 已保存)` choreography.
  *  - `Ghost`: borderless quiet companion (`取消` / `关闭`) that reveals a warm `inset` capsule on hover.
  *  - `Raised` / `Plain` / `Danger` / `Soft`: matching warm capsules. */
+/** Action label with a trailing ↗ (`Icons.external`) glyph indicating it opens a picker, sheet, or dialog. */
+@Composable
+fun YYOpenLabel(
+    title: String,
+    style: TextStyle,
+    color: Color,
+    iconSize: Dp = YY.s(10.5f),
+    spacing: Dp = YY.s(3f),
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing),
+    ) {
+        Text(title, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.external, null, tint = color, modifier = Modifier.size(iconSize))
+    }
+}
+
 @Composable
 fun YYButton(
     title: String,
@@ -438,6 +459,7 @@ fun YYButton(
     wide: Boolean = false,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
     hint: String? = null,
     savePhase: SavePhase? = null,
     saved: Boolean = false,
@@ -577,7 +599,17 @@ fun YYButton(
                             horizontalArrangement = Arrangement.spacedBy(YY.s(5), Alignment.CenterHorizontally),
                         ) {
                             if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(YY.s(font + 1.5f)))
-                            Text(title, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            if (trailingIcon != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(YY.s(3f)),
+                                ) {
+                                    Text(title, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    Icon(trailingIcon, null, tint = fg, modifier = Modifier.size(YY.s(font - 0.5f)))
+                                }
+                            } else {
+                                Text(title, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
                             if (hint != null) {
                                 Text(hint, style = YY.font(10.5f), color = primarySpec.ink.copy(alpha = 0.6f), maxLines = 1, softWrap = false)
                             }
@@ -610,7 +642,17 @@ fun YYButton(
                     val activeIcon = if (isSavedSurface) Icons.check else icon
                     val activeText = if (isSavedSurface) (savedTitle ?: t("已保存")) else title
                     if (activeIcon != null) Icon(activeIcon, null, tint = fg, modifier = Modifier.size(YY.s(font + 1.5f)))
-                    Text(activeText, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    if (trailingIcon != null && !isSavedSurface) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(YY.s(3f)),
+                        ) {
+                            Text(activeText, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            Icon(trailingIcon, null, tint = fg, modifier = Modifier.size(YY.s(font - 0.5f)))
+                        }
+                    } else {
+                        Text(activeText, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                     if (hint != null && !isSavedSurface) {
                         Text(hint, style = YY.font(10.5f), color = if (kind == ButtonKind.Main) primarySpec.ink.copy(alpha = 0.6f) else YY.c.t3, maxLines = 1, softWrap = false)
                     }

@@ -1099,7 +1099,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
                 };
                 RightPaneStack.Children.Add(alignBtn);
 
-                var checkBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, Content = L10n.T("对齐检查与微调…") };
+                var checkBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, Content = YYChrome.MakeOpenContent("对齐检查与微调", ThemeHelper.Brush(p.T1)) };
                 checkBtn.Click += (_, _) => AlignCheckAndPolishService.OpenAlignCheckWindow(
                     _library,
                     _bookId,
@@ -1198,7 +1198,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
 
                 if (shelfEbooks.Count > 0)
                 {
-                    var pickBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, Content = L10n.T("选书…") };
+                    var pickBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, Content = YYChrome.MakeOpenContent("选书", ThemeHelper.Brush(p.T1)) };
                     var pickMenu = new MenuFlyout();
                     foreach (var eb in shelfEbooks.OrderByDescending(b => b.OpenedAt ?? b.AddedAt).Take(16))
                     {
@@ -1283,7 +1283,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         expMeta.Children.Add(new TextBlock { Text = L10n.T("导出带朗读时间的电子书"), FontSize = 12, Foreground = ThemeHelper.Brush(p.T1) });
         expMeta.Children.Add(new TextBlock { Text = L10n.T("一个 EPUB，别的阅读器也能跟读"), FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T3), TextWrapping = TextWrapping.Wrap });
         expRow.Children.Add(expMeta);
-        var expBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Height = 26, MinHeight = 26, Padding = new Thickness(10, 0, 10, 0), FontSize = 11.5, Content = L10n.T("导出…") };
+        var expBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Height = 26, MinHeight = 26, Padding = new Thickness(10, 0, 10, 0), FontSize = 11.5, Content = YYChrome.MakeOpenContent("导出", ThemeHelper.Brush(p.T1), iconSize: 10.5, fontSize: 11.5) };
         expBtn.Click += async (_, _) =>
         {
             try

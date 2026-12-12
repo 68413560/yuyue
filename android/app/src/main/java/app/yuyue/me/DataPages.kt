@@ -651,7 +651,7 @@ fun SnapshotPage(library: Library) {
                         append(if (parts.files) t("含书文件 · 约 ") else t("不含书文件 · 约 "))
                         pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = YY.c.t1)); append(estimate?.let(::size) ?: "…"); pop()
                     }, style = YY.font(10.5f, tnum = true), color = YY.c.t3, modifier = Modifier.weight(1f))
-                    YYButton(t("导入…"), ButtonKind.Plain, modifier = Modifier.padding(end = YY.s(8))) { picker.launch(arrayOf("*/*")) }
+                    YYButton(t("导入"), ButtonKind.Plain, trailingIcon = Icons.external, modifier = Modifier.padding(end = YY.s(8))) { picker.launch(arrayOf("*/*")) }
                     YYButton(if (making) "…" else t("生成快照"), ButtonKind.Main, enabled = !making && (parts.progress || parts.notes || parts.words || parts.settings || parts.files)) {
                         making = true
                         problem = null

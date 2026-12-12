@@ -1092,6 +1092,28 @@ struct YYSwitch: View {
 ///   `idle → saving (spinner + 保存中) → saved (jade wash + drawn ✓ 已保存)` choreography.
 /// - `ghost`: borderless quiet companion (`取消` / `关闭`) that reveals a warm `inset` capsule on hover.
 /// - `card`, `raised`, `plain`: warm white pill; `danger`: warm pill in red; `soft`: tinted chip.
+/// Action label with a trailing ↗ (`arrow.up.right`) glyph indicating it opens
+/// a picker, sheet, dialog, or external view — replacing the old `…` ellipsis suffix.
+struct YYOpenLabel: View {
+    let title: String
+    var iconSize: CGFloat = 9
+    var spacing: CGFloat = 3
+
+    init(_ title: String, iconSize: CGFloat = 9, spacing: CGFloat = 3) {
+        self.title = title
+        self.iconSize = iconSize
+        self.spacing = spacing
+    }
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            Text(verbatim: title)
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: YYUI.s(iconSize), weight: .semibold))
+        }
+    }
+}
+
 struct YYButtonStyle: ButtonStyle {
     enum Kind { case main, saved, ghost, card, raised, soft, plain, danger }
     enum Size { case small, regular, large }
@@ -1739,6 +1761,8 @@ struct YYDialogCard: View {
     var panel = false
     /// The action deletes or disconnects: the button is red and Return doesn't press it.
     var destructive = false
+    /// The primary action opens a picker / external dialog: draws a trailing ↗ glyph.
+    var primaryOpens = false
     @FocusState private var focused: Bool
     /// On the phone the two pills share the row. On the Mac they sit at the lower right.
     private var phoneWide: Bool {
@@ -1779,7 +1803,9 @@ struct YYDialogCard: View {
                     .onSubmit(onPrimary)
             }
             if wide {
-                Button(primaryTitle, action: onPrimary)
+                Button(action: onPrimary) {
+                    if primaryOpens { YYOpenLabel(primaryTitle) } else { Text(verbatim: primaryTitle) }
+                }
                     .buttonStyle(YYButtonStyle(kind: .main, wide: true, height: 34))
                     .minimumScaleFactor(0.85)
                     .keyboardShortcut(.defaultAction)
@@ -1795,7 +1821,9 @@ struct YYDialogCard: View {
                             .keyboardShortcut(.cancelAction)
                     }
                     // Return in the field submits it; a default shortcut would run the action twice.
-                    Button(primaryTitle, action: onPrimary)
+                    Button(action: onPrimary) {
+                        if primaryOpens { YYOpenLabel(primaryTitle) } else { Text(verbatim: primaryTitle) }
+                    }
                         .buttonStyle(YYButtonStyle(kind: destructive ? .danger : .main, wide: phoneWide))
                         .minimumScaleFactor(0.85)
                         .modifier(DefaultShortcut(on: field == nil && !destructive))
@@ -2091,14 +2119,15 @@ private struct BookBlockedModifier: ViewModifier {
                             title: blocked.title,
                             message: blocked.message,
                             secondaryTitle: blocked.reimport ? String(localized: "暂不处理") : nil,
-                            primaryTitle: blocked.reimport ? String(localized: "重新导入…") : String(localized: "回到书架"),
+                            primaryTitle: blocked.reimport ? String(localized: "重新导入") : String(localized: "回到书架"),
                             onSecondary: { library.blocked = nil },
                             onPrimary: {
                                 let again = blocked.reimport
                                 library.blocked = nil
                                 if again { reimport() }
                             },
-                            wide: !blocked.reimport
+                            wide: !blocked.reimport,
+                            primaryOpens: blocked.reimport
                         )
                     }
                 }

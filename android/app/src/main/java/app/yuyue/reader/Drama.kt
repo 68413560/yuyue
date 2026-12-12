@@ -681,7 +681,7 @@ fun UnsureList(core: YuyueCore, bookID: String, section: UInt, chapter: (UInt) -
                     }
                 }
                 Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    YYButton(t("其他角色…"), size = ButtonSize.Small) { picking = line }
+                    YYButton(t("其他角色"), size = ButtonSize.Small, trailingIcon = Icons.external) { picking = line }
                     YYButton(t("不是台词"), size = ButtonSize.Small) { choose(line, UserChoice.NotSpeech, t("不是台词")) }
                     Spacer(Modifier.weight(1f))
                     Text(t("跳过 →"), fontSize = 10.5.sp, color = YY.c.t3, modifier = Modifier.clickable { undo = null; items = items.drop(1) + items.take(1) }.padding(vertical = 6.dp, horizontal = 6.dp))

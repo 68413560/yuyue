@@ -2381,7 +2381,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 {
                     Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Content = L10n.T("克隆一个声音…"),
+                    Content = YYChrome.MakeOpenContent("克隆一个声音", ThemeHelper.Brush(p.T1), iconSize: 10.5, fontSize: 11.5),
                     FontSize = 11.5,
                 };
                 cloneBtn.Click += async (_, _) =>

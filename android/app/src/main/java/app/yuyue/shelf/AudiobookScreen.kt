@@ -278,7 +278,7 @@ private fun RecordingSheet(player: AudiobookPlayer, dismiss: () -> Unit) {
                 var exporting by remember { mutableStateOf<String?>(null) }
                 val scope = rememberCoroutineScope()
                 SettingRow(t("导出带朗读时间的电子书"), exporting ?: t("一个 EPUB，别的阅读器也能跟读")) {
-                    YYButton(t("导出…"), size = ButtonSize.Small, enabled = exporting == null) {
+                    YYButton(t("导出"), size = ButtonSize.Small, trailingIcon = Icons.external, enabled = exporting == null) {
                         exporting = t("正在打包，录音大的要一会儿")
                         scope.launch {
                             val file = player.exportEpub()
@@ -369,7 +369,7 @@ private fun TextVersionCard(library: Library, audio: uniffi.yuyue_core.BookSumma
                     Text(t("配上书架上的电子书"), style = YY.font(12f), color = YY.c.t1)
                     Text(t("合成以后听到哪句，书页就走到哪句"), style = YY.font(10f), color = YY.c.t3, maxLines = 2)
                 }
-                YYButton(t("选书…"), size = ButtonSize.Small) { pickingBook = true }
+                YYButton(t("选书"), size = ButtonSize.Small, trailingIcon = Icons.external) { pickingBook = true }
             }
         }
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(YY.c.line))

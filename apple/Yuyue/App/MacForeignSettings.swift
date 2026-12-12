@@ -222,7 +222,7 @@ private struct MDictList: View {
                 if importing != nil {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("选择文件…") { picking = true }
+                    Button { picking = true } label: { YYOpenLabel(String(localized: "选择文件")) }
                         .lineLimit(1).fixedSize()
                 }
             }

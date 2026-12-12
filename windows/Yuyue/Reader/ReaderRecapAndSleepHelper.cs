@@ -255,7 +255,7 @@ public static class ReaderRecapAndSleepHelper
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var stayBtn = YYChrome.MakeDialogButton(L10n.T("暂不处理"), () => dlgRef?.Hide(), dark, library.Prefs.Tint, "secondary", height: 36, stretch: true);
-        var reimportBtn = YYChrome.MakeDialogButton(L10n.T("重新导入…"), () => { wantReimport = true; dlgRef?.Hide(); }, dark, library.Prefs.Tint, "warm", height: 36, stretch: true);
+        var reimportBtn = YYChrome.MakeDialogButton(L10n.T("重新导入"), () => { wantReimport = true; dlgRef?.Hide(); }, dark, library.Prefs.Tint, "warm", height: 36, stretch: true, opens: true);
         Grid.SetColumn(stayBtn, 0);
         Grid.SetColumn(reimportBtn, 1);
         foot.Children.Add(stayBtn);

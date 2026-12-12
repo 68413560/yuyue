@@ -56,6 +56,7 @@ import app.yuyue.design.ButtonSize
 import app.yuyue.design.Icons
 import app.yuyue.design.YY
 import app.yuyue.design.YYButton
+import app.yuyue.design.YYOpenLabel
 import app.yuyue.speech.CardVoice
 import app.yuyue.speech.ClonedVoice
 import app.yuyue.speech.ClonedVoices
@@ -401,10 +402,9 @@ fun VoiceClonePanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(t("不联网，录音只留在这台设备"), fontSize = 11.sp, color = YY.c.t3)
-                    Text(
-                        t("导入一段录音…"),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
+                    YYOpenLabel(
+                        title = t("导入一段录音"),
+                        style = YY.font(11.5f, FontWeight.Medium),
                         color = if (consent) YY.tint.accent else YY.c.t3,
                         modifier = Modifier
                             .clickable(enabled = consent) { importLauncher.launch("audio/*") }

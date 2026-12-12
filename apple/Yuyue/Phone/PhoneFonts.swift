@@ -303,7 +303,7 @@ struct PhoneMoreFonts: View {
                             Button { importing = true } label: {
                                 HStack(spacing: YYUI.s(6)) {
                                     Image(systemName: "plus").font(YYUI.font(11.5, .medium))
-                                    Text("从文件添加…").font(YYUI.font(11.5, .medium))
+                                    YYOpenLabel(String(localized: "从文件添加")).font(YYUI.font(11.5, .medium))
                                 }
                                 .foregroundStyle(YYColor.t1)
                                 .padding(.horizontal, YYUI.s(14))
@@ -322,7 +322,7 @@ struct PhoneMoreFonts: View {
                         Button { importing = true } label: {
                             HStack(spacing: YYUI.s(8)) {
                                 Image(systemName: "plus").font(YYUI.font(13, .light))
-                                Text("从文件添加…").font(YYUI.font(11.5))
+                                YYOpenLabel(String(localized: "从文件添加")).font(YYUI.font(11.5))
                                 Spacer()
                             }
                             .foregroundStyle(YYColor.t2)

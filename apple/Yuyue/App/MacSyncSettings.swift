@@ -847,7 +847,7 @@ private struct ICloudInspector: View {
                         if on { folder.stopAccessingSecurityScopedResource() }
                     }
                     PanelButton(systemImage: "folder.badge.gearshape", tint: YYColor.t1) {
-                        Text("更换文件夹…")
+                        YYOpenLabel(String(localized: "更换文件夹"))
                     } action: {
                         pickFolder()
                     }
@@ -859,7 +859,7 @@ private struct ICloudInspector: View {
             } else {
                 PanelCard {
                     PanelButton(systemImage: "folder.badge.plus", tint: YYColor.t1, outlined: true) {
-                        Text("选择文件夹…")
+                        YYOpenLabel(String(localized: "选择文件夹"))
                     } action: {
                         pickFolder()
                     }

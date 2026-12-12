@@ -13127,6 +13127,22 @@
         }
       }
     },
+    "专注模式设置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Focus Settings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專注模式設定"
+          }
+        }
+      }
+    },
     "专注模式设置…" : {
       "localizations" : {
         "en" : {
@@ -22608,6 +22624,22 @@
         }
       }
     },
+    "其他角色" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other Character"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他角色"
+          }
+        }
+      }
+    },
     "其他角色…" : {
       "localizations" : {
         "en" : {
@@ -23208,6 +23240,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "寫入目錄"
+          }
+        }
+      }
+    },
+    "写反馈" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send Feedback"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寫回饋"
           }
         }
       }
@@ -85322,6 +85370,22 @@
         }
       }
     },
+    "设置规则" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage rules"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定規則"
+          }
+        }
+      }
+    },
     "设置规则…" : {
       "localizations" : {
         "en" : {
@@ -96022,6 +96086,22 @@
         }
       }
     },
+    "选书" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選書"
+          }
+        }
+      }
+    },
     "选书…" : {
       "localizations" : {
         "en" : {
@@ -96354,6 +96434,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇或輸入模型"
+          }
+        }
+      }
+    },
+    "选择文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose File"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇檔案"
           }
         }
       }
@@ -97985,6 +98081,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新對齊完成"
+          }
+        }
+      }
+    },
+    "重新导入" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Again"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新匯入"
           }
         }
       }

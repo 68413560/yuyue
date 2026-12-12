@@ -966,7 +966,7 @@ private struct GeneralSettings: View {
                     String(localized: "远程书库"),
                     detail: String(localized: "Calibre、Kavita、Komga 用 OPDS；坚果云、群晖、NAS 用 WebDAV")
                 ) {
-                    Button("添加书库…") { sourceForm = .add }
+                    Button { sourceForm = .add } label: { YYOpenLabel(String(localized: "添加书库")) }
                 }
             }
             .settingsAnchor(.generalRemoteSources)
@@ -1678,8 +1678,10 @@ private struct ReadingSettings: View {
                 }
                 .settingsAnchor(.readingCompressPunctuation)
                 SettingsRow(String(localized: "着色规则"), detail: String(localized: "按符号、词句或正则给正文着色，如修改“”内对话颜色")) {
-                    Button(colorRuleCount > 0 ? String(localized: "\(colorRuleCount) 条生效…") : String(localized: "设置规则…")) {
+                    Button {
                         colorRulesShown = true
+                    } label: {
+                        YYOpenLabel(colorRuleCount > 0 ? String(localized: "\(colorRuleCount) 条生效") : String(localized: "设置规则"))
                     }
                     .lineLimit(1).fixedSize()
                 }
@@ -1703,8 +1705,10 @@ private struct ReadingSettings: View {
                 SettingsRow(String(localized: "关闭翻页动画"), detail: String(localized: "直接切换整页，无滑动过渡")) { SettingsSwitch(isOn: $immersiveStill) }
                     .settingsAnchor(.readingImmersiveStill)
                 SettingsRow(String(localized: "专注模式联动"), detail: String(localized: "在系统「阅读」专注模式中关联语阅")) {
-                    Button("专注模式设置…") {
+                    Button {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Focus-Settings.extension") { NSWorkspace.shared.open(url) }
+                    } label: {
+                        YYOpenLabel(String(localized: "专注模式设置"))
                     }
                     .lineLimit(1).fixedSize()
                 }
@@ -1880,7 +1884,7 @@ private struct DataSettings: View {
                         Text(problem).font(.yy(size: 11.5)).foregroundStyle(YYColor.danger).lineLimit(2)
                     }
                     Spacer()
-                    Button("导入快照…") { pick() }
+                    Button { pick() } label: { YYOpenLabel(String(localized: "导入快照")) }
                         .buttonStyle(YYButtonStyle(kind: .raised, size: .small))
                     Button {
                         Task { await snapshots.make() }
@@ -1896,7 +1900,7 @@ private struct DataSettings: View {
             .settingsAnchor(.dataSnapshots, card: true)
             SettingsCard {
                 SettingsRow(String(localized: "导出阅读记录"), detail: String(localized: "导出想读、在读、读完状态与完成日期（CSV），可导入 Goodreads 或 StoryGraph")) {
-                    Button("导出…") { exporting = true }
+                    Button { exporting = true } label: { YYOpenLabel(String(localized: "导出")) }
                         .buttonStyle(YYButtonStyle(kind: .raised, size: .small))
                         .lineLimit(1).fixedSize()
                 }

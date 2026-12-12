@@ -90,7 +90,7 @@ struct PhoneSnapshot: View {
                     + Text(c == nil ? "…" : PhoneStorage.size(snapshots.estimate)).fontWeight(.semibold).foregroundStyle(YYColor.t1))
                     .font(YYUI.font(10.5).monospacedDigit()).foregroundStyle(YYColor.t3)
                 Spacer(minLength: 0)
-                Button("导入…") { picking = true }
+                Button { picking = true } label: { YYOpenLabel(String(localized: "导入")) }
                     .buttonStyle(YYButtonStyle(kind: .plain))
                 Button {
                     Task { await snapshots.make() }

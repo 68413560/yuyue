@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.yuyue.design.ButtonSize
+import app.yuyue.design.Icons
 import app.yuyue.design.YY
 import app.yuyue.design.YYButton
 import app.yuyue.design.YYSegments
@@ -179,7 +180,7 @@ fun DramaListenGroup(library: Library, bookID: String, section: UInt, language: 
         val m = made
         if ((m?.made ?: 0u) > 0u) {
             Line(t("导出成有声书"), exporting ?: t("做好的章，一个 m4b，带章节 · 合成的声音受各自服务的条款约束，导出的文件供自己听")) {
-                YYButton(t("导出…"), size = ButtonSize.Small, enabled = exporting == null) {
+                YYButton(t("导出"), size = ButtonSize.Small, trailingIcon = Icons.external, enabled = exporting == null) {
                     exporting = t("正在混音和压缩，一章要几十秒")
                     scope.launch {
                         val file = synth.exportM4B(bookID)

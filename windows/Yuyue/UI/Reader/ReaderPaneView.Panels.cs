@@ -5214,7 +5214,7 @@ public sealed partial class ReaderPaneView
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(8, 5, 8, 5),
-            Content = L10n.T("管理服务商与密钥…"),
+            Content = YYChrome.MakeOpenContent("管理服务商与密钥", ThemeHelper.Brush(tc.Accent), iconSize: 10.5, fontSize: 11.5, explicitTextBrush: true),
             Foreground = ThemeHelper.Brush(tc.Accent),
             FontSize = 11.5,
         };
@@ -6818,9 +6818,11 @@ public sealed partial class ReaderPaneView
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Height = 32,
                 MinHeight = 32,
-                Content = snap.made is { Made: > 0 } m2
-                    ? L10n.T($"导出成有声书（{m2.Made} 章）…")
-                    : L10n.T("导出成有声书…"),
+                Content = YYChrome.MakeOpenContent(
+                    snap.made is { Made: > 0 } m2
+                        ? $"导出成有声书（{m2.Made} 章）"
+                        : "导出成有声书",
+                    ThemeHelper.Brush(p.T1)),
             };
             exportBtn.Click += async (_, _) =>
             {

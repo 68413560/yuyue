@@ -329,7 +329,7 @@ private struct ObsidianSetup: View {
             PanelCard {
                 // Outlined on the Mac: what return takes. iPhone has no return to take it.
                 PanelButton(systemImage: "folder.badge.plus", tint: YYColor.t1, outlined: PanelScale.k == 1) {
-                    Text("选择文件夹…")
+                    YYOpenLabel(String(localized: "选择文件夹"))
                 } action: { Self.pick() }
             }
             PanelHint(String(localized: "选 Obsidian 库，或库里的一个文件夹。每本书写成一篇 Markdown，文件名就是书名，带作者和标签。"))

@@ -363,9 +363,11 @@ struct CloneVoiceView: View {
                     .font(YYUI.font(11))
                     .foregroundStyle(YYColor.t3)
                 Spacer()
-                Button(String(localized: "导入一段录音…")) {
+                Button {
                     recordError = nil
                     importing = true
+                } label: {
+                    YYOpenLabel(String(localized: "导入一段录音"))
                 }
                     .buttonStyle(.plain)
                     .font(YYUI.font(11, .medium))

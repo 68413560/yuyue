@@ -110,6 +110,7 @@ import app.yuyue.design.Icons
 import app.yuyue.design.Prefs
 import app.yuyue.design.YY
 import app.yuyue.design.YYMotion
+import app.yuyue.design.YYOpenLabel
 import app.yuyue.design.YYSheetDragHandle
 import app.yuyue.design.pressable
 import app.yuyue.design.rememberPref
@@ -2285,7 +2286,7 @@ private fun CustomPageTurnCaptureStudio(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(Icons.folder, null, tint = YY.tint.accent, modifier = Modifier.size(13.dp))
-            Text(t("从文件导入…"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = YY.tint.accent)
+            YYOpenLabel(t("从文件导入"), style = YY.font(11.5f, FontWeight.SemiBold), color = YY.tint.accent)
         }
     }
 }

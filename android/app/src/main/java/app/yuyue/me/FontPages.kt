@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import app.yuyue.design.Icons
 import app.yuyue.design.YYSheetDragHandle
 import app.yuyue.design.YY
+import app.yuyue.design.YYOpenLabel
 import app.yuyue.reader.FontShelf
 import app.yuyue.t
 import uniffi.yuyue_core.FontKind
@@ -382,7 +383,7 @@ internal fun MoreFontsContent(selected: String, back: (() -> Unit)?, isUiFont: B
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(8)),
             ) {
                 Icon(Icons.add, null, tint = YY.c.t2, modifier = Modifier.size(YY.s(16)))
-                Text(t("从文件添加…"), style = YY.font(11.5f), color = YY.c.t2)
+                YYOpenLabel(t("从文件添加"), style = YY.font(11.5f), color = YY.c.t2)
             }
             if (failed) Text(t("这个文件不是能用的字体"), style = YY.font(10f), color = YY.c.danger, modifier = Modifier.padding(horizontal = YY.s(10)))
         }

@@ -344,7 +344,7 @@ struct MacUpdateSettings: View {
                         AboutLinkButton(title: "GitHub", prominent: false) {
                             NSWorkspace.shared.open(Self.issues)
                         }
-                        AboutPillButton(title: String(localized: "写反馈…"), small: true) {
+                        AboutPillButton(title: String(localized: "写反馈"), small: true, opens: true) {
                             activeSheet = .feedback
                         }
                     }
@@ -762,15 +762,22 @@ private struct AboutPillButton: View {
     let title: String
     var primary = false
     var small = false
+    var opens = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.yy(size: 12, weight: primary ? .semibold : .medium))
-                .foregroundStyle(primary ? YYTint.standard.accent : YYColor.t1)
-                .padding(.horizontal, small ? 11 : 14)
-                .frame(height: small ? 25 : 28)
+            Group {
+                if opens {
+                    YYOpenLabel(title)
+                } else {
+                    Text(title)
+                }
+            }
+            .font(.yy(size: 12, weight: primary ? .semibold : .medium))
+            .foregroundStyle(primary ? YYTint.standard.accent : YYColor.t1)
+            .padding(.horizontal, small ? 11 : 14)
+            .frame(height: small ? 25 : 28)
         }
         .buttonStyle(YYPillChrome(role: primary ? .primary : .secondary))
     }

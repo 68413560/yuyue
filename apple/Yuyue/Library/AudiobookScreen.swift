@@ -751,7 +751,7 @@ struct TextVersionCard: View {
                         Text("合成以后听到哪句，书页就走到哪句").font(.system(size: 10)).foregroundStyle(YYColor.t3).lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("选书…") { pickingBook = true }
+                    Button { pickingBook = true } label: { YYOpenLabel(String(localized: "选书")) }
                         .buttonStyle(YYButtonStyle(kind: .plain, size: .small))
                 }
                 .padding(.vertical, 7)
@@ -829,7 +829,9 @@ struct RecordingSettings: View {
             }
             if player.hasMap {
                 row("导出带朗读时间的电子书", exporting ?? String(localized: "一个 EPUB，别的阅读器也能跟读")) {
-                    Button("导出…", action: export).buttonStyle(YYButtonStyle(kind: .plain, size: .small)).disabled(exporting != nil)
+                    Button(action: export) { YYOpenLabel(String(localized: "导出")) }
+                        .buttonStyle(YYButtonStyle(kind: .plain, size: .small))
+                        .disabled(exporting != nil)
                 }
             }
         }

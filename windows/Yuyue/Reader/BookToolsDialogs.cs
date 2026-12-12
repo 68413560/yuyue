@@ -475,7 +475,7 @@ public static class BookToolsDialogs
             leftFoot.Children.Add(commonBtn);
 
             var importBtn = YYChrome.MakeDialogButton(
-                L10n.T("导入…"),
+                L10n.T("导入"),
                 async () =>
                 {
                     try
@@ -507,7 +507,8 @@ public static class BookToolsDialogs
                 library.Prefs.Tint,
                 kind: "secondary",
                 height: 32,
-                horizontalPadding: 10);
+                horizontalPadding: 10,
+                opens: true);
             ToolTipService.SetToolTip(importBtn, L10n.T("导入替换规则 JSON（支持阅读 Legado 净化规则）"));
             Grid.SetColumn(importBtn, 1);
             leftFoot.Children.Add(importBtn);

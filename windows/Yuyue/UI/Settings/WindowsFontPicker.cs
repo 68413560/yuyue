@@ -1493,7 +1493,7 @@ internal static class WindowsFontPicker
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
             Height = 32,
             MinHeight = 32,
-            Content = L10n.T("从文件添加…"),
+            Content = YYChrome.MakeOpenContent("从文件添加", ThemeHelper.Brush(p.T1)),
         };
         importBtn.Click += async (_, _) =>
         {

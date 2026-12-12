@@ -481,7 +481,7 @@ struct FontBook: View {
         let using = id == current && shelf.isReady(id)
         let needs = !shelf.isReady(id) && shelf.info(id) != nil
         return HStack(spacing: 8) {
-            Button("从文件添加…") { importing = true }
+            Button { importing = true } label: { YYOpenLabel(String(localized: "从文件添加")) }
             Spacer()
             Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
             Button(using ? String(localized: "正在用") : needs ? String(localized: "下载并选用 · \(shelf.size(id) ?? "")") : String(localized: "选用"), action: use)
