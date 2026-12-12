@@ -217,10 +217,16 @@ struct MacShelfView: View {
             // 启动时继续上次阅读: 上次退出时仍停在书籍窗口，打开后直接回到那本书；若已关闭书窗则停在书架.
             guard reopenLast, !reopened else { return }
             reopened = true
-            if !lastBook.isEmpty,
-               !OneWindowPerBook.hasWindow(lastBook),
-               let last = library.books.first(where: { $0.id == lastBook && $0.available }),
-               library.open(last, nil) {
+            let bookIDToReopen = lastBook
+            guard !bookIDToReopen.isEmpty else { return }
+            Task { @MainActor in
+                // Give AppKit state restoration a short beat to re-attach restored reader windows
+                // so launch never spawns a duplicate window for the same book.
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !OneWindowPerBook.hasWindow(bookIDToReopen),
+                      !OneWindowPerBook.hasAnyReaderWindow(),
+                      let last = library.books.first(where: { $0.id == bookIDToReopen && $0.available }),
+                      library.open(last, nil) else { return }
                 openWindow(id: "reader", value: last.id)
             }
         }

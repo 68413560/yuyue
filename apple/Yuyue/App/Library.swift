@@ -149,6 +149,7 @@ final class Library {
         booksDir = dir.appending(path: "books", directoryHint: .isDirectory)
         dataDir = dir
         LiveVoiceModel.attach(core: core, dataDir: dir)
+        SchemeHandler.preloadAppAssets()
         CaptionEngine.shared.attach(core: core)
         sync = Sync(core: core)
         FontShelf.shared.attach(fontsDir: core.fontsDir())

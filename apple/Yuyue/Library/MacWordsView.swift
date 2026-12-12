@@ -12,7 +12,6 @@ struct MacWordsView: View {
     @Environment(\.shelfHeaderInset) private var headerInset
     let library: Library
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.colorScheme) private var scheme
     @AppStorage("words.byBook") private var byBook = false
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @State private var words: [VocabWord] = []
@@ -21,6 +20,7 @@ struct MacWordsView: View {
     @State private var showKnown = false
     @State private var export: ExportFile?
     @State private var voice = WordVoice()
+    @Namespace private var filterChosen
     private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
 
     private var learning: [VocabWord] { words.filter { !$0.known } }
@@ -144,23 +144,29 @@ struct MacWordsView: View {
 
     private var chips: some View {
         HStack(spacing: 6) {
-            chip(false, String(localized: "在学 \(learning.count)"))
-            chip(true, String(localized: "已掌握 \(known.count)"))
+            ShelfFilterChip(
+                title: String(localized: "在学"),
+                count: learning.count,
+                selected: !showKnown,
+                namespace: filterChosen,
+                namespaceID: "wordsFilterChosen"
+            ) {
+                withAnimation(EInk.on || YYMotion.reduce ? nil : YYMotion.standard) {
+                    showKnown = false
+                }
+            }
+            ShelfFilterChip(
+                title: String(localized: "已掌握"),
+                count: known.count,
+                selected: showKnown,
+                namespace: filterChosen,
+                namespaceID: "wordsFilterChosen"
+            ) {
+                withAnimation(EInk.on || YYMotion.reduce ? nil : YYMotion.standard) {
+                    showKnown = true
+                }
+            }
         }
-    }
-
-    private func chip(_ value: Bool, _ text: String) -> some View {
-        let on = showKnown == value
-        return Button { showKnown = value } label: {
-            Text(text).monospacedDigit()
-                .font(.yy(size: 11, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? tint.onBlack : YYColor.t2)
-                .padding(.horizontal, 11).frame(height: 26)
-                .background(on ? AnyShapeStyle(tint.black) : AnyShapeStyle(YYColor.card), in: .capsule)
-                .overlay(Capsule().strokeBorder(on ? tint.edge : YYColor.line, lineWidth: on ? 0.5 : 1))
-                .animation(YYMotion.quick, value: on)
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: Groups
@@ -224,12 +230,15 @@ struct MacWordsView: View {
                 Spacer(minLength: 8)
                 let speaking = voice.word == w.word
                 Button { say(w) } label: {
+                    let activeBg = Color.yyDynamic(
+                        light: YYRGBA(42, 43, 46, 0.12),
+                        dark: YYRGBA(255, 255, 255, 0.14)
+                    )
                     Image(systemName: "speaker.wave.2").font(.yy(size: 12, weight: .medium))
-                        .foregroundStyle(speaking ? tint.accent : YYColor.t1)
+                        .foregroundStyle(YYColor.t1)
                         .symbolEffect(.variableColor.iterative, options: .repeating, isActive: speaking)
                         .frame(width: 28, height: 28)
-                        .background(speaking ? tint.black : YYColor.inset, in: .circle)
-                        .overlay(Circle().strokeBorder(speaking ? tint.edge : .clear, lineWidth: 0.5))
+                        .background(speaking ? activeBg : YYColor.inset, in: .circle)
                         .animation(YYMotion.quick, value: speaking)
                 }
                 .buttonStyle(.plain)

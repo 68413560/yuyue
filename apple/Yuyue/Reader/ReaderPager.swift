@@ -82,6 +82,9 @@ final class ReaderPager: PlatformView {
             slots.forEach { $0.setBackground(background) }
             invalidateCurlSnapshots()
             updatePullCueColors()
+            #if os(macOS)
+            updateRevealCurtainAppearance()
+            #endif
         }
     }
     /// Ink & accent colours from the active paper, used for the scrolled chapter-pull cue.
@@ -225,6 +228,12 @@ final class ReaderPager: PlatformView {
     private var lastTapCurlTime: CFTimeInterval = 0
     private var rapidTapCurlStreak = 0
     #else
+    /// Native paper curtain shown above macOS WKWebViews during initial section open/jump so the
+    /// WebView itself stays at `alphaValue == 1` and `isHidden == false` for reliable compositing.
+    private final class CurtainView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    private let revealCurtain = CurtainView()
     private let pullCue = MacPullCueView()
     private struct MacPullState {
         var session = 0
@@ -318,6 +327,11 @@ final class ReaderPager: PlatformView {
         syncScrollMode()
         #else
         wantsLayer = true
+        revealCurtain.wantsLayer = true
+        revealCurtain.autoresizingMask = [.width, .height]
+        revealCurtain.isHidden = true
+        addSubview(revealCurtain)
+        updateRevealCurtainAppearance()
         curlView.autoresizingMask = [.width, .height]
         addSubview(curlView)
         pullCue.alphaValue = 0
@@ -353,10 +367,17 @@ final class ReaderPager: PlatformView {
     // MARK: Opening
 
     func open(section: UInt32, target: SectionPage.Target) {
-        guard bounds.width > 0 else {
+        #if os(macOS)
+        guard window != nil, bounds.width > 0, bounds.height > 0 else {
             pendingOpen = (section, target)
             return
         }
+        #else
+        guard bounds.width > 0, bounds.height > 0 else {
+            pendingOpen = (section, target)
+            return
+        }
+        #endif
         pendingOpen = nil
         pendingTurn = 0
         #if os(iOS)
@@ -365,6 +386,9 @@ final class ReaderPager: PlatformView {
         cancelCurl()
         pin(section: section, target: target)
         if let current, current.section == section, current.isReady {
+            #if os(macOS)
+            revealCurtain.isHidden = true
+            #endif
             Task {
                 await current.go(to: target, animated: false)
                 moved()
@@ -377,11 +401,18 @@ final class ReaderPager: PlatformView {
         resetVerticalPull()
         for slot in slots { recycle(slot) }
         let page = makePage()
-        page.load(bookID: bookID, section: section, target: target)
         slots = [page]
         current = page
+        #if os(macOS)
+        revealCurtain.frame = bounds
+        updateRevealCurtainAppearance()
+        revealCurtain.isHidden = false
+        #endif
+        // Make the active WebView visible & properly framed BEFORE `load()` so WebKit sees
+        // `view hidden 0` and non-zero viewport bounds on `loadRequest`.
         show(page)
         arrange()
+        page.load(bookID: bookID, section: section, target: target)
     }
 
     private var prevSectionCache: [UInt32: UInt32?] = [:]
@@ -562,10 +593,19 @@ final class ReaderPager: PlatformView {
         // Hidden neighbours are laid out at the pager's size too, so their pages are the real ones.
         page.webView.frame = bounds
         page.webView.autoresizingMask = [.width, .height]
-        addSubview(page.webView, positioned: .below, relativeTo: curlView)
+        addSubview(page.webView, positioned: .below, relativeTo: revealCurtain)
         #endif
+        page.onReady = { [weak self] page in
+            guard let self, page === self.current else { return }
+            #if os(macOS)
+            self.revealCurtain.isHidden = true
+            #endif
+        }
         page.onLoadFailure = { [weak self] page, message in
             guard let self, page === current else { return }
+            #if os(macOS)
+            self.revealCurtain.isHidden = true
+            #endif
             delegate?.pager(self, failedOpening: message)
         }
         return page
@@ -1550,7 +1590,13 @@ final class ReaderPager: PlatformView {
         invalidateCurlSnapshots()
         let g = geometry()
         appliedGeometry = g
-        if bounds.width > 0 { onGeometryChanged?(Int(g.columns), g.margin) }
+        if bounds.width > 0 {
+            let cols = Int(g.columns)
+            let margin = g.margin
+            DispatchQueue.main.async { [weak self] in
+                self?.onGeometryChanged?(cols, margin)
+            }
+        }
         let all = settings.merging(Self.settings(for: g)) { $1 }
         for page in slots {
             page.call("yy.applySettings(s)", ["s": all])
@@ -1569,7 +1615,11 @@ final class ReaderPager: PlatformView {
         didSet {
             guard bounds.width > 0 else { return }
             let g = appliedGeometry ?? geometry()
-            onGeometryChanged?(Int(g.columns), g.margin)
+            let cols = Int(g.columns)
+            let margin = g.margin
+            DispatchQueue.main.async { [weak self] in
+                self?.onGeometryChanged?(cols, margin)
+            }
         }
     }
 
@@ -1719,12 +1769,17 @@ final class ReaderPager: PlatformView {
     #endif
 
     private func geometryChanged() {
-        guard bounds.width > 0 else { return }
+        guard bounds.width > 0, bounds.height > 0 else { return }
         let g = geometry()
         guard g != appliedGeometry else { return }
         let first = appliedGeometry == nil
         appliedGeometry = g
-        onGeometryChanged?(Int(g.columns), g.margin)
+        let cols = Int(g.columns)
+        let margin = g.margin
+        // Defer SwiftUI @Observable updates out of AppKit/UIKit's synchronous layout pass.
+        DispatchQueue.main.async { [weak self] in
+            self?.onGeometryChanged?(cols, margin)
+        }
         if !first { apply(settings: [:]) }
     }
 
@@ -1833,6 +1888,12 @@ final class ReaderPager: PlatformView {
     #else
     override func layout() {
         super.layout()
+        for slot in slots where slot.webView.frame != bounds {
+            slot.webView.frame = bounds
+        }
+        if revealCurtain.frame != bounds {
+            revealCurtain.frame = bounds
+        }
         if curlView.frame != bounds {
             cancelCurl()
             invalidateCurlSnapshots()
@@ -1844,6 +1905,17 @@ final class ReaderPager: PlatformView {
         afterLayout()
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateRevealCurtainAppearance()
+    }
+
+    private func updateRevealCurtainAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            revealCurtain.layer?.backgroundColor = background.cgColor
+        }
+    }
+
     override func viewWillMove(toSuperview newSuperview: NSView?) {
         super.viewWillMove(toSuperview: newSuperview)
         if newSuperview == nil { cancelCurl() }
@@ -1851,13 +1923,26 @@ final class ReaderPager: PlatformView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        // The page keys work as soon as the book opens, without clicking into the page first.
-        if let current { window?.makeFirstResponder(current.webView) }
+        if window != nil {
+            updateRevealCurtainAppearance()
+            needsLayout = true
+            afterLayout()
+            // The page keys work as soon as the book opens, without clicking into the page first.
+            if let current {
+                current.webView.needsLayout = true
+                current.webView.needsDisplay = true
+                window?.makeFirstResponder(current.webView)
+            }
+        }
     }
     #endif
 
     private func afterLayout() {
-        guard bounds.width > 0 else { return }
+        #if os(macOS)
+        guard window != nil, bounds.width > 0, bounds.height > 0 else { return }
+        #else
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        #endif
         geometryChanged()
         if let pendingOpen { open(section: pendingOpen.section, target: pendingOpen.target) }
     }
@@ -1889,6 +1974,7 @@ final class ReaderPager: PlatformView {
         for slot in slots + spare where slot !== page { slot.webView.isHidden = true }
         page.webView.frame = bounds
         page.webView.isHidden = false
+        if page.isReady { revealCurtain.isHidden = true }
         window?.makeFirstResponder(page.webView)
         #endif
     }

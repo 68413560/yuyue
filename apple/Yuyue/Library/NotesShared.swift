@@ -99,6 +99,172 @@ struct NoteCard<Content: View>: View {
     }
 }
 
+#if os(macOS)
+private enum ShelfFilterChipTokens {
+    static let selectedBorderDark = Color(yy: YYRGBA(255, 255, 255, 0.08))
+    static let lightShadowColor = Color(yy: YYRGBA(51, 46, 41, 0.04))
+    static let countPillFill = Color.yyDynamic(
+        light: YYRGBA(241, 239, 234),
+        dark: YYRGBA(255, 255, 255, 0.09)
+    )
+    static let countPillText = Color.yyDynamic(
+        light: YYRGBA(94, 91, 87),
+        dark: YYRGBA(189, 185, 180)
+    )
+    static let idleFill = Color.yyDynamic(
+        light: YYRGBA(42, 43, 46, 0.042),
+        dark: YYRGBA(255, 255, 255, 0.045)
+    )
+    static let idleHoverFill = Color.yyDynamic(
+        light: YYRGBA(42, 43, 46, 0.072),
+        dark: YYRGBA(255, 255, 255, 0.08)
+    )
+}
+
+/// Shared porcelain-capsule filter chip for macOS 笔记 and 生词本:
+/// selected state mirrors `NoteCard` (`YYColor.card` + `YYShadow.ringLight`/`ringDark` hairline &
+/// whisper shadow) with an inner count micro-badge; unselected uses a soft recessed neutral wash.
+struct ShelfFilterChip<Leading: View>: View {
+    let title: String?
+    let count: Int
+    let selected: Bool
+    let namespace: Namespace.ID
+    let namespaceID: String
+    let action: () -> Void
+    @ViewBuilder let leading: () -> Leading
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var hover = false
+
+    init(
+        title: String?,
+        count: Int,
+        selected: Bool,
+        namespace: Namespace.ID,
+        namespaceID: String = "shelfFilterChosen",
+        action: @escaping () -> Void,
+        @ViewBuilder leading: @escaping () -> Leading
+    ) {
+        self.title = title
+        self.count = count
+        self.selected = selected
+        self.namespace = namespace
+        self.namespaceID = namespaceID
+        self.action = action
+        self.leading = leading
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                leading()
+                if let title {
+                    Text(title)
+                        .font(.yy(size: 11.5, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected || hover ? YYColor.t1 : YYColor.t2)
+                }
+                Text(count.formatted())
+                    .font(.yy(size: 10, weight: selected ? .medium : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(selected ? (EInk.on ? YYColor.t1 : ShelfFilterChipTokens.countPillText) : YYColor.t3)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 17, minHeight: 16)
+                    .background {
+                        if selected {
+                            if EInk.on {
+                                Capsule().strokeBorder(YYColor.t2, lineWidth: 0.5)
+                            } else {
+                                Capsule().fill(ShelfFilterChipTokens.countPillFill)
+                            }
+                        }
+                    }
+            }
+            .padding(.leading, title == nil ? 10 : 12)
+            .padding(.trailing, title == nil ? 7 : 8)
+            .frame(height: 27)
+            .background {
+                if selected {
+                    selectedSurface
+                } else {
+                    idleSurface
+                }
+            }
+            .contentShape(.capsule)
+            .animation(EInk.on || YYMotion.reduce ? nil : .easeOut(duration: 0.14), value: hover)
+        }
+        .buttonStyle(ShelfFilterChipButtonStyle())
+        .onHover { hover = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var selectedSurface: some View {
+        if EInk.on {
+            Capsule()
+                .fill(YYColor.card)
+                .overlay(Capsule().strokeBorder(YYColor.t1, lineWidth: 1))
+        } else {
+            // Exact same material weight as `NoteCard` (`YYShadow.ringLight` / `YYShadow.ringDark`):
+            // 0.5pt hairline border + whisper y=1 blur=2 (radius 1) 4% shadow in light mode, clean ring in dark mode.
+            Capsule()
+                .fill(YYColor.card)
+                .overlay(
+                    Capsule().strokeBorder(
+                        scheme == .dark ? ShelfFilterChipTokens.selectedBorderDark : YYColor.line,
+                        lineWidth: 0.5
+                    )
+                )
+                .shadow(
+                    color: scheme == .dark ? .clear : ShelfFilterChipTokens.lightShadowColor,
+                    radius: 1,
+                    x: 0,
+                    y: 1
+                )
+                .matchedGeometryEffect(id: namespaceID, in: namespace)
+        }
+    }
+
+    @ViewBuilder
+    private var idleSurface: some View {
+        if EInk.on {
+            Capsule().strokeBorder(YYColor.line, lineWidth: 0.5)
+        } else {
+            Capsule().fill(hover ? ShelfFilterChipTokens.idleHoverFill : ShelfFilterChipTokens.idleFill)
+        }
+    }
+}
+
+extension ShelfFilterChip where Leading == EmptyView {
+    init(
+        title: String?,
+        count: Int,
+        selected: Bool,
+        namespace: Namespace.ID,
+        namespaceID: String = "shelfFilterChosen",
+        action: @escaping () -> Void
+    ) {
+        self.init(
+            title: title,
+            count: count,
+            selected: selected,
+            namespace: namespace,
+            namespaceID: namespaceID,
+            action: action,
+            leading: { EmptyView() }
+        )
+    }
+}
+
+private struct ShelfFilterChipButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let instant = EInk.on || YYMotion.reduce
+        configuration.label
+            .scaleEffect(configuration.isPressed && !instant ? 0.965 : 1)
+            .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.13), value: configuration.isPressed)
+    }
+}
+#endif
+
 extension MarkStyle {
     /// The solid dot standing for the colour in 笔记's filters.
     var dot: Color {

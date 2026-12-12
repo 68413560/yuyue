@@ -234,12 +234,35 @@ struct OneWindowPerBook: NSViewRepresentable {
         return window.isVisible || window.isMiniaturized
     }
 
+    /// True if any reader window is already open or being restored by AppKit.
+    @MainActor static func hasAnyReaderWindow() -> Bool {
+        if open.values.contains(where: { guard let w = $0.window else { return false }; return w.isVisible || w.isMiniaturized }) {
+            return true
+        }
+        return NSApp.windows.contains { w in
+            w.identifier?.rawValue.hasPrefix("reader") == true && (w.isVisible || w.isMiniaturized)
+        }
+    }
+
+    /// Brings an existing window for `bookID` to the front if present.
+    @MainActor @discardableResult
+    static func bringToFront(_ bookID: String) -> Bool {
+        guard let window = open[bookID]?.window, window.isVisible || window.isMiniaturized else { return false }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+
     @MainActor static func rememberActive(_ bookID: String) {
         UserDefaults.standard.set(bookID, forKey: lastBookKey)
     }
 
     /// Updates `mac.lastBook` when a reader window is closed by the user (not on app quit).
     @MainActor static func windowDidDisappear(_ bookID: String) {
+        if let tracked = open[bookID]?.window, tracked.isVisible || tracked.isMiniaturized {
+            // A duplicate window was closed by `OneWindowPerBook`; keep the live window registered.
+            return
+        }
         open[bookID] = nil
         let remaining = open.first(where: { _, ref in
             guard let w = ref.window else { return false }
@@ -256,24 +279,56 @@ struct OneWindowPerBook: NSViewRepresentable {
         }
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        let bookID = bookID
-        Task {
-            guard let window = view.window else { return }
-            if let other = Self.open[bookID]?.window, other !== window, other.isVisible || other.isMiniaturized {
-                other.makeKeyAndOrderFront(nil)
-                window.close()
-                return
-            }
-            // A window switched to another book (搜索 · 问) no longer holds the one before.
-            Self.open = Self.open.filter { $0.value.window != nil && $0.value.window !== window }
-            Self.open[bookID] = WeakWindow(window: window)
+    final class Host: NSView {
+        var bookID: String = ""
+        private var attachedWindowID: ObjectIdentifier?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            registerIfNeeded()
         }
+
+        func registerIfNeeded() {
+            guard let window else { return }
+            let id = ObjectIdentifier(window)
+            guard attachedWindowID != id else { return }
+            attachedWindowID = id
+            let currentBookID = bookID
+            Task { @MainActor in
+                guard self.window === window else { return }
+                if let other = OneWindowPerBook.open[currentBookID]?.window,
+                   other !== window,
+                   other.isVisible || other.isMiniaturized {
+                    other.makeKeyAndOrderFront(nil)
+                    window.close()
+                    return
+                }
+                // A window switched to another book (搜索 · 问) no longer holds the one before.
+                OneWindowPerBook.open = OneWindowPerBook.open.filter {
+                    $0.value.window != nil && $0.value.window !== window
+                }
+                OneWindowPerBook.open[currentBookID] = WeakWindow(window: window)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Host {
+        let view = Host()
+        view.bookID = bookID
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: Host, context: Context) {
+        if view.bookID != bookID {
+            view.bookID = bookID
+            if let window = view.window {
+                Self.open = Self.open.filter { $0.value.window != nil && $0.value.window !== window }
+                Self.open[bookID] = WeakWindow(window: window)
+            }
+        } else {
+            view.registerIfNeeded()
+        }
+    }
 }
 
 /// A book keeps its own window size: it opens as the shelf does (with room for the

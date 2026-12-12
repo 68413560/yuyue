@@ -27,6 +27,7 @@ struct MacNotesView: View {
     @State private var confirmingDelete = false
     @State private var showingStylePicker = false
     @State private var notesMarquee = MacMarqueeController()
+    @Namespace private var filterChosen
 
     private struct EditingMark: Identifiable {
         let id: String
@@ -416,34 +417,36 @@ struct MacNotesView: View {
         }
     }
 
-    /// The name, then the count in grey.
+    /// Shared porcelain-capsule filter chip (`NoteCard` hairline & whisper shadow + count micro-badge).
     private func chip(_ value: Only, _ name: String?, _ count: Int, dot: MarkStyle? = nil) -> some View {
         let on = only == value
-        return Button { only = on && value != .all ? .all : value } label: {
-            HStack(spacing: 4) {
-                if let dot {
-                    if !dot.fills {
-                        MarkLineGlyph(style: dot, selected: on, size: CGSize(width: 15, height: 12))
-                    } else {
-                        Circle()
-                            .fill(dot.dot)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().strokeBorder(on ? YYColor.card : Color.black.opacity(0.08), lineWidth: on ? 1.5 : 0.5))
-                    }
-                }
-                if let name { Text(name) }
-                Text(count.formatted()).monospacedDigit()
-                    .foregroundStyle(on ? AnyShapeStyle(tint.accent.opacity(0.7)) : AnyShapeStyle(YYColor.t3))
+        return ShelfFilterChip(
+            title: name,
+            count: count,
+            selected: on,
+            namespace: filterChosen,
+            namespaceID: "notesFilterChosen"
+        ) {
+            withAnimation(EInk.on || YYMotion.reduce ? nil : YYMotion.standard) {
+                only = on && value != .all ? .all : value
             }
-            .font(.yy(size: 11, weight: on ? .semibold : .regular))
-            .foregroundStyle(on ? tint.accent : YYColor.t2)
-            .padding(.horizontal, 11).frame(height: 26)
-            // The one chosen: the theme's wash and hairline, as 生词's 在学 / 掌握了.
-            .background(on ? tint.black : YYColor.pill, in: .capsule)
-            .overlay(Capsule().strokeBorder(on ? tint.edge : YYColor.pillLine, lineWidth: 0.5))
-            .animation(YYMotion.quick, value: on)
+        } leading: {
+            if let dot {
+                if !dot.fills {
+                    MarkLineGlyph(style: dot, selected: on, size: CGSize(width: 15, height: 12))
+                } else {
+                    Circle()
+                        .fill(dot.dot)
+                        .frame(width: 10, height: 10)
+                        .overlay(
+                            Circle().strokeBorder(
+                                on ? YYColor.t1.opacity(0.25) : Color.black.opacity(0.08),
+                                lineWidth: on ? 1 : 0.5
+                            )
+                        )
+                }
+            }
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: 按时间

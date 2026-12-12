@@ -238,6 +238,7 @@ final class SectionPage: NSObject, WKNavigationDelegate {
     /// Called when a newly loaded section has been laid out and positioned.
     var onReady: ((SectionPage) -> Void)?
     var onLoadFailure: ((SectionPage, String) -> Void)?
+    private var readyWatchTask: Task<Void, Never>?
 
     init(configuration: WKWebViewConfiguration, background: PlatformColor) {
         webView = ReaderWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 600), configuration: configuration)
@@ -263,14 +264,23 @@ final class SectionPage: NSObject, WKNavigationDelegate {
         webView.allowsLinkPreview = false
         #if DEBUG
         webView.isInspectable = true
-        // WebKit stops drawing in a window that is fully covered. Debug builds keep drawing, so the
-        // app can be checked from screenshots while it runs behind other windows.
-        let occlusion = Selector(("_setWindowOcclusionDetectionEnabled:"))
-        if webView.responds(to: occlusion) { webView.perform(occlusion, with: nil) }
+        #if os(macOS)
+        // WebKit stops drawing in a window that is fully covered. Only disable occlusion detection
+        // during headless `-debugShots` captures so normal macOS windows keep standard compositing.
+        if UserDefaults.standard.string(forKey: "debugShots") != nil {
+            let occlusion = Selector(("_setWindowOcclusionDetectionEnabled:"))
+            if webView.responds(to: occlusion), let imp = webView.method(for: occlusion) {
+                typealias Fn = @convention(c) (AnyObject, Selector, Bool) -> Void
+                unsafeBitCast(imp, to: Fn.self)(webView, occlusion, false)
+            }
+        }
+        #endif
         #endif
     }
 
     func load(bookID: String, section: UInt32, target: Target, revealAfterReady: Bool = true) {
+        readyWatchTask?.cancel()
+        readyWatchTask = nil
         generation += 1
         layoutGeneration = 0
         self.section = section
@@ -280,8 +290,14 @@ final class SectionPage: NSObject, WKNavigationDelegate {
         settled = false
         page = 0
         scrolledTo = nil
+        #if os(macOS)
+        // Keep WKWebView at alpha 1 on macOS so WebKit's RemoteLayerTree never skips initial
+        // paint; ReaderPager covers initial layout with a native paper curtain until ready.
+        webView.alphaValue = 1
+        #else
         // Keep off-screen preloaded neighbours at alpha 1 so WebKit doesn't skip initial paint.
         webView.alphaValue = revealAfterReady ? 0 : 1
+        #endif
         // The query is for telling documents apart only; the scheme handler serves by path.
         let raw = "\(SchemeHandler.origin)/book/\(bookID)/s/\(section).html?g=\(generation)"
         if let url = URL(string: raw) {
@@ -291,6 +307,8 @@ final class SectionPage: NSObject, WKNavigationDelegate {
 
     /// Forget the section, so the view can be reused.
     func clear() {
+        readyWatchTask?.cancel()
+        readyWatchTask = nil
         generation += 1
         section = nil
         layout = nil
@@ -311,6 +329,35 @@ final class SectionPage: NSObject, WKNavigationDelegate {
         guard let url, let g = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "g" })?.value
         else { return false }
         return g == String(generation)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let navigation, navigation === self.navigation, layout == nil else { return }
+        let expectedGen = generation
+        readyWatchTask?.cancel()
+        readyWatchTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(2500))
+            guard !Task.isCancelled, let self, self.generation == expectedGen, !self.isReady else { return }
+            let hasApi = (try? await self.webView.evaluateJavaScript("typeof window.yy === 'object'")) as? Bool ?? false
+            guard !Task.isCancelled, self.generation == expectedGen, !self.isReady else { return }
+            if hasApi {
+                self.call("yy.relayout()")
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled, self.generation == expectedGen, !self.isReady else { return }
+                // Safety net: never leave a loaded page permanently hidden at alpha 0.
+                self.settled = true
+                self.webView.alphaValue = 1
+                #if os(macOS)
+                self.webView.needsLayout = true
+                self.webView.needsDisplay = true
+                self.webView.layer?.setNeedsDisplay()
+                #endif
+                self.onReady?(self)
+            } else {
+                self.webView.alphaValue = 1
+                self.onLoadFailure?(self, String(localized: "阅读器页面加载失败，请关闭后重新打开本书"))
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
@@ -345,6 +392,8 @@ final class SectionPage: NSObject, WKNavigationDelegate {
     /// message right behind it is then read against these pages, not the ones before.
     func take(_ m: ReaderMessage) {
         guard m.type == .ready || m.type == .layout, let layout = SectionLayout(m) else { return }
+        readyWatchTask?.cancel()
+        readyWatchTask = nil
         self.layout = layout
         if let lg = m.layoutGeneration, lg >= layoutGeneration {
             layoutGeneration = lg
@@ -369,6 +418,11 @@ final class SectionPage: NSObject, WKNavigationDelegate {
             guard generation == self.generation else { return false }
             settled = true
             webView.alphaValue = 1
+            #if os(macOS)
+            webView.needsLayout = true
+            webView.needsDisplay = true
+            webView.layer?.setNeedsDisplay()
+            #endif
             onReady?(self)
             return true
         }
@@ -434,6 +488,16 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static var appAssetCache: [String: Data] = [:]
     private var activeTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+    /// Eagerly loads `reader.js` and `reader.css` into memory at app launch so a running
+    /// process keeps serving reader assets even if its on-disk bundle is transiently modified.
+    static func preloadAppAssets() {
+        for name in ["reader.js", "reader.css"] where appAssetCache[name] == nil {
+            if let loaded = try? Data(contentsOf: bundle.appending(path: name)) {
+                appAssetCache[name] = loaded
+            }
+        }
+    }
 
     private nonisolated static let errorDomain = "app.yuyue.reader"
 
@@ -523,6 +587,14 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
                 Self.appAssetCache[name] = loaded
                 data = loaded
             } else {
+                if name == "reader.js" {
+                    task.didFailWithError(NSError(
+                        domain: Self.errorDomain,
+                        code: 404,
+                        userInfo: [NSLocalizedDescriptionKey: String(localized: "阅读器脚本缺失，请重启应用后重试")]
+                    ))
+                    return
+                }
                 return respond(task, url, status: 404)
             }
             return respond(task, url, data: data, mime: name.hasSuffix(".css") ? "text/css" : "text/javascript", cacheable: true)
