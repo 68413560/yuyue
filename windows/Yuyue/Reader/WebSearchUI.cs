@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -40,12 +41,12 @@ public static class WebSearchUI
         }
 
         string host = TryGetHost(engine.UrlTemplate);
-        if (host.Contains("bing.com", StringComparison.OrdinalIgnoreCase)) return new("b", Color.FromArgb(255, 0, 131, 115), false);
-        if (host.Contains("google.", StringComparison.OrdinalIgnoreCase)) return new("G", Color.FromArgb(255, 66, 133, 244), false);
-        if (host.Contains("wikipedia.org", StringComparison.OrdinalIgnoreCase)) return new("W", dark ? Color.FromArgb(255, 212, 215, 221) : Color.FromArgb(255, 58, 61, 69), true);
-        if (host.Contains("zhihu.com", StringComparison.OrdinalIgnoreCase)) return new("知", Color.FromArgb(255, 0, 102, 255), false);
-        if (host.Contains("cambridge.org", StringComparison.OrdinalIgnoreCase)) return new("C", Color.FromArgb(255, 200, 35, 51), true);
-        if (host.Contains("eudic.net", StringComparison.OrdinalIgnoreCase)) return new("欧", Color.FromArgb(255, 37, 99, 235), false);
+        if (HostMatchesDomain(host, "bing.com")) return new("b", Color.FromArgb(255, 0, 131, 115), false);
+        if (HostMatchesGoogle(host)) return new("G", Color.FromArgb(255, 66, 133, 244), false);
+        if (HostMatchesDomain(host, "wikipedia.org")) return new("W", dark ? Color.FromArgb(255, 212, 215, 221) : Color.FromArgb(255, 58, 61, 69), true);
+        if (HostMatchesDomain(host, "zhihu.com")) return new("知", Color.FromArgb(255, 0, 102, 255), false);
+        if (HostMatchesDomain(host, "cambridge.org")) return new("C", Color.FromArgb(255, 200, 35, 51), true);
+        if (HostMatchesDomain(host, "eudic.net")) return new("欧", Color.FromArgb(255, 37, 99, 235), false);
 
         Color[] palette =
         [
@@ -57,8 +58,34 @@ public static class WebSearchUI
             Color.FromArgb(255, 124, 58, 237),
         ];
         int idx = (int)(Fnv1a64(engine.Id) % (ulong)palette.Length);
-        string first = string.IsNullOrWhiteSpace(engine.Name) ? "?" : engine.Name.Trim()[..1].ToUpperInvariant();
+        string trimmedName = (engine.Name ?? "").Trim();
+        string first = trimmedName.Length == 0
+            ? "?"
+            : StringInfo.GetNextTextElement(trimmedName, 0).ToUpperInvariant();
         return new(first, palette[idx], false);
+    }
+
+    internal static bool HostMatchesDomain(string host, string domain)
+    {
+        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(domain)) return false;
+        string h = host.Trim().TrimEnd('.');
+        string d = domain.Trim().TrimEnd('.');
+        return string.Equals(h, d, StringComparison.OrdinalIgnoreCase)
+            || h.EndsWith("." + d, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool HostMatchesGoogle(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        string[] labels = host.Trim().TrimEnd('.').Split('.', StringSplitOptions.RemoveEmptyEntries);
+        // Match google.<tld>, www.google.<tld>, google.co.<cc>, www.google.com.hk etc.
+        for (int i = 0; i < labels.Length - 1; i++)
+        {
+            if (string.Equals(labels[i], "google", StringComparison.OrdinalIgnoreCase)
+                && (labels.Length - i is 2 or 3))
+                return true;
+        }
+        return false;
     }
 
     public static ulong Fnv1a64(string text)
@@ -119,8 +146,17 @@ public static class WebSearchUI
         LibraryService library,
         string query,
         bool dark,
-        Action<WebSearchEngine> onPick)
+        Action<WebSearchEngine> onPick) => BuildSelectionOrbsStrip(library, query, dark, onPick, out _);
+
+    public static UIElement? BuildSelectionOrbsStrip(
+        LibraryService library,
+        string query,
+        bool dark,
+        Action<WebSearchEngine> onPick,
+        out int rowCount,
+        double trailingGutter = 30)
     {
+        rowCount = 0;
         string trimmed = query.Trim();
         if (string.IsNullOrEmpty(trimmed)) return null;
 
@@ -138,45 +174,74 @@ public static class WebSearchUI
         }
         if (engines.Length == 0) return null;
 
-        var p = ThemeHelper.Palette(dark);
-        var row = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        row.Children.Add(YYIcons.Make("search", 11, ThemeHelper.Brush(p.T3)));
+        const int columns = 5;
+        rowCount = (engines.Length + columns - 1) / columns;
 
-        foreach (var eng in engines)
+        var p = ThemeHelper.Palette(dark);
+        var grid = new Grid
         {
-            var engCap = eng;
+            ColumnSpacing = 0,
+            RowSpacing = 6,
+            Padding = new Thickness(0, 4, 0, 4),
+        };
+        for (int c = 0; c < columns; c++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (trailingGutter > 0)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(trailingGutter) });
+        for (int r = 0; r < rowCount; r++)
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        for (int i = 0; i < engines.Length; i++)
+        {
+            var engCap = engines[i];
+            var cellStack = new StackPanel
+            {
+                Spacing = 3,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            cellStack.Children.Add(CreateBrandOrb(engCap, dark, size: 20));
+            cellStack.Children.Add(new TextBlock
+            {
+                Text = engCap.Name,
+                FontSize = 10,
+                Foreground = ThemeHelper.Brush(p.T2),
+                MaxLines = 1,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+            });
             var btn = new Button
             {
-                Width = 26,
-                Height = 26,
-                MinWidth = 26,
-                MinHeight = 26,
-                Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(13),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                MinWidth = 0,
+                MinHeight = 44,
+                Padding = new Thickness(2, 4, 2, 4),
+                CornerRadius = new CornerRadius(8),
                 Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
-                Content = CreateBrandOrb(engCap, dark, size: 22),
+                Content = cellStack,
             };
             ToolTipService.SetToolTip(btn, $"{L10n.T("用")} {engCap.Name} {L10n.T("搜索")}");
             btn.Click += (_, _) => onPick(engCap);
-            row.Children.Add(btn);
+            Grid.SetRow(btn, i / columns);
+            Grid.SetColumn(btn, i % columns);
+            grid.Children.Add(btn);
         }
 
-        var scroller = new ScrollViewer
-        {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = row,
-        };
+        UIElement body = rowCount > 2
+            ? new ScrollViewer
+            {
+                MaxHeight = 128,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = grid,
+            }
+            : grid;
 
         var wrap = new StackPanel { Spacing = 6 };
         wrap.Children.Add(new Border { Height = 1, Background = ThemeHelper.Brush(p.Line) });
-        wrap.Children.Add(scroller);
+        wrap.Children.Add(body);
         return wrap;
     }
 
@@ -233,7 +298,7 @@ public static class WebSearchUI
         }
         if (ranked.Length == 0) ranked = [initialEngine];
 
-        var web = new WebView2 { Height = 460, MinWidth = 560 };
+        var web = new WebView2 { Height = 520, MinWidth = 760 };
         var titleText = new TextBlock
         {
             Text = $"{activeEngine.Name} · {query}",
@@ -291,6 +356,17 @@ public static class WebSearchUI
 
         RebuildSwitcher();
 
+        var refreshBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYToolbarIconButtonStyle"],
+            Content = YYIcons.Make("refresh", 13, ThemeHelper.Brush(p.T2)),
+        };
+        ToolTipService.SetToolTip(refreshBtn, L10n.T("刷新页面"));
+        refreshBtn.Click += (_, _) =>
+        {
+            try { web.CoreWebView2?.Reload(); } catch { }
+        };
+
         var externalBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYToolbarIconButtonStyle"],
@@ -299,37 +375,57 @@ public static class WebSearchUI
         ToolTipService.SetToolTip(externalBtn, L10n.T("在浏览器中打开"));
         externalBtn.Click += async (_, _) =>
         {
-            string url = ResolveCurrentUrl();
-            if (Uri.TryCreate(url, UriKind.Absolute, out var u))
-                await Launcher.LaunchUriAsync(u);
+            try
+            {
+                string? url = web.CoreWebView2?.Source;
+                if (string.IsNullOrWhiteSpace(url)) url = ResolveCurrentUrl();
+                if (Uri.TryCreate(url, UriKind.Absolute, out var u))
+                    await Launcher.LaunchUriAsync(u);
+            }
+            catch (Exception ex)
+            {
+                showFeedback?.Invoke(ex.Message);
+            }
         };
 
         var clipBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYToolbarIconButtonStyle"],
-            Content = YYIcons.Make("notes-edit", 13, ThemeHelper.Brush(p.T2)),
+            Content = YYIcons.Make("copy", 13, ThemeHelper.Brush(p.T2)),
         };
         ToolTipService.SetToolTip(clipBtn, L10n.T("复制查词链接到剪贴板"));
         clipBtn.Click += (_, _) =>
         {
-            string url = ResolveCurrentUrl();
+            string? url = web.CoreWebView2?.Source;
+            if (string.IsNullOrWhiteSpace(url)) url = ResolveCurrentUrl();
             var dp = new DataPackage();
             dp.SetText($"[{activeEngine.Name}] {query}\n{url}");
             Clipboard.SetContent(dp);
             showFeedback?.Invoke(L10n.T("已复制查词链接"));
         };
 
-        var header = new Grid { ColumnSpacing = 8 };
+        var header = new Grid { ColumnSpacing = 4 };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.Children.Add(titleText);
-        Grid.SetColumn(externalBtn, 1);
+        Grid.SetColumn(refreshBtn, 1);
+        header.Children.Add(refreshBtn);
+        Grid.SetColumn(externalBtn, 2);
         header.Children.Add(externalBtn);
-        Grid.SetColumn(clipBtn, 2);
+        Grid.SetColumn(clipBtn, 3);
         header.Children.Add(clipBtn);
 
-        var body = new StackPanel { Spacing = 8, Width = 600 };
+        var progressBar = new ProgressBar
+        {
+            IsIndeterminate = true,
+            Height = 2,
+            MinHeight = 2,
+            Visibility = Visibility.Collapsed,
+        };
+
+        var body = new StackPanel { Spacing = 8, Width = 796 };
         body.Children.Add(header);
         body.Children.Add(new ScrollViewer
         {
@@ -338,8 +434,10 @@ public static class WebSearchUI
             Content = switcherPanel,
         });
         body.Children.Add(new Border { Height = 1, Background = ThemeHelper.Brush(p.Line) });
+        body.Children.Add(progressBar);
         body.Children.Add(web);
 
+        bool closed = false;
         var dlg = new ContentDialog
         {
             XamlRoot = xamlRoot,
@@ -347,19 +445,46 @@ public static class WebSearchUI
             CloseButtonText = L10n.T("关闭"),
             Content = body,
         };
+        dlg.Resources["ContentDialogMinWidth"] = 820.0;
+        dlg.Resources["ContentDialogMaxWidth"] = 880.0;
+        dlg.Resources["ContentDialogMaxHeight"] = 740.0;
         dlg.Opened += async (_, _) =>
         {
             try
             {
-                await web.EnsureCoreWebView2Async();
+                var core = await ReaderWebViewHost.EnsureInitializedCoreWebView2Async(web, library.DataDir);
+                if (closed) return;
+                core.NavigationStarting += (_, _) =>
+                {
+                    if (!closed) progressBar.Visibility = Visibility.Visible;
+                };
+                core.NavigationCompleted += (_, _) =>
+                {
+                    if (!closed) progressBar.Visibility = Visibility.Collapsed;
+                };
+                core.DocumentTitleChanged += (_, _) =>
+                {
+                    if (closed) return;
+                    string docTitle = (core.DocumentTitle ?? "").Trim();
+                    titleText.Text = string.IsNullOrEmpty(docTitle)
+                        ? $"{activeEngine.Name} · {query}"
+                        : $"{activeEngine.Name} · {docTitle}";
+                };
+                core.NewWindowRequested += (_, args) =>
+                {
+                    args.Handled = true;
+                    if (!closed && !string.IsNullOrWhiteSpace(args.Uri) && Uri.TryCreate(args.Uri, UriKind.Absolute, out _))
+                        core.Navigate(args.Uri);
+                };
                 string startUrl = ResolveCurrentUrl();
                 if (Uri.TryCreate(startUrl, UriKind.Absolute, out var u))
-                    web.Source = u;
+                    core.Navigate(u.AbsoluteUri);
             }
             catch { }
         };
         dlg.Closed += (_, _) =>
         {
+            closed = true;
             try { web.Close(); } catch { }
         };
         await dlg.ShowAsync();
@@ -383,7 +508,9 @@ public static class WebSearchUI
         var dangerBrush = ThemeHelper.Brush(p.Danger);
 
         bool changed = false;
-        var existingUrls = library.GetWebSearchEngines().Select(x => x.UrlTemplate).ToHashSet(StringComparer.Ordinal);
+        var currentEngines = library.GetWebSearchEngines();
+        var existingIds = currentEngines.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingUrls = currentEngines.Select(x => x.UrlTemplate).ToHashSet(StringComparer.Ordinal);
         var allPresets = YuyueCoreMethods.WebSearchPresets();
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = 440 };
 
@@ -414,10 +541,11 @@ public static class WebSearchUI
             };
         }
 
-        UIElement BuildForm(bool isCustomAdd)
+        UIElement BuildForm(bool isAddFlow, WebSearchEngine? presetSeed = null)
         {
-            var nameBox = new TextBox { Header = L10n.T("名称"), Text = existing?.Name ?? "", PlaceholderText = L10n.T("比如 汉典、豆瓣") };
-            var urlBox = new TextBox { Text = existing?.UrlTemplate ?? "", PlaceholderText = "https://www.bing.com/search?q={q}" };
+            WebSearchEngine? seed = existing ?? presetSeed;
+            var nameBox = new TextBox { Header = L10n.T("名称"), Text = seed?.Name ?? "", PlaceholderText = L10n.T("比如 汉典、豆瓣") };
+            var urlBox = new TextBox { Text = seed?.UrlTemplate ?? "", PlaceholderText = "https://www.bing.com/search?q={q}" };
             var urlHeader = new Grid();
             urlHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             urlHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -445,7 +573,7 @@ public static class WebSearchUI
             var previewText = new TextBlock { FontSize = 11, Foreground = t3Brush, TextTrimming = TextTrimming.CharacterEllipsis };
             var errText = new TextBlock { FontSize = 11.5, Foreground = dangerBrush, Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
 
-            var selectedScope = existing?.Scope ?? WebSearchScope.All;
+            var selectedScope = seed?.Scope ?? WebSearchScope.All;
             string scopeKey = selectedScope switch
             {
                 WebSearchScope.Chinese => "chinese",
@@ -465,7 +593,7 @@ public static class WebSearchUI
                 fontSize: 11.5,
                 height: 28);
 
-            var saveBtn = MakeCardAction(isCustomAdd ? L10n.T("添加到搜索引擎") : L10n.T("保存更改"), okBrush);
+            var saveBtn = MakeCardAction(isAddFlow ? L10n.T("添加到搜索引擎") : L10n.T("保存更改"), okBrush);
 
             void UpdatePreview()
             {
@@ -489,8 +617,11 @@ public static class WebSearchUI
             {
                 try
                 {
+                    // Preserve existing engine ID on edit; on preset add, only reuse preset.Id if unused to prevent overwriting.
+                    string saveId = existing?.Id
+                        ?? (presetSeed is not null && !existingIds.Contains(presetSeed.Id) ? presetSeed.Id : "");
                     library.SaveWebSearchEngine(new WebSearchEngine(
-                        existing?.Id ?? "",
+                        saveId,
                         nameBox.Text.Trim(),
                         urlBox.Text.Trim(),
                         selectedScope,
@@ -518,7 +649,7 @@ public static class WebSearchUI
             cardInner.Children.Add(scopeRow);
 
             var panel = new StackPanel { Spacing = 10 };
-            if (isCustomAdd)
+            if (isAddFlow)
             {
                 var backBtn = new Button
                 {
@@ -607,7 +738,7 @@ public static class WebSearchUI
                     for (int i = 0; i < items.Count; i++)
                     {
                         var preset = items[i];
-                        bool added = existingUrls.Contains(preset.UrlTemplate);
+                        bool added = existingIds.Contains(preset.Id) || existingUrls.Contains(preset.UrlTemplate);
                         var inner = new Grid { ColumnSpacing = 8 };
                         inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                         inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -645,15 +776,9 @@ public static class WebSearchUI
                         };
                         tile.Click += (_, _) =>
                         {
-                            if (existingUrls.Contains(preset.UrlTemplate)) return;
-                            try
-                            {
-                                var saved = library.SaveWebSearchEngine(new WebSearchEngine(preset.Id, preset.Name, preset.UrlTemplate, preset.Scope, true));
-                                existingUrls.Add(saved.UrlTemplate);
-                                changed = true;
-                                RebuildGroups();
-                            }
-                            catch { }
+                            if (existingIds.Contains(preset.Id) || existingUrls.Contains(preset.UrlTemplate)) return;
+                            dlg.Title = preset.Name;
+                            host.Content = BuildForm(isAddFlow: true, presetSeed: preset);
                         };
                         Grid.SetRow(tile, i / 2);
                         Grid.SetColumn(tile, i % 2);
@@ -694,7 +819,7 @@ public static class WebSearchUI
             customFooter.Click += (_, _) =>
             {
                 dlg.Title = L10n.T("自定义添加");
-                host.Content = BuildForm(isCustomAdd: true);
+                host.Content = BuildForm(isAddFlow: true);
             };
 
             var root = new StackPanel { Spacing = 11 };
@@ -711,7 +836,7 @@ public static class WebSearchUI
         else
         {
             dlg.Title = existing.Name;
-            host.Content = BuildForm(isCustomAdd: false);
+            host.Content = BuildForm(isAddFlow: false);
         }
 
         await dlg.ShowAsync();

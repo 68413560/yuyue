@@ -1,7 +1,9 @@
 package app.yuyue.reader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.yuyue_core.TranslateProviderKind
 
@@ -28,5 +30,61 @@ class WebSearchAndTranslateTest {
         )
         assertEquals(5, keys.size)
         assertNotEquals(WebSearchPrefs.PLACEMENT, TranslatePrefs.BILINGUAL_ENGINE)
+    }
+
+    @Test
+    fun extractSearchHostHandlesAllPlaceholdersAndDomainBoundaries() {
+        assertEquals("www.bing.com", extractSearchHost("https://www.bing.com/search?q={q}"))
+        assertEquals("dict.eudic.net", extractSearchHost("https://dict.eudic.net/dicts/en/%s"))
+        assertEquals("www.zdic.net", extractSearchHost("https://www.zdic.net/hans/@"))
+
+        assertTrue(hostMatchesDomain("bing.com", "bing.com"))
+        assertTrue(hostMatchesDomain("cn.bing.com", "bing.com"))
+        assertFalse(hostMatchesDomain("notbing.com", "bing.com"))
+        assertFalse(hostMatchesDomain("bing.com.evil.org", "bing.com"))
+
+        assertTrue(hostMatchesGoogle("google.com"))
+        assertTrue(hostMatchesGoogle("www.google.com"))
+        assertTrue(hostMatchesGoogle("google.co.jp"))
+        assertTrue(hostMatchesGoogle("www.google.com.hk"))
+        assertFalse(hostMatchesGoogle("notgoogle.com"))
+        assertFalse(hostMatchesGoogle("google.evil.com"))
+    }
+
+    @Test
+    fun webViewSchemeGuardAllowsHttpHttpsAndBlocksUnknownSchemes() {
+        assertTrue(shouldAllowWebViewNavigation("https://www.bing.com/search?q=book"))
+        assertTrue(shouldAllowWebViewNavigation("http://example.com"))
+        assertTrue(shouldAllowWebViewNavigation("about:blank"))
+        assertFalse(shouldAllowWebViewNavigation("baiduboxapp://search"))
+        assertFalse(shouldAllowWebViewNavigation("zhihu://question/123"))
+        assertFalse(shouldAllowWebViewNavigation("intent://scan/#Intent;end"))
+        assertFalse(shouldAllowWebViewNavigation(null))
+
+        assertTrue(isAllowedWebUrl("https://en.wikipedia.org/wiki/Reading"))
+        assertFalse(isAllowedWebUrl("about:blank"))
+        assertFalse(isAllowedWebUrl("javascript:alert(1)"))
+    }
+
+    @Test
+    fun processTextFilterUsesWordBoundariesAndPrioritizesTranslateApps() {
+        val own = "app.yuyue"
+        // Exclude own package and real TTS/speech components
+        assertTrue(isExcludedProcessTextTarget(own, "app.yuyue.MainActivity", own))
+        assertTrue(isExcludedProcessTextTarget("com.google.android.tts", "com.google.android.tts.SpeakActivity", own))
+        assertTrue(isExcludedProcessTextTarget("com.example.reader", "com.example.reader.TextToSpeechActivity", own))
+        assertTrue(isExcludedProcessTextTarget("com.example.speech", "com.example.speech.MainActivity", own))
+
+        // Must NOT false-exclude unrelated words containing short substrings
+        assertFalse(isExcludedProcessTextTarget("com.example.settings", "com.example.settings.AssetsActivity", own))
+        assertFalse(isExcludedProcessTextTarget("com.google.android.apps.translate", "com.google.android.apps.translate.TranslateActivity", own))
+        assertFalse(isExcludedProcessTextTarget("com.deepl.mobiletranslator", "com.deepl.mobiletranslator.MainActivity", own))
+
+        // Translate / dictionary apps sort before generic browsers or notes
+        assertEquals(0, translateAppPriority("com.google.android.apps.translate", "TranslateActivity"))
+        assertEquals(0, translateAppPriority("com.deepl.mobiletranslator", "MainActivity"))
+        assertEquals(0, translateAppPriority("com.eusoft.eudic", "MainActivity"))
+        assertEquals(0, translateAppPriority("com.youdao.dict", "DictActivity"))
+        assertEquals(1, translateAppPriority("com.android.chrome", "org.chromium.chrome.browser.ChromeTabbedActivity"))
     }
 }

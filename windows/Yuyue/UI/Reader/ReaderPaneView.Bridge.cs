@@ -2339,13 +2339,14 @@ public sealed partial class ReaderPaneView
 
         string selectedText = (existingMark?.Text ?? _activeSelection?.Text ?? "").Trim();
         string webPlacement = _library.Prefs.WebSearchPlacement;
+        int webRows = 0;
         UIElement? webStrip = !string.IsNullOrEmpty(selectedText) && !string.Equals(webPlacement, "off", StringComparison.OrdinalIgnoreCase)
             ? WebSearchUI.BuildSelectionOrbsStrip(_library, selectedText, dark, eng =>
             {
                 DismissOverlays();
                 if (RootGrid.XamlRoot is { } xr)
                     _ = WebSearchUI.OpenAsync(xr, _library, eng, selectedText, dark, msg => ShowReaderAlert(msg));
-            })
+            }, out webRows)
             : null;
         bool webInDrawer = webStrip is not null && string.Equals(webPlacement, "drawer", StringComparison.OrdinalIgnoreCase);
         bool webInRail = webStrip is not null && !webInDrawer;
@@ -2363,7 +2364,8 @@ public sealed partial class ReaderPaneView
         SelectionCard.Opacity = 1;
         SelectionCard.IsHitTestVisible = true;
         UiTypography.ApplyTree(SelectionCard);
-        double baseH = (hasNote ? 140 : 96) + (webInRail ? 38 : 0);
+        int visibleWebRows = webInRail ? Math.Min(3, webRows) : 0;
+        double baseH = (hasNote ? 140 : 96) + (visibleWebRows > 0 ? 12 + visibleWebRows * 44 : 0);
         PositionOverlayCard(SelectionCard, rect, 336, baseH);
         SelectionCard.Visibility = Visibility.Visible;
     }

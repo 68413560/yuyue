@@ -31,6 +31,11 @@ enum YYUI {
     static let sheetCardTop: CGFloat = 16
     #endif
 
+    /// Corner radius of every paper sheet (`paperWindow()`), dialog card and modal card.
+    static let sheetRadius: CGFloat = s(18)
+    /// The round × at a sheet's top right (`YYSheetCloseButton`).
+    static let sheetCloseSize: CGFloat = s(28)
+
     static func font(_ px: CGFloat, _ weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
         design == .serif ? serif(s(px), weight) : .yy(size: s(px), weight: weight, design: design)
     }
@@ -1500,20 +1505,38 @@ struct YYSheetHeader: View {
                 }
             }
             if let close {
-                Button(action: close) {
-                    Image(systemName: "xmark").font(YYUI.font(10, .bold)).foregroundStyle(YYColor.t2)
-                        .frame(width: YYUI.s(28), height: YYUI.s(28))
-                        .background(YYColor.inset, in: .circle)
-                        .contentShape(Circle().inset(by: -6))
-                }
-                .buttonStyle(YYPressStyle(scale: 0.94))
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("关闭")
+                YYSheetCloseButton(action: close)
             } else if let back {
                 Button("", action: back).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The round × that closes a sheet: 28 design px, inset grey disc, Esc. Every sheet's own header
+/// uses this one, so sheets that draw their title themselves still close the same way.
+struct YYSheetCloseButton: View {
+    let action: () -> Void
+    /// Esc presses it. Off where the sheet already gives Esc to a 取消 or its own handler.
+    var escape = true
+    var label: LocalizedStringKey = "关闭"
+
+    var body: some View {
+        let button = Button(action: action) {
+            Image(systemName: "xmark").font(YYUI.font(10, .bold)).foregroundStyle(YYColor.t2)
+                .frame(width: YYUI.sheetCloseSize, height: YYUI.sheetCloseSize)
+                .background(YYColor.inset, in: .circle)
+                .contentShape(Circle().inset(by: -6))
+        }
+        .buttonStyle(YYPressStyle(scale: 0.94))
+        .focusable(false)
+        .accessibilityLabel(Text(label))
+        if escape {
+            button.keyboardShortcut(.cancelAction)
+        } else {
+            button
+        }
     }
 }
 

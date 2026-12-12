@@ -238,6 +238,9 @@ struct SelectionCard: View {
         let showsExpand = allActions.count > 5 || (hasWebSearch && webPlacement == .drawer)
         let primaryActions = allActions.count > 5 ? Array(allActions.prefix(5)) : allActions
         let extraActions = allActions.count > 5 ? Array(allActions.dropFirst(5)) : []
+        let actionColCount = max(1, primaryActions.count)
+        let actionHPad: CGFloat = Self.touch ? 5 : 6
+        let expandGutter: CGFloat = showsExpand ? (Self.touch ? 36 : 32) : 0
 
         VStack(spacing: 0) {
             if let note = current?.note, !note.isEmpty {
@@ -346,21 +349,20 @@ struct SelectionCard: View {
                     .help(expanded ? String(localized: "收起") : String(localized: "更多操作"))
                 }
             }
-            .padding(.horizontal, Self.touch ? 5 : 6)
+            .padding(.horizontal, actionHPad)
             .padding(.vertical, Self.touch ? 5 : 7)
 
             if showsExpand, expanded, (!extraActions.isEmpty || (hasWebSearch && webPlacement == .drawer)) {
                 VStack(spacing: 0) {
                     if !extraActions.isEmpty {
                         Rectangle().fill(YYColor.line).frame(height: 0.5)
-                        let colCount = max(1, primaryActions.count)
-                        let rows = stride(from: 0, to: extraActions.count, by: colCount).map {
-                            Array(extraActions[$0 ..< min($0 + colCount, extraActions.count)])
+                        let rows = stride(from: 0, to: extraActions.count, by: actionColCount).map {
+                            Array(extraActions[$0 ..< min($0 + actionColCount, extraActions.count)])
                         }
                         VStack(spacing: 2) {
                             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                                 HStack(spacing: 0) {
-                                    ForEach(0 ..< colCount, id: \.self) { idx in
+                                    ForEach(0 ..< actionColCount, id: \.self) { idx in
                                         if idx < row.count {
                                             actionView(row[idx])
                                         } else {
@@ -369,15 +371,24 @@ struct SelectionCard: View {
                                                 .frame(height: 1)
                                         }
                                     }
-                                    Color.clear.frame(width: Self.touch ? 36 : 32, height: 1)
+                                    if expandGutter > 0 {
+                                        Color.clear.frame(width: expandGutter, height: 1)
+                                    }
                                 }
                             }
                         }
-                        .padding(.horizontal, Self.touch ? 5 : 6)
+                        .padding(.horizontal, actionHPad)
                         .padding(.vertical, Self.touch ? 5 : 6)
                     }
                     if hasWebSearch, webPlacement == .drawer, let webSearch {
-                        WebSearchOrbsStrip(core: model.core, query: selectedQuery, touch: Self.touch) { engine in
+                        WebSearchOrbsStrip(
+                            core: model.core,
+                            query: selectedQuery,
+                            touch: Self.touch,
+                            columns: actionColCount,
+                            horizontalPadding: actionHPad,
+                            trailingGutter: expandGutter
+                        ) { engine in
                             webSearch(engine, selectedQuery)
                         }
                     }
@@ -385,7 +396,14 @@ struct SelectionCard: View {
                 .transition(YYMotion.reduce ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
             if hasWebSearch, webPlacement == .rail, let webSearch {
-                WebSearchOrbsStrip(core: model.core, query: selectedQuery, touch: Self.touch) { engine in
+                WebSearchOrbsStrip(
+                    core: model.core,
+                    query: selectedQuery,
+                    touch: Self.touch,
+                    columns: actionColCount,
+                    horizontalPadding: actionHPad,
+                    trailingGutter: expandGutter
+                ) { engine in
                     webSearch(engine, selectedQuery)
                 }
             }

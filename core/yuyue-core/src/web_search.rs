@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::api::{YuyueCore, lock, new_hex_id, now_ms};
+use crate::api::{YuyueCore, lock, new_hex_id};
 use crate::error::{CoreError, Result};
 use crate::s3::uri_encode;
 use crate::store::Store;
@@ -397,6 +397,18 @@ fn ensure_seeded(store: &mut Store) -> Result<()> {
     Ok(())
 }
 
+fn next_engine_order(store: &Store) -> Result<f64> {
+    let max_order = store
+        .entities(ENTITY_PREFIX)?
+        .into_iter()
+        .filter_map(|(entity, fields)| {
+            let id = entity.strip_prefix(ENTITY_PREFIX)?;
+            read_engine(id, &fields).map(|(o, _)| o)
+        })
+        .fold(0.0_f64, f64::max);
+    Ok(max_order + 1.0)
+}
+
 fn live_engines(store: &Store) -> Result<Vec<WebSearchEngine>> {
     let entities = store.entities(ENTITY_PREFIX)?;
     if entities.is_empty() {
@@ -458,8 +470,7 @@ impl YuyueCore {
             ("deleted", json!(false)),
         ];
         if is_new {
-            let next_order = live_engines(&store)?.len() as f64 + 1.0 + (now_ms() as f64 * 1e-9);
-            fields.push(("order", json!(next_order)));
+            fields.push(("order", json!(next_engine_order(&store)?)));
         }
         store.set_fields(&format!("{ENTITY_PREFIX}{id}"), &fields)?;
 
@@ -585,8 +596,23 @@ mod tests {
         assert_eq!(list[0].id, added.id);
         assert_eq!(list[1].id, "google");
 
+        // Removing two engines then adding a new one must still append at the tail.
+        core.remove_web_search_engine("bing".into()).unwrap();
+        core.remove_web_search_engine("zhihu".into()).unwrap();
+        let tail = core
+            .save_web_search_engine(WebSearchEngine {
+                id: String::new(),
+                name: "Kagi".into(),
+                url_template: "https://kagi.com/search?q={q}".into(),
+                scope: WebSearchScope::All,
+                enabled: true,
+            })
+            .unwrap();
+        let after_add = core.web_search_engines().unwrap();
+        assert_eq!(after_add.last().unwrap().id, tail.id);
+
         // Delete every engine -> stays empty rather than silently re-seeding defaults.
-        for e in list {
+        for e in after_add {
             core.remove_web_search_engine(e.id).unwrap();
         }
         assert!(core.web_search_engines().unwrap().is_empty());

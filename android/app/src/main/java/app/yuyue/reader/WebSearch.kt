@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,12 +64,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.yuyue.design.ButtonKind
-import app.yuyue.design.ButtonSize
 import app.yuyue.design.Icons
 import app.yuyue.design.Prefs
 import app.yuyue.design.YY
-import app.yuyue.design.YYButton
 import app.yuyue.design.YYGroup
 import app.yuyue.design.YYRow
 import app.yuyue.design.YYSegments
@@ -90,9 +89,7 @@ object WebSearchPrefs {
     const val OPEN_MODE = "webSearch.openMode"
     const val SMART_LANG = "webSearch.smartLang"
 
-    val placement: String get() = Prefs.string(PLACEMENT, "rail")
     val openMode: String get() = Prefs.string(OPEN_MODE, "inApp")
-    val smartLang: Boolean get() = Prefs.bool(SMART_LANG, true)
 }
 
 data class WebSearchRequest(
@@ -115,6 +112,48 @@ private fun fnv1a64(text: String): Long {
     return hash
 }
 
+internal fun extractSearchHost(urlTemplate: String): String {
+    val normalized = urlTemplate
+        .trim()
+        .replace("{q}", "q")
+        .replace("%s", "q")
+        .replace("@", "q")
+    val direct = runCatching { java.net.URI(normalized).host }.getOrNull()
+    if (!direct.isNullOrEmpty()) return direct.lowercase()
+    val beforeQuery = normalized.substringBefore('?').substringBefore('#')
+    return runCatching { java.net.URI(beforeQuery).host.orEmpty().lowercase() }.getOrDefault("")
+}
+
+internal fun hostMatchesDomain(host: String, domain: String): Boolean {
+    if (host.isEmpty() || domain.isEmpty()) return false
+    val h = host.lowercase()
+    val d = domain.lowercase()
+    return h == d || h.endsWith(".$d")
+}
+
+internal fun hostMatchesGoogle(host: String): Boolean {
+    if (host.isEmpty()) return false
+    val labels = host.lowercase().split('.')
+    val n = labels.size
+    if (n >= 2 && labels[n - 2] == "google") return true
+    if (n >= 3 && labels[n - 3] == "google" && (labels[n - 2] == "co" || labels[n - 2] == "com")) return true
+    return false
+}
+
+internal fun isAllowedWebUrl(url: String?): Boolean {
+    val raw = url?.trim() ?: return false
+    if (raw.isEmpty()) return false
+    val scheme = raw.substringBefore(':', "").lowercase()
+    return scheme == "http" || scheme == "https"
+}
+
+internal fun shouldAllowWebViewNavigation(url: String?): Boolean {
+    val raw = url?.trim() ?: return false
+    if (raw.isEmpty()) return false
+    val scheme = raw.substringBefore(':', "").lowercase()
+    return scheme == "http" || scheme == "https" || scheme == "about"
+}
+
 private fun brandStyleFor(engine: WebSearchEngine, dark: Boolean): WebBrandStyle {
     when (engine.id) {
         "bing" -> return WebBrandStyle("b", Color(0xFF008373))
@@ -131,13 +170,13 @@ private fun brandStyleFor(engine: WebSearchEngine, dark: Boolean): WebBrandStyle
         "duckduckgo" -> return WebBrandStyle("D", Color(0xFFDE5833))
         "perplexity" -> return WebBrandStyle("P", Color(0xFF1FB8CD))
     }
-    val host = runCatching { Uri.parse(engine.urlTemplate.replace("{q}", "q")).host.orEmpty().lowercase() }.getOrDefault("")
-    if (host.contains("bing.com")) return WebBrandStyle("b", Color(0xFF008373))
-    if (host.contains("google.")) return WebBrandStyle("G", Color(0xFF4285F4))
-    if (host.contains("wikipedia.org")) return WebBrandStyle("W", if (dark) Color(0xFFD4D7DD) else Color(0xFF3A3D45), serif = true)
-    if (host.contains("zhihu.com")) return WebBrandStyle("知", Color(0xFF0066FF))
-    if (host.contains("cambridge.org")) return WebBrandStyle("C", Color(0xFFC82333), serif = true)
-    if (host.contains("eudic.net")) return WebBrandStyle("欧", Color(0xFF2563EB))
+    val host = extractSearchHost(engine.urlTemplate)
+    if (hostMatchesDomain(host, "bing.com")) return WebBrandStyle("b", Color(0xFF008373))
+    if (hostMatchesGoogle(host)) return WebBrandStyle("G", Color(0xFF4285F4))
+    if (hostMatchesDomain(host, "wikipedia.org")) return WebBrandStyle("W", if (dark) Color(0xFFD4D7DD) else Color(0xFF3A3D45), serif = true)
+    if (hostMatchesDomain(host, "zhihu.com")) return WebBrandStyle("知", Color(0xFF0066FF))
+    if (hostMatchesDomain(host, "cambridge.org")) return WebBrandStyle("C", Color(0xFFC82333), serif = true)
+    if (hostMatchesDomain(host, "eudic.net")) return WebBrandStyle("欧", Color(0xFF2563EB))
 
     val palette = listOf(
         Color(0xFF2563EB),
@@ -147,7 +186,7 @@ private fun brandStyleFor(engine: WebSearchEngine, dark: Boolean): WebBrandStyle
         Color(0xFFE11D48),
         Color(0xFF7C3AED),
     )
-    val idx = ((fnv1a64(engine.id) ushr 1) % palette.size.toLong()).toInt()
+    val idx = java.lang.Long.remainderUnsigned(fnv1a64(engine.id), palette.size.toLong()).toInt()
     val first = engine.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
     return WebBrandStyle(first, palette[idx])
 }
@@ -189,6 +228,9 @@ fun WebSearchBrandOrb(
 fun WebSearchOrbsStrip(
     core: YuyueCore,
     query: String,
+    columns: Int = 5,
+    horizontalPadding: Dp = 4.dp,
+    trailingGutter: Dp = 0.dp,
     onSelect: (WebSearchEngine) -> Unit,
 ) {
     val smartLang by rememberPref(WebSearchPrefs.SMART_LANG, true)
@@ -201,31 +243,53 @@ fun WebSearchOrbsStrip(
     }
     if (ranked.isEmpty()) return
 
+    val colCount = columns.coerceAtLeast(1)
+    val rows = remember(ranked, colCount) { ranked.chunked(colCount) }
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(YY.c.line))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        val gridModifier = if (rows.size > 2) {
+            Modifier.fillMaxWidth().heightIn(max = 148.dp).verticalScroll(rememberScrollState())
+        } else {
+            Modifier.fillMaxWidth()
+        }
+        Column(
+            modifier = gridModifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.search, contentDescription = null, tint = YY.c.t3, modifier = Modifier.size(12.dp))
-            Row(
-                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (engine in ranked) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .clickable(onClickLabel = t("用 %@ 搜索", engine.name)) { onSelect(engine) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WebSearchBrandOrb(engine = engine, size = 25.dp)
+            for (row in rows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (i in 0 until colCount) {
+                        if (i < row.size) {
+                            val engine = row[i]
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClickLabel = t("用 %@ 搜索", engine.name)) { onSelect(engine) }
+                                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                            ) {
+                                WebSearchBrandOrb(engine = engine, size = 24.dp)
+                                Text(
+                                    engine.name,
+                                    fontSize = 10.sp,
+                                    color = YY.c.t2,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    if (trailingGutter > 0.dp) {
+                        Spacer(Modifier.width(trailingGutter))
                     }
                 }
             }
@@ -267,7 +331,8 @@ fun WebSearchSheet(
     var engines by remember { mutableStateOf<List<WebSearchEngine>>(listOf(initial.engine)) }
     var progress by remember { mutableIntStateOf(10) }
     var pageTitle by remember { mutableStateOf("") }
-    var reloadToken by remember { mutableIntStateOf(0) }
+    var currentPageUrl by remember(initial) { mutableStateOf<String?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     LaunchedEffect(model.core) {
         val loaded = withContext(Dispatchers.IO) { runCatching { model.core.webSearchEngines() }.getOrDefault(emptyList()) }
@@ -280,6 +345,7 @@ fun WebSearchSheet(
     val resolvedUrl = remember(current) {
         runCatching { resolveWebSearchUrl(current.engine.urlTemplate, current.query) }.getOrNull()
     }
+    val activeUrl = currentPageUrl?.takeIf { isAllowedWebUrl(it) } ?: resolvedUrl
 
     ModalBottomSheet(
         onDismissRequest = dismiss,
@@ -302,16 +368,16 @@ fun WebSearchSheet(
                     )
                 }
                 Box(
-                    Modifier.size(32.dp).clip(CircleShape).clickable { reloadToken++ },
+                    Modifier.size(32.dp).clip(CircleShape).clickable { webViewRef?.reload() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.sync, t("刷新"), tint = YY.c.t2, modifier = Modifier.size(16.dp))
                 }
-                if (resolvedUrl != null) {
+                if (activeUrl != null) {
                     Box(
                         Modifier.size(32.dp).clip(CircleShape).clickable {
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(resolvedUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         },
                         contentAlignment = Alignment.Center,
@@ -320,7 +386,7 @@ fun WebSearchSheet(
                     }
                     Box(
                         Modifier.size(32.dp).clip(CircleShape).clickable {
-                            val snippet = "[${current.engine.name}] ${current.query}\n$resolvedUrl"
+                            val snippet = "[${current.engine.name}] ${current.query}\n$activeUrl"
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                 .setPrimaryClip(ClipData.newPlainText("", snippet))
                             model.show(Library.Toast(Library.Toast.Icon.Check, t("已复制查词链接"), current.query))
@@ -357,6 +423,7 @@ fun WebSearchSheet(
                                 .clickable {
                                     current = current.copy(engine = eng)
                                     pageTitle = ""
+                                    currentPageUrl = null
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -393,7 +460,29 @@ fun WebSearchSheet(
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            webViewClient = WebViewClient()
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    return !shouldAllowWebViewNavigation(request?.url?.toString())
+                                }
+
+                                @Deprecated("Deprecated in Java")
+                                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                    return !shouldAllowWebViewNavigation(url)
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (isAllowedWebUrl(url)) currentPageUrl = url
+                                }
+
+                                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                    if (isAllowedWebUrl(url)) currentPageUrl = url
+                                }
+                            }
                             webChromeClient = object : WebChromeClient() {
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                     progress = newProgress
@@ -403,18 +492,23 @@ fun WebSearchSheet(
                                     if (!title.isNullOrBlank()) pageTitle = title
                                 }
                             }
-                            tag = "$resolvedUrl#$reloadToken"
+                            webViewRef = this
+                            tag = resolvedUrl
                             loadUrl(resolvedUrl)
                         }
                     },
                     update = { web ->
-                        val targetTag = "$resolvedUrl#$reloadToken"
-                        if (web.tag != targetTag) {
-                            web.tag = targetTag
+                        webViewRef = web
+                        if (web.tag != resolvedUrl) {
+                            web.tag = resolvedUrl
+                            currentPageUrl = null
                             web.loadUrl(resolvedUrl)
                         }
                     },
-                    onRelease = { it.destroy() },
+                    onRelease = { web ->
+                        if (webViewRef === web) webViewRef = null
+                        web.destroy()
+                    },
                 )
             } else {
                 Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
@@ -497,9 +591,7 @@ fun WebSearchSettingsSection(core: YuyueCore) {
                         WebSearchBrandOrb(engine = engine, size = 24.dp)
                         Column(Modifier.weight(1f)) {
                             Text(engine.name, style = YY.font(11.5f, FontWeight.Medium), color = YY.c.t1, maxLines = 1)
-                            val host = runCatching {
-                                Uri.parse(engine.urlTemplate.replace("{q}", "q").replace("%s", "q").replace("@", "q")).host
-                            }.getOrNull() ?: engine.urlTemplate
+                            val host = extractSearchHost(engine.urlTemplate).ifEmpty { engine.urlTemplate }
                             Text("${scopeTitle(engine.scope)} · $host", style = YY.font(10f), color = YY.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -564,6 +656,7 @@ fun WebSearchSettingsSection(core: YuyueCore) {
     if (addingNew) {
         WebSearchAddSheet(
             core = core,
+            initialExistingIds = engines.mapTo(mutableSetOf()) { it.id },
             initialExistingUrls = engines.mapTo(mutableSetOf()) { it.urlTemplate },
             onAdded = { version++ },
             onDismiss = { addingNew = false },
@@ -788,18 +881,24 @@ private fun WebSearchFormFields(
     )
 }
 
+private sealed interface WebSearchAddStep {
+    data object Pick : WebSearchAddStep
+    data class Preset(val engine: WebSearchEngine) : WebSearchAddStep
+    data object Custom : WebSearchAddStep
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WebSearchAddSheet(
     core: YuyueCore,
+    initialExistingIds: Set<String>,
     initialExistingUrls: Set<String>,
     onAdded: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val allPresets = remember { webSearchPresets() }
-    var customStep by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf<WebSearchAddStep>(WebSearchAddStep.Pick) }
     var query by remember { mutableStateOf("") }
-    var existingUrls by remember { mutableStateOf(initialExistingUrls) }
     var name by remember { mutableStateOf("") }
     var urlTemplate by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf(WebSearchScope.ALL) }
@@ -814,135 +913,147 @@ private fun WebSearchAddSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!customStep) {
-                ForeignSheetHeader(title = t("添加搜索引擎"), subtitle = t("外文"), onClose = onDismiss)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(YY.c.inset)
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.search, null, tint = YY.c.t3, modifier = Modifier.size(14.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text(t("搜索网站或词典"), fontSize = 12.5.sp, color = YY.c.t3)
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = TextStyle(fontSize = 12.5.sp, color = YY.c.t1),
-                            cursorBrush = SolidColor(YY.c.t1),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-                val q = query.trim().lowercase()
-                val filtered = allPresets.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.urlTemplate.lowercase().contains(q) }
-                val groups = listOf(
-                    WebSearchScope.FOREIGN to t("外文与词典"),
-                    WebSearchScope.CHINESE to t("中文与百科"),
-                    WebSearchScope.ALL to t("综合搜索"),
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    for ((gScope, gTitle) in groups) {
-                        val items = filtered.filter { it.scope == gScope }
-                        if (items.isEmpty()) continue
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(gTitle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t3, modifier = Modifier.padding(start = 4.dp))
-                            items.chunked(2).forEach { pair ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    for (preset in pair) {
-                                        val added = preset.urlTemplate in existingUrls
-                                        Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(42.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(YY.c.card)
-                                                .border(0.5.dp, YY.c.line, RoundedCornerShape(10.dp))
-                                                .alpha(if (added) 0.56f else 1f)
-                                                .clickable(enabled = !added) {
-                                                    runCatching {
-                                                        core.saveWebSearchEngine(
-                                                            WebSearchEngine(preset.id, preset.name, preset.urlTemplate, preset.scope, true),
-                                                        )
-                                                    }.onSuccess { saved ->
-                                                        existingUrls = existingUrls + saved.urlTemplate
-                                                        onAdded()
-                                                    }
-                                                }
-                                                .padding(horizontal = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            WebSearchBrandOrb(engine = preset, size = 20.dp)
-                                            Text(preset.name, fontSize = 12.sp, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                            if (added) Icon(Icons.check, null, tint = YY.c.t3, modifier = Modifier.size(12.dp))
-                                        }
-                                    }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                    if (filtered.isEmpty()) {
-                        Text(t("未找到匹配预设，可在下方自定义添加"), fontSize = 12.sp, color = YY.c.t3, modifier = Modifier.padding(vertical = 28.dp).align(Alignment.CenterHorizontally))
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(YY.c.card)
-                        .border(0.5.dp, YY.c.line, RoundedCornerShape(12.dp))
-                        .clickable {
-                            errorMsg = null
-                            customStep = true
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(Icons.add, null, tint = YY.c.t2, modifier = Modifier.size(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t("自定义添加"), fontSize = 12.5.sp, color = YY.c.t1)
-                        Text(t("支持 {q}、%s 或 @ 占位符"), fontSize = 10.5.sp, color = YY.c.t3, maxLines = 1)
-                    }
-                    Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(11.dp))
-                }
-            } else {
-                val canSave = name.isNotBlank() && remember(urlTemplate) { runCatching { resolveWebSearchUrl(urlTemplate.trim(), "q") }.isSuccess }
-                ForeignSheetHeader(title = t("自定义添加"), subtitle = t("外文"), onBack = { customStep = false }, onClose = onDismiss)
-                WebSearchFormFields(name, { name = it }, urlTemplate, { urlTemplate = it }, scope, { scope = it })
-                ForeignPanelCard {
+            when (val cur = step) {
+                WebSearchAddStep.Pick -> {
+                    ForeignSheetHeader(title = t("添加搜索引擎"), subtitle = t("外文"), onClose = onDismiss)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .alpha(if (canSave) 1f else 0.55f)
-                            .clickable(enabled = canSave) {
-                                runCatching {
-                                    core.saveWebSearchEngine(WebSearchEngine("", name.trim(), urlTemplate.trim(), scope, true))
-                                }.onSuccess {
-                                    onAdded()
-                                    onDismiss()
-                                }.onFailure { errorMsg = Library.message(it) }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(YY.c.inset)
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.add, null, tint = YY.c.ok, modifier = Modifier.size(15.dp))
-                        Text(t("添加到搜索引擎"), fontSize = 13.sp, color = YY.c.ok, modifier = Modifier.weight(1f))
-                        if (!canSave) Text(t("先填名称与链接"), fontSize = 11.sp, color = YY.c.t3)
+                        Icon(Icons.search, null, tint = YY.c.t3, modifier = Modifier.size(14.dp))
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) Text(t("搜索网站或词典"), fontSize = 12.5.sp, color = YY.c.t3)
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = TextStyle(fontSize = 12.5.sp, color = YY.c.t1),
+                                cursorBrush = SolidColor(YY.c.t1),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    val q = query.trim().lowercase()
+                    val filtered = allPresets.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.urlTemplate.lowercase().contains(q) }
+                    val groups = listOf(
+                        WebSearchScope.FOREIGN to t("外文与词典"),
+                        WebSearchScope.CHINESE to t("中文与百科"),
+                        WebSearchScope.ALL to t("综合搜索"),
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        for ((gScope, gTitle) in groups) {
+                            val items = filtered.filter { it.scope == gScope }
+                            if (items.isEmpty()) continue
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(gTitle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t3, modifier = Modifier.padding(start = 4.dp))
+                                items.chunked(2).forEach { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        for (preset in pair) {
+                                            val added = preset.id in initialExistingIds || preset.urlTemplate in initialExistingUrls
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(42.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(YY.c.card)
+                                                    .border(0.5.dp, YY.c.line, RoundedCornerShape(10.dp))
+                                                    .alpha(if (added) 0.56f else 1f)
+                                                    .clickable(enabled = !added) {
+                                                        name = preset.name
+                                                        urlTemplate = preset.urlTemplate
+                                                        scope = preset.scope
+                                                        errorMsg = null
+                                                        step = WebSearchAddStep.Preset(preset)
+                                                    }
+                                                    .padding(horizontal = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                WebSearchBrandOrb(engine = preset, size = 20.dp)
+                                                Text(preset.name, fontSize = 12.sp, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                                if (added) Icon(Icons.check, null, tint = YY.c.t3, modifier = Modifier.size(12.dp))
+                                                else Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(10.dp))
+                                            }
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                        if (filtered.isEmpty()) {
+                            Text(t("未找到匹配预设，可在下方自定义添加"), fontSize = 12.sp, color = YY.c.t3, modifier = Modifier.padding(vertical = 28.dp).align(Alignment.CenterHorizontally))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(YY.c.card)
+                            .border(0.5.dp, YY.c.line, RoundedCornerShape(12.dp))
+                            .clickable {
+                                name = ""
+                                urlTemplate = ""
+                                scope = WebSearchScope.ALL
+                                errorMsg = null
+                                step = WebSearchAddStep.Custom
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.add, null, tint = YY.c.t2, modifier = Modifier.size(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(t("自定义添加"), fontSize = 12.5.sp, color = YY.c.t1)
+                            Text(t("支持 {q}、%s 或 @ 占位符"), fontSize = 10.5.sp, color = YY.c.t3, maxLines = 1)
+                        }
+                        Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(11.dp))
                     }
                 }
-                errorMsg?.let { Text(it, fontSize = 11.5.sp, color = YY.c.danger, modifier = Modifier.padding(horizontal = 6.dp)) }
+                is WebSearchAddStep.Preset, WebSearchAddStep.Custom -> {
+                    val preset = (cur as? WebSearchAddStep.Preset)?.engine
+                    val canSave = name.isNotBlank() && remember(urlTemplate) { runCatching { resolveWebSearchUrl(urlTemplate.trim(), "q") }.isSuccess }
+                    ForeignSheetHeader(
+                        title = preset?.name ?: t("自定义添加"),
+                        subtitle = t("外文"),
+                        onBack = { step = WebSearchAddStep.Pick; errorMsg = null },
+                        leading = preset?.let { p -> { WebSearchBrandOrb(engine = p, size = 20.dp) } },
+                        onClose = onDismiss,
+                    )
+                    WebSearchFormFields(name, { name = it }, urlTemplate, { urlTemplate = it }, scope, { scope = it })
+                    ForeignPanelCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(if (canSave) 1f else 0.55f)
+                                .clickable(enabled = canSave) {
+                                    val targetId = preset?.id?.takeIf { it !in initialExistingIds }.orEmpty()
+                                    runCatching {
+                                        core.saveWebSearchEngine(WebSearchEngine(targetId, name.trim(), urlTemplate.trim(), scope, true))
+                                    }.onSuccess {
+                                        onAdded()
+                                        onDismiss()
+                                    }.onFailure { errorMsg = Library.message(it) }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.add, null, tint = YY.c.ok, modifier = Modifier.size(15.dp))
+                            Text(t("添加到搜索引擎"), fontSize = 13.sp, color = YY.c.ok, modifier = Modifier.weight(1f))
+                            if (!canSave) Text(t("先填名称与链接"), fontSize = 11.sp, color = YY.c.t3)
+                        }
+                    }
+                    errorMsg?.let { Text(it, fontSize = 11.5.sp, color = YY.c.danger, modifier = Modifier.padding(horizontal = 6.dp)) }
+                }
             }
         }
     }

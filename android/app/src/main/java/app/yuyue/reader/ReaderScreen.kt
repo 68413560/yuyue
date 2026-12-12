@@ -1806,6 +1806,8 @@ private fun Cards(
                 val showsExpand = allActions.size > 5 || (hasWebSearch && webPlacement == "drawer")
                 val primaryActions = if (allActions.size > 5) allActions.take(5) else allActions
                 val extraActions = if (allActions.size > 5) allActions.drop(5) else emptyList()
+                val actionColCount = primaryActions.size.coerceAtLeast(1)
+                val expandGutter = if (showsExpand) 36.dp else 0.dp
 
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp),
@@ -1850,31 +1852,44 @@ private fun Cards(
                     Column(Modifier.fillMaxWidth()) {
                         if (extraActions.isNotEmpty()) {
                             Box(Modifier.fillMaxWidth().height(0.5.dp).background(YY.c.line))
-                            val colCount = primaryActions.size.coerceAtLeast(1)
                             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                for (row in extraActions.chunked(colCount)) {
+                                for (row in extraActions.chunked(actionColCount)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        for (i in 0 until colCount) {
+                                        for (i in 0 until actionColCount) {
                                             if (i < row.size) {
                                                 RenderSelectionAction(row[i], model, Modifier.weight(1f))
                                             } else {
                                                 Spacer(Modifier.weight(1f))
                                             }
                                         }
-                                        Spacer(Modifier.width(36.dp))
+                                        if (expandGutter > 0.dp) {
+                                            Spacer(Modifier.width(expandGutter))
+                                        }
                                     }
                                 }
                             }
                         }
                         if (hasWebSearch && webPlacement == "drawer") {
-                            WebSearchOrbsStrip(core = model.core, query = text.trim()) { engine ->
+                            WebSearchOrbsStrip(
+                                core = model.core,
+                                query = text.trim(),
+                                columns = actionColCount,
+                                horizontalPadding = 4.dp,
+                                trailingGutter = expandGutter,
+                            ) { engine ->
                                 webSearch(engine, text.trim())
                             }
                         }
                     }
                 }
                 if (hasWebSearch && webPlacement == "rail") {
-                    WebSearchOrbsStrip(core = model.core, query = text.trim()) { engine ->
+                    WebSearchOrbsStrip(
+                        core = model.core,
+                        query = text.trim(),
+                        columns = actionColCount,
+                        horizontalPadding = 4.dp,
+                        trailingGutter = expandGutter,
+                    ) { engine ->
                         webSearch(engine, text.trim())
                     }
                 }

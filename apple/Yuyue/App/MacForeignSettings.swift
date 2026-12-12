@@ -153,7 +153,7 @@ struct ForeignSettings: View {
             }
             .onChange(of: mark) { NotificationCenter.default.post(name: .vocabChanged, object: nil) }
             SettingsHeading(String(localized: "搜索引擎查词"), note: String(localized: "悬停可拖拽排序"))
-            WebSearchSettingsSection(core: library.core, isPhone: false)
+            WebSearchSettingsSection(core: library.core)
                 .settingsAnchor(.foreignWebSearch, card: true)
             SettingsNote(String(localized: "搜索引擎列表与顺序会跨设备同步；点击行可在右侧编辑。"))
             HStack(alignment: .firstTextBaseline) {

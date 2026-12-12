@@ -82,8 +82,27 @@ struct WebSearchBrandStyle {
     let tint: Color
     let serif: Bool
 
+    static func normalizedHost(for urlTemplate: String) -> String {
+        let sample = urlTemplate
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "{q}", with: "q")
+            .replacingOccurrences(of: "%s", with: "q")
+            .replacingOccurrences(of: "@", with: "q")
+        return URL(string: sample)?.host?.lowercased() ?? ""
+    }
+
+    private static func matchesDomain(_ host: String, _ domain: String) -> Bool {
+        host == domain || host.hasSuffix(".\(domain)")
+    }
+
+    private static func matchesGoogleHost(_ host: String) -> Bool {
+        let labels = host.split(separator: ".")
+        guard labels.count >= 2 else { return false }
+        return labels.dropLast().contains("google")
+    }
+
     static func style(for engine: WebSearchEngine, dark: Bool) -> WebSearchBrandStyle {
-        let host = URL(string: engine.urlTemplate.replacingOccurrences(of: "{q}", with: "q"))?.host?.lowercased() ?? ""
+        let host = normalizedHost(for: engine.urlTemplate)
         switch engine.id {
         case "bing":
             return .init(glyph: "b", tint: Color(hex: "#008373"), serif: false)
@@ -114,12 +133,12 @@ struct WebSearchBrandStyle {
         default:
             break
         }
-        if host.contains("bing.com") { return .init(glyph: "b", tint: Color(hex: "#008373"), serif: false) }
-        if host.contains("google.") { return .init(glyph: "G", tint: Color(hex: "#4285F4"), serif: false) }
-        if host.contains("wikipedia.org") { return .init(glyph: "W", tint: dark ? Color(hex: "#D4D7DD") : Color(hex: "#3A3D45"), serif: true) }
-        if host.contains("zhihu.com") { return .init(glyph: "知", tint: Color(hex: "#0066FF"), serif: false) }
-        if host.contains("cambridge.org") { return .init(glyph: "C", tint: Color(hex: "#C82333"), serif: true) }
-        if host.contains("eudic.net") { return .init(glyph: "欧", tint: Color(hex: "#2563EB"), serif: false) }
+        if matchesDomain(host, "bing.com") { return .init(glyph: "b", tint: Color(hex: "#008373"), serif: false) }
+        if matchesGoogleHost(host) { return .init(glyph: "G", tint: Color(hex: "#4285F4"), serif: false) }
+        if matchesDomain(host, "wikipedia.org") { return .init(glyph: "W", tint: dark ? Color(hex: "#D4D7DD") : Color(hex: "#3A3D45"), serif: true) }
+        if matchesDomain(host, "zhihu.com") { return .init(glyph: "知", tint: Color(hex: "#0066FF"), serif: false) }
+        if matchesDomain(host, "cambridge.org") { return .init(glyph: "C", tint: Color(hex: "#C82333"), serif: true) }
+        if matchesDomain(host, "eudic.net") { return .init(glyph: "欧", tint: Color(hex: "#2563EB"), serif: false) }
 
         let palette = [
             Color(hex: "#2563EB"),
@@ -176,67 +195,119 @@ struct WebSearchOrbsStrip: View {
     let core: YuyueCore
     let query: String
     let touch: Bool
+    var columns: Int = 5
+    var horizontalPadding: CGFloat = 6
+    var trailingGutter: CGFloat = 0
     let onSelect: (WebSearchEngine) -> Void
 
     @AppStorage(WebSearchPrefs.smartLangKey) private var smartLang = true
+    @Environment(\.colorScheme) private var scheme
     @State private var engines: [WebSearchEngine]
     @State private var hoveredID: String?
 
-    init(core: YuyueCore, query: String, touch: Bool, onSelect: @escaping (WebSearchEngine) -> Void) {
+    init(
+        core: YuyueCore,
+        query: String,
+        touch: Bool,
+        columns: Int = 5,
+        horizontalPadding: CGFloat = 6,
+        trailingGutter: CGFloat = 0,
+        onSelect: @escaping (WebSearchEngine) -> Void
+    ) {
         self.core = core
         self.query = query
         self.touch = touch
+        self.columns = max(1, columns)
+        self.horizontalPadding = horizontalPadding
+        self.trailingGutter = max(0, trailingGutter)
         self.onSelect = onSelect
         _engines = State(initialValue: (try? core.webSearchEngines()) ?? [])
     }
 
     var body: some View {
         let ranked = rankWebSearchEngines(engines: engines, text: query, smartLang: smartLang)
+        let colCount = max(1, columns)
+        let rows: [[WebSearchEngine]] = stride(from: 0, to: ranked.count, by: colCount).map {
+            Array(ranked[$0..<min($0 + colCount, ranked.count)])
+        }
         Group {
             if !ranked.isEmpty {
                 VStack(spacing: 0) {
                     Rectangle().fill(YYColor.line).frame(height: 0.5)
-                    HStack(spacing: touch ? 8 : 6) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: touch ? 10.5 : 10, weight: .medium))
-                            .foregroundStyle(YYColor.t3)
-                            .padding(.leading, touch ? 12 : 11)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: touch ? 8 : 6) {
-                                ForEach(ranked, id: \.id) { engine in
-                                    Button {
-                                        onSelect(engine)
-                                    } label: {
-                                        WebSearchBrandOrb(
-                                            engine: engine,
-                                            size: touch ? 26 : 22,
-                                            active: hoveredID == engine.id
-                                        )
-                                        .scaleEffect(hoveredID == engine.id ? 1.08 : 1)
-                                        .frame(width: touch ? 30 : 25, height: touch ? 30 : 25)
-                                        .contentShape(.circle)
+                    let grid = VStack(spacing: 6) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            HStack(spacing: 0) {
+                                ForEach(0..<colCount, id: \.self) { idx in
+                                    if idx < row.count {
+                                        let engine = row[idx]
+                                        engineCell(engine)
+                                    } else {
+                                        Color.clear
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 1)
                                     }
-                                    .buttonStyle(YYPressStyle(scale: 0.92))
-                                    .onHover { over in
-                                        withAnimation(YYMotion.quick) {
-                                            hoveredID = over ? engine.id : (hoveredID == engine.id ? nil : hoveredID)
-                                        }
-                                    }
-                                    .help(engine.name)
-                                    .accessibilityLabel(String(localized: "用\(engine.name)搜索"))
+                                }
+                                if trailingGutter > 0 {
+                                    Color.clear.frame(width: trailingGutter, height: 1)
                                 }
                             }
-                            .padding(.trailing, 10)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: touch ? 40 : 34)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, 8)
+
+                    if rows.count > 2 {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            grid
+                        }
+                        .frame(height: touch ? 142 : 122)
+                    } else {
+                        grid
+                    }
                 }
             }
         }
         .onAppear(perform: reload)
         .onReceive(NotificationCenter.default.publisher(for: .webSearchChanged)) { _ in reload() }
+    }
+
+    private func engineCell(_ engine: WebSearchEngine) -> some View {
+        let hovered = hoveredID == engine.id
+        let hoverFill = scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.045)
+        return Button {
+            onSelect(engine)
+        } label: {
+            VStack(spacing: touch ? 4 : 3.5) {
+                WebSearchBrandOrb(
+                    engine: engine,
+                    size: touch ? 24 : 20,
+                    active: false
+                )
+                .scaleEffect(hovered ? 1.03 : 1)
+                Text(engine.name)
+                    .font(.yy(size: touch ? 10 : 9.5, weight: hovered ? .medium : .regular))
+                    .foregroundStyle(hovered ? YYColor.t1 : YYColor.t2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 2)
+            .frame(maxWidth: .infinity)
+            .frame(height: touch ? 48 : 44)
+            .background(
+                hovered ? hoverFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(YYPressStyle(scale: 0.94))
+        .onHover { over in
+            withAnimation(YYMotion.quick) {
+                hoveredID = over ? engine.id : (hoveredID == engine.id ? nil : hoveredID)
+            }
+        }
+        .help(engine.name)
+        .accessibilityLabel(String(localized: "用\(engine.name)搜索"))
     }
 
     private func reload() {
@@ -250,9 +321,16 @@ struct WebSearchWebView: View {
     let reloadToken: Int
     @Binding var isLoading: Bool
     @Binding var pageTitle: String
+    @Binding var currentURL: URL?
 
     var body: some View {
-        PlatformWebSearchWebView(url: url, reloadToken: reloadToken, isLoading: $isLoading, pageTitle: $pageTitle)
+        PlatformWebSearchWebView(
+            url: url,
+            reloadToken: reloadToken,
+            isLoading: $isLoading,
+            pageTitle: $pageTitle,
+            currentURL: $currentURL
+        )
     }
 }
 
@@ -262,6 +340,7 @@ private struct PlatformWebSearchWebView: NSViewRepresentable {
     let reloadToken: Int
     @Binding var isLoading: Bool
     @Binding var pageTitle: String
+    @Binding var currentURL: URL?
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -270,7 +349,10 @@ private struct PlatformWebSearchWebView: NSViewRepresentable {
         cfg.websiteDataStore = .default()
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = context.coordinator
+        web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
+        web.allowsMagnification = true
+        web.pageZoom = 0.80
         context.coordinator.loadedURL = url
         context.coordinator.reloadToken = reloadToken
         web.load(URLRequest(url: url))
@@ -289,7 +371,7 @@ private struct PlatformWebSearchWebView: NSViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: PlatformWebSearchWebView
         var loadedURL: URL?
         var reloadToken = 0
@@ -300,8 +382,13 @@ private struct PlatformWebSearchWebView: NSViewRepresentable {
             parent.isLoading = true
         }
 
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            if let url = webView.url { parent.currentURL = url }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.isLoading = false
+            if let url = webView.url { parent.currentURL = url }
             if let title = webView.title, !title.isEmpty { parent.pageTitle = title }
         }
 
@@ -312,6 +399,19 @@ private struct PlatformWebSearchWebView: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             parent.isLoading = false
         }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if navigationAction.targetFrame == nil, let targetURL = navigationAction.request.url {
+                webView.load(navigationAction.request)
+                parent.currentURL = targetURL
+            }
+            return nil
+        }
     }
 }
 #else
@@ -320,14 +420,17 @@ private struct PlatformWebSearchWebView: UIViewRepresentable {
     let reloadToken: Int
     @Binding var isLoading: Bool
     @Binding var pageTitle: String
+    @Binding var currentURL: URL?
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
+        cfg.defaultWebpagePreferences.preferredContentMode = .mobile
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = context.coordinator
+        web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
         context.coordinator.loadedURL = url
         context.coordinator.reloadToken = reloadToken
@@ -347,7 +450,7 @@ private struct PlatformWebSearchWebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: PlatformWebSearchWebView
         var loadedURL: URL?
         var reloadToken = 0
@@ -358,8 +461,13 @@ private struct PlatformWebSearchWebView: UIViewRepresentable {
             parent.isLoading = true
         }
 
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            if let url = webView.url { parent.currentURL = url }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent.isLoading = false
+            if let url = webView.url { parent.currentURL = url }
             if let title = webView.title, !title.isEmpty { parent.pageTitle = title }
         }
 
@@ -369,6 +477,19 @@ private struct PlatformWebSearchWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             parent.isLoading = false
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if navigationAction.targetFrame == nil, let targetURL = navigationAction.request.url {
+                webView.load(navigationAction.request)
+                parent.currentURL = targetURL
+            }
+            return nil
         }
     }
 }
@@ -385,6 +506,7 @@ struct WebSearchSheetView: View {
     @State private var engines: [WebSearchEngine] = []
     @State private var isLoading = true
     @State private var pageTitle = ""
+    @State private var currentURL: URL?
     @State private var reloadToken = 0
 
     private var resolvedURL: URL? {
@@ -392,6 +514,10 @@ struct WebSearchSheetView: View {
             return nil
         }
         return URL(string: str)
+    }
+
+    private var activeURL: URL? {
+        currentURL ?? resolvedURL
     }
 
     var body: some View {
@@ -420,7 +546,7 @@ struct WebSearchSheetView: View {
                 .buttonStyle(.plain)
                 .help(String(localized: "刷新"))
 
-                if let url = resolvedURL {
+                if let url = activeURL {
                     Button { WebSearchPrefs.openExternal(url) } label: {
                         Image(systemName: "safari")
                             .font(.system(size: 13, weight: .medium))
@@ -432,7 +558,7 @@ struct WebSearchSheetView: View {
                     .help(String(localized: "在浏览器中打开"))
                 }
 
-                if let onClipToNote, let url = resolvedURL {
+                if let onClipToNote, let url = activeURL {
                     Button {
                         let snippet = "[\(request.engine.name)] \(request.query)\n\(url.absoluteString)"
                         onClipToNote(snippet)
@@ -447,15 +573,8 @@ struct WebSearchSheetView: View {
                     .help(String(localized: "记入想法"))
                 }
 
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(YYColor.t2)
-                        .frame(width: 28, height: 28)
-                        .background(YYColor.inset, in: .circle)
-                }
-                .buttonStyle(YYPressStyle(scale: 0.94))
-                .help(String(localized: "关闭"))
+                YYSheetCloseButton(action: onClose)
+                    .help(String(localized: "关闭"))
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
@@ -469,6 +588,7 @@ struct WebSearchSheetView: View {
                             Button {
                                 request = WebSearchRequest(query: request.query, engine: eng)
                                 pageTitle = ""
+                                currentURL = nil
                             } label: {
                                 HStack(spacing: 5) {
                                     WebSearchBrandOrb(engine: eng, size: 18, active: on)
@@ -494,7 +614,13 @@ struct WebSearchSheetView: View {
 
             ZStack(alignment: .top) {
                 if let url = resolvedURL {
-                    WebSearchWebView(url: url, reloadToken: reloadToken, isLoading: $isLoading, pageTitle: $pageTitle)
+                    WebSearchWebView(
+                        url: url,
+                        reloadToken: reloadToken,
+                        isLoading: $isLoading,
+                        pageTitle: $pageTitle,
+                        currentURL: $currentURL
+                    )
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle")
@@ -717,7 +843,7 @@ struct ForeignSelectionPreviewSection: View {
         String(localized: "从这听"),
         String(localized: "问"),
         String(localized: "翻译"),
-        String(localized: "着色"),
+        String(localized: "复制"),
     ]
 
     var body: some View {
@@ -881,7 +1007,6 @@ private func webSearchHostSummary(_ tpl: String) -> String {
 
 struct WebSearchSettingsSection: View {
     let core: YuyueCore
-    let isPhone: Bool
 
     @AppStorage(WebSearchPrefs.placementKey) private var placementRaw = WebSearchPrefs.Placement.rail.rawValue
     @AppStorage(WebSearchPrefs.openModeKey) private var openModeRaw = WebSearchPrefs.OpenMode.inApp.rawValue
@@ -1044,7 +1169,7 @@ struct WebSearchSettingsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: .webSearchChanged)) { _ in reload() }
         .onChange(of: smartLang) { NotificationCenter.default.post(name: .webSearchChanged, object: nil) }
         .sheet(isPresented: $addingNew) {
-            WebSearchAddSheet(core: core, existingURLs: Set(engines.map(\.urlTemplate))) { saved in
+            WebSearchAddSheet(core: core, existingIDs: Set(engines.map(\.id))) { saved in
                 reload()
                 #if os(macOS)
                 ForeignFocus.shared.selected = .search(saved.id)
@@ -1055,7 +1180,11 @@ struct WebSearchSettingsSection: View {
             } onClose: {
                 addingNew = false
             }
-            .yySettingsSheetWindow()
+            .buttonStyle(.automatic)
+            .paperWindow()
+            #if os(iOS)
+            .presentationDragIndicator(.visible)
+            #endif
         }
         #if !os(macOS)
         .sheet(item: $editing) { eng in
@@ -1066,7 +1195,9 @@ struct WebSearchSettingsSection: View {
             } onClose: {
                 editing = nil
             }
-            .yySettingsSheetWindow()
+            .paperWindow()
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         #endif
     }
@@ -1501,7 +1632,7 @@ private struct WebSearchFormCard: View {
 
 /// Companion-style grouped preset grid + custom footer card modal for adding a search engine.
 private struct WebSearchAddSheet: View {
-    private enum Step { case pick, custom }
+    private enum Step: Equatable { case pick, custom, preset(WebSearchEngine) }
 
     private static let scopeOrder: [(WebSearchScope, String)] = [
         (.foreign, String(localized: "外文与词典")),
@@ -1516,12 +1647,12 @@ private struct WebSearchAddSheet: View {
     #endif
 
     let core: YuyueCore
+    let existingIDs: Set<String>
     let onAdded: (WebSearchEngine) -> Void
     let onClose: () -> Void
 
     @State private var step: Step = .pick
     @State private var query = ""
-    @State private var existingURLs: Set<String>
     @State private var name = ""
     @State private var urlTemplate = ""
     @State private var scope: WebSearchScope = .all
@@ -1529,14 +1660,14 @@ private struct WebSearchAddSheet: View {
 
     init(
         core: YuyueCore,
-        existingURLs: Set<String>,
+        existingIDs: Set<String>,
         onAdded: @escaping (WebSearchEngine) -> Void,
         onClose: @escaping () -> Void
     ) {
         self.core = core
+        self.existingIDs = existingIDs
         self.onAdded = onAdded
         self.onClose = onClose
-        _existingURLs = State(initialValue: existingURLs)
     }
 
     private var customValid: Bool {
@@ -1550,19 +1681,25 @@ private struct WebSearchAddSheet: View {
             case .pick:
                 pickerView.transition(YYMotion.swap)
             case .custom:
-                customView.transition(YYMotion.swap)
+                formView(title: String(localized: "自定义添加"), onSave: saveCustom)
+                    .transition(YYMotion.swap)
+            case .preset(let preset):
+                formView(title: preset.name, onSave: { savePreset(preset) })
+                    .transition(YYMotion.swap)
             }
         }
         .animation(YYMotion.standard, value: step)
         .padding(.horizontal, YYUI.s(16))
-        .padding(.bottom, YYUI.s(14))
+        .padding(.bottom, YYUI.s(16))
         .padding(.top, YYUI.sheetGrabberTop)
         #if os(macOS)
-        .frame(width: 480, height: 480, alignment: .top)
+        .frame(width: 480, height: step == .pick ? 540 : 468, alignment: .top)
+        // The sheet's window keeps the height of the step it opened on; follow the step, as 书伴 does.
+        .background(MacPaperSize(width: 480, height: step == .pick ? 540 : 468))
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         #endif
-        .background(yySettingsSheetBackground)
+        .background(YYColor.bg)
     }
 
     private var pickerView: some View {
@@ -1605,9 +1742,9 @@ private struct WebSearchAddSheet: View {
                                     spacing: YYUI.s(6)
                                 ) {
                                     ForEach(items, id: \.id) { preset in
-                                        let added = existingURLs.contains(preset.urlTemplate)
+                                        let added = existingIDs.contains(preset.id)
                                         Button {
-                                            addPreset(preset)
+                                            openPreset(preset)
                                         } label: {
                                             HStack(spacing: YYUI.s(7)) {
                                                 WebSearchBrandOrb(engine: preset, size: 19, active: false)
@@ -1644,6 +1781,10 @@ private struct WebSearchAddSheet: View {
             .scrollBounceBehavior(.basedOnSize)
 
             Button {
+                // Coming back from a preset's form leaves its values behind; 自定义添加 starts blank.
+                name = ""
+                urlTemplate = ""
+                scope = .all
                 errorMsg = nil
                 step = .custom
             } label: {
@@ -1672,10 +1813,11 @@ private struct WebSearchAddSheet: View {
         }
     }
 
-    private var customView: some View {
+    /// Shared form for both a prefilled preset and a custom search engine.
+    private func formView(title: String, onSave: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             YYSheetHeader(
-                title: String(localized: "自定义添加"),
+                title: title,
                 subtitle: String(localized: "外文"),
                 back: { step = .pick },
                 close: onClose
@@ -1686,7 +1828,7 @@ private struct WebSearchAddSheet: View {
                         name: $name,
                         urlTemplate: $urlTemplate,
                         scope: $scope,
-                        onSubmit: { if customValid { saveCustom() } }
+                        onSubmit: { if customValid { onSave() } }
                     )
                     PanelCard {
                         PanelButton(systemImage: "plus", tint: YYColor.ok) {
@@ -1699,7 +1841,7 @@ private struct WebSearchAddSheet: View {
                             }
                         } action: {
                             guard customValid else { return }
-                            saveCustom()
+                            onSave()
                         }
                         .opacity(customValid ? 1 : 0.55)
                     }
@@ -1716,18 +1858,30 @@ private struct WebSearchAddSheet: View {
         }
     }
 
-    private func addPreset(_ preset: WebSearchEngine) {
-        guard !existingURLs.contains(preset.urlTemplate) else { return }
+    private func openPreset(_ preset: WebSearchEngine) {
+        guard !existingIDs.contains(preset.id) else { return }
+        name = preset.name
+        urlTemplate = preset.urlTemplate
+        scope = preset.scope
+        errorMsg = nil
+        step = .preset(preset)
+    }
+
+    /// Adds the preset (with any edits made in its form), then closes the sheet like the other add sheets.
+    private func savePreset(_ preset: WebSearchEngine) {
         let item = WebSearchEngine(
             id: preset.id,
-            name: preset.name,
-            urlTemplate: preset.urlTemplate,
-            scope: preset.scope,
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            urlTemplate: urlTemplate.trimmingCharacters(in: .whitespacesAndNewlines),
+            scope: scope,
             enabled: true
         )
-        if let saved = try? core.saveWebSearchEngine(engine: item) {
-            existingURLs.insert(saved.urlTemplate)
+        do {
+            let saved = try core.saveWebSearchEngine(engine: item)
             onAdded(saved)
+            onClose()
+        } catch {
+            errorMsg = Library.message(for: error)
         }
     }
 

@@ -984,7 +984,7 @@ struct PhoneForeign: View {
             YYNote(String(localized: "「在学」生词在所有书中以虚线标出，标为「已掌握」后不再标记。"))
                 .padding(.bottom, YYUI.s(14))
             groupLabel(String(localized: "搜索引擎查词"))
-            WebSearchSettingsSection(core: library.core, isPhone: true)
+            WebSearchSettingsSection(core: library.core)
                 .padding(.bottom, YYUI.s(14))
             groupLabel(String(localized: "多引擎翻译"))
             TranslateSettingsSection(core: library.core, isPhone: true)

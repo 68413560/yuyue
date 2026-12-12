@@ -43,4 +43,24 @@ struct WebSearchAndTranslateTests {
         #expect(MultiEngineTranslator.cacheSuffix(for: "microsoft_edge") == "-microsoft_edge")
         #expect(MultiEngineTranslator.cacheSuffix(for: "google_free") == "-google_free")
     }
+
+    @Test @MainActor func webSearchBrandStyleMatchesExactDomainsAndAllPlaceholders() {
+        #expect(WebSearchBrandStyle.normalizedHost(for: "https://www.bing.com/search?q=%s") == "www.bing.com")
+        #expect(WebSearchBrandStyle.normalizedHost(for: "https://dict.eudic.net/dicts/en/@") == "dict.eudic.net")
+
+        let bing = WebSearchEngine(id: "custom-bing", name: "My Bing", urlTemplate: "https://www.bing.com/search?q=%s", scope: .all, enabled: true)
+        #expect(WebSearchBrandStyle.style(for: bing, dark: false).glyph == "b")
+
+        let fakeBing = WebSearchEngine(id: "custom-fake-bing", name: "Fake", urlTemplate: "https://notbing.com/search?q={q}", scope: .all, enabled: true)
+        #expect(WebSearchBrandStyle.style(for: fakeBing, dark: false).glyph == "F")
+
+        let googleJP = WebSearchEngine(id: "custom-gjp", name: "GJP", urlTemplate: "https://www.google.co.jp/search?q={q}", scope: .all, enabled: true)
+        #expect(WebSearchBrandStyle.style(for: googleJP, dark: false).glyph == "G")
+
+        let fakeGoogle = WebSearchEngine(id: "custom-fake-google", name: "NotG", urlTemplate: "https://mygoogle.com/search?q={q}", scope: .all, enabled: true)
+        #expect(WebSearchBrandStyle.style(for: fakeGoogle, dark: false).glyph == "N")
+
+        let eudic = WebSearchEngine(id: "custom-eudic", name: "Eudic", urlTemplate: "https://dict.eudic.net/dicts/en/@", scope: .foreign, enabled: true)
+        #expect(WebSearchBrandStyle.style(for: eudic, dark: false).glyph == "欧")
+    }
 }
