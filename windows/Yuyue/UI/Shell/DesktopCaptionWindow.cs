@@ -1445,6 +1445,55 @@ public sealed class DesktopCaptionWindow : Window
         }
         body.Children.Add(swatchGrid);
 
+        if (_service.Backdrop == CaptionBackdropPreset.Custom)
+        {
+            var customRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Margin = new Thickness(0, 2, 0, 2) };
+            (string Name, string Hex)[] customSwatches =
+            [
+                ("夜蓝", "#243242"),
+                ("墨绿", "#1B2E26"),
+                ("酒红", "#3B1F27"),
+                ("烟紫", "#2C243B"),
+                ("炭黑", "#181A1F"),
+                ("宣纸", "#F6EFE2"),
+                ("淡青", "#E7F1EC"),
+                ("雾灰", "#ECEEF2"),
+            ];
+            foreach (var (swName, swHex) in customSwatches)
+            {
+                var hexCap = swHex;
+                bool sel = string.Equals(_service.CustomBgColorHex, hexCap, StringComparison.OrdinalIgnoreCase);
+                var swColor = DesktopCaptionService.ParseHexColor(hexCap, Colors.SlateGray);
+                var dotBtn = new Button
+                {
+                    Width = 24,
+                    Height = 24,
+                    MinWidth = 24,
+                    MinHeight = 24,
+                    Padding = new Thickness(2),
+                    CornerRadius = new CornerRadius(12),
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderBrush = new SolidColorBrush(sel ? accent : p.Line),
+                    BorderThickness = new Thickness(sel ? 2 : 1),
+                    Content = new Border
+                    {
+                        Width = 16,
+                        Height = 16,
+                        CornerRadius = new CornerRadius(8),
+                        Background = new SolidColorBrush(swColor),
+                    },
+                };
+                ToolTipService.SetToolTip(dotBtn, $"{L10n.T(swName)} {hexCap}");
+                dotBtn.Click += (_, _) =>
+                {
+                    _service.SetCustomBgColor(hexCap);
+                    RebuildQuickSheet();
+                };
+                customRow.Children.Add(dotBtn);
+            }
+            body.Children.Add(customRow);
+        }
+
         var opRow = new Grid { ColumnSpacing = 8 };
         opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         opRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2197,6 +2246,7 @@ public sealed class DesktopCaptionWindow : Window
             SyncGeometry(snap: false);
             PushFullState(animateLine);
             ApplyPauseFade();
+            ApplyWindowAlpha();
         });
     }
 
@@ -2241,7 +2291,8 @@ public sealed class DesktopCaptionWindow : Window
         {
             IntPtr hwnd = WindowNative.GetWindowHandle(this);
             if (hwnd == IntPtr.Zero) return;
-            double a = _fadeAlpha * (_cursorDodging ? 41.0 / 255.0 : 1.0);
+            double baseOp = Math.Clamp(_service.BackdropOpacity, 0.45, 0.96);
+            double a = _fadeAlpha * (_cursorDodging ? 41.0 / 255.0 : baseOp);
             byte alpha = (byte)Math.Round(Math.Clamp(a, 0.0, 1.0) * 255);
             bool clickThrough = _service.Locked || _pauseFaded;
             bool needLayered = clickThrough || alpha < 255;
