@@ -4,6 +4,22 @@
 
 Each version has a section, newest first. The app's changelog page and update notices come from here.
 
+## 0.3.0 · 2026-12-13
+
+### zh
+- 桌面书词上线，支持自由定制外观：四端新增悬浮「桌面书词」，听书时可直接在桌面或其它应用上方看词；支持挑选多种背景风格、自定义背景颜色、背景图片与透明度；手机端播放胶囊也全新改版，操作更顺手。
+- 离线语音识别与全新跟读练习：新增本地离线 14 国语言语音识别，断网也能听写与生成字幕；四端重做「开口跟读」体验，支持对照译文、原音进度同步、单词精练与原音/录音对比回听；Fish Audio 音色库支持分页浏览、搜索与按 ID 添加。
+- 竖排阅读、PDF 横屏与划词查译升级：阅读器新增古籍/繁体竖排模式与右向左翻页；PDF 阅读器支持横屏显示与页面自适应；划词新增常用网页搜索快捷入口与多引擎翻译，支持六角括号中文注释弹窗，选词时自动跳过注音更准确。
+- 自定义主题色与定时休息：四端支持自定义全局主题强调色，阅读界面与按钮配色同步生效；新增统一的睡眠定时与护眼休息提醒；有声书音量调节收纳到弹出面板中，界面更清爽。
+- Google Drive 云同步与流畅度提升：四端修复并正式开放 Google Drive 云端同步；大幅减少翻页、切换与后台同步时的卡顿；修复了 Android 锁屏后翻页失灵、iOS 文件导入与 TXT 分享异常、macOS 偶发空白页或重复弹窗，以及 Windows 桌词透明度与样式问题。
+
+### en
+- Desktop Book-Lyrics with custom looks: added floating Desktop Book-Lyrics across all four platforms so you can follow along while using other apps, complete with backdrop presets, custom background colors, background images, and opacity control; redesigned the mobile playback capsule for easier one-handed use.
+- Offline 14-language speech recognition & redesigned shadowing: added on-device speech recognition for 14 languages; rebuilt shadowing practice on all platforms with side-by-side translations, synced original-audio progress, word drills, and original-vs-recording playback comparison; added paging, search, and voice ID lookup for Fish Audio.
+- Vertical reading, PDF landscape & smarter lookup: added vertical reading mode with right-to-left paging; added landscape and page-fit modes for PDFs; upgraded text selection with quick web-search shortcuts, multi-engine translation, CJK footnote popups, and cleaner selection that skips ruby annotations.
+- Custom accent colors & sleep timer: customize your app accent color across all four platforms; added a unified sleep timer and reading-break reminder; moved audiobook volume controls into a cleaner popover.
+- Google Drive sync & smoother performance: enabled Google Drive cloud sync across all platforms; reduced stutters during paging and background sync; fixed Android swipe recovery after unlocking, iOS file import and TXT sharing, macOS blank pages and duplicate launch windows, and Windows caption opacity and styling.
+
 ## 0.2.5 · 2026-12-08
 
 ### zh
