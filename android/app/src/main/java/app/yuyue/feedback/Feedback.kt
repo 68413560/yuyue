@@ -771,22 +771,22 @@ fun FeedbackPage(close: () -> Unit) {
                                 Icon(Icons.photo, null, tint = YY.c.t2, modifier = Modifier.size(YY.s(12.5f)))
                                 Text(t("图片"), style = YY.font(10.5f, FontWeight.Medium), color = YY.c.t2)
                             }
-                            DropdownMenu(menu, { menu = false }) {
+                            DropdownMenu(menu, { menu = false }, containerColor = YY.c.card) {
                                 DropdownMenuItem(
-                                    text = { Text(t("从相册选图")) },
+                                    text = { Text(t("从相册选图"), color = YY.c.t1) },
                                     onClick = {
                                         menu = false
                                         photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                     },
-                                    leadingIcon = { Icon(Icons.photo, null) },
+                                    leadingIcon = { Icon(Icons.photo, null, tint = YY.c.t2) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(t("粘贴剪贴板图片")) },
+                                    text = { Text(t("粘贴剪贴板图片"), color = YY.c.t1) },
                                     onClick = {
                                         menu = false
                                         pasteClipboardImage()
                                     },
-                                    leadingIcon = { Icon(Icons.clipboard, null) },
+                                    leadingIcon = { Icon(Icons.clipboard, null, tint = YY.c.t2) },
                                 )
                             }
                         }

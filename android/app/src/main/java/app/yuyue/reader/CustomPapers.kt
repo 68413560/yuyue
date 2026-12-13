@@ -775,9 +775,9 @@ fun PaperRow(model: ReaderModel, edit: (CustomPaper) -> Unit) {
                             bgImageOpacity = mine.bgImageOpacity ?: 1.0,
                         )
                         DropdownMenu(menu, { menu = false }, containerColor = YY.c.card) {
-                            DropdownMenuItem({ Text(t("调整颜色")) }, { menu = false; edit(mine) })
-                            DropdownMenuItem({ Text(t("重命名")) }, { menu = false; renaming = mine })
-                            DropdownMenuItem({ Text(t("复制纸张")) }, { menu = false; model.duplicatePaper(mine) })
+                            DropdownMenuItem({ Text(t("调整颜色"), color = YY.c.t1) }, { menu = false; edit(mine) })
+                            DropdownMenuItem({ Text(t("重命名"), color = YY.c.t1) }, { menu = false; renaming = mine })
+                            DropdownMenuItem({ Text(t("复制纸张"), color = YY.c.t1) }, { menu = false; model.duplicatePaper(mine) })
                             DropdownMenuItem({ Text(t("删除"), color = YY.c.danger) }, {
                                 menu = false
                                 asking = app.yuyue.me.Confirm(t("删除“%@”？", mine.name), t("正在使用这张纸的书将恢复为相近的预设纸色。"), t("删除")) { model.deletePaper(mine) }
@@ -1133,11 +1133,11 @@ fun PaperEditor(
                         Text(if (imgFile == null) t("选择图片") else t("更换"), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
                     }
                     DropdownMenu(pickImageMenu, { pickImageMenu = false }, containerColor = YY.c.card) {
-                        DropdownMenuItem({ Text(t("从相册选择")) }, {
+                        DropdownMenuItem({ Text(t("从相册选择"), color = YY.c.t1) }, {
                             pickImageMenu = false
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         })
-                        DropdownMenuItem({ Text(t("从文件选择")) }, {
+                        DropdownMenuItem({ Text(t("从文件选择"), color = YY.c.t1) }, {
                             pickImageMenu = false
                             filePicker.launch(arrayOf("image/*"))
                         })

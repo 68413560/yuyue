@@ -579,12 +579,15 @@ private fun Controls(player: AudiobookPlayer, modifier: Modifier) {
             Box(Modifier.size(maxOf(44.dp, YY.s(40))).clip(CircleShape).clickable(onClickLabel = t("倍速")) { rateOpen = true }, contentAlignment = Alignment.Center) {
                 Text(rateName(player.rate), style = YY.font(12.5f, FontWeight.SemiBold, tnum = true), color = YY.c.t1)
             }
-            DropdownMenu(rateOpen, { rateOpen = false }) {
-                for (r in rates) DropdownMenuItem(
-                    text = { Text(rateName(r)) },
-                    trailingIcon = { if (kotlin.math.abs(player.rate - r) < 0.01f) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
-                    onClick = { player.changeRate(r); rateOpen = false },
-                )
+            DropdownMenu(rateOpen, { rateOpen = false }, containerColor = YY.c.card) {
+                for (r in rates) {
+                    val selected = kotlin.math.abs(player.rate - r) < 0.01f
+                    DropdownMenuItem(
+                        text = { Text(rateName(r), fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = YY.c.t1) },
+                        trailingIcon = { if (selected) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
+                        onClick = { player.changeRate(r); rateOpen = false },
+                    )
+                }
             }
         }
         RoundIcon(Icons.back15, t("后退 15 秒")) { player.skip(-AudiobookPlayer.BACK) }
@@ -632,21 +635,25 @@ private fun SleepButton(player: AudiobookPlayer, tile: Boolean = false) {
                 Icon(sleepIcon, t("定时"), tint = if (player.sleep == Player.Sleep.Off) YY.c.t1 else YY.tint.accent, modifier = Modifier.size(YY.s(22)))
             }
         }
-        DropdownMenu(open, { open = false }) {
-            if (player.hasMap) DropdownMenuItem(
-                text = { Text(t("本句读完")) },
-                trailingIcon = { if (player.sleep == Player.Sleep.Sentence) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
-                onClick = { player.sleepAtSentenceEnd(); open = false },
-            )
+        DropdownMenu(open, { open = false }, containerColor = YY.c.card) {
+            if (player.hasMap) {
+                val sentenceActive = player.sleep == Player.Sleep.Sentence
+                DropdownMenuItem(
+                    text = { Text(t("本句读完"), fontWeight = if (sentenceActive) FontWeight.SemiBold else FontWeight.Normal, color = YY.c.t1) },
+                    trailingIcon = { if (sentenceActive) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
+                    onClick = { player.sleepAtSentenceEnd(); open = false },
+                )
+            }
+            val chapterActive = player.sleep == Player.Sleep.Chapter
             DropdownMenuItem(
-                text = { Text(t("本集完")) },
-                trailingIcon = { if (player.sleep == Player.Sleep.Chapter) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
+                text = { Text(t("本集完"), fontWeight = if (chapterActive) FontWeight.SemiBold else FontWeight.Normal, color = YY.c.t1) },
+                trailingIcon = { if (chapterActive) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
                 onClick = { player.changeSleep(Player.Sleep.Chapter); open = false },
             )
             for (m in listOf(15, 30, 45, 60, 90)) {
                 val active = (player.sleep as? Player.Sleep.Until)?.minutes == m
                 DropdownMenuItem(
-                    text = { Text(t("%lld 分钟", m)) },
+                    text = { Text(t("%lld 分钟", m), fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, color = YY.c.t1) },
                     trailingIcon = { if (active) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
                     onClick = { player.changeSleep(Player.Sleep.Until(System.currentTimeMillis() + m * 60_000L, m)); open = false },
                 )

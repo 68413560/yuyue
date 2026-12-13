@@ -2034,16 +2034,16 @@ private fun RenderSelectionAction(spec: SelectionActionSpec, model: ReaderModel,
                 CardAction(Icons.copy, t("复制"), Modifier.fillMaxWidth()) { copyMenu = true }
                 DropdownMenu(copyMenu, { copyMenu = false }, containerColor = YY.c.card) {
                     DropdownMenuItem(
-                        text = { Text(t("复制想法")) },
+                        text = { Text(t("复制想法"), color = YY.c.t1) },
                         onClick = { copyMenu = false; spec.mark.note?.let(model::copyText); model.dismissCards() },
                     )
                     DropdownMenuItem(
-                        text = { Text(t("复制原文")) },
+                        text = { Text(t("复制原文"), color = YY.c.t1) },
                         onClick = { copyMenu = false; model.copyText(spec.mark.text); model.dismissCards() },
                     )
                     HorizontalDivider(color = YY.c.line)
                     DropdownMenuItem(
-                        text = { Text(t("原文 + 想法")) },
+                        text = { Text(t("原文 + 想法"), color = YY.c.t1) },
                         onClick = { copyMenu = false; model.copyQuoteAndNote(spec.mark); model.dismissCards() },
                     )
                 }

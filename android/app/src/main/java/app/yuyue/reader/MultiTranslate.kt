@@ -877,9 +877,10 @@ fun MultiTranslateSheet(
                         Text(sourcePickerTitle, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t2, maxLines = 1)
                         Icon(Icons.chevronDown, null, tint = YY.c.t3, modifier = Modifier.size(10.dp))
                     }
-                    DropdownMenu(expanded = sourceMenuOpen, onDismissRequest = { sourceMenuOpen = false }) {
+                    DropdownMenu(expanded = sourceMenuOpen, onDismissRequest = { sourceMenuOpen = false }, containerColor = YY.c.card) {
                         DropdownMenuItem(
                             text = { Text(t("自动检测"), color = YY.c.t1, fontWeight = if (sourceLang == "auto") FontWeight.SemiBold else FontWeight.Normal) },
+                            trailingIcon = { if (sourceLang == "auto") Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(14.dp)) },
                             onClick = {
                                 sourceMenuOpen = false
                                 sourceLang = "auto"
@@ -887,8 +888,10 @@ fun MultiTranslateSheet(
                         )
                         HorizontalDivider(color = YY.c.line)
                         for (lang in languages) {
+                            val selected = sourceLang == lang.code
                             DropdownMenuItem(
-                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (sourceLang == lang.code) FontWeight.SemiBold else FontWeight.Normal) },
+                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                                trailingIcon = { if (selected) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(14.dp)) },
                                 onClick = {
                                     sourceMenuOpen = false
                                     sourceLang = lang.code
@@ -937,7 +940,7 @@ fun MultiTranslateSheet(
                         Text(targetPickerTitle, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, maxLines = 1)
                         Icon(Icons.chevronDown, null, tint = YY.c.t3, modifier = Modifier.size(10.dp))
                     }
-                    DropdownMenu(expanded = targetMenuOpen, onDismissRequest = { targetMenuOpen = false }) {
+                    DropdownMenu(expanded = targetMenuOpen, onDismissRequest = { targetMenuOpen = false }, containerColor = YY.c.card) {
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -946,6 +949,7 @@ fun MultiTranslateSheet(
                                     fontWeight = if (targetMode == "auto") FontWeight.SemiBold else FontWeight.Normal,
                                 )
                             },
+                            trailingIcon = { if (targetMode == "auto") Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(14.dp)) },
                             onClick = {
                                 targetMenuOpen = false
                                 targetMode = "auto"
@@ -953,8 +957,10 @@ fun MultiTranslateSheet(
                         )
                         HorizontalDivider(color = YY.c.line)
                         for (lang in languages) {
+                            val selected = targetMode == lang.code
                             DropdownMenuItem(
-                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (targetMode == lang.code) FontWeight.SemiBold else FontWeight.Normal) },
+                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                                trailingIcon = { if (selected) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(14.dp)) },
                                 onClick = {
                                     targetMenuOpen = false
                                     targetMode = lang.code
@@ -1451,10 +1457,12 @@ fun TranslateSettingsSection(core: YuyueCore) {
                         Text(TranslateLanguageHelper.label(langPrefs.primaryTarget, supportedLangs), fontSize = 11.5.sp, color = YY.c.t2)
                         Icon(Icons.chevronUpDown, null, tint = YY.c.t3, modifier = Modifier.size(10.dp))
                     }
-                    DropdownMenu(expanded = primaryLangMenuOpen, onDismissRequest = { primaryLangMenuOpen = false }) {
+                    DropdownMenu(expanded = primaryLangMenuOpen, onDismissRequest = { primaryLangMenuOpen = false }, containerColor = YY.c.card) {
                         for (lang in supportedLangs) {
+                            val selected = lang.code == langPrefs.primaryTarget
                             DropdownMenuItem(
-                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (lang.code == langPrefs.primaryTarget) FontWeight.SemiBold else FontWeight.Normal) },
+                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                                trailingIcon = { if (selected) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(14.dp)) },
                                 onClick = {
                                     primaryLangMenuOpen = false
                                     scope.launch {
@@ -1492,10 +1500,12 @@ fun TranslateSettingsSection(core: YuyueCore) {
                         Text(TranslateLanguageHelper.label(langPrefs.secondaryTarget, supportedLangs), fontSize = 11.5.sp, color = YY.c.t2)
                         Icon(Icons.chevronUpDown, null, tint = YY.c.t3, modifier = Modifier.size(10.dp))
                     }
-                    DropdownMenu(expanded = secondaryLangMenuOpen, onDismissRequest = { secondaryLangMenuOpen = false }) {
+                    DropdownMenu(expanded = secondaryLangMenuOpen, onDismissRequest = { secondaryLangMenuOpen = false }, containerColor = YY.c.card) {
                         for (lang in supportedLangs) {
+                            val selected = lang.code == langPrefs.secondaryTarget
                             DropdownMenuItem(
-                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (lang.code == langPrefs.secondaryTarget) FontWeight.SemiBold else FontWeight.Normal) },
+                                text = { Text(lang.nativeName, color = YY.c.t1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                                trailingIcon = { if (selected) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(14.dp)) },
                                 onClick = {
                                     secondaryLangMenuOpen = false
                                     scope.launch {

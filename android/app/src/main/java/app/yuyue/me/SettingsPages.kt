@@ -640,9 +640,9 @@ fun ReadingPage(library: Library, push: (MePage) -> Unit) {
                                             onLongClick = if (eink) null else ({ menu = true }),
                                         ) { if (!eink) choosePaper(custom) }
                                         DropdownMenu(menu, { menu = false }, containerColor = YY.c.card) {
-                                            DropdownMenuItem({ Text(t("调整颜色")) }, { menu = false; editingPaper = custom })
-                                            DropdownMenuItem({ Text(t("重命名")) }, { menu = false; renamingPaper = custom })
-                                            DropdownMenuItem({ Text(t("复制纸张")) }, {
+                                            DropdownMenuItem({ Text(t("调整颜色"), color = YY.c.t1) }, { menu = false; editingPaper = custom })
+                                            DropdownMenuItem({ Text(t("重命名"), color = YY.c.t1) }, { menu = false; renamingPaper = custom })
+                                            DropdownMenuItem({ Text(t("复制纸张"), color = YY.c.t1) }, {
                                                 menu = false
                                                 Papers.duplicate(custom)?.let { choosePaper(it) }
                                             })

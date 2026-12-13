@@ -778,43 +778,44 @@ private fun NoteActions(
         }
         DropdownMenu(expanded, { expanded = false }, containerColor = YY.c.card) {
             DropdownMenuItem(
-                text = { Text(t("多选…")) },
+                text = { Text(t("多选…"), color = YY.c.t1) },
                 onClick = { expanded = false; onStartSelect() },
             )
             DropdownMenuItem(
-                text = { Text(t("专注写作室…")) },
+                text = { Text(t("专注写作室…"), color = YY.c.t1) },
                 onClick = { expanded = false; edit(mark, true) },
             )
             DropdownMenuItem(
-                text = { Text(t("在正文调整划线范围")) },
+                text = { Text(t("在正文调整划线范围"), color = YY.c.t1) },
                 onClick = { expanded = false; dismiss(); model.adjustRange(mark) },
             )
             DropdownMenuItem(
-                text = { Text(t("分享书摘…")) },
+                text = { Text(t("分享书摘…"), color = YY.c.t1) },
                 onClick = { expanded = false; share(mark) },
             )
             HorizontalDivider(color = YY.c.line)
             DropdownMenuItem(
-                text = { Text(t("复制原文")) },
+                text = { Text(t("复制原文"), color = YY.c.t1) },
                 onClick = { expanded = false; model.copyText(mark.text) },
             )
             mark.note?.takeIf { it.isNotBlank() }?.let { note ->
                 DropdownMenuItem(
-                    text = { Text(t("复制想法")) },
+                    text = { Text(t("复制想法"), color = YY.c.t1) },
                     onClick = { expanded = false; model.copyText(note) },
                 )
                 DropdownMenuItem(
-                    text = { Text(t("原文 + 想法")) },
+                    text = { Text(t("原文 + 想法"), color = YY.c.t1) },
                     onClick = { expanded = false; model.copyQuoteAndNote(mark) },
                 )
             }
             HorizontalDivider(color = YY.c.line)
             Text(t("更改样式"), style = YY.font(11f), color = YY.c.t3, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             for ((style, label) in noteStyles) {
+                val selected = style == mark.style
                 DropdownMenuItem(
-                    text = { Text(t(label)) },
+                    text = { Text(t(label), color = YY.c.t1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
                     trailingIcon = {
-                        if (style == mark.style) Icon(Icons.check, null, tint = YY.tint.accent)
+                        if (selected) Icon(Icons.check, null, tint = YY.c.t1)
                     },
                     onClick = {
                         expanded = false
@@ -825,7 +826,7 @@ private fun NoteActions(
             if (!mark.note.isNullOrBlank()) {
                 HorizontalDivider(color = YY.c.line)
                 DropdownMenuItem(
-                    text = { Text(t("仅清空想法（留划线）")) },
+                    text = { Text(t("仅清空想法（留划线）"), color = YY.c.t1) },
                     onClick = { expanded = false; model.setNote(null, mark) },
                 )
             }
