@@ -715,6 +715,17 @@ final class Player {
         return n > 0 ? Double(spot.sentence + 1) / Double(n) : 0
     }
 
+    /// Estimated total duration (seconds) of the current section at the current playback rate.
+    var sectionDurationSeconds: Double {
+        guard let spot else { return 0 }
+        let totalChars = sectionCharPrefix(spot.section).last ?? 0
+        let secIdx = Int(spot.section)
+        let sectionUnits = detail.sections.indices.contains(secIdx) ? Double(detail.sections[secIdx].units) : 0
+        let effectiveUnits = sectionUnits > 0 ? sectionUnits : Double(totalChars)
+        guard effectiveUnits > 0 else { return 0 }
+        return (effectiveUnits / 5.0) / max(0.5, Double(rate))
+    }
+
     /// Estimated elapsed seconds within the current section (adjusted by playback rate) for the playback bar clock.
     func sectionElapsedSeconds(withinSentenceSec: Double = 0) -> Double {
         guard let spot else { return 0 }
@@ -725,15 +736,11 @@ final class Player {
         let nextIdx = min(idx + 1, max(0, prefix.count - 1))
         let nextChars = nextIdx < prefix.count ? prefix[nextIdx] : beforeChars
         let lineChars = max(1, nextChars - beforeChars)
-        let secIdx = Int(spot.section)
-        let sectionUnits = detail.sections.indices.contains(secIdx) ? Double(detail.sections[secIdx].units) : 0
-        let effectiveUnits = sectionUnits > 0 ? sectionUnits : Double(totalChars)
-        guard effectiveUnits > 0, totalChars > 0 else { return max(0, withinSentenceSec) }
-        let effRate = max(0.5, Double(rate))
-        let totalSec = (effectiveUnits / 5.0) / effRate
+        let totalSec = sectionDurationSeconds
+        guard totalSec > 0, totalChars > 0 else { return max(0, withinSentenceSec) }
         let baseSec = totalSec * (Double(beforeChars) / Double(totalChars))
         let lineSpanSec = totalSec * (Double(lineChars) / Double(totalChars))
-        return baseSec + min(max(0, withinSentenceSec), max(1, lineSpanSec))
+        return min(totalSec, max(0, baseSec + min(max(0, withinSentenceSec), max(1, lineSpanSec))))
     }
 
     private func sectionCharPrefix(_ section: UInt32) -> [Int] {

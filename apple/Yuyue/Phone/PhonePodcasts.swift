@@ -758,7 +758,7 @@ struct PhonePodcasts: View {
 
 /// iPhone Floating Mini Podcast Player Bar — aligned with `NowPlayingBar` (44pt frosted milk-glass capsule):
 /// 52pt centered frosted milk-glass slim capsule, 2pt inset bottom progress hairline, hairline Play/Pause,
-/// quick bookmark clip, and Fold `⌄` (or Dismiss `×` when paused) collapsing into a 44pt corner mini-pill.
+/// and Fold `⌄` (or Dismiss `×` when paused) collapsing into a 44pt corner mini-pill.
 struct PhonePodcastMiniPlayerBar: View {
     let library: Library
     let issue: PodcastIssue
@@ -766,7 +766,6 @@ struct PhonePodcastMiniPlayerBar: View {
     var onDismiss: (() -> Void)? = nil
     let onOpenReader: () -> Void
 
-    @State private var clipFlash = false
     @State private var swipeX: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
@@ -805,11 +804,23 @@ struct PhonePodcastMiniPlayerBar: View {
                         .font(.yy(size: 13, weight: .medium))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
-                    HStack(spacing: 5.5) {
-                        Text(PodcastFormat.clock(pos))
-                            .font(.yy(size: 11))
-                            .monospacedDigit()
-                            .foregroundStyle(YYColor.t2.opacity(0.82))
+                    HStack(spacing: 5) {
+                        HStack(spacing: 2) {
+                            Text(PodcastFormat.clock(pos))
+                                .font(.yy(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(YYColor.t2.opacity(0.85))
+                            if dur > 0 {
+                                Text("/")
+                                    .font(.yy(size: 11))
+                                    .foregroundStyle(YYColor.t3.opacity(0.55))
+                                Text(PodcastFormat.clock(dur))
+                                    .font(.yy(size: 11))
+                                    .monospacedDigit()
+                                    .foregroundStyle(YYColor.t3)
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
                         Text("·")
                             .font(.yy(size: 11))
                             .foregroundStyle(YYColor.t3.opacity(0.65))
@@ -837,30 +848,6 @@ struct PhonePodcastMiniPlayerBar: View {
                         .contentShape(Circle())
                 }
                 .accessibilityLabel(isPlaying ? String(localized: "暂停") : String(localized: "播放"))
-
-                Button {
-                    Task {
-                        if !isCurrent {
-                            hub.start(issue, from: pos)
-                            hub.pause()
-                        }
-                        if await hub.markCurrentMoment() != nil {
-                            withAnimation(YYMotion.quick) { clipFlash = true }
-                            try? await Task.sleep(for: .seconds(1.4))
-                            withAnimation(YYMotion.quick) { clipFlash = false }
-                        }
-                    }
-                } label: {
-                    PodcastGlyphView(
-                        glyph: clipFlash ? .bookmarkFilled : .bookmark,
-                        size: 14,
-                        lineWidth: 1.45
-                    )
-                    .foregroundStyle(clipFlash ? tint.accent : YYColor.t2)
-                    .frame(width: 30, height: 34)
-                    .contentShape(Circle())
-                }
-                .accessibilityLabel(String(localized: "原声划线"))
 
                 if isPlaying || onDismiss == nil {
                     Button {

@@ -1219,9 +1219,6 @@ fun PodcastMiniPlayerBar(
     onOpenReader: () -> Unit,
 ) {
     val hub = library.podcastHub
-    val scope = rememberCoroutineScope()
-    val tint = YY.tint
-    var clipFlash by remember { mutableStateOf(false) }
     var localCollapsed by remember { mutableStateOf(collapsed) }
     val effectiveCollapsed = if (onCollapsedChange != null) collapsed else localCollapsed
     val setCollapsed: (Boolean) -> Unit = { next ->
@@ -1239,6 +1236,7 @@ fun PodcastMiniPlayerBar(
         title = issue.title,
         sourceName = sourceTitle,
         clock = PodcastFormat.clock(pos),
+        duration = dur.takeIf { it > 0.0 }?.let { PodcastFormat.clock(it) },
         isPlaying = isPlaying,
         progress = frac,
         collapsed = effectiveCollapsed,
@@ -1248,34 +1246,6 @@ fun PodcastMiniPlayerBar(
         onDismiss = onDismiss,
         modifier = modifier,
         haze = haze,
-        extraAction = {
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 30.dp, minHeight = 34.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        scope.launch {
-                            if (!isCurrent) {
-                                hub.start(issue, from = pos)
-                                hub.pause()
-                            }
-                            if (hub.markCurrentMoment() != null) {
-                                clipFlash = true
-                                kotlinx.coroutines.delay(1400)
-                                clipFlash = false
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (clipFlash) Icons.bookmark else Icons.bookmarkOutline,
-                    contentDescription = t("原声划线"),
-                    tint = if (clipFlash) tint.accent else YY.c.t2,
-                    modifier = Modifier.size(14.5.dp),
-                )
-            }
-        },
     ) { mini ->
         PodcastShowMark(
             title = sourceTitle,

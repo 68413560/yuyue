@@ -867,11 +867,15 @@ private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false, haz
     val clockText = remember(spot, player.rate, sentenceTickSec) {
         spot?.let { app.yuyue.podcast.PodcastFormat.clock(player.sectionElapsedSeconds(sentenceTickSec)) }
     }
+    val durationText = remember(spot, player.rate) {
+        player.sectionDurationSeconds.takeIf { it > 0.0 }?.let { app.yuyue.podcast.PodcastFormat.clock(it) }
+    }
 
     app.yuyue.design.SlimNowPlayingCapsule(
         title = primaryLine,
         sourceName = book.title,
         clock = clockText,
+        duration = durationText,
         isPlaying = playing,
         progress = player.sectionProgress.toFloat().coerceIn(0f, 1f),
         collapsed = collapsed,
@@ -918,6 +922,7 @@ private fun AudioPlayingBar(
         title = player.title(player.chapter),
         sourceName = book.title,
         clock = app.yuyue.podcast.PodcastFormat.clock(at),
+        duration = of.takeIf { it > 0.0 }?.let { app.yuyue.podcast.PodcastFormat.clock(it) },
         isPlaying = player.isPlaying,
         progress = progress,
         collapsed = collapsed,

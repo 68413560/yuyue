@@ -799,6 +799,17 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
 
     val sectionProgress: Double get() = spot?.let { s -> sentences(s.section).size.takeIf { it > 0 }?.let { (s.sentence + 1.0) / it } } ?: 0.0
 
+    /** Estimated total duration (seconds) of the current section at the current playback rate. */
+    val sectionDurationSeconds: Double
+        get() {
+            val s = spot ?: return 0.0
+            val totalChars = sectionCharPrefix(s.section).lastOrNull() ?: 0
+            val sectionUnits = detail.sections.getOrNull(s.section)?.units?.toDouble() ?: 0.0
+            val effectiveUnits = if (sectionUnits > 0.0) sectionUnits else totalChars.toDouble()
+            if (effectiveUnits <= 0.0) return 0.0
+            return (effectiveUnits / 5.0) / maxOf(0.5, rate.toDouble())
+        }
+
     /** Estimated elapsed seconds within the current section (adjusted by playback rate) for the playback bar clock. */
     fun sectionElapsedSeconds(withinSentenceSec: Double = 0.0): Double {
         val s = spot ?: return 0.0
@@ -808,14 +819,11 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
         val beforeChars = prefix.getOrElse(idx) { 0 }
         val nextChars = prefix.getOrElse((idx + 1).coerceAtMost(prefix.size - 1)) { beforeChars }
         val lineChars = (nextChars - beforeChars).coerceAtLeast(1)
-        val sectionUnits = detail.sections.getOrNull(s.section)?.units?.toDouble() ?: 0.0
-        val effectiveUnits = if (sectionUnits > 0.0) sectionUnits else totalChars.toDouble()
-        if (effectiveUnits <= 0.0 || totalChars <= 0) return maxOf(0.0, withinSentenceSec)
-        val effRate = maxOf(0.5, rate.toDouble())
-        val totalSec = (effectiveUnits / 5.0) / effRate
+        val totalSec = sectionDurationSeconds
+        if (totalSec <= 0.0 || totalChars <= 0) return maxOf(0.0, withinSentenceSec)
         val baseSec = totalSec * (beforeChars.toDouble() / totalChars.toDouble())
         val lineSpanSec = totalSec * (lineChars.toDouble() / totalChars.toDouble())
-        return baseSec + withinSentenceSec.coerceIn(0.0, maxOf(1.0, lineSpanSec))
+        return (baseSec + withinSentenceSec.coerceIn(0.0, maxOf(1.0, lineSpanSec))).coerceIn(0.0, totalSec)
     }
 
     private fun sectionCharPrefix(section: Int): IntArray = sectionCharPrefixes.getOrPut(section) {

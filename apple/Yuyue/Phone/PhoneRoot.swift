@@ -563,6 +563,15 @@ struct NowPlayingBar: View {
         return PodcastFormat.clock(player.sectionElapsedSeconds(withinSentenceSec: sentenceTickSec))
     }
 
+    private var subtitleDuration: String? {
+        if let audio {
+            return audio.inChapter.of > 0 ? PodcastFormat.clock(audio.inChapter.of) : nil
+        }
+        guard let player = playing.player, player.spot != nil else { return nil }
+        let total = player.sectionDurationSeconds
+        return total > 0 ? PodcastFormat.clock(total) : nil
+    }
+
     private var clockTickID: String {
         let spot = playing.player?.spot
         return "\(playing.isPlaying)|\(audio != nil)|\(spot?.section ?? 0)|\(spot?.sentence ?? -1)"
@@ -600,12 +609,24 @@ struct NowPlayingBar: View {
                         .font(.yy(size: 13, weight: .medium))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
-                    HStack(spacing: 5.5) {
+                    HStack(spacing: 5) {
                         if let clock = subtitleClock {
-                            Text(clock)
-                                .font(.yy(size: 11))
-                                .monospacedDigit()
-                                .foregroundStyle(YYColor.t2.opacity(0.82))
+                            HStack(spacing: 2) {
+                                Text(clock)
+                                    .font(.yy(size: 11))
+                                    .monospacedDigit()
+                                    .foregroundStyle(YYColor.t2.opacity(0.85))
+                                if let duration = subtitleDuration {
+                                    Text("/")
+                                        .font(.yy(size: 11))
+                                        .foregroundStyle(YYColor.t3.opacity(0.55))
+                                    Text(duration)
+                                        .font(.yy(size: 11))
+                                        .monospacedDigit()
+                                        .foregroundStyle(YYColor.t3)
+                                }
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
                             Text("·")
                                 .font(.yy(size: 11))
                                 .foregroundStyle(YYColor.t3.opacity(0.65))

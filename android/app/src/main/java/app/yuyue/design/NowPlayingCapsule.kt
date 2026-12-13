@@ -136,8 +136,8 @@ fun SlimNowPlayingCapsule(
     onTogglePlay: () -> Unit,
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    duration: String? = null,
     haze: HazeState? = null,
-    extraAction: (@Composable () -> Unit)? = null,
     cover: @Composable (mini: Boolean) -> Unit,
 ) {
     val eink by rememberPref(app.yuyue.reader.EInk.KEY, false)
@@ -412,20 +412,43 @@ fun SlimNowPlayingCapsule(
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     if (!clock.isNullOrEmpty()) {
-                                        Text(
-                                            clock,
-                                            style = clockStyle,
-                                            color = YY.c.t2.copy(alpha = 0.82f),
-                                            maxLines = 1,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                clock,
+                                                style = clockStyle,
+                                                color = YY.c.t2.copy(alpha = 0.85f),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            if (!duration.isNullOrEmpty()) {
+                                                Text(
+                                                    "/",
+                                                    style = subStyle,
+                                                    color = YY.c.t3.copy(alpha = 0.55f),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                                Text(
+                                                    duration,
+                                                    style = clockStyle,
+                                                    color = YY.c.t3,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
                                         Text(
                                             "·",
                                             style = subStyle,
                                             color = YY.c.t3.copy(alpha = 0.65f),
                                             maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
                                     NowPlayingMicroWave(playing = isPlaying, color = accentColor, eink = eink)
@@ -435,6 +458,7 @@ fun SlimNowPlayingCapsule(
                                         color = YY.c.t3,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
                                 }
                             }
@@ -458,10 +482,6 @@ fun SlimNowPlayingCapsule(
                                     tint = YY.c.t1,
                                     modifier = Modifier.size(15.5.dp),
                                 )
-                            }
-
-                            if (extraAction != null) {
-                                extraAction()
                             }
 
                             if (isPlaying || onDismiss == null) {
