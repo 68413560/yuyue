@@ -526,7 +526,7 @@ impl YuyueCore {
     }
 
     fn stored_section(&self, book: &str, section: u32) -> StoredSection {
-        lock(&self.store).get(&sec_entity(book, section), "data").ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+        self.read_store().ok().and_then(|s| s.get(&sec_entity(book, section), "data").ok().flatten()).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
     }
 
     fn save_section(&self, book: &str, section: u32, s: &StoredSection) -> Result<()> {
@@ -535,11 +535,11 @@ impl YuyueCore {
     }
 
     fn user_choices(&self, book: &str) -> HashMap<String, UserChoice> {
-        lock(&self.store).fields(&user_entity(book)).unwrap_or_default().into_iter().filter_map(|(k, v)| serde_json::from_value(v).ok().map(|c| (k, c))).collect()
+        self.read_store().ok().and_then(|s| s.fields(&user_entity(book)).ok()).unwrap_or_default().into_iter().filter_map(|(k, v)| serde_json::from_value(v).ok().map(|c| (k, c))).collect()
     }
 
     fn cast_edits(&self, book: &str) -> Vec<CastEdit> {
-        lock(&self.store).get(&entity(book), "edits").ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+        self.read_store().ok().and_then(|s| s.get(&entity(book), "edits").ok().flatten()).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
     }
 
     pub(crate) fn forget_drama(&self, book: &str) {
@@ -587,9 +587,39 @@ impl YuyueCore {
             return Ok(b.clone());
         }
         let rc = self.cast(book)?;
-        let n = self.manifest(book)?.sections.len() as u32;
-        let sentences: Vec<Vec<String>> = (0..n).map(|i| self.sentences(book.to_string(), i).unwrap_or_default()).collect();
-        let segs: Vec<Vec<RawSeg>> = sentences.iter().enumerate().map(|(i, s)| segments(s, self.unquoted_lines_of(book, i as u32).as_deref())).collect();
+        let manifest = self.manifest(book)?;
+        let n = manifest.sections.len() as u32;
+        let rules = self.rules_for(book, false)?;
+        let dir = self.book_dir(book)?;
+        let sentences: Vec<Vec<String>> = match crate::book::SectionReader::open(&dir) {
+            Ok(mut reader) => (0..n)
+                .map(|i| {
+                    let raw = reader.sentences(i).unwrap_or_default();
+                    if rules.is_empty() {
+                        raw
+                    } else {
+                        let sec_info = manifest.sections.get(i as usize);
+                        raw.into_iter()
+                            .enumerate()
+                            .map(|(si, s)| if sec_info.is_some_and(|info| info.is_speech_skipped(si as u32)) { s } else { rules.apply(&s) })
+                            .collect()
+                    }
+                })
+                .collect(),
+            Err(_) => (0..n).map(|i| self.sentences(book.to_string(), i).unwrap_or_default()).collect(),
+        };
+        let drama_fields = self.read_store().ok().and_then(|s| s.fields(&entity(book)).ok()).unwrap_or_default();
+        let segs: Vec<Vec<RawSeg>> = sentences
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let unquoted: Option<Vec<(u32, u32, u32)>> = drama_fields
+                    .get(&format!("unquoted{i}"))
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok());
+                segments(s, unquoted.as_deref())
+            })
+            .collect();
         // One pass of the rules over the book, on a cast of the rules' names; the names it adds
         // (茜雪道 once) join them, the final cast is built from all, and the answers are moved
         // over by name — so ids don't depend on which section was read first.
@@ -598,7 +628,7 @@ impl YuyueCore {
         let mut rule_names: Vec<String> = scratch.chars.iter().filter(|c| !c.narrator).flat_map(|c| c.names.clone()).collect();
         rule_names.sort();
         rule_names.dedup();
-        let model: Option<ModelCast> = lock(&self.store).get(&entity(book), "cast").ok().flatten().and_then(|v| serde_json::from_value(v).ok());
+        let model: Option<ModelCast> = drama_fields.get("cast").cloned().and_then(|v| serde_json::from_value(v).ok());
         let (mut cast, readings, from_m, maybe) = match &model {
             Some(m) => {
                 let bare_sections: Vec<String> = sentences.iter().map(|s| bare(&s.concat())).collect();
@@ -1530,7 +1560,7 @@ fn fill_gaps(model: &[ModelScene], rules: &[DramaScene], n: u32) -> Vec<ModelSce
 impl YuyueCore {
     /// 无引号体: the model's lines of a section, checked and stored (sentence, start, end).
     pub(crate) fn unquoted_lines_of(&self, book: &str, section: u32) -> Option<Vec<(u32, u32, u32)>> {
-        lock(&self.store).get(&entity(book), &format!("unquoted{section}")).ok().flatten().and_then(|v| serde_json::from_value(v).ok())
+        self.read_store().ok().and_then(|s| s.get(&entity(book), &format!("unquoted{section}")).ok().flatten()).and_then(|v| serde_json::from_value(v).ok())
     }
 
     /// A book without quote marks: the section's lines asked of the model first, since who said

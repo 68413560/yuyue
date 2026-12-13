@@ -8,6 +8,7 @@ import YuyueCore
 struct PhoneSearch: View {
     let library: Library
     @State private var search: QuickSearch?
+    @State private var lastBookIDs: [String] = []
     @State private var query = ""
     @State private var scope = Scope.all
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
@@ -85,11 +86,14 @@ struct PhoneSearch: View {
             }
         }
         .onAppear {
-            // The library may have changed since: books, marks and words are read again.
-            let s = QuickSearch(library: library, many: true)
-            s.query = query
-            search = s
-            Task { await s.prepare() }
+            let currentIDs = library.books.filter(\.available).map(\.id)
+            if search == nil || currentIDs != lastBookIDs {
+                lastBookIDs = currentIDs
+                let s = QuickSearch(library: library, many: true)
+                s.query = query
+                search = s
+                Task { await s.prepare() }
+            }
         }
         .onChange(of: query) {
             search?.query = query

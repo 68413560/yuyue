@@ -15,6 +15,7 @@ struct PhoneBookInfo: View {
     @State private var photo: PhotosPickerItem?
     @State private var fileSize: Int64?
     @State private var txtDoubt: String?
+    @State private var ruleCount = 0
     @Environment(\.dismiss) private var dismiss
 
     init(library: Library, book: BookSummary) {
@@ -124,11 +125,23 @@ struct PhoneBookInfo: View {
                 }
             }
             .task {
-                if book.format == .txt { txtDoubt = (try? library.core.txtDoubt(bookId: book.id)) ?? nil }
-                if let url = library.originalFile(of: book) {
-                    fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-                } else {
-                    fileSize = 0
+                let core = library.core
+                let id = book.id
+                let isTxt = book.format == .txt
+                let isPdf = book.format == .pdf
+                let fileURL = library.originalFile(of: book)
+                let fetched = await Self.loadMetadata(core: core, bookID: id, isTxt: isTxt, isPdf: isPdf, fileURL: fileURL)
+                guard !Task.isCancelled else { return }
+                txtDoubt = fetched.txtDoubt
+                fileSize = fetched.fileSize
+                ruleCount = fetched.ruleCount
+            }
+            .onAppear {
+                guard book.format != .pdf else { return }
+                let core = library.core
+                let id = book.id
+                Task {
+                    ruleCount = await Self.fetchRuleCount(core: core, bookID: id)
                 }
             }
         }
@@ -158,8 +171,21 @@ struct PhoneBookInfo: View {
             .padding(.horizontal, YYUI.s(4)).padding(.bottom, YYUI.s(6))
     }
 
-    private var ruleCount: Int {
-        (try? library.core.replaceRules(book: book.id).count) ?? 0
+    @concurrent nonisolated private static func loadMetadata(
+        core: YuyueCore,
+        bookID: String,
+        isTxt: Bool,
+        isPdf: Bool,
+        fileURL: URL?
+    ) async -> (txtDoubt: String?, fileSize: Int64, ruleCount: Int) {
+        let doubt = isTxt ? ((try? core.txtDoubt(bookId: bookID)) ?? nil) : nil
+        let size = fileURL.flatMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) } ?? 0
+        let rules = isPdf ? 0 : ((try? core.replaceRules(book: bookID).count) ?? 0)
+        return (doubt, size, rules)
+    }
+
+    @concurrent nonisolated private static func fetchRuleCount(core: YuyueCore, bookID: String) async -> Int {
+        (try? core.replaceRules(book: bookID).count) ?? 0
     }
 
     private var collections: String {

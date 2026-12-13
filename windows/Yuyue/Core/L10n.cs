@@ -18,9 +18,32 @@ namespace Yuyue.Core;
 /// </summary>
 public static partial class L10n
 {
-    public static bool IsEnglish { get; set; }
+    private static bool s_isEnglish;
+    private static bool s_isTraditional;
 
-    public static bool IsTraditional { get; set; }
+    public static int Revision { get; private set; }
+
+    public static bool IsEnglish
+    {
+        get => s_isEnglish;
+        set
+        {
+            if (s_isEnglish == value) return;
+            s_isEnglish = value;
+            Revision++;
+        }
+    }
+
+    public static bool IsTraditional
+    {
+        get => s_isTraditional;
+        set
+        {
+            if (s_isTraditional == value) return;
+            s_isTraditional = value;
+            Revision++;
+        }
+    }
 
     private static readonly Lazy<Dictionary<string, string>> EnDict = new(LoadDictionary);
     private static readonly Lazy<Dictionary<string, string>> HantDict = new(LoadHantDictionary);

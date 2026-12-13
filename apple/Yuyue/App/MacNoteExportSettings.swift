@@ -356,6 +356,12 @@ private struct ObsidianSetup: View {
 }
 
 /// Notion: an integration's token and the page the books go under. Both look right → ask Notion.
+#if os(macOS)
+private let appDidBecomeActiveNotification = NSApplication.didBecomeActiveNotification
+#else
+private let appDidBecomeActiveNotification = UIApplication.didBecomeActiveNotification
+#endif
+
 private struct NotionSetup: View {
     @State private var token = ""
     @State private var page = ""
@@ -363,9 +369,9 @@ private struct NotionSetup: View {
     @State private var checks = ConnectChecks()
     @State private var tokenBad: String?
     @State private var pageBad: String?
+    @State private var clip: String?
 
     var body: some View {
-        let clip = Clip.text
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(title: String(localized: "连接 Notion"), detail: String(localized: "填好后自动验证连接")) { ExportTile(target: .notion, size: 28) }
             PanelCard {
@@ -388,6 +394,8 @@ private struct NotionSetup: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
+        .onAppear { clip = Clip.text }
+        .onReceive(NotificationCenter.default.publisher(for: appDidBecomeActiveNotification)) { _ in clip = Clip.text }
         .task(id: token + "\u{1}" + page) { await tryConnect() }
     }
 
@@ -425,9 +433,9 @@ private struct FlomoSetup: View {
     @State private var opened = false
     @State private var checks = ConnectChecks()
     @State private var bad: String?
+    @State private var clip: String?
 
     var body: some View {
-        let clip = Clip.text
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(title: String(localized: "连接 flomo"), detail: String(localized: "粘贴专属写入链接")) { ExportTile(target: .flomo, size: 28) }
             PanelCard {
@@ -447,6 +455,8 @@ private struct FlomoSetup: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
+        .onAppear { clip = Clip.text }
+        .onReceive(NotificationCenter.default.publisher(for: appDidBecomeActiveNotification)) { _ in clip = Clip.text }
         .task(id: link) {
             let l = link.trimmingCharacters(in: .whitespacesAndNewlines)
             bad = l.count > 12 && !NoteExport.isFlomoLink(l) ? String(localized: "链接要以 https://flomoapp.com/iwh/ 开头") : nil
@@ -468,9 +478,9 @@ private struct XinzhiSetup: View {
     @State private var opened = false
     @State private var checks = ConnectChecks()
     @State private var bad: String?
+    @State private var clip: String?
 
     var body: some View {
-        let clip = Clip.text
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(title: String(localized: "连接新枝"), detail: String(localized: "粘贴访问令牌")) { ExportTile(target: .xinzhi, size: 28) }
             PanelCard {
@@ -490,6 +500,8 @@ private struct XinzhiSetup: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
+        .onAppear { clip = Clip.text }
+        .onReceive(NotificationCenter.default.publisher(for: appDidBecomeActiveNotification)) { _ in clip = Clip.text }
         .task(id: token) { await tryConnect() }
     }
 

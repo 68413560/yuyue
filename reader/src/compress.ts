@@ -97,8 +97,13 @@ if (fonts && fonts.addEventListener) {
   });
 }
 
-/** First non-blank character after `el` in document order, reusing a single TreeWalker. */
+/** First non-blank character after `el` in document order, fast-pathing direct text siblings. */
 function nextChar(el: Element, walker: TreeWalker): string {
+  const sib = el.nextSibling;
+  if (sib && sib.nodeType === Node.TEXT_NODE) {
+    const m = /\S/.exec((sib as Text).data);
+    if (m) return m[0];
+  }
   walker.currentNode = el;
   for (let t = walker.nextNode(); t; t = walker.nextNode()) {
     if (el.contains(t)) continue;

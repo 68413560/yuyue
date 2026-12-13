@@ -192,8 +192,8 @@ impl YuyueCore {
     pub fn marks(&self, book: String) -> Result<Vec<Mark>> {
         self.book_dir(&book)?;
         let prefix = format!("mark/{book}/");
-        let mut out: Vec<Mark> = lock(&self.store)
-            .entities(&prefix)?
+        let entities = self.read_store()?.entities(&prefix)?;
+        let mut out: Vec<Mark> = entities
             .into_iter()
             .filter(|(_, f)| live(f))
             .filter_map(|(e, f)| mark_from(e.strip_prefix(&prefix)?, &f))
@@ -211,7 +211,8 @@ impl YuyueCore {
         const POINT: &str = "json_type(value, '$.s') = 'integer' AND json_extract(value, '$.s') >= 0 \
              AND json_type(value, '$.o') = 'integer' AND json_extract(value, '$.o') >= 0";
         let required = [("section", WHOLE), ("start", POINT), ("end", POINT)];
-        for entity in lock(&self.store).live_entities("mark/", &required)? {
+        let entities = self.read_store()?.live_entities("mark/", &required)?;
+        for entity in entities {
             if let Some((book, _)) = entity["mark/".len()..].split_once('/') {
                 *out.entry(book.to_string()).or_insert(0) += 1;
             }
@@ -381,7 +382,7 @@ impl YuyueCore {
     /// kept ones not seen for a week. `day_start` is the local midnight in ms; whatever was
     /// looked at since then counts toward today's `count`. With `book`, only that book.
     pub fn review_today(&self, book: Option<String>, day_start: i64, count: u32) -> Result<ReviewDeck> {
-        let store = lock(&self.store);
+        let store = self.read_store()?;
         let gone: HashSet<String> = store
             .entities("book/")?
             .into_iter()
@@ -441,8 +442,8 @@ impl YuyueCore {
     pub fn bookmarks(&self, book: String) -> Result<Vec<Bookmark>> {
         self.book_dir(&book)?;
         let prefix = format!("bookmark/{book}/");
-        let mut out: Vec<Bookmark> = lock(&self.store)
-            .entities(&prefix)?
+        let entities = self.read_store()?.entities(&prefix)?;
+        let mut out: Vec<Bookmark> = entities
             .into_iter()
             .filter(|(_, f)| live(f))
             .filter_map(|(e, f)| {
@@ -577,7 +578,7 @@ impl YuyueCore {
         let lower = format!("days/{from}");
         let upper = crate::store::prefix_upper(&format!("days/{to}/"))
             .unwrap_or_else(|| format!("days/{to}\u{10FFFF}"));
-        lock(&self.store).visit_entities(&lower, &upper, |entity, fields| {
+        self.read_store()?.visit_entities(&lower, &upper, |entity, fields| {
             let Some(day) = entity.strip_prefix("days/").and_then(|r| r.split('/').next()) else { return };
             if day < from.as_str() || day > to.as_str() {
                 return;
@@ -599,7 +600,8 @@ impl YuyueCore {
     pub fn section_times(&self, book: String) -> Result<Vec<SectionTime>> {
         self.book_dir(&book)?;
         let mut sums: BTreeMap<u32, (u64, u64)> = BTreeMap::new();
-        for (_, fields) in lock(&self.store).entities(&format!("time/{book}/"))? {
+        let entities = self.read_store()?.entities(&format!("time/{book}/"))?;
+        for (_, fields) in entities {
             for (k, v) in fields {
                 let Some(section) = k.strip_prefix('s').and_then(|n| n.parse::<u32>().ok()) else { continue };
                 let e = sums.entry(section).or_default();

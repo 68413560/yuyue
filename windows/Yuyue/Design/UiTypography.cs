@@ -34,6 +34,7 @@ public static class UiTypography
     public static string ActiveFontId { get; private set; } = DefaultFontId;
     public static string? ActiveFontSource { get; private set; }
     public static double ActiveScale { get; private set; } = DefaultScale;
+    public static int Revision { get; private set; }
 
     internal readonly record struct FontSizeTrackingState(
         double BaseFontSize,
@@ -176,9 +177,13 @@ public static class UiTypography
             : resolvedXamlFontSource;
         double clamped = ClampScale(textScale);
 
+        bool changed = !string.Equals(ActiveFontId, normId, StringComparison.Ordinal)
+            || !string.Equals(ActiveFontSource, normSource, StringComparison.Ordinal)
+            || Math.Abs(ActiveScale - clamped) > 0.0001;
         ActiveFontId = normId;
         ActiveFontSource = normSource;
         ActiveScale = clamped;
+        if (changed) Revision++;
         if (!string.Equals(s_cachedFamilySource, normSource, StringComparison.Ordinal))
         {
             s_cachedFamilySource = normSource;

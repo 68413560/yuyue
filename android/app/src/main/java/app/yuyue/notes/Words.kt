@@ -32,11 +32,16 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -150,13 +155,23 @@ fun WordsList(library: Library, byBook: Boolean) {
     var exporting by remember { mutableStateOf(false) }
     val doneExporting = { exporting = false }
     val context = LocalContext.current
-    val words = remember(library.notesVersion) { runCatching { library.core.words() }.getOrDefault(emptyList()) }
-    val details = remember(words) {
-        words.map { it.book }.distinct().associateWith { runCatching { library.core.book(it) }.getOrNull() }
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var words by remember { mutableStateOf<List<VocabWord>>(emptyList()) }
+    var details by remember { mutableStateOf<Map<String, BookDetail?>>(emptyMap()) }
+    LaunchedEffect(library.notesVersion) {
+        val fetched = withContext(Dispatchers.IO) {
+            val w = runCatching { library.core.words() }.getOrDefault(emptyList())
+            val d = w.map { it.book }.distinct().associateWith { runCatching { library.core.book(it) }.getOrNull() }
+            w to d
+        }
+        words = fetched.first
+        details = fetched.second
+        loaded = true
     }
     var showKnown by remember { mutableStateOf(false) }
-    val learning = words.filter { !it.known }
-    val known = words.filter { it.known }
+    val learning = remember(words) { words.filter { !it.known } }
+    val known = remember(words) { words.filter { it.known } }
     val shown = if (showKnown) known else learning
 
     fun title(book: String) = library.books.firstOrNull { it.id == book }?.title ?: details[book]?.summary?.title ?: t("已删除的书")
@@ -166,10 +181,13 @@ fun WordsList(library: Library, byBook: Boolean) {
         return if (chapter == null || chapter == title) title else "$title · $chapter"
     }
 
+    if (!loaded && words.isEmpty()) return
     if (words.isEmpty()) return EmptyNotes(Icons.vocabBook, t("还没有生词"), t("读外文书时点一个词，在释义卡片里点“加入生词本”，就记在这里，带着原句"))
     // 按书: a section for each book, the most recent look-up first; else one for each day.
-    val sorted = shown.sortedByDescending { it.at }
-    val sections: List<Pair<Any, List<VocabWord>>> = if (byBook) sorted.groupBy { it.book }.toList() else sorted.groupBy { Notes.date(it.at) }.toList()
+    val sections: List<Pair<Any, List<VocabWord>>> = remember(shown, byBook) {
+        val sorted = shown.sortedByDescending { it.at }
+        if (byBook) sorted.groupBy { it.book }.toList() else sorted.groupBy { Notes.date(it.at) }.toList()
+    }
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
         item {
             // 导出 beside 在学 / 掌握了: the page's title is its own, with no bar to hold it.
@@ -182,8 +200,18 @@ fun WordsList(library: Library, byBook: Boolean) {
                         }
                     }
                     DropdownMenu(exporting, doneExporting, containerColor = YY.c.card) {
-                        Item(t("Anki 卡片"), Icons.collection) { doneExporting(); Vocab.share(context, Vocab.anki(shown, ::source), t("语阅生词 Anki.txt")) }
-                        Item(t("CSV 表格"), Icons.table) { doneExporting(); Vocab.share(context, Vocab.csv(shown, ::source), t("语阅生词.csv")) }
+                        Item(t("Anki 卡片"), Icons.collection) {
+                            doneExporting()
+                            val text = Vocab.anki(shown, ::source)
+                            val name = t("语阅生词 Anki.txt")
+                            scope.launch(Dispatchers.IO) { Vocab.share(context, text, name) }
+                        }
+                        Item(t("CSV 表格"), Icons.table) {
+                            doneExporting()
+                            val text = Vocab.csv(shown, ::source)
+                            val name = t("语阅生词.csv")
+                            scope.launch(Dispatchers.IO) { Vocab.share(context, text, name) }
+                        }
                     }
                 }
             }

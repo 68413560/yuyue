@@ -30,7 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -224,7 +227,9 @@ fun ImmersiveSettings(model: ReaderModel?) {
 fun EInkPage(core: YuyueCore) {
     var on by rememberPref(EInk.KEY, false)
     var grayscale by rememberPref(EInk.GRAYSCALE_KEY, true)
-    val shared = runCatching { core.readerSettings() }.getOrNull()
+    val shared by produceState<uniffi.yuyue_core.ReaderSettings?>(null, core) {
+        value = withContext(Dispatchers.IO) { runCatching { core.readerSettings() }.getOrNull() }
+    }
     val paper = if (on) EInk.paper else (shared?.let { PaperAppearance.resolve(it).tokens } ?: YYPapers.Plain)
     YYPage {
         Spacer(Modifier.height(YY.s(10)))

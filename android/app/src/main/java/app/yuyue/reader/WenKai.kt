@@ -48,12 +48,25 @@ object WenKai {
 
     private val dir: File get() = File(YuyueApp.instance.library.core.fontsDir())
 
+    /** Cached typeface so UI previews never re-parse the 14 MB TTF on every recomposition. */
+    @Volatile private var cachedFamily: Pair<Int, FontFamily?>? = null
+
     /** Fetched or deleted by 设置's font tiles (FontShelf): open pages load again. */
-    fun arrived() { version++ }
+    fun arrived() {
+        cachedFamily = null
+        version++
+    }
     val installed: Boolean get() = files.all { File(dir, it).isFile }
 
     /** For showing the choice in its own face, once it is here. */
-    val family: FontFamily? get() = if (installed) FontFamily(Font(File(dir, files[0]))) else null
+    val family: FontFamily?
+        get() {
+            val v = version
+            cachedFamily?.let { (cv, cf) -> if (cv == v) return cf }
+            val loaded = if (installed) FontFamily(Font(File(dir, files[0]))) else null
+            cachedFamily = v to loaded
+            return loaded
+        }
 
     fun ensure() {
         if (installed || job != null) return

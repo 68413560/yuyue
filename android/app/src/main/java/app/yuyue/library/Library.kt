@@ -150,8 +150,12 @@ class Library(private val context: Context) {
     val watched = WatchedFolder(context)
     /** A 数据快照 opened from another app, waiting to be looked at before it's brought back. */
     var openedSnapshot by mutableStateOf<Pair<File, uniffi.yuyue_core.SnapshotInfo>?>(null)
-    /** Where a book stands chapter by chapter, worked out once per position. */
+    /** Where a book stands chapter by chapter, loaded off the main thread and cached per position. */
     private val chapterCache = mutableMapOf<String, Pair<Double, List<ChapterRow>>>()
+    private val chapterLoadsInFlight = mutableSetOf<String>()
+    private var chapterCacheVersion by mutableIntStateOf(0)
+    /** Cached `BookDetail` map for global Search so switching tabs avoids rescanning the entire library. */
+    @Volatile private var searchDetailCache: Pair<List<String>, Map<String, uniffi.yuyue_core.BookDetail?>>? = null
     /** Bumped when highlights change outside the book, so 笔记 loads again. */
     var notesVersion by mutableIntStateOf(0)
         private set
@@ -298,12 +302,38 @@ class Library(private val context: Context) {
     fun keepRecordOnly(book: BookSummary) = run { core.keepRecordOnly(book.id) }
 
     fun chapters(book: BookSummary): List<ChapterRow> {
+        @Suppress("UNUSED_VARIABLE")
+        val rev = chapterCacheVersion
         if (!book.available || book.record || book.format == uniffi.yuyue_core.BookFormat.AUDIO || book.format == uniffi.yuyue_core.BookFormat.PODCAST) return emptyList()
         chapterCache[book.id]?.let { (at, rows) -> if (at == book.progress) return rows }
-        val detail = runCatching { core.book(book.id) }.getOrNull() ?: return emptyList()
-        val rows = Chapters.rows(detail, runCatching { core.latestProgress(book.id) }.getOrNull()?.position)
-        chapterCache[book.id] = book.progress to rows
-        return rows
+        val staleRows = chapterCache[book.id]?.second.orEmpty()
+        val key = "${book.id}#${book.progress}"
+        if (chapterLoadsInFlight.add(key)) {
+            scope.launch(Dispatchers.IO) {
+                val detail = runCatching { core.book(book.id) }.getOrNull()
+                val rows = if (detail != null) {
+                    Chapters.rows(detail, runCatching { core.latestProgress(book.id) }.getOrNull()?.position)
+                } else {
+                    emptyList()
+                }
+                withContext(Dispatchers.Main) {
+                    chapterLoadsInFlight.remove(key)
+                    chapterCache[book.id] = book.progress to rows
+                    chapterCacheVersion++
+                }
+            }
+        }
+        return staleRows
+    }
+
+    suspend fun loadSearchDetails(books: List<BookSummary>): Map<String, uniffi.yuyue_core.BookDetail?> {
+        val ids = books.map { it.id }
+        searchDetailCache?.let { (cachedIds, map) -> if (cachedIds == ids) return map }
+        val loaded = withContext(Dispatchers.IO) {
+            ids.associateWith { id -> runCatching { core.book(id) }.getOrNull() }
+        }
+        searchDetailCache = ids to loaded
+        return loaded
     }
 
     /** How long it has been read and listened to, in minutes. */

@@ -688,9 +688,16 @@ final class PodcastHub {
             }
 
             // Try RSS first; if HTML webpage, extract single episode or discover embedded RSS.
-            if let feed = try? parsePodcastRss(xml: body), !feed.episodes.isEmpty {
-                let channel = try core.podcastUpsertChannelFromFeed(feedUrl: trimmed, feed: feed, putLatestOnDesk: putLatestOnDesk)
-                exhaustedChannelIDs.remove(channel.id)
+            let coreRef = core
+            let parsed = await Self.parseAndUpsertFeed(
+                core: coreRef,
+                body: body,
+                trimmed: trimmed,
+                putLatestOnDesk: putLatestOnDesk
+            )
+            switch parsed {
+            case .rss(let channelID, let feed):
+                exhaustedChannelIDs.remove(channelID)
                 reload()
                 if trackAdd { AirTraffic.trackAudioFeatureUsed(kind: "podcast_added") }
                 // Prefetch Podcasting 2.0 transcript if the top episode provides one.
@@ -699,35 +706,52 @@ final class PodcastHub {
                     await fetchRemoteTranscript(for: issue.id, urlString: tx.url, mime: tx.mimeType)
                 }
                 return true
+            case .web(let web):
+                if let audio = web.audioUrl, !audio.isEmpty {
+                    _ = try core.podcastImportSingleIssue(
+                        title: web.title,
+                        showTitle: web.showTitle,
+                        summary: web.summary,
+                        shownotes: web.summary,
+                        audioUrl: audio,
+                        localAudioPath: nil,
+                        artworkUrl: web.artworkUrl,
+                        durationSec: web.durationSec,
+                        language: "auto",
+                        source: .singleImport
+                    )
+                    reload()
+                    if trackAdd { AirTraffic.trackAudioFeatureUsed(kind: "podcast_added") }
+                    return true
+                }
+                if let rss = web.rssUrl, let resolved = URL(string: rss, relativeTo: url)?.absoluteString {
+                    return await subscribeRSS(urlString: resolved, putLatestOnDesk: putLatestOnDesk, trackAdd: trackAdd)
+                }
+                addError = String(localized: "未在此链接中找到音频或 RSS 订阅源")
+                return false
             }
-
-            let web = parseEpisodeWebpage(html: body, pageUrl: trimmed)
-            if let audio = web.audioUrl, !audio.isEmpty {
-                _ = try core.podcastImportSingleIssue(
-                    title: web.title,
-                    showTitle: web.showTitle,
-                    summary: web.summary,
-                    shownotes: web.summary,
-                    audioUrl: audio,
-                    localAudioPath: nil,
-                    artworkUrl: web.artworkUrl,
-                    durationSec: web.durationSec,
-                    language: "auto",
-                    source: .singleImport
-                )
-                reload()
-                if trackAdd { AirTraffic.trackAudioFeatureUsed(kind: "podcast_added") }
-                return true
-            }
-            if let rss = web.rssUrl, let resolved = URL(string: rss, relativeTo: url)?.absoluteString {
-                return await subscribeRSS(urlString: resolved, putLatestOnDesk: putLatestOnDesk, trackAdd: trackAdd)
-            }
-            addError = String(localized: "未在此链接中找到音频或 RSS 订阅源")
-            return false
         } catch {
             addError = Library.userMessage(for: error, fallback: String(localized: "无法解析该链接，请检查网络或地址后重试"))
             return false
         }
+    }
+
+    private nonisolated enum FeedParseOutcome: Sendable {
+        case rss(channelID: String, feed: ParsedPodcastFeed)
+        case web(ParsedWebEpisode)
+    }
+
+    @concurrent nonisolated private static func parseAndUpsertFeed(
+        core: YuyueCore,
+        body: String,
+        trimmed: String,
+        putLatestOnDesk: Bool
+    ) async -> FeedParseOutcome {
+        if let feed = try? parsePodcastRss(xml: body), !feed.episodes.isEmpty,
+           let channel = try? core.podcastUpsertChannelFromFeed(feedUrl: trimmed, feed: feed, putLatestOnDesk: putLatestOnDesk) {
+            return .rss(channelID: channel.id, feed: feed)
+        }
+        return .web(parseEpisodeWebpage(html: body, pageUrl: trimmed))
     }
 
     func refreshAllChannels() async {

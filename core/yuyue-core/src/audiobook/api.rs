@@ -210,6 +210,10 @@ pub struct AudiobookRuntime {
     pub derived: HashMap<String, (String, std::sync::Arc<IndexedSyncMap>)>,
     /// Cached skip settings by recording, keyed by `audiobook/<id>.skip` HLC stamp.
     pub skip_cache: HashMap<String, (String, SkipSettings)>,
+    /// Cached `align/work.json` keyed by `(file_len, mtime_nanos)` so high-frequency playback
+    /// calls (`audiobook_units`, `audiobook_word_time`, `audiobook_resume_at`, `audiobook_progress`)
+    /// never re-parse multi-MB JSON from disk on every tick.
+    work_cache: HashMap<String, (u64, u128, std::sync::Arc<Work>)>,
 }
 
 pub type AudiobookState = Mutex<AudiobookRuntime>;
@@ -248,14 +252,57 @@ impl YuyueCore {
         Ok(d)
     }
 
+    fn work_arc(&self, id: &str) -> Result<std::sync::Arc<Work>> {
+        let p = self.book_dir(id)?.join("align").join("work.json");
+        let meta = match std::fs::metadata(&p) {
+            Ok(m) => m,
+            Err(_) => return Ok(std::sync::Arc::new(Work::default())),
+        };
+        let len = meta.len();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        if let Some((clen, cmtime, cached)) = lock(&self.audiobook).work_cache.get(id)
+            && *clen == len
+            && *cmtime == mtime
+        {
+            return Ok(cached.clone());
+        }
+        let loaded: Work = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let arc = std::sync::Arc::new(loaded);
+        let mut rt = lock(&self.audiobook);
+        if rt.work_cache.len() >= 4 && !rt.work_cache.contains_key(id) {
+            rt.work_cache.clear();
+        }
+        rt.work_cache.insert(id.to_string(), (len, mtime, arc.clone()));
+        Ok(arc)
+    }
+
     fn work(&self, id: &str) -> Result<Work> {
-        let p = self.align_dir(id)?.join("work.json");
-        Ok(std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default())
+        Ok((*self.work_arc(id)?).clone())
     }
 
     fn save_work(&self, id: &str, w: &Work) -> Result<()> {
         let p = self.align_dir(id)?.join("work.json");
-        std::fs::write(p, serde_json::to_vec(w).map_err(|e| CoreError::Invalid { detail: e.to_string() })?)?;
+        let bytes = serde_json::to_vec(w).map_err(|e| CoreError::Invalid { detail: e.to_string() })?;
+        std::fs::write(&p, &bytes)?;
+        if let Ok(meta) = std::fs::metadata(&p) {
+            let len = meta.len();
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            let mut rt = lock(&self.audiobook);
+            if rt.work_cache.len() >= 4 && !rt.work_cache.contains_key(id) {
+                rt.work_cache.clear();
+            }
+            rt.work_cache.insert(id.to_string(), (len, mtime, std::sync::Arc::new(w.clone())));
+        } else {
+            lock(&self.audiobook).work_cache.remove(id);
+        }
         Ok(())
     }
 
@@ -302,8 +349,30 @@ impl YuyueCore {
     }
 
     fn book_sections(&self, book: &str) -> Vec<Vec<String>> {
-        let n = self.manifest(book).map(|m| m.sections.len()).unwrap_or(0) as u32;
-        (0..n).map(|i| self.sentences(book.to_string(), i).unwrap_or_default()).collect()
+        let Ok(manifest) = self.manifest(book) else { return Vec::new() };
+        let Ok(dir) = self.book_dir(book) else { return Vec::new() };
+        let rules = self.rules_for(book, false).ok();
+        let Ok(mut reader) = crate::book::SectionReader::open(&dir) else {
+            return (0..manifest.sections.len() as u32)
+                .map(|i| self.sentences(book.to_string(), i).unwrap_or_default())
+                .collect();
+        };
+        manifest
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(i, sec_info)| {
+                let raw = reader.sentences(i as u32).unwrap_or_default();
+                match rules.as_ref() {
+                    Some(r) if !r.is_empty() => raw
+                        .into_iter()
+                        .enumerate()
+                        .map(|(si, s)| if sec_info.is_speech_skipped(si as u32) { s } else { r.apply(&s) })
+                        .collect(),
+                    _ => raw,
+                }
+            })
+            .collect()
     }
 
     /// Which book on the shelf the transcript reads, by a sample of it.
@@ -503,12 +572,16 @@ impl YuyueCore {
     }
 
     fn pins(&self, id: &str) -> Vec<(u32, u32, f64)> {
-        lock(&self.store).get(&entity(id), "pins").ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+        self.read_store()
+            .ok()
+            .and_then(|s| s.get(&entity(id), "pins").ok().flatten())
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
     }
 
     /// The new pipeline's map, when it has made one.
     fn stored_map(&self, id: &str) -> Result<Option<SyncMap>> {
-        let v = lock(&self.store).get(&entity(id), "map")?;
+        let v = self.read_store()?.get(&entity(id), "map")?;
         Ok(v.and_then(|v| v.as_str().map(str::to_string)).and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok()).and_then(|b| SyncMap::unpack(&b)))
     }
 
@@ -516,7 +589,7 @@ impl YuyueCore {
     /// Kept between calls (the player asks several times a second) until either changes.
     fn indexed_map_of(&self, id: &str) -> Result<Option<std::sync::Arc<IndexedSyncMap>>> {
         let stamp = {
-            let store = lock(&self.store);
+            let store = self.read_store()?;
             let ent = entity(id);
             format!(
                 "{}|{}|{}",
@@ -717,7 +790,7 @@ impl YuyueCore {
     pub fn audiobook_next_task(&self, book_id: String, focus: Option<f64>) -> Result<Option<AudiobookTask>> {
         let caps = lock(&self.audiobook).caps.clone();
         let rec = self.audio_recording(book_id.clone())?;
-        let w = self.work(&book_id)?;
+        let w = self.work_arc(&book_id)?;
         // A map made already is done with, unless it was made without the fine pass and the
         // model is here now (or the work for it was never kept on this device: another one's).
         let fine_left = self.fine_left(&book_id, &w);
@@ -864,7 +937,7 @@ impl YuyueCore {
 
     pub fn audiobook_progress(&self, book_id: String) -> Result<AudiobookProgress> {
         let rec = self.audio_recording(book_id.clone())?;
-        let w = self.work(&book_id)?;
+        let w = self.work_arc(&book_id)?;
         let map = self.map_of(&book_id)?;
         let count = |b: SyncBy| map.as_ref().map(|m| m.rows.iter().filter(|r| r.by == b).count() as u32).unwrap_or(0);
         Ok(AudiobookProgress {
@@ -949,7 +1022,7 @@ impl YuyueCore {
     /// Where to play from after a pause of `paused` seconds at `seconds`.
     pub fn audiobook_resume_at(&self, book_id: String, seconds: f64, paused: f64) -> Result<f64> {
         let map = self.map_of(&book_id)?;
-        let w = self.work(&book_id)?;
+        let w = self.work_arc(&book_id)?;
         let pauses = Self::pauses_of(&w);
         // Paragraphs: the first sentence after a long pause in the recording stands for one.
         let para = |s: u32, n: u32| -> (u32, u32) {
@@ -988,13 +1061,14 @@ impl YuyueCore {
     }
 
     pub fn audiobook_skip_settings(&self, book_id: String) -> Result<SkipSettings> {
-        let stamp = lock(&self.store).stamp_of(&entity(&book_id), "skip")?.unwrap_or_default();
+        let stamp = self.read_store()?.stamp_of(&entity(&book_id), "skip")?.unwrap_or_default();
         if let Some((cached_stamp, cached)) = lock(&self.audiobook).skip_cache.get(&book_id)
             && *cached_stamp == stamp
         {
             return Ok(cached.clone());
         }
-        let val: SkipSettings = lock(&self.store)
+        let val: SkipSettings = self
+            .read_store()?
             .get(&entity(&book_id), "skip")?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
@@ -1053,7 +1127,7 @@ impl YuyueCore {
     /// fine pass placed it; kept on this device only. For 搜索 to jump to a word, 点一个词从这里念,
     /// and the word-by-word highlight.
     pub fn audiobook_units(&self, book_id: String, section: u32, sentence: u32) -> Result<Vec<UnitTime>> {
-        let w = self.work(&book_id)?;
+        let w = self.work_arc(&book_id)?;
         let Some(k) = w.coarse.iter().position(|c| c.section == section && c.sentence == sentence) else { return Ok(Vec::new()) };
         let Some(r) = w.refined.get(&(k as u32)) else { return Ok(Vec::new()) };
         let book = w.book.clone().unwrap_or_default();

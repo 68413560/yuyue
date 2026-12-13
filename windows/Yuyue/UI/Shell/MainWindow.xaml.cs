@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
     private readonly List<ITabContent> _tabs = [];
     private readonly Dictionary<ITabContent, Action> _tabMetaHandlers = new();
+    private readonly Dictionary<ITabContent, (int L10nRev, int TypoRev)> _appliedTabRev = new();
     private readonly Stack<SavedTabEntry> _closedTabHistory = new();
 
     private ITabContent? _activeTab;
@@ -489,13 +490,15 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
         if (_tabMetaHandlers.Remove(content, out var metaHandler))
             content.TabMetaChanged -= metaHandler;
+        _appliedTabRev.Remove(content);
 
         if (wasActive)
         {
             content.OnTabDeactivated();
-            ContentStage.Children.Clear();
             _activeTab = null;
         }
+        ContentStage.Children.Remove(content.ViewElement);
+        content.ViewElement.Visibility = Visibility.Visible;
 
         _tabs.Remove(content);
 
@@ -518,16 +521,44 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         }
     }
 
+    private void EnsureTabTreeLocalized(ITabContent content)
+    {
+        var curRev = (L10n.Revision, UiTypography.Revision);
+        if (_appliedTabRev.TryGetValue(content, out var applied) && applied == curRev)
+            return;
+        L10n.ApplyTree(content.ViewElement);
+        _appliedTabRev[content] = curRev;
+    }
+
+    private void ShowTabElementOnStage(UIElement target)
+    {
+        bool mounted = false;
+        foreach (var child in ContentStage.Children)
+        {
+            if (ReferenceEquals(child, target))
+            {
+                mounted = true;
+                if (child.Visibility != Visibility.Visible)
+                    child.Visibility = Visibility.Visible;
+            }
+            else if (child.Visibility != Visibility.Collapsed)
+            {
+                child.Visibility = Visibility.Collapsed;
+            }
+        }
+        if (!mounted)
+        {
+            target.Visibility = Visibility.Visible;
+            ContentStage.Children.Add(target);
+        }
+    }
+
     private void ActivateTab(ITabContent content)
     {
         if (ReferenceEquals(_activeTab, content))
         {
-            if (ContentStage.Children.Count == 0 || !ReferenceEquals(ContentStage.Children[0], content.ViewElement))
-            {
-                ContentStage.Children.Clear();
-                ContentStage.Children.Add(content.ViewElement);
-            }
-            L10n.ApplyTree(content.ViewElement);
+            ShowTabElementOnStage(content.ViewElement);
+            EnsureTabTreeLocalized(content);
             ApplyActiveTabChrome();
             UpdateWindowTitle();
             return;
@@ -535,9 +566,8 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
         _activeTab?.OnTabDeactivated();
         _activeTab = content;
-        ContentStage.Children.Clear();
-        ContentStage.Children.Add(content.ViewElement);
-        L10n.ApplyTree(content.ViewElement);
+        ShowTabElementOnStage(content.ViewElement);
+        EnsureTabTreeLocalized(content);
         content.OnTabActivated();
         content.SetFullScreenChrome(_isFullScreen);
         ApplyActiveTabChrome();
@@ -994,6 +1024,12 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
         ApplyActiveTabChrome();
         L10n.ApplyTree(RootGrid);
+        var curRev = (L10n.Revision, UiTypography.Revision);
+        foreach (var tab in _tabs)
+        {
+            if (ContentStage.Children.Contains(tab.ViewElement))
+                _appliedTabRev[tab] = curRev;
+        }
     }
 
     /// <summary>

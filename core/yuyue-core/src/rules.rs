@@ -526,8 +526,8 @@ impl YuyueCore {
 impl YuyueCore {
     fn all_rules(&self) -> Result<Vec<ReplaceRule>> {
         let prefix = "rule/";
-        let mut out: Vec<ReplaceRule> = lock(&self.store)
-            .entities(prefix)?
+        let entities = self.read_store()?.entities(prefix)?;
+        let mut out: Vec<ReplaceRule> = entities
             .into_iter()
             .filter(|(_, f)| f.get("deleted") != Some(&json!(true)))
             .filter_map(|(e, f)| rule_from(e.strip_prefix(prefix)?, &f))
@@ -540,10 +540,7 @@ impl YuyueCore {
     /// the voice. A rule that no longer compiles is skipped. Cached per `(book, speech)` against
     /// `(rules_gen, script_gen)`.
     pub(crate) fn rules_for(&self, book: &str, speech: bool) -> Result<Arc<Rules>> {
-        let rev = {
-            let s = lock(&self.store);
-            (s.rules_gen(), s.script_gen())
-        };
+        let rev = (self.rules_gen(), self.script_gen());
         let key = (book.to_string(), speech);
         if let Some((cached_rev, cached)) = lock(&self.rules_cache).get(&key) {
             if *cached_rev == rev {
@@ -570,7 +567,7 @@ impl YuyueCore {
     /// A book's own 简繁 choice, when it has one. `None` means it follows `default_script`.
     /// A stored JSON null is an explicit 原样, and does not follow the default.
     fn script_override(&self, book: &str) -> Result<Option<Option<Script>>> {
-        match lock(&self.store).get(&format!("book/{book}"), "script")? {
+        match self.read_store()?.get(&format!("book/{book}"), "script")? {
             None => Ok(None),
             Some(Value::Null) => Ok(Some(None)),
             Some(v) => Ok(serde_json::from_value(v).ok().map(Some)),
@@ -642,7 +639,7 @@ impl YuyueCore {
     /// Default 简繁 for books that have no per-book override. `None` is 原样, and is the
     /// starting value so existing libraries stay as they are until the user changes it.
     pub fn default_script(&self) -> Result<Option<Script>> {
-        let value = lock(&self.store).get("settings/script", "default")?;
+        let value = self.read_store()?.get("settings/script", "default")?;
         Ok(value.and_then(|v| serde_json::from_value(v).ok()))
     }
 

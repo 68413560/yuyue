@@ -90,13 +90,18 @@ struct MacWordsView: View {
     }
 
     private func load() async {
-        words = (try? library.core.words()) ?? []
-        for book in Set(words.map(\.book)) where chapters[book] == nil {
-            chapters[book] = try? library.core.book(id: book)
+        let core = library.core
+        let knownBooks = Set(chapters.keys)
+        let fetched = await Self.fetchWordsAndChapters(core, existingBooks: knownBooks)
+        guard !Task.isCancelled else { return }
+        words = fetched.words
+        for (id, detail) in fetched.newChapters {
+            chapters[id] = detail
         }
         // Counting reads every book's sentences: off the main thread.
-        let core = library.core, list = words.map(\.word)
+        let list = words.map(\.word)
         let found = await Self.wordCounts(core, words: list)
+        guard !Task.isCancelled else { return }
         counts = Dictionary(found.map { ($0.word.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "debugExportWords") {
@@ -105,6 +110,21 @@ struct MacWordsView: View {
             try? Vocab.csv(words, title: source).write(to: dir.appending(path: "words.csv"), atomically: true, encoding: .utf8)
         }
         #endif
+    }
+
+    @concurrent nonisolated private static func fetchWordsAndChapters(
+        _ core: YuyueCore,
+        existingBooks: Set<String>
+    ) async -> (words: [VocabWord], newChapters: [String: BookDetail]) {
+        let words = (try? core.words()) ?? []
+        var newChapters: [String: BookDetail] = [:]
+        for book in Set(words.map(\.book)) where !existingBooks.contains(book) {
+            if Task.isCancelled { break }
+            if let detail = try? core.book(id: book) {
+                newChapters[book] = detail
+            }
+        }
+        return (words, newChapters)
     }
 
     @concurrent nonisolated private static func wordCounts(_ core: YuyueCore, words: [String]) async -> [WordCount] {

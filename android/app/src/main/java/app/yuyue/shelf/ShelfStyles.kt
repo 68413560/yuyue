@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import app.yuyue.design.Icons
 import app.yuyue.design.YY
 import app.yuyue.design.pressScale
-import app.yuyue.design.rememberPref
+import app.yuyue.design.LocalEInkOn
 import app.yuyue.library.Library
 import app.yuyue.library.percent
 import app.yuyue.t
@@ -118,7 +118,7 @@ internal fun packSpineRows(books: List<BookSummary>, maxWidth: Dp, scale: Float,
 /** Light oak (or muted walnut in dark mode) shelf ledge drawn purely with Canvas; hidden in E-Ink. */
 @Composable
 internal fun ShelfWoodLedge(modifier: Modifier = Modifier) {
-    val eink by rememberPref("eink.on", false)
+    val eink = LocalEInkOn.current
     if (eink) return
     val dark = YY.dark
     Canvas(modifier.fillMaxWidth().height(18.dp)) {
@@ -163,7 +163,7 @@ internal fun ShelfWoodLedge(modifier: Modifier = Modifier) {
 /** Subtle floor grounding shadow beneath a spine row when wood ledge is off. */
 @Composable
 internal fun SpineGroundShadow(modifier: Modifier = Modifier) {
-    val eink by rememberPref("eink.on", false)
+    val eink = LocalEInkOn.current
     if (eink) {
         Box(modifier.fillMaxWidth().height(1.dp).background(YY.c.line))
         return
@@ -199,7 +199,7 @@ internal fun SpineShelfRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val tint = YY.tint
-    val eink by rememberPref("eink.on", false)
+    val eink = LocalEInkOn.current
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 2.dp),

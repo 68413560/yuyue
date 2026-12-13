@@ -175,7 +175,7 @@ impl YuyueCore {
         let new = book::reimport(&self.books_dir, book_id, Some(&options))?;
         let after = Flat::read(&dir, &new)?;
         self.carry_over(book_id, &old, &new, &before, &after, move_notes)?;
-        lock(&self.manifests).insert(book_id.to_string(), std::sync::Arc::new(new.clone()));
+        lock(&self.manifests).insert(book_id.to_string(), (std::sync::Arc::new(new.clone()), true));
         let _ = lock(&self.store).local_delete(&crate::companion::coverage::rev_local_key(book_id));
         self.companion.clear_book_caches(book_id);
         self.invalidate_section_html_cache(book_id);
@@ -183,7 +183,7 @@ impl YuyueCore {
     }
 
     fn manifest_on_disk(&self, book_id: &str) -> Result<Manifest> {
-        if let Some(m) = lock(&self.manifests).get(book_id) {
+        if let Some((m, _)) = lock(&self.manifests).get(book_id) {
             return Ok((**m).clone());
         }
         book::load(&self.book_dir(book_id)?)
@@ -192,21 +192,19 @@ impl YuyueCore {
     fn carry_over(&self, book: &str, old: &Manifest, new: &Manifest, before: &Flat, after: &Flat, move_notes: bool) -> Result<()> {
         let map = |section: u64, sentence: u64| before.map(after, section as u32, sentence as u32);
         let mut store = lock(&self.store);
+        // Batch all book metadata, progress, highlight, and bookmark updates into one SQLite transaction.
+        let mut pending: Vec<(String, &'static str, Value)> = Vec::new();
         // What was read off the old text (title, language) follows it, unless the reader changed it.
         let entity = format!("book/{book}");
         let fields = store.fields(&entity)?;
-        let mut changed = Vec::new();
         if fields.get("title") == Some(&json!(old.title)) && old.title != new.title {
-            changed.push(("title", json!(new.title)));
+            pending.push((entity.clone(), "title", json!(new.title)));
         }
         if fields.get("authors") == Some(&json!(old.authors)) && old.authors != new.authors {
-            changed.push(("authors", json!(new.authors)));
+            pending.push((entity.clone(), "authors", json!(new.authors)));
         }
         if fields.get("language") == Some(&json!(old.language)) && old.language != new.language {
-            changed.push(("language", json!(new.language)));
-        }
-        if !changed.is_empty() {
-            store.set_fields(&entity, &changed)?;
+            pending.push((entity.clone(), "language", json!(new.language)));
         }
 
         let progress = format!("progress/{book}/{}", store.device());
@@ -216,41 +214,44 @@ impl YuyueCore {
             p["section"] = json!(section);
             p["sentence"] = json!(sentence);
             p["fraction"] = json!(fraction(new, Position { section, sentence }));
-            store.set(&progress, "position", p)?;
+            pending.push((progress, "position", p));
         }
-        if !move_notes {
-            return Ok(());
-        }
-        for (entity, f) in store.entities(&format!("mark/{book}/"))? {
-            if f.get("deleted") == Some(&json!(true)) {
-                continue;
+        if move_notes {
+            for (entity, f) in store.entities(&format!("mark/{book}/"))? {
+                if f.get("deleted") == Some(&json!(true)) {
+                    continue;
+                }
+                let section = f.get("section").and_then(Value::as_u64).unwrap_or(0);
+                let point = |k: &str| f.get(k).map(|v| (v["s"].as_u64().unwrap_or(0), v["o"].as_u64().unwrap_or(0))).unwrap_or((0, 0));
+                let ((s0, o0), (s1, o1)) = (point("start"), point("end"));
+                let (to, start) = map(section, s0);
+                let (end_section, end) = map(section, s1);
+                // A highlight lives in one section; one cut in two by a new heading keeps its start.
+                // Also guard against same-sentence collapse inverting offsets (`o0 >= o1`).
+                let (end, o1) = if end_section == to && (end > start || (end == start && o1 > o0)) {
+                    (end, o1)
+                } else {
+                    (start, o0 + 1)
+                };
+                pending.push((entity.clone(), "section", json!(to)));
+                pending.push((entity.clone(), "start", json!({ "s": start, "o": o0 })));
+                pending.push((entity, "end", json!({ "s": end, "o": o1 })));
             }
-            let section = f.get("section").and_then(Value::as_u64).unwrap_or(0);
-            let point = |k: &str| f.get(k).map(|v| (v["s"].as_u64().unwrap_or(0), v["o"].as_u64().unwrap_or(0))).unwrap_or((0, 0));
-            let ((s0, o0), (s1, o1)) = (point("start"), point("end"));
-            let (to, start) = map(section, s0);
-            let (end_section, end) = map(section, s1);
-            // A highlight lives in one section; one cut in two by a new heading keeps its start.
-            // Also guard against same-sentence collapse inverting offsets (`o0 >= o1`).
-            let (end, o1) = if end_section == to && (end > start || (end == start && o1 > o0)) {
-                (end, o1)
-            } else {
-                (start, o0 + 1)
-            };
-            store.set_fields(
-                &entity,
-                &[("section", json!(to)), ("start", json!({ "s": start, "o": o0 })), ("end", json!({ "s": end, "o": o1 }))],
-            )?;
-        }
-        for (entity, f) in store.entities(&format!("bookmark/{book}/"))? {
-            if f.get("deleted") == Some(&json!(true)) {
-                continue;
+            for (entity, f) in store.entities(&format!("bookmark/{book}/"))? {
+                if f.get("deleted") == Some(&json!(true)) {
+                    continue;
+                }
+                let (section, sentence) = map(
+                    f.get("section").and_then(Value::as_u64).unwrap_or(0),
+                    f.get("sentence").and_then(Value::as_u64).unwrap_or(0),
+                );
+                pending.push((entity.clone(), "section", json!(section)));
+                pending.push((entity, "sentence", json!(sentence)));
             }
-            let (section, sentence) = map(
-                f.get("section").and_then(Value::as_u64).unwrap_or(0),
-                f.get("sentence").and_then(Value::as_u64).unwrap_or(0),
-            );
-            store.set_fields(&entity, &[("section", json!(section)), ("sentence", json!(sentence))])?;
+        }
+        if !pending.is_empty() {
+            let writes: Vec<(&str, &str, Value)> = pending.iter().map(|(e, f, v)| (e.as_str(), *f, v.clone())).collect();
+            store.set_many(&writes)?;
         }
         Ok(())
     }

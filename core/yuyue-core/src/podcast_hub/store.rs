@@ -357,7 +357,8 @@ impl YuyueCore {
     /// Lists all subscribed external podcast channels.
     pub fn podcast_channels(&self) -> Result<Vec<PodcastChannel>> {
         let mut out = Vec::new();
-        for (entity, f) in lock(&self.store).entities("pod_channel/")? {
+        let entities = self.read_store()?.entities("pod_channel/")?;
+        for (entity, f) in entities {
             if f.get("deleted") == Some(&json!(true)) {
                 continue;
             }
@@ -389,42 +390,41 @@ impl YuyueCore {
         let now = now_ms();
         let ch_id = stable_id("ch", feed_url.trim());
         let entity = format!("pod_channel/{ch_id}");
-        let existing_added = lock(&self.store)
+        let mut store = lock(&self.store);
+        let existing_added = store
             .get(&entity, "addedAt")?
             .and_then(|v| v.as_i64())
             .unwrap_or(now);
 
-        lock(&self.store).set_fields(
-            &entity,
-            &[
-                ("feedUrl", json!(feed_url.trim())),
-                ("title", json!(feed.title)),
-                ("author", json!(feed.author)),
-                ("summary", json!(feed.summary)),
-                ("language", json!(feed.language)),
-                ("artworkUrl", json!(feed.artwork_url)),
-                ("addedAt", json!(existing_added)),
-                ("refreshedAt", json!(now)),
-                ("deleted", json!(false)),
-            ],
-        )?;
+        let mut pending: Vec<(String, &'static str, Value)> = Vec::with_capacity(9 + feed.episodes.len().min(20) * 24);
+        for &(field, ref val) in &[
+            ("feedUrl", json!(feed_url.trim())),
+            ("title", json!(feed.title)),
+            ("author", json!(feed.author)),
+            ("summary", json!(feed.summary)),
+            ("language", json!(feed.language)),
+            ("artworkUrl", json!(feed.artwork_url)),
+            ("addedAt", json!(existing_added)),
+            ("refreshedAt", json!(now)),
+            ("deleted", json!(false)),
+        ] {
+            pending.push((entity.clone(), field, val.clone()));
+        }
 
         for (idx, ep) in feed.episodes.iter().take(20).enumerate() {
             let issue_id = stable_id("iss", &format!("{ch_id}:{}", ep.guid));
             let iss_entity = format!("pod_issue/{issue_id}");
             let best_tx = pick_best_transcript_link(&ep.transcripts);
-            let already_exists = lock(&self.store).get(&iss_entity, "title")?.is_some();
+            let already_exists = store.get(&iss_entity, "title")?.is_some();
             if already_exists {
                 if let Some(tx) = best_tx {
-                    let has_tx = lock(&self.store)
+                    let has_tx = store
                         .get(&iss_entity, "transcriptUrl")?
                         .and_then(|v| v.as_str().map(|s| !s.is_empty()))
                         .unwrap_or(false);
                     if !has_tx {
-                        let _ = lock(&self.store).set_fields(
-                            &iss_entity,
-                            &[("transcriptUrl", json!(tx.url)), ("transcriptMime", json!(tx.mime_type))],
-                        );
+                        pending.push((iss_entity.clone(), "transcriptUrl", json!(tx.url)));
+                        pending.push((iss_entity, "transcriptMime", json!(tx.mime_type)));
                     }
                 }
                 continue;
@@ -436,36 +436,38 @@ impl YuyueCore {
                 PodcastPlacement::Newsstand
             };
             let highlight_sec = if ep.duration_sec >= 1800 { 900 } else { ep.duration_sec / 3 };
-            lock(&self.store).set_fields(
-                &iss_entity,
-                &[
-                    ("channelId", json!(ch_id)),
-                    ("showTitle", json!(feed.title)),
-                    ("episodeNumber", json!(ep.episode_number)),
-                    ("title", json!(ep.title)),
-                    ("summary", json!(ep.summary)),
-                    ("shownotes", json!(ep.shownotes)),
-                    ("source", json!(PodcastSourceKind::Rss.key())),
-                    ("placement", json!(placement.key())),
-                    ("fidelity", json!(PodcastFidelity::L0AudioOnly.key())),
-                    ("edition", json!(PodcastEdition::Full.key())),
-                    ("track", json!(PodcastTrack::Original.key())),
-                    ("language", json!(feed.language)),
-                    ("audioUrl", json!(ep.audio_url)),
-                    ("artworkUrl", json!(ep.artwork_url)),
-                    ("durationSec", json!(ep.duration_sec)),
-                    ("highlightSec", json!(highlight_sec)),
-                    ("positionSec", json!(0.0)),
-                    ("publishedAt", json!(pub_ms)),
-                    ("addedAt", json!(now)),
-                    ("chapters", json!(ep.chapters)),
-                    ("people", json!(ep.people)),
-                    ("transcriptUrl", json!(best_tx.map(|t| t.url.as_str()))),
-                    ("transcriptMime", json!(best_tx.map(|t| t.mime_type.as_str()))),
-                    ("deleted", json!(false)),
-                ],
-            )?;
+            for &(field, ref val) in &[
+                ("channelId", json!(ch_id)),
+                ("showTitle", json!(feed.title)),
+                ("episodeNumber", json!(ep.episode_number)),
+                ("title", json!(ep.title)),
+                ("summary", json!(ep.summary)),
+                ("shownotes", json!(ep.shownotes)),
+                ("source", json!(PodcastSourceKind::Rss.key())),
+                ("placement", json!(placement.key())),
+                ("fidelity", json!(PodcastFidelity::L0AudioOnly.key())),
+                ("edition", json!(PodcastEdition::Full.key())),
+                ("track", json!(PodcastTrack::Original.key())),
+                ("language", json!(feed.language)),
+                ("audioUrl", json!(ep.audio_url)),
+                ("artworkUrl", json!(ep.artwork_url)),
+                ("durationSec", json!(ep.duration_sec)),
+                ("highlightSec", json!(highlight_sec)),
+                ("positionSec", json!(0.0)),
+                ("publishedAt", json!(pub_ms)),
+                ("addedAt", json!(now)),
+                ("chapters", json!(ep.chapters)),
+                ("people", json!(ep.people)),
+                ("transcriptUrl", json!(best_tx.map(|t| t.url.as_str()))),
+                ("transcriptMime", json!(best_tx.map(|t| t.mime_type.as_str()))),
+                ("deleted", json!(false)),
+            ] {
+                pending.push((iss_entity.clone(), field, val.clone()));
+            }
         }
+        let writes: Vec<(&str, &str, Value)> = pending.iter().map(|(e, f, v)| (e.as_str(), *f, v.clone())).collect();
+        store.set_many(&writes)?;
+        drop(store);
 
         Ok(PodcastChannel {
             id: ch_id,
@@ -591,7 +593,8 @@ impl YuyueCore {
     /// `placement` is `None`.
     pub fn podcast_issues(&self, placement: Option<PodcastPlacement>) -> Result<Vec<PodcastIssue>> {
         let mut out = Vec::new();
-        for (entity, f) in lock(&self.store).entities("pod_issue/")? {
+        let entities = self.read_store()?.entities("pod_issue/")?;
+        for (entity, f) in entities {
             let Some(id) = entity.strip_prefix("pod_issue/") else { continue };
             let Some(issue) = Self::issue_from(id, &f) else { continue };
             if let Some(want) = placement {
@@ -612,7 +615,7 @@ impl YuyueCore {
     }
 
     pub fn podcast_issue(&self, issue_id: String) -> Result<PodcastIssue> {
-        let f = lock(&self.store).fields(&format!("pod_issue/{issue_id}"))?;
+        let f = self.read_store()?.fields(&format!("pod_issue/{issue_id}"))?;
         Self::issue_from(&issue_id, &f).ok_or_else(|| CoreError::not_found("podcast issue"))
     }
 
@@ -896,7 +899,8 @@ impl YuyueCore {
 
     pub fn podcast_clips(&self, issue_id: Option<String>) -> Result<Vec<PodcastClip>> {
         let mut out = Vec::new();
-        for (entity, f) in lock(&self.store).entities("pod_clip/")? {
+        let entities = self.read_store()?.entities("pod_clip/")?;
+        for (entity, f) in entities {
             if f.get("deleted") == Some(&json!(true)) {
                 continue;
             }
@@ -955,7 +959,8 @@ impl YuyueCore {
 
     pub fn podcast_interrupts(&self, issue_id: String) -> Result<Vec<PodcastInterrupt>> {
         let mut out = Vec::new();
-        for (entity, f) in lock(&self.store).entities("pod_interrupt/")? {
+        let entities = self.read_store()?.entities("pod_interrupt/")?;
+        for (entity, f) in entities {
             if f.get("deleted") == Some(&json!(true)) {
                 continue;
             }
@@ -984,7 +989,23 @@ impl YuyueCore {
         let needle = book_title.trim();
         for issue in issues {
             let direct = issue.book_ids.contains(&book_id);
-            let transcript = self.load_transcript_file(&issue.id).sentences;
+            let path = self.issue_transcript_path(&issue.id);
+            // Fast raw-string pre-filter avoids JSON-deserializing multi-MB episode transcripts that
+            // don't mention either the book ID or title (escaped JSON titles fall back to full parse).
+            let raw_opt = std::fs::read_to_string(&path).ok();
+            let may_match_transcript = raw_opt.as_deref().is_some_and(|raw| {
+                raw.contains(&book_id)
+                    || (!needle.is_empty() && (raw.contains(needle) || needle.contains(['"', '\\'])))
+            });
+            let transcript = if may_match_transcript {
+                raw_opt
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<IssueTranscriptFile>(s).ok())
+                    .map(|f| f.sentences)
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             if let Some(hit) = transcript.iter().find(|s| {
                 s.book_id.as_deref() == Some(book_id.as_str())
                     || (!needle.is_empty() && s.text_orig.contains(needle))

@@ -35,6 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,10 +96,33 @@ fun BookRecordPage(library: Library, bookID: String, back: () -> Unit) {
 @Composable
 private fun Record(library: Library, book: BookSummary, pick: () -> Unit, delete: () -> Unit) {
     var tab by remember(book.id) { mutableStateOf(if (book.record) RecordTab.Notes else RecordTab.Contents) }
-    val rows = remember(book.id, book.progress) { library.chapters(book) }
+    val rows = library.chapters(book)
     val current = rows.firstOrNull { it.state is ChapterRow.State.Current }
-    val marks = remember(book.id, book.progress) { runCatching { library.core.marks(book.id) }.getOrDefault(emptyList()).sortedByDescending { it.at } }
-    val about = remember(book.id) { if (book.record) null else runCatching { library.core.bookDescription(book.id) }.getOrNull() }
+    var marks by remember(book.id) { mutableStateOf<List<Mark>>(emptyList()) }
+    var about by remember(book.id) { mutableStateOf<String?>(null) }
+    var spent by remember(book.id) { mutableStateOf(0 to 0) }
+    var brewingStudio by remember { mutableStateOf(false) }
+    var mentions by remember(book.id) { mutableStateOf<List<uniffi.yuyue_core.BookPodcastMention>>(emptyList()) }
+    var log by remember(book.id) { mutableStateOf<List<Triple<Long, String, String>>>(emptyList()) }
+    LaunchedEffect(book.id, book.progress, book.record, book.title, brewingStudio) {
+        val loaded = withContext(Dispatchers.IO) {
+            val m = runCatching { library.core.marks(book.id) }.getOrDefault(emptyList()).sortedByDescending { it.at }
+            val a = if (book.record) null else runCatching { library.core.bookDescription(book.id) }.getOrNull()
+            val t = if (book.record) (0 to 0) else library.timeSpent(book)
+            val pm = runCatching { library.core.podcastMentionsForBook(book.id, book.title) }.getOrDefault(emptyList())
+            listOf(m, a, t, pm)
+        }
+        @Suppress("UNCHECKED_CAST")
+        marks = loaded[0] as List<Mark>
+        about = loaded[1] as String?
+        @Suppress("UNCHECKED_CAST")
+        spent = loaded[2] as Pair<Int, Int>
+        @Suppress("UNCHECKED_CAST")
+        mentions = loaded[3] as List<uniffi.yuyue_core.BookPodcastMention>
+    }
+    LaunchedEffect(book, marks, current) {
+        log = withContext(Dispatchers.IO) { log(library, book, marks, current) }
+    }
     val open = { intent: Library.OpenIntent? -> library.open(book, intent) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 40.dp + app.yuyue.LocalTabBarHeight.current)) {
         // The cover; the title in 宋体, who, what it is; your score.
@@ -119,7 +144,7 @@ private fun Record(library: Library, book: BookSummary, pick: () -> Unit, delete
         }
         // When, and the status to change.
         Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(standing(library, book).ifEmpty { book.recordLine }, fontSize = 12.sp, color = YY.c.t3, style = YY.tnum, modifier = Modifier.weight(1f))
+            Text(standing(book, spent).ifEmpty { book.recordLine }, fontSize = 12.sp, color = YY.c.t3, style = YY.tnum, modifier = Modifier.weight(1f))
             var menu by remember { mutableStateOf(false) }
             Box {
                 RecordButton(book.status.title, false, big = true, icon = book.status.icon) { menu = true }
@@ -147,11 +172,6 @@ private fun Record(library: Library, book: BookSummary, pick: () -> Unit, delete
             }
         }
         // 目录 · 简介 · 笔记 · 电台 · 记录
-        var brewingStudio by remember { mutableStateOf(false) }
-        val mentions = remember(book.id, book.title, brewingStudio) {
-            runCatching { library.core.podcastMentionsForBook(book.id, book.title) }.getOrDefault(emptyList())
-        }
-        val log = remember(book, marks, current) { log(library, book, marks, current) }
         Row(Modifier.padding(top = 20.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             if (!book.record) TabChip(Icons.book, t("目录"), rows.size.takeIf { it > 0 }, tab == RecordTab.Contents) { tab = RecordTab.Contents }
             TabChip(Icons.docText, t("简介"), null, tab == RecordTab.About) { tab = RecordTab.About }
@@ -248,11 +268,11 @@ private fun meta(book: BookSummary, rows: List<ChapterRow>): String {
 }
 
 /** 10月28日开始 · 读了 6 小时 · 还剩 5 小时 */
-private fun standing(library: Library, book: BookSummary): String = buildList {
+private fun standing(book: BookSummary, spent: Pair<Int, Int>): String = buildList {
     book.startedAt?.let { add(t("%@开始", dayText(it))) }
     if (book.status == ReadingStatus.FINISHED) book.finishedAt?.let { add(t("%@读完", dayText(it))) }
     if (!book.record) {
-        val (read, listen) = library.timeSpent(book)
+        val (read, listen) = spent
         if (read > 0) add(t("读了 %@", duration(read)))
         if (listen > 0) add(t("听了 %@", duration(listen)))
         if (book.status != ReadingStatus.FINISHED && book.progress > 0) add(book.remaining)

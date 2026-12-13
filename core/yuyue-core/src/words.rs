@@ -57,8 +57,8 @@ impl BookWordIndex {
 impl YuyueCore {
     /// The 生词本, the most recently kept first; 掌握了 ones too.
     pub fn words(&self) -> Result<Vec<VocabWord>> {
-        let mut out: Vec<VocabWord> = lock(&self.store)
-            .entities("word/")?
+        let entities = self.read_store()?.entities("word/")?;
+        let mut out: Vec<VocabWord> = entities
             .into_iter()
             .filter(|(_, f)| f.get("deleted") != Some(&json!(true)))
             .filter_map(|(_, f)| word_from(&f))

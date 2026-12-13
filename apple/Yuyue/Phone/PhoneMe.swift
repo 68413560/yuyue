@@ -312,11 +312,8 @@ struct PhoneMe: View {
         bookIDs: [String]
     ) async -> (week: [DayTime], marks: Int, words: Int) {
         let week = (try? core.dayTimes(from: fromDay, to: toDay)) ?? []
-        var marks = 0
-        for id in bookIDs {
-            if Task.isCancelled { break }
-            marks += (try? core.marks(book: id))?.count ?? 0
-        }
+        let counts = (try? core.markCounts()) ?? [:]
+        let marks = bookIDs.reduce(0) { $0 + Int(counts[$1] ?? 0) }
         let words = ((try? core.words()) ?? []).count { !$0.known }
         return (week, marks, words)
     }

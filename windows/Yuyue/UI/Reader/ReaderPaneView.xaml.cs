@@ -183,11 +183,12 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
     public void OnTabActivated()
     {
         _isTabActive = true;
-        ApplyPaperAndChrome();
+        if (CurrentPaperChrome is null)
+            ApplyPaperAndChrome();
         if (IsCompanionFloatingActive)
         {
             _suppressNextCompanionActivate = true;
-            ApplyDockedPanesLayout();
+            ApplyDockedPanesLayout(refreshLeft: false, refreshRight: false, applyChrome: false);
         }
     }
 
@@ -1372,7 +1373,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         FinishCompanionHeaderDrag(null);
     }
 
-    private void ApplyDockedPanesLayout()
+    private void ApplyDockedPanesLayout(bool refreshLeft = true, bool refreshRight = true, bool applyChrome = true)
     {
         LeftPaneHost.Visibility = _leftPaneOpen ? Visibility.Visible : Visibility.Collapsed;
         LeftSplitter.Visibility = _leftPaneOpen ? Visibility.Visible : Visibility.Collapsed;
@@ -1393,10 +1394,10 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
             CompanionDockGhost.Visibility = Visibility.Collapsed;
 
         UpdateWorkspaceFrame();
-        if (_leftPaneOpen) RenderLeftPane();
+        if (_leftPaneOpen && refreshLeft) RenderLeftPane();
         if (_rightPaneOpen)
         {
-            RenderRightPane();
+            if (refreshRight) RenderRightPane();
         }
         else
         {
@@ -1424,7 +1425,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
             _companionWindow?.HideFloating();
         }
 
-        ApplyPaperAndChrome();
+        if (applyChrome) ApplyPaperAndChrome();
         PushGeometryToReader();
     }
 
@@ -1436,7 +1437,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
             _library.Prefs.ReaderLeftPaneOpen = _leftPaneOpen;
             _library.SavePrefs();
         }
-        ApplyDockedPanesLayout();
+        ApplyDockedPanesLayout(refreshLeft: true, refreshRight: false);
     }
 
     public void OpenLeftPane(string tab)
@@ -1449,7 +1450,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
             _library.Prefs.ReaderLeftPaneTab = tab;
             _library.SavePrefs();
         }
-        ApplyDockedPanesLayout();
+        ApplyDockedPanesLayout(refreshLeft: true, refreshRight: false);
     }
 
     private async Task ShowDramaUnavailableDialogAsync(DramaUnavailableFeature feature)
@@ -1470,7 +1471,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         _rightPaneTab = tab;
         _rightPaneOpen = true;
         if (tab == "companion") RefreshCompanionCoverageSummary();
-        ApplyDockedPanesLayout();
+        ApplyDockedPanesLayout(refreshLeft: false, refreshRight: true);
     }
 
     public void ConfigureDebugView(string? panel, bool showListenBar)
@@ -3171,6 +3172,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         _timeTracker.Stop();
         _settingsPushTimer?.Stop();
         _resizeGeometryTimer?.Stop();
+        _tocFilterTimer?.Stop();
         _bookOpening.Stop();
         _alertTimer?.Stop();
         _companionUndoTimer?.Stop();

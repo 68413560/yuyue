@@ -32,6 +32,8 @@ public sealed class BookRecordPageBuilder
     private string _subTab = "toc"; // toc | desc | notes | log | podcast
     private bool _tocGridMode;
     private bool _tocExpanded;
+    private readonly Dictionary<string, int> _sectionCountCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (float Progress, long? OpenedAt, int CurSection)> _curSectionCache = new(StringComparer.Ordinal);
 
     public BookRecordPageBuilder(UI.Shell.ILibraryHost shelf, LibraryService library)
     {
@@ -289,10 +291,24 @@ public sealed class BookRecordPageBuilder
         {
             try
             {
-                var det = _library.GetBookDetail(book.Id);
-                sectionCount = Math.Max(1, det.Sections.Length);
-                var prog = _library.GetProgress(book.Id);
-                curSection = prog is not null ? Math.Clamp((int)prog.Position.Section, 0, sectionCount - 1) : (int)Math.Floor(book.Progress * sectionCount);
+                if (!_sectionCountCache.TryGetValue(book.Id, out sectionCount))
+                {
+                    var det = _library.GetBookDetail(book.Id);
+                    sectionCount = Math.Max(1, det.Sections.Length);
+                    _sectionCountCache[book.Id] = sectionCount;
+                }
+                if (_curSectionCache.TryGetValue(book.Id, out var cachedSec)
+                    && Math.Abs(cachedSec.Progress - book.Progress) < 0.0001f
+                    && cachedSec.OpenedAt == book.OpenedAt)
+                {
+                    curSection = Math.Clamp(cachedSec.CurSection, 0, sectionCount - 1);
+                }
+                else
+                {
+                    var prog = _library.GetProgress(book.Id);
+                    curSection = prog is not null ? Math.Clamp((int)prog.Position.Section, 0, sectionCount - 1) : (int)Math.Floor(book.Progress * sectionCount);
+                    _curSectionCache[book.Id] = (book.Progress, book.OpenedAt, curSection);
+                }
             }
             catch { }
         }

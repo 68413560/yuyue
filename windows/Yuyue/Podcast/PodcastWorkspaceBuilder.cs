@@ -3986,6 +3986,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
         else
         {
+            var hlSpec = ResolvePodcastReadHighlight(dark);
+            Dictionary<string, BookSummary>? keptBooksById = null;
             var turnsStack = new StackPanel { Spacing = 4 };
             for (int i = 0; i < sentences.Length; i++)
             {
@@ -4072,7 +4074,6 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 };
                 row.Children.Add(timeTb);
 
-                var hlSpec = ResolvePodcastReadHighlight(dark);
                 double initOpacity = (_blindListen && !active && !peeked)
                     ? 0.14
                     : (hlSpec.Style == ReadHighlightStyle.Focus && !active ? 0.36 : 1.0);
@@ -4164,7 +4165,13 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 if (!string.IsNullOrEmpty(s.BookId))
                 {
                     string targetBookId = s.BookId;
-                    var srcBook = _library.GetKeptBooks().FirstOrDefault(b => b.Id == targetBookId);
+                    if (keptBooksById is null)
+                    {
+                        keptBooksById = new Dictionary<string, BookSummary>(StringComparer.Ordinal);
+                        foreach (var kb in _library.GetKeptBooks())
+                            keptBooksById.TryAdd(kb.Id, kb);
+                    }
+                    keptBooksById.TryGetValue(targetBookId, out var srcBook);
                     if (srcBook is not null)
                     {
                         var srcBtn = new Button
@@ -4204,48 +4211,56 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 }
 
                 // Inline saved cut-in Q&A notes anchored in this turn's [T0, T1]
-                foreach (var intr in interrupts.Where(q => q.AtSec >= s.T0 - 0.5 && q.AtSec < s.T1 + 0.5))
+                if (interrupts.Length > 0)
                 {
-                    body.Children.Add(BuildSavedInterruptInlineCard(intr, p, tint));
+                    foreach (var intr in interrupts)
+                    {
+                        if (intr.AtSec >= s.T0 - 0.5 && intr.AtSec < s.T1 + 0.5)
+                            body.Children.Add(BuildSavedInterruptInlineCard(intr, p, tint));
+                    }
                 }
 
                 Grid.SetColumn(body, 1);
                 row.Children.Add(body);
 
                 var turnCtx = new MenuFlyout();
-                var clipThisMi = new MenuFlyoutItem { Text = L10n.T("原声划线并写随想…") };
-                clipThisMi.Click += async (_, _) =>
+                turnCtx.Opening += (_, _) =>
                 {
-                    SetActiveTurnInPlace(idx, bringIntoView: false);
-                    await ClipCurrentTurnAsync(issue.Id, promptThought: true);
-                };
-                var askThisMi = new MenuFlyoutItem { Text = L10n.T("在这里插话提问…") };
-                askThisMi.Click += (_, _) =>
-                {
-                    SetActiveTurnInPlace(idx, bringIntoView: false);
-                    BeginInterrupt(issue);
-                };
-                turnCtx.Items.Add(clipThisMi);
-                turnCtx.Items.Add(askThisMi);
-
-                if (isLatin)
-                {
-                    var candWords = ExtractLookupCandidateWords(primaryText);
-                    if (candWords.Length > 0)
+                    if (turnCtx.Items.Count > 0) return;
+                    var clipThisMi = new MenuFlyoutItem { Text = L10n.T("原声划线并写随想…") };
+                    clipThisMi.Click += async (_, _) =>
                     {
-                        var lookupSub = new MenuFlyoutSubItem { Text = L10n.T("查词…") };
-                        foreach (var cw in candWords)
+                        SetActiveTurnInPlace(idx, bringIntoView: false);
+                        await ClipCurrentTurnAsync(issue.Id, promptThought: true);
+                    };
+                    var askThisMi = new MenuFlyoutItem { Text = L10n.T("在这里插话提问…") };
+                    askThisMi.Click += (_, _) =>
+                    {
+                        SetActiveTurnInPlace(idx, bringIntoView: false);
+                        BeginInterrupt(issue);
+                    };
+                    turnCtx.Items.Add(clipThisMi);
+                    turnCtx.Items.Add(askThisMi);
+
+                    if (isLatin)
+                    {
+                        var candWords = ExtractLookupCandidateWords(primaryText);
+                        if (candWords.Length > 0)
                         {
-                            string wCopy = cw;
-                            string? cHint = coachTerms.TryGetValue(wCopy, out var gh) ? gh : null;
-                            var wi = new MenuFlyoutItem { Text = wCopy };
-                            wi.Click += (_, _) => ShowVocabPopover(mainTb, wCopy, cHint, primaryText, issue.Id, s.T0, p, tint);
-                            lookupSub.Items.Add(wi);
+                            var lookupSub = new MenuFlyoutSubItem { Text = L10n.T("查词…") };
+                            foreach (var cw in candWords)
+                            {
+                                string wCopy = cw;
+                                string? cHint = coachTerms.TryGetValue(wCopy, out var gh) ? gh : null;
+                                var wi = new MenuFlyoutItem { Text = wCopy };
+                                wi.Click += (_, _) => ShowVocabPopover(mainTb, wCopy, cHint, primaryText, issue.Id, s.T0, p, tint);
+                                lookupSub.Items.Add(wi);
+                            }
+                            turnCtx.Items.Add(new MenuFlyoutSeparator());
+                            turnCtx.Items.Add(lookupSub);
                         }
-                        turnCtx.Items.Add(new MenuFlyoutSeparator());
-                        turnCtx.Items.Add(lookupSub);
                     }
-                }
+                };
 
                 var turnCard = new Border
                 {

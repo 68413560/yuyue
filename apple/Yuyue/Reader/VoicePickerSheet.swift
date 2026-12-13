@@ -100,13 +100,15 @@ struct VoiceCatalogSections: View {
     let onOpenCloneDetail: (String) -> Void
 
     @State private var refreshTick = 0
+    @State private var cachedCatalog: Voices.Catalog?
     private let tint = YYTint.standard
 
+    private var catalogKey: String {
+        "\(language)|\(bookID ?? "")|\(refreshTick)|\(String(describing: KokoroDownload.shared.phase))|\(String(describing: LiveVoiceDownload.shared.phase))"
+    }
+
     var body: some View {
-        let _ = refreshTick
-        let _ = KokoroDownload.shared.phase
-        let _ = LiveVoiceDownload.shared.phase
-        let catalog = Voices.catalog(for: language, bookID: bookID)
+        let catalog = cachedCatalog ?? Voices.Catalog(recommended: nil, clones: [], bookCards: [], cloud: [], system: [])
         let defaultID = KokoroModel.defaultNarrator(for: language)?.id ?? VoicePack.defaultNarrator(for: language)?.id
 
         Group {
@@ -221,6 +223,14 @@ struct VoiceCatalogSections: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            if cachedCatalog == nil {
+                cachedCatalog = Voices.catalog(for: language, bookID: bookID)
+            }
+        }
+        .onChange(of: catalogKey) {
+            cachedCatalog = Voices.catalog(for: language, bookID: bookID)
         }
         .onReceive(NotificationCenter.default.publisher(for: ClonedVoices.changed)) { _ in
             refreshTick &+= 1

@@ -500,20 +500,25 @@ impl YuyueCore {
         let current = live_engines(&store)?;
         let mut rank = 1.0f64;
         let mut placed = std::collections::BTreeSet::new();
+        let mut pending: Vec<(String, Value)> = Vec::new();
         for id in ids {
             if check_slug_id(&id, "web_search").is_ok()
                 && current.iter().any(|e| e.id == id)
                 && placed.insert(id.clone())
             {
-                store.set(&format!("{ENTITY_PREFIX}{id}"), "order", json!(rank))?;
+                pending.push((format!("{ENTITY_PREFIX}{id}"), json!(rank)));
                 rank += 1.0;
             }
         }
         for e in current {
             if placed.insert(e.id.clone()) {
-                store.set(&format!("{ENTITY_PREFIX}{}", e.id), "order", json!(rank))?;
+                pending.push((format!("{ENTITY_PREFIX}{}", e.id), json!(rank)));
                 rank += 1.0;
             }
+        }
+        if !pending.is_empty() {
+            let writes: Vec<(&str, &str, Value)> = pending.iter().map(|(e, v)| (e.as_str(), "order", v.clone())).collect();
+            store.set_many(&writes)?;
         }
         Ok(())
     }

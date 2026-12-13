@@ -945,8 +945,8 @@ impl YuyueCore {
 impl YuyueCore {
     fn all_color_rules(&self) -> Result<Vec<ColorRule>> {
         let prefix = "color_rule/";
-        let mut out: Vec<ColorRule> = lock(&self.store)
-            .entities(prefix)?
+        let entities = self.read_store()?.entities(prefix)?;
+        let mut out: Vec<ColorRule> = entities
             .into_iter()
             .filter(|(_, f)| f.get("deleted") != Some(&json!(true)))
             .filter_map(|(e, f)| rule_from(e.strip_prefix(prefix)?, &f))
@@ -969,7 +969,7 @@ impl YuyueCore {
 
     /// Cached compiled coloring rules for `book`, invalidated whenever `color_rules_gen` changes.
     fn prepared_color_rules_for(&self, book: &str) -> Result<Arc<Vec<PreparedColorRule>>> {
-        let rev = lock(&self.store).color_rules_gen();
+        let rev = self.color_rules_gen();
         if let Some((cached_rev, cached)) = lock(&self.color_rules_cache).get(book) {
             if *cached_rev == rev {
                 return Ok(cached.clone());

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::api::{BookSummary, YuyueCore, lock, now_ms};
 use crate::error::{CoreError, Result};
 use crate::shelf::ReadingStatus;
-use crate::store::Store;
+use crate::store::StoreReader;
 
 pub(crate) fn rating_of(fields: &BTreeMap<String, Value>) -> Option<u8> {
     fields.get("rating").and_then(Value::as_u64).filter(|r| (1..=5).contains(r)).map(|r| r as u8)
@@ -23,18 +23,22 @@ pub(crate) fn is_record(fields: &BTreeMap<String, Value>) -> bool {
 }
 
 /// A book's tags, in the order they were first put on.
-pub(crate) fn tags_of(store: &Store, book: &str) -> Result<Vec<String>> {
+pub(crate) fn tags_of(store: &StoreReader, book: &str) -> Result<Vec<String>> {
     let prefix = format!("tag/{book}/");
-    let mut tags: Vec<(String, String)> = store
-        .entities(&prefix)?
+    let mut raw: BTreeMap<String, (bool, String)> = BTreeMap::new();
+    store.visit_prefix_rows(&prefix, |entity, field, value, hlc| {
+        let Some(tag) = entity.strip_prefix(&prefix) else { return };
+        let entry = raw.entry(tag.to_string()).or_insert((false, String::new()));
+        match field {
+            "on" => entry.0 = value == json!(true),
+            "since" => entry.1 = hlc.to_string(),
+            _ => {}
+        }
+    })?;
+    let mut tags: Vec<(String, String)> = raw
         .into_iter()
-        .filter(|(_, f)| f.get("on") == Some(&json!(true)))
-        .filter_map(|(e, _)| e.strip_prefix(&prefix).map(|t| (e.clone(), t.to_string())))
-        .map(|(e, tag)| {
-            // The stamp of when it was first put on: in order even within one millisecond.
-            let since = store.stamp_of(&e, "since").ok().flatten().unwrap_or_default();
-            (since, tag)
-        })
+        .filter(|(_, (on, _))| *on)
+        .map(|(tag, (_, since))| (since, tag))
         .collect();
     tags.sort();
     Ok(tags.into_iter().map(|(_, t)| t).collect())
@@ -92,6 +96,7 @@ impl YuyueCore {
         self.book_dir(&book)?;
         lock(&self.store).set_fields(&format!("book/{book}"), &[("record", json!(true)), ("recordAt", json!(now_ms()))])?;
         lock(&self.manifests).remove(&book);
+        lock(&self.descriptions_cache).remove(&book);
         self.invalidate_section_html_cache(&book);
         crate::companion::coverage::cancel_book_turns(self, &book, false);
         self.companion.clear_book_caches(&book);
@@ -100,11 +105,23 @@ impl YuyueCore {
 
     /// 简介: what the book says about itself, when it says something (EPUB only).
     pub fn book_description(&self, book: String) -> Result<Option<String>> {
-        if !self.manifest(&book).is_ok_and(|m| m.format == crate::book::Format::Epub) {
-            return Ok(None);
+        if let Some(cached) = lock(&self.descriptions_cache).get(&book) {
+            return Ok(cached.clone());
         }
-        let Ok(path) = self.original_file(book) else { return Ok(None) };
-        Ok(crate::epub::description(std::path::Path::new(&path)).unwrap_or(None))
+        let desc = if self.manifest_for_shelf(&book).is_ok_and(|m| m.format == crate::book::Format::Epub) {
+            self.book_dir(&book)
+                .ok()
+                .and_then(|dir| crate::book::original_path(&dir, crate::book::Format::Epub).ok())
+                .and_then(|path| crate::epub::description(&path).unwrap_or(None))
+        } else {
+            None
+        };
+        let mut cache = lock(&self.descriptions_cache);
+        if cache.len() >= 128 && !cache.contains_key(&book) {
+            cache.clear();
+        }
+        cache.insert(book, desc.clone());
+        Ok(desc)
     }
 
     /// 你的评分: 1–5 stars, or none.

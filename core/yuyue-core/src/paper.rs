@@ -523,7 +523,7 @@ pub(crate) fn live_papers(store: &Store) -> Result<Vec<CustomPaper>> {
     Ok(out.into_iter().map(|(_, p)| p).collect())
 }
 
-pub(crate) fn find_paper(store: &Store, id: &str) -> Result<Option<CustomPaper>> {
+pub(crate) fn find_paper(store: &crate::store::StoreReader, id: &str) -> Result<Option<CustomPaper>> {
     if check_id(id).is_err() {
         return Ok(None);
     }

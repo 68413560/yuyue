@@ -469,7 +469,7 @@ impl YuyueCore {
 
     /// Ensures the local derived `mark_index` table matches the live CRDT registers.
     pub(crate) fn ensure_mark_index(&self) -> Result<()> {
-        if lock(&self.store).mark_index_is_ready()? {
+        if self.read_store()?.mark_index_is_ready()? {
             return Ok(());
         }
         self.rebuild_mark_index()?;
@@ -483,9 +483,10 @@ impl YuyueCore {
     /// Returns the total number of indexed highlights.
     pub fn rebuild_mark_index(&self) -> Result<u32> {
         for attempt in 0..2 {
-            let (before_epoch, book_entities, mark_entities) = {
-                let store = lock(&self.store);
-                (store.mark_index_epoch(), store.entities("book/")?, store.entities("mark/")?)
+            let before_epoch = self.mark_index_epoch();
+            let (book_entities, mark_entities) = {
+                let store = self.read_store()?;
+                (store.entities("book/")?, store.entities("mark/")?)
             };
 
             let mut live_books: HashMap<String, BTreeMap<String, Value>> = HashMap::new();
@@ -518,7 +519,7 @@ impl YuyueCore {
             for (book_id, marks) in marks_by_book {
                 let Some(book_fields) = live_books.get(&book_id) else { continue };
                 let record = crate::tracking::is_record(book_fields);
-                let manifest: Option<Arc<Manifest>> = if record { None } else { self.manifest(&book_id).ok() };
+                let manifest: Option<Arc<Manifest>> = if record { None } else { self.manifest_for_shelf(&book_id).ok() };
                 let script = if manifest.is_some() { self.effective_script(&book_id).ok().flatten() } else { None };
                 let (book_title, book_authors) = resolve_book_meta(book_fields, manifest.as_deref());
                 for mark in marks {
@@ -591,7 +592,7 @@ impl YuyueCore {
             filter.query.as_deref(),
         );
 
-        let store = lock(&self.store);
+        let store = self.read_store()?;
         let conn = store.conn();
 
         let count_sql = format!(
@@ -703,7 +704,7 @@ impl YuyueCore {
         self.ensure_mark_index()?;
         let (where_sql, params) = build_where_clause(None, style, note_filter, query.as_deref());
 
-        let store = lock(&self.store);
+        let store = self.read_store()?;
         let conn = store.conn();
         let sql = format!(
             "SELECT book_id, book_title, book_authors_json,

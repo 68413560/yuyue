@@ -94,6 +94,8 @@ final class ToolsFocus {
 struct ToolsInspector: View {
     let core: YuyueCore
     @State private var rev = 0
+    @State private var providers: [TranslateProviderConfig] = []
+    @State private var prefs = TranslateLanguagePrefs(primaryTarget: "zh-Hans", secondaryTarget: "en")
     private var focus: ToolsFocus { .shared }
 
     var body: some View {
@@ -128,15 +130,35 @@ struct ToolsInspector: View {
             }
         }
         .transition(.opacity.combined(with: .offset(y: 3)))
+        .task(id: rev) {
+            let core = self.core
+            let uiChinese = TranslateLanguageHelper.uiChinese
+            let uiTraditional = TranslateLanguageHelper.uiTraditional
+            let fetched = await Self.loadOverview(core: core, uiChinese: uiChinese, uiTraditional: uiTraditional)
+            guard !Task.isCancelled else { return }
+            providers = fetched.providers
+            prefs = fetched.prefs
+        }
         .onReceive(NotificationCenter.default.publisher(for: .translateSettingsChanged)) { _ in rev &+= 1 }
         .onReceive(NotificationCenter.default.publisher(for: .webSearchChanged)) { _ in rev &+= 1 }
     }
 
-    private var translateGuide: some View {
+    @concurrent nonisolated private static func loadOverview(
+        core: YuyueCore,
+        uiChinese: Bool,
+        uiTraditional: Bool
+    ) async -> (providers: [TranslateProviderConfig], prefs: TranslateLanguagePrefs) {
         let providers = (try? core.translateProviders()) ?? []
+        let fallbackPrimary = uiChinese ? (uiTraditional ? "zh-Hant" : "zh-Hans") : "en"
+        let fallbackSecondary = uiChinese ? "en" : (uiTraditional ? "zh-Hant" : "zh-Hans")
+        let prefs = (try? core.translateLanguagePrefs(uiChinese: uiChinese, uiTraditional: uiTraditional))
+            ?? TranslateLanguagePrefs(primaryTarget: fallbackPrimary, secondaryTarget: fallbackSecondary)
+        return (providers, prefs)
+    }
+
+    private var translateGuide: some View {
         let enabled = providers.filter(\.enabled)
         let langs = translateSupportedLanguages()
-        let prefs = TranslateLanguageHelper.loadPrefs(core: core)
         let primaryLabel = TranslateLanguageHelper.label(for: prefs.primaryTarget, in: langs)
         let secondaryLabel = TranslateLanguageHelper.label(for: prefs.secondaryTarget, in: langs)
         return VStack(alignment: .leading, spacing: 0) {
@@ -185,6 +207,9 @@ struct ToolsInspector: View {
 struct ToolsSettings: View {
     let library: Library
     @State private var rev = 0
+    @State private var enabledTranslateCount = 0
+    @State private var enabledSearchCount = 0
+    @State private var langPairText = ""
     private var focus: ToolsFocus { .shared }
 
     var body: some View {
@@ -202,18 +227,41 @@ struct ToolsSettings: View {
                 hubList
             }
         }
+        .task(id: rev) {
+            let core = library.core
+            let uiChinese = TranslateLanguageHelper.uiChinese
+            let uiTraditional = TranslateLanguageHelper.uiTraditional
+            let fetched = await Self.loadSummary(core: core, uiChinese: uiChinese, uiTraditional: uiTraditional)
+            guard !Task.isCancelled else { return }
+            enabledTranslateCount = fetched.enabledTranslate
+            enabledSearchCount = fetched.enabledSearch
+            let langs = translateSupportedLanguages()
+            langPairText = "\(TranslateLanguageHelper.label(for: fetched.prefs.primaryTarget, in: langs)) ⇄ \(TranslateLanguageHelper.label(for: fetched.prefs.secondaryTarget, in: langs))"
+        }
         .onReceive(NotificationCenter.default.publisher(for: .translateSettingsChanged)) { _ in rev &+= 1 }
         .onReceive(NotificationCenter.default.publisher(for: .webSearchChanged)) { _ in rev &+= 1 }
     }
 
-    private var hubList: some View {
-        let providers = (try? library.core.translateProviders()) ?? []
+    @concurrent nonisolated private static func loadSummary(
+        core: YuyueCore,
+        uiChinese: Bool,
+        uiTraditional: Bool
+    ) async -> (enabledTranslate: Int, enabledSearch: Int, prefs: TranslateLanguagePrefs) {
+        let providers = (try? core.translateProviders()) ?? []
         let enabledTranslate = providers.filter(\.enabled).count
-        let langs = translateSupportedLanguages()
-        let prefs = TranslateLanguageHelper.loadPrefs(core: library.core)
-        let langPair = "\(TranslateLanguageHelper.label(for: prefs.primaryTarget, in: langs)) ⇄ \(TranslateLanguageHelper.label(for: prefs.secondaryTarget, in: langs))"
-        let searchEngines = (try? library.core.webSearchEngines()) ?? []
+        let fallbackPrimary = uiChinese ? (uiTraditional ? "zh-Hant" : "zh-Hans") : "en"
+        let fallbackSecondary = uiChinese ? "en" : (uiTraditional ? "zh-Hant" : "zh-Hans")
+        let prefs = (try? core.translateLanguagePrefs(uiChinese: uiChinese, uiTraditional: uiTraditional))
+            ?? TranslateLanguagePrefs(primaryTarget: fallbackPrimary, secondaryTarget: fallbackSecondary)
+        let searchEngines = (try? core.webSearchEngines()) ?? []
         let enabledSearch = searchEngines.filter(\.enabled).count
+        return (enabledTranslate, enabledSearch, prefs)
+    }
+
+    private var hubList: some View {
+        let enabledTranslate = enabledTranslateCount
+        let langPair = langPairText
+        let enabledSearch = enabledSearchCount
 
         return VStack(alignment: .leading, spacing: 12) {
             SettingsHeading(String(localized: "查译与检索"))

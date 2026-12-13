@@ -229,18 +229,48 @@ impl YuyueCore {
     /// Whether the book has genuine character dialogue (not just essays, psychology/non-fiction
     /// books with citations or inline quoted terms): books without don't offer 气泡模式 / 声剧.
     pub fn book_has_dialogue(&self, book_id: String) -> Result<bool> {
-        let n = self.manifest(&book_id)?.sections.len() as u32;
+        let manifest = self.manifest(&book_id)?;
+        let n = manifest.sections.len() as u32;
+        let rules = self.rules_for(&book_id, false)?;
+        let dir = self.book_dir(&book_id)?;
+        let mut reader = crate::book::SectionReader::open(&dir).ok();
+        let drama_fields = self
+            .read_store()
+            .ok()
+            .and_then(|s| s.fields(&format!("drama/{book_id}")).ok())
+            .unwrap_or_default();
         let mut explicit_lines = 0usize;
         let mut standalone_lines = 0usize;
         let mut consecutive_standalone = 0usize;
 
         for s in 0..n.min(12) {
-            let sentences = match self.sentences(book_id.clone(), s) {
-                Ok(v) => v,
-                Err(crate::error::CoreError::NotFound { .. }) => continue,
-                Err(e) => return Err(e),
+            let sentences = if let Some(ref mut r) = reader {
+                match r.sentences(s) {
+                    Ok(raw) => {
+                        if rules.is_empty() {
+                            raw
+                        } else {
+                            let sec_info = manifest.sections.get(s as usize);
+                            raw.into_iter()
+                                .enumerate()
+                                .map(|(si, txt)| if sec_info.is_some_and(|info| info.is_speech_skipped(si as u32)) { txt } else { rules.apply(&txt) })
+                                .collect()
+                        }
+                    }
+                    Err(crate::error::CoreError::NotFound { .. }) => continue,
+                    Err(e) => return Err(e),
+                }
+            } else {
+                match self.sentences(book_id.clone(), s) {
+                    Ok(v) => v,
+                    Err(crate::error::CoreError::NotFound { .. }) => continue,
+                    Err(e) => return Err(e),
+                }
             };
-            let model_unquoted = self.unquoted_lines_of(&book_id, s);
+            let model_unquoted: Option<Vec<(u32, u32, u32)>> = drama_fields
+                .get(&format!("unquoted{s}"))
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
             let is_unquoted = super::spans::unquoted(&sentences);
             let segs = super::spans::segments(&sentences, model_unquoted.as_deref());
 

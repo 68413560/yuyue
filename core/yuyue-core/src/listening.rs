@@ -157,7 +157,7 @@ impl YuyueCore {
 
     /// The recording's lay-out, when this device or another has made one.
     pub fn listening(&self, recording: String) -> Result<Option<Listening>> {
-        let f = lock(&self.store).fields(&entity(&recording))?;
+        let f = self.read_store()?.fields(&entity(&recording))?;
         Ok(from_fields(&recording, &f))
     }
 
@@ -165,7 +165,7 @@ impl YuyueCore {
     /// for finding the ones another device made.
     pub fn listening_pairs(&self) -> Result<Vec<ListenPair>> {
         let mut by_rec: std::collections::BTreeMap<String, (Option<String>, bool)> = std::collections::BTreeMap::new();
-        lock(&self.store).visit_prefix_two_fields("listen/", "book", "made", |entity, field, value| {
+        self.read_store()?.visit_prefix_two_fields("listen/", "book", "made", |entity, field, value| {
             let Some(recording) = entity.strip_prefix("listen/") else { return };
             let entry = by_rec.entry(recording.to_string()).or_insert((None, false));
             match field {

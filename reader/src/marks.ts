@@ -997,7 +997,12 @@ export function placeSource(): void {
     left = Math.floor(x / pitch) * pitch + m;
   }
   fromEl.style.display = '';
-  const w = fromEl.offsetWidth || 34;
+  const cachedW = fromEl.dataset.yyWLabel === label ? Number(fromEl.dataset.yyW) : 0;
+  const w = cachedW > 0 ? cachedW : fromEl.offsetWidth || 34;
+  if (cachedW <= 0 && w > 0) {
+    fromEl.dataset.yyWLabel = label;
+    fromEl.dataset.yyW = String(w);
+  }
   // Only where the margin has room for the badge, 5px text gap and 2px outer clearance.
   if (m < w + 7) {
     fromEl.style.display = 'none';

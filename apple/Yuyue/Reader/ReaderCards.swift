@@ -1396,6 +1396,16 @@ struct NoteRichText: View {
         var muted = false
     }
 
+    private static var parsedBlockCache: [String: [NoteMarkdown.Block]] = [:]
+
+    private static func cachedBlocks(for text: String) -> [NoteMarkdown.Block] {
+        if let hit = parsedBlockCache[text] { return hit }
+        let parsed = NoteMarkdown.parse(text)
+        if parsedBlockCache.count >= 256 { parsedBlockCache.removeAll(keepingCapacity: true) }
+        parsedBlockCache[text] = parsed
+        return parsed
+    }
+
     var body: some View {
         if clamped {
             Text(Self.attributed(text, size: size, accent: accent))
@@ -1406,7 +1416,7 @@ struct NoteRichText: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            let blocks = NoteMarkdown.parse(text)
+            let blocks = Self.cachedBlocks(for: text)
             if blocks.isEmpty {
                 Text(NoteMarkdown.normalizeNewlines(text))
                     .font(.yy(size: size))

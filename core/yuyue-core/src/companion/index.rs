@@ -133,29 +133,27 @@ pub(crate) fn load_or_build_term_index(
             return Some(Arc::clone(hit));
         }
     }
-    {
-        let store = lock(&core.store);
-        if let Ok(Some(val)) = store.local_get(&key) {
-            if let Ok(idx) = serde_json::from_value::<TermIndex>(val) {
-                if idx.version == INDEX_VERSION && idx.revision_digest == text.revision.digest {
-                    let arc = Arc::new(idx);
-                    let mut cache = lock(&core.companion.term_index_cache);
-                    if cache.len() >= MAX_CACHED_INDEXES {
-                        cache.clear();
-                    }
-                    cache.insert(key, Arc::clone(&arc));
-                    return Some(arc);
+    let raw_cached = core.read_store().ok().and_then(|s| s.local_get_raw(&key).ok().flatten());
+    if let Some(raw) = raw_cached {
+        if let Ok(idx) = serde_json::from_str::<TermIndex>(&raw) {
+            if idx.version == INDEX_VERSION && idx.revision_digest == text.revision.digest {
+                let arc = Arc::new(idx);
+                let mut cache = lock(&core.companion.term_index_cache);
+                if cache.len() >= MAX_CACHED_INDEXES {
+                    cache.clear();
                 }
+                cache.insert(key, Arc::clone(&arc));
+                return Some(arc);
             }
         }
     }
 
     let idx = build_term_index(text);
-    if let Ok(val) = serde_json::to_value(&idx) {
+    if let Ok(raw_json) = serde_json::to_string(&idx) {
         let mut store = lock(&core.store);
         // Drop obsolete revision indexes for this book before writing the new revision.
         let _ = store.local_delete_prefix(&format!("term_index/{}/", text.revision.book_id));
-        let _ = store.local_set(&key, &val);
+        let _ = store.local_set_raw(&key, &raw_json);
     }
     let arc = Arc::new(idx);
     let mut cache = lock(&core.companion.term_index_cache);

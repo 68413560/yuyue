@@ -149,8 +149,8 @@ class PdfModel(private val library: Library, val bookID: String, private val con
     var pageCount = 0
         private set
 
-    /** Each page's raw width over height. */
-    private var aspects = DoubleArray(0)
+    /** Each page's raw width over height (seeded from page 0 on open, refined off-main for mixed-size PDFs). */
+    @Volatile private var aspects = DoubleArray(0)
 
     var page by mutableIntStateOf(0)
         private set
@@ -300,9 +300,12 @@ class PdfModel(private val library: Library, val bookID: String, private val con
             }
             renderer = PdfRenderer(fd!!).also { r ->
                 pageCount = r.pageCount
-                aspects = DoubleArray(r.pageCount) { i ->
-                    r.openPage(i).use { p -> p.width.toDouble() / maxOf(1, p.height) }
-                }
+                // Open only page 0 synchronously so multi-hundred-page PDFs open instantaneously;
+                // remaining page aspects are verified off-main right after.
+                val firstAspect = if (r.pageCount > 0) {
+                    r.openPage(0).use { p -> p.width.toDouble() / maxOf(1, p.height) }
+                } else 0.7
+                aspects = DoubleArray(r.pageCount) { firstAspect }
             }
         } catch (e: Exception) {
             runCatching { fd?.close() }
@@ -324,9 +327,28 @@ class PdfModel(private val library: Library, val bookID: String, private val con
         marks = runCatching { core.marks(bookID) }.getOrDefault(emptyList())
         if (intent == null && pageCount > 0) checkElsewhere()
 
-        // Load PDFBox index asynchronously (outline, text, glyph boxes) without blocking opening.
+        // Load PDFBox index & refine per-page aspect ratios asynchronously without blocking opening.
         if (failure == null && pageCount > 0) {
             indexJob = library.scope.launch(Dispatchers.IO) {
+                if (pageCount > 1) {
+                    val base = aspects.firstOrNull() ?: 0.7
+                    val refined = aspects.copyOf()
+                    var changed = false
+                    for (i in 1 until pageCount) {
+                        val aspect = lock.withLock {
+                            val r = renderer ?: return@withLock null
+                            runCatching { r.openPage(i).use { p -> p.width.toDouble() / maxOf(1, p.height) } }.getOrNull()
+                        } ?: break
+                        if (abs(aspect - base) > 0.005) {
+                            refined[i] = aspect
+                            changed = true
+                        }
+                    }
+                    if (changed) {
+                        aspects = refined
+                        withContext(Dispatchers.Main) { layoutVersion++ }
+                    }
+                }
                 val opened = PdfDocumentIndex.open(context, pdfFile, pdfUri)
                 docIndex = opened
                 docIndexDeferred.complete(opened)

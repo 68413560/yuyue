@@ -163,6 +163,9 @@ export function setGlosses(list: { form: string; gloss: string }[] | null): void
   drawGlosses();
 }
 
+let cachedGlossProbeKey = '';
+let cachedGlossProbeSize = 0;
+
 /** Writes the meanings above the words, in the leading between lines; called again after
  *  every relayout. Where two would run into each other on a line, the second is left out. */
 export function drawGlosses(): void {
@@ -173,15 +176,22 @@ export function drawGlosses(): void {
     glossLayer.setAttribute('aria-hidden', 'true');
     document.documentElement.appendChild(glossLayer);
   }
-  const probe = document.createElement('yy-gl');
-  probe.textContent = '注';
-  glossLayer.appendChild(probe);
-  const size = probe.getBoundingClientRect().height || 9;
-  glossLayer.removeChild(probe);
+  const rootCs = getComputedStyle(document.documentElement);
+  const probeKey = rootCs.getPropertyValue('--yy-size') + '|' + rootCs.getPropertyValue('--yy-font');
+  let size = cachedGlossProbeKey === probeKey ? cachedGlossProbeSize : 0;
+  if (!(size > 0)) {
+    const probe = document.createElement('yy-gl');
+    probe.textContent = '注';
+    glossLayer.appendChild(probe);
+    size = probe.getBoundingClientRect().height || 9;
+    glossLayer.removeChild(probe);
+    cachedGlossProbeKey = probeKey;
+    cachedGlossProbeSize = size;
+  }
   const sx = window.pageXOffset;
   const sy = window.pageYOffset;
   const paged = document.documentElement.getAttribute('data-yy-mode') !== 'scrolled' && state.W > 0;
-  const cols = paged ? Math.max(1, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--yy-cols'), 10) || 1) : 1;
+  const cols = paged ? Math.max(1, parseInt(rootCs.getPropertyValue('--yy-cols'), 10) || 1) : 1;
   const pitch = paged ? state.W / cols : state.W || window.innerWidth;
   const out = document.createDocumentFragment();
   let lineTop = NaN;

@@ -56,6 +56,7 @@ final class Player {
     }
 
     private func applyNodeVolume() {
+        guard let node = _node, let boostEQ = _boostEQ else { return }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "debugMute") {
             node.volume = 0
@@ -243,10 +244,39 @@ final class Player {
     /// 《书名》, for the 换声音 panel's 试听 line.
     var bookTitle: String { detail.summary.title }
     @ObservationIgnored private let script: Script
-    @ObservationIgnored private let engine = AVAudioEngine()
-    @ObservationIgnored private let node = AVAudioPlayerNode()
-    @ObservationIgnored private let speed = AVAudioUnitTimePitch()
-    @ObservationIgnored private let boostEQ = AVAudioUnitEQ(numberOfBands: 0)
+    /// CoreAudio graph is created lazily on first playback so opening a book/PDF never stalls on HAL init.
+    @ObservationIgnored private var _engine: AVAudioEngine?
+    @ObservationIgnored private var _node: AVAudioPlayerNode?
+    @ObservationIgnored private var _speed: AVAudioUnitTimePitch?
+    @ObservationIgnored private var _boostEQ: AVAudioUnitEQ?
+
+    @discardableResult
+    private func ensureAudioGraph() -> (engine: AVAudioEngine, node: AVAudioPlayerNode, speed: AVAudioUnitTimePitch, boostEQ: AVAudioUnitEQ) {
+        if let _engine, let _node, let _speed, let _boostEQ {
+            return (_engine, _node, _speed, _boostEQ)
+        }
+        let engine = AVAudioEngine()
+        let node = AVAudioPlayerNode()
+        let speed = AVAudioUnitTimePitch()
+        let boostEQ = AVAudioUnitEQ(numberOfBands: 0)
+        engine.attach(node)
+        engine.attach(speed)
+        engine.attach(boostEQ)
+        engine.connect(node, to: speed, format: Speech.format)
+        engine.connect(speed, to: boostEQ, format: Speech.format)
+        engine.connect(boostEQ, to: engine.mainMixerNode, format: Speech.format)
+        speed.rate = min(3, max(0.5, rate))
+        _engine = engine
+        _node = node
+        _speed = speed
+        _boostEQ = boostEQ
+        applyNodeVolume()
+        observers.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            // The output changed (headphones, AirPlay): the engine stopped, so start again where we were.
+            MainActor.assumeIsolated { self?.restartHere() }
+        })
+        return (engine, node, speed, boostEQ)
+    }
 
     private struct Line {
         let spot: Spot
@@ -321,18 +351,7 @@ final class Player {
         lastNonZeroVolume = savedVol.clampedVolume >= BookVolumeStore.minRestoreVolume
             ? savedVol.clampedVolume
             : BookVolumeStore.defaultRestoreVolume
-        engine.attach(node)
-        engine.attach(speed)
-        engine.attach(boostEQ)
-        engine.connect(node, to: speed, format: Speech.format)
-        engine.connect(speed, to: boostEQ, format: Speech.format)
-        engine.connect(boostEQ, to: engine.mainMixerNode, format: Speech.format)
-        applyNodeVolume()
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            // The output changed (headphones, AirPlay): the engine stopped, so start again where we were.
-            MainActor.assumeIsolated { self?.restartHere() }
-        })
         observers.append(center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.thermalChanged() }
         })
@@ -519,7 +538,7 @@ final class Player {
         syncTask = nil
         pausedAt = Date()
         pausedAtSentenceEnd = false
-        node.pause()
+        _node?.pause()
         state = .paused
         clearFadeIfNeeded()
         report()
@@ -566,7 +585,7 @@ final class Player {
             return render()
         }
         guard startEngine() else { return }
-        node.play()
+        _node?.play()
         if started {
             resumedAt = Date()
             state = .playing
@@ -598,7 +617,7 @@ final class Player {
         lastCompletedDurationMs = 0
         clearFadeIfNeeded()
         spot = nil
-        engine.stop()
+        _engine?.stop()
         #if os(iOS)
         if Self.remoteOwner === self {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -790,7 +809,7 @@ final class Player {
         extraPlaying = nil
         syncTask?.cancel()
         syncTask = nil
-        node.stop()
+        _node?.stop()
         scheduledFrames = 0
         queued = []
         staged = []
@@ -814,7 +833,7 @@ final class Player {
         cancelFetchAhead()
         syncTask?.cancel()
         syncTask = nil
-        node.stop()
+        _node?.stop()
         scheduledFrames = 0
         queued = []
         staged = []
@@ -1200,13 +1219,15 @@ final class Player {
         feedNode()
         guard wasEmpty, !queued.isEmpty, state == .loading || state == .playing else { return }
         guard startEngine() else { return }
-        node.play()
+        _node?.play()
         began()
     }
 
     private func feedNode() {
         let generation = generation
         let maxOnNode = stepMode ? 1 : Self.nodeAhead
+        guard queued.count < maxOnNode, !staged.isEmpty else { return }
+        let node = ensureAudioGraph().node
         while queued.count < maxOnNode, !staged.isEmpty {
             var line = staged.removeFirst()
             line.startFrame = scheduledFrames
@@ -1239,7 +1260,7 @@ final class Player {
         if !queued.isEmpty {
             if wasEmpty, state == .loading || state == .playing {
                 guard startEngine() else { return }
-                node.play()
+                _node?.play()
             }
             // The node is already playing the next one.
             began()
@@ -1313,9 +1334,9 @@ final class Player {
     private func clearFadeIfNeeded() {
         if case .until(let date, _) = sleep, date <= Date() {
             sleep = .off
-        } else if fading || engine.mainMixerNode.outputVolume < 1 {
+        } else if fading || (_engine?.mainMixerNode.outputVolume ?? 1) < 1 {
             fading = false
-            engine.mainMixerNode.outputVolume = 1
+            _engine?.mainMixerNode.outputVolume = 1
         }
     }
 
@@ -1323,7 +1344,7 @@ final class Player {
         if old == .off { sleepFrom = spot }
         fadeTask?.cancel()
         fading = false
-        engine.mainMixerNode.outputVolume = 1
+        _engine?.mainMixerNode.outputVolume = 1
         guard case .until(let date, _) = sleep else { return }
         fadeTask = Task { [weak self] in
             let lead = date.timeIntervalSinceNow - Self.fadeSeconds
@@ -1334,9 +1355,9 @@ final class Player {
                     // Paused: nothing fades, and no key is taken for 续 10 分钟; the time passing
                     // meanwhile ends the timer, so playing again doesn't stop a moment later.
                     if left <= 0 { self.sleep = .off; return }
-                    if self.fading || self.engine.mainMixerNode.outputVolume < 1 {
+                    if self.fading || (self._engine?.mainMixerNode.outputVolume ?? 1) < 1 {
                         self.fading = false
-                        self.engine.mainMixerNode.outputVolume = 1
+                        self._engine?.mainMixerNode.outputVolume = 1
                     }
                     try? await Task.sleep(for: .milliseconds(500))
                     continue
@@ -1351,12 +1372,12 @@ final class Player {
                         return
                     }
                     if !self.fading { self.fading = true }
-                    self.engine.mainMixerNode.outputVolume = 0
+                    self._engine?.mainMixerNode.outputVolume = 0
                     try? await Task.sleep(for: .milliseconds(200))
                     continue
                 }
                 if !self.fading { self.fading = true }
-                self.engine.mainMixerNode.outputVolume = Float(max(0, min(1, left / Self.fadeSeconds)))
+                self._engine?.mainMixerNode.outputVolume = Float(max(0, min(1, left / Self.fadeSeconds)))
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
@@ -1425,7 +1446,7 @@ final class Player {
     }
 
     private func hardwareHeardSeconds(for line: Line) -> Double? {
-        guard engine.isRunning,
+        guard let engine = _engine, let node = _node, engine.isRunning,
               let renderTime = node.lastRenderTime,
               renderTime.isSampleTimeValid,
               let playerTime = node.playerTime(forNodeTime: renderTime),
@@ -1507,7 +1528,7 @@ final class Player {
             heard += Date().timeIntervalSince(resumedAt) * Double(old)
             self.resumedAt = Date()
         }
-        speed.rate = min(3, max(0.5, rate))
+        _speed?.rate = min(3, max(0.5, rate))
         report()
         updateNowPlaying()
         render()
@@ -1553,6 +1574,7 @@ final class Player {
             return false
         }
         #endif
+        let engine = ensureAudioGraph().engine
         if engine.isRunning { return true }
         do {
             engine.prepare()

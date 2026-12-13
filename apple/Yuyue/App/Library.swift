@@ -629,18 +629,38 @@ final class Library {
 
     func book(_ id: String) -> BookSummary? { books.first { $0.id == id } }
 
-    /// Where a book stands chapter by chapter, for its card on 进度: worked out once per
-    /// position, since it reads the book's contents.
+    /// Where a book stands chapter by chapter, for its card on 进度: loaded asynchronously off
+    /// `@MainActor` and cached per `(bookID, progress)` so `BookRecordCard.body` never stalls on FFI.
+    private var chapterCacheRevision = 0
     @ObservationIgnored private var chapterCache: [String: (Double, [ChapterRow])] = [:]
+    @ObservationIgnored private var chapterLoadsInFlight: Set<String> = []
 
     func chapters(of book: BookSummary) -> [ChapterRow] {
+        _ = chapterCacheRevision
         guard book.available, !book.record, book.format != .audio, book.format != .podcast else { return [] }
         if let (at, rows) = chapterCache[book.id], at == book.progress { return rows }
-        guard let detail = try? core.book(id: book.id) else { return [] }
-        let position = (try? core.latestProgress(bookId: book.id))?.position
-        let rows = Chapters.rows(detail, at: position)
-        chapterCache[book.id] = (book.progress, rows)
-        return rows
+        let cachedRows = chapterCache[book.id]?.1 ?? []
+        let loadKey = "\(book.id)#\(book.progress)"
+        if chapterLoadsInFlight.insert(loadKey).inserted {
+            let core = self.core
+            let bookID = book.id
+            let progress = book.progress
+            Task { [weak self] in
+                let loaded = await Self.fetchBookProgress(core: core, bookID: bookID)
+                guard let self else { return }
+                self.chapterLoadsInFlight.remove(loadKey)
+                let rows = loaded.detail.map { Chapters.rows($0, at: loaded.position) } ?? []
+                self.chapterCache[bookID] = (progress, rows)
+                self.chapterCacheRevision &+= 1
+            }
+        }
+        return cachedRows
+    }
+
+    @concurrent nonisolated private static func fetchBookProgress(core: YuyueCore, bookID: String) async -> (detail: BookDetail?, position: Position?) {
+        guard let detail = try? core.book(id: bookID) else { return (nil, nil) }
+        let position = (try? core.latestProgress(bookId: bookID))?.position
+        return (detail, position)
     }
 
     /// How long it has been read and listened to, in minutes.

@@ -48,8 +48,19 @@ public sealed partial class SettingsView : UserControl, ITabContent
 
     public void OnTabActivated()
     {
-        CaptureSettingsSnapshots();
-        ApplyAppearance();
+        if (_snapshotsDirty)
+        {
+            _snapshotsDirty = false;
+            CaptureSettingsSnapshots();
+            UpdateHistoryQuickButton();
+        }
+        if (!_hasActivatedOnce)
+        {
+            _hasActivatedOnce = true;
+            return;
+        }
+        if (_activePage is "storage" or "data" or "sync")
+            RenderActivePage();
     }
     public void OnTabDeactivated() { }
     public void OnAppearanceChanged()
@@ -109,6 +120,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         if (_disposed) return;
         _disposed = true;
         _savedPillTimer?.Stop();
+        _searchDebounceTimer?.Stop();
         _library.PrefsSaved -= OnLibraryPrefsSaved;
         _library.ReaderSettingsSaved -= OnLibraryReaderSettingsSaved;
         _library.Kokoro.StateChanged -= OnVoiceModelStateChanged;
@@ -135,7 +147,11 @@ public sealed partial class SettingsView : UserControl, ITabContent
     private bool _suppressSelfAppearanceRebuild;
     private bool _suppressHistoryCapture;
     private bool _disposed;
+    private bool _hasActivatedOnce;
+    private bool _snapshotsDirty;
+    private int _storageLoadGen;
     private DispatcherTimer? _savedPillTimer;
+    private DispatcherTimer? _searchDebounceTimer;
     private readonly Dictionary<string, string> _prefsPropSnapshot = new(StringComparer.Ordinal);
     private ReaderSettings? _readerSettingsSnapshot;
     private string _readerSettingsJsonSnapshot = "";
@@ -478,6 +494,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _fontTilesCard = null;
         _readingPreviewFontId = null;
         _readingPreviewFontReady = false;
+        _storageLoadGen++;
         PageBodyStack.Children.Clear();
 
         if (!string.IsNullOrWhiteSpace(_searchQuery))
@@ -751,9 +768,29 @@ public sealed partial class SettingsView : UserControl, ITabContent
 
     private void GlobalSearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        _searchQuery = GlobalSearchBox.Text ?? "";
-        RebuildNav();
-        RenderActivePage();
+        string next = GlobalSearchBox.Text ?? "";
+        if (string.Equals(_searchQuery, next, StringComparison.Ordinal)) return;
+        _searchQuery = next;
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            _searchDebounceTimer?.Stop();
+            RebuildNav();
+            RenderActivePage();
+            return;
+        }
+        if (_searchDebounceTimer is null)
+        {
+            _searchDebounceTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(120) };
+            _searchDebounceTimer.Tick += (_, _) =>
+            {
+                _searchDebounceTimer.Stop();
+                if (_disposed) return;
+                RebuildNav();
+                RenderActivePage();
+            };
+        }
+        _searchDebounceTimer.Stop();
+        _searchDebounceTimer.Start();
     }
 
     // ---------- Settings history, automatic change capture, Ctrl+Z undo & "已保存" toast ----------
@@ -871,7 +908,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         if (_disposed || _suppressHistoryCapture || !_uiQueue.HasThreadAccess) return;
         if (!ReferenceEquals(_ownerWindow.ActiveTab, this))
         {
-            CaptureSettingsSnapshots();
+            _snapshotsDirty = true;
             return;
         }
         var prefsType = typeof(DevicePrefs);
@@ -925,7 +962,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         if (_disposed || _suppressHistoryCapture || !_uiQueue.HasThreadAccess) return;
         if (!ReferenceEquals(_ownerWindow.ActiveTab, this))
         {
-            CaptureSettingsSnapshots();
+            _snapshotsDirty = true;
             return;
         }
         try

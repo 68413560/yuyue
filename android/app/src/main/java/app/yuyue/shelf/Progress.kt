@@ -267,7 +267,7 @@ internal fun SortMenu(name: String, options: List<Pair<String, Boolean>>, pick: 
 @Composable
 private fun BookRecordCard(book: BookSummary, library: Library, show: () -> Unit, read: () -> Unit, pick: () -> Unit, delete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val rows = remember(book.id, book.progress) { library.chapters(book) }
+    val rows = library.chapters(book)
     val current = rows.firstOrNull { it.state is ChapterRow.State.Current }
     val shape = RoundedCornerShape(14.dp)
     val press = remember { MutableInteractionSource() }

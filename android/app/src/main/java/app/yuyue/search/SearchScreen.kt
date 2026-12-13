@@ -98,12 +98,13 @@ fun SearchScreen(library: Library) {
     // Read off the main thread: over a big library they hold up the screen's first frame.
     // Null until read: no “没有结果” before there was anything to look through.
     val readDetails by produceState<Map<String, BookDetail?>?>(null, books) {
-        value = withContext(Dispatchers.IO) { books.associate { it.id to runCatching { library.core.book(it.id) }.getOrNull() } }
+        value = library.loadSearchDetails(books)
     }
     val readNoteResults by produceState<Pair<List<NoteHit>, Int>?>(null, q, booksById, library.notesVersion) {
         if (q.isEmpty()) {
             value = emptyList<NoteHit>() to 0
         } else {
+            kotlinx.coroutines.delay(60)
             value = withContext(Dispatchers.IO) {
                 val (hits, total) = NotedBook.searchIndexed(library.core, booksById, q, limit = 60)
                 hits.map { (b, m, ch) -> NoteHit(b, m, ch) } to total
@@ -117,16 +118,20 @@ fun SearchScreen(library: Library) {
     val vocab = readVocab.orEmpty()
     fun chapter(id: String, section: UInt) = details[id]?.let { ReaderModel.chapterTitle(it, section.toInt()) }
 
-    val titles = if (q.isEmpty()) {
-        books.filter { it.openedAt != null }.sortedByDescending { it.openedAt }.take(5).map { TitleHit(it, null) }
-    } else {
-        val lower = q.lowercase()
-        books.filter { b -> b.title.lowercase().contains(lower) || b.authors.any { it.lowercase().contains(lower) } }.map { TitleHit(it, null) } +
-            books.flatMap { b -> (details[b.id]?.toc ?: emptyList()).filter { it.title.contains(q, true) && it.title != b.title }.map { TitleHit(b, it) } }
-    }.take(40)
+    val titles = remember(q, books, details) {
+        if (q.isEmpty()) {
+            books.filter { it.openedAt != null }.sortedByDescending { it.openedAt }.take(5).map { TitleHit(it, null) }
+        } else {
+            val lower = q.lowercase()
+            books.filter { b -> b.title.lowercase().contains(lower) || b.authors.any { it.lowercase().contains(lower) } }.map { TitleHit(it, null) } +
+                books.flatMap { b -> (details[b.id]?.toc ?: emptyList()).filter { it.title.contains(q, true) && it.title != b.title }.map { TitleHit(b, it) } }
+        }.take(40)
+    }
     val notes = readNoteResults?.first.orEmpty()
     val noteTotal = readNoteResults?.second ?: 0
-    val words = if (q.isEmpty()) emptyList() else vocab.filter { it.word.contains(q, true) || it.meaning?.contains(q, true) == true }
+    val words = remember(q, vocab) {
+        if (q.isEmpty()) emptyList() else vocab.filter { it.word.contains(q, true) || it.meaning?.contains(q, true) == true }
+    }
 
     // 全文 can take a moment over a big library: wait for the typing to stop.
     var lines by remember { mutableStateOf<List<LineHit>>(emptyList()) }

@@ -1787,15 +1787,34 @@ struct PhoneWords: View {
                 .scrollContentBackground(.hidden)
             }
         }
-        .task(id: library.books.map(\.id)) { load() }
-        .onReceive(NotificationCenter.default.publisher(for: .vocabChanged)) { _ in load() }
+        .task(id: library.books.map(\.id)) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .vocabChanged)) { _ in Task { await load() } }
     }
 
-    private func load() {
-        words = (try? library.core.words()) ?? []
-        for book in Set(words.map(\.book)) where details[book] == nil {
-            details[book] = try? library.core.book(id: book)
+    private func load() async {
+        let core = library.core
+        let knownBooks = Set(details.keys)
+        let fetched = await Self.fetchWordsAndDetails(core, existingBooks: knownBooks)
+        guard !Task.isCancelled else { return }
+        words = fetched.words
+        for (id, detail) in fetched.newDetails {
+            details[id] = detail
         }
+    }
+
+    @concurrent nonisolated private static func fetchWordsAndDetails(
+        _ core: YuyueCore,
+        existingBooks: Set<String>
+    ) async -> (words: [VocabWord], newDetails: [String: BookDetail]) {
+        let words = (try? core.words()) ?? []
+        var newDetails: [String: BookDetail] = [:]
+        for book in Set(words.map(\.book)) where !existingBooks.contains(book) {
+            if Task.isCancelled { break }
+            if let detail = try? core.book(id: book) {
+                newDetails[book] = detail
+            }
+        }
+        return (words, newDetails)
     }
 
     private func title(of book: String) -> String {
@@ -1898,17 +1917,23 @@ struct PhoneWords: View {
     }
 }
 
-/// A text file handed to the share sheet (导出): saved to Files, sent to Anki, and so on.
+/// A text file handed to the share sheet (导出): built lazily only when exported, never in `body`.
 nonisolated struct TextFile: Transferable, Sendable {
-    let text: String
+    let makeText: @MainActor @Sendable () -> String
     let name: String
+
+    init(text: @autoclosure @escaping @MainActor @Sendable () -> String, name: String) {
+        self.makeText = text
+        self.name = name
+    }
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .plainText) { file in
+            let text = await file.makeText()
             let dir = FileManager.default.temporaryDirectory.appending(path: "export-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appending(path: file.name.replacingOccurrences(of: "/", with: "-"))
-            try Data(file.text.utf8).write(to: url)
+            try Data(text.utf8).write(to: url)
             return SentTransferredFile(url)
         }
     }

@@ -22,6 +22,7 @@ type Strip = {
   paths: string[];
   box: HTMLElement;
   slices: Slice[];
+  layoutRaf: number;
 };
 
 let chapter: HTMLElement | null = null;
@@ -179,9 +180,21 @@ function destroySlice(slice: Slice): void {
 
 function destroyStrip(strip: Strip | null): void {
   if (!strip) return;
+  if (strip.layoutRaf) {
+    cancelAnimationFrame(strip.layoutRaf);
+    strip.layoutRaf = 0;
+  }
   for (const slice of strip.slices) destroySlice(slice);
   strip.slices = [];
   strip.box.remove();
+}
+
+function scheduleLayoutStrip(strip: Strip): void {
+  if (strip.layoutRaf) return;
+  strip.layoutRaf = requestAnimationFrame(() => {
+    strip.layoutRaf = 0;
+    layoutStrip(strip);
+  });
 }
 
 function mountSlice(strip: Strip, index: number, initialHeightPx?: number): void {
@@ -205,7 +218,7 @@ function mountSlice(strip: Strip, index: number, initialHeightPx?: number): void
     slice.loaded = !!frame.contentWindow?.yy;
     syncSlice(slice);
     if (slice.loaded && frame.contentDocument?.body) {
-      const observer = new ResizeObserver(() => layoutStrip(strip));
+      const observer = new ResizeObserver(() => scheduleLayoutStrip(strip));
       observer.observe(frame.contentDocument.body);
       slice.observer = observer;
     }
@@ -223,7 +236,7 @@ function createStrip(paths: string[], tail: boolean): Strip {
   const box = document.createElement('div');
   box.className = tail ? 'yy-continuous-preview yy-continuous-preview-prev' : 'yy-continuous-preview';
   box.setAttribute('aria-hidden', 'true');
-  const strip: Strip = { tail, paths: paths.slice(), box, slices: [] };
+  const strip: Strip = { tail, paths: paths.slice(), box, slices: [], layoutRaf: 0 };
   mountSlice(strip, 0);
   return strip;
 }

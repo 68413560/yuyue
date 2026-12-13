@@ -205,6 +205,25 @@ struct WebSearchOrbsStrip: View {
     @State private var engines: [WebSearchEngine]
     @State private var hoveredID: String?
 
+    /// Cached engine list so `WebSearchOrbsStrip.init` (called inside `SelectionCard.body`) never
+    /// invokes synchronous Rust FFI on every hover/re-render. Invalidated via `.webSearchChanged`.
+    private static var cachedEngines: (coreID: ObjectIdentifier, list: [WebSearchEngine])?
+    private static var cacheObserverInstalled = false
+
+    private static func engines(for core: YuyueCore) -> [WebSearchEngine] {
+        if !cacheObserverInstalled {
+            cacheObserverInstalled = true
+            NotificationCenter.default.addObserver(forName: .webSearchChanged, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { cachedEngines = nil }
+            }
+        }
+        let id = ObjectIdentifier(core)
+        if let hit = cachedEngines, hit.coreID == id { return hit.list }
+        let loaded = (try? core.webSearchEngines()) ?? []
+        cachedEngines = (id, loaded)
+        return loaded
+    }
+
     init(
         core: YuyueCore,
         query: String,
@@ -221,7 +240,7 @@ struct WebSearchOrbsStrip: View {
         self.horizontalPadding = horizontalPadding
         self.trailingGutter = max(0, trailingGutter)
         self.onSelect = onSelect
-        _engines = State(initialValue: (try? core.webSearchEngines()) ?? [])
+        _engines = State(initialValue: Self.engines(for: core))
     }
 
     var body: some View {

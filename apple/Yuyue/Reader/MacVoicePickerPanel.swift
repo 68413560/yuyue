@@ -50,6 +50,7 @@ struct MacVoicePickerPanel: View {
     @State private var hoverClose = false
     @State private var hoverPreview: Task<Void, Never>?
     @State private var refreshTick = 0
+    @State private var cachedCatalog: Voices.Catalog?
     @State private var revealed = false
     /// The group lit in the rail without scrolling to its top (where the reading voice is).
     @State private var railLit: Section?
@@ -67,9 +68,10 @@ struct MacVoicePickerPanel: View {
         let clone: ClonedEntry?
     }
 
+    private var catalogKey: String { "\(language)|\(bookID ?? "")|\(refreshTick)" }
+
     var body: some View {
-        let _ = refreshTick
-        let catalog = Voices.catalog(for: language, bookID: bookID)
+        let catalog = cachedCatalog ?? Voices.Catalog(recommended: nil, clones: [], bookCards: [], cloud: [], system: [])
         let groups = rows(catalog)
 
         VStack(spacing: 0) {
@@ -88,6 +90,14 @@ struct MacVoicePickerPanel: View {
         .background(YYColor.card)
         .background {
             Button("", action: onBack ?? onClose).keyboardShortcut(.cancelAction).opacity(0)
+        }
+        .onAppear {
+            if cachedCatalog == nil {
+                cachedCatalog = Voices.catalog(for: language, bookID: bookID)
+            }
+        }
+        .onChange(of: catalogKey) {
+            cachedCatalog = Voices.catalog(for: language, bookID: bookID)
         }
         .onDisappear { hoverPreview?.cancel() }
         .onReceive(NotificationCenter.default.publisher(for: ClonedVoices.changed)) { _ in refreshTick &+= 1 }

@@ -421,9 +421,6 @@ pub(crate) fn safe_relative(name: &str) -> Option<PathBuf> {
 }
 
 struct CachedEpub {
-    path: PathBuf,
-    len: u64,
-    mtime: std::time::SystemTime,
     archive: Archive,
     encrypted: HashSet<String>,
     /// Bounded LRU of decompressed embedded fonts & stylesheets so repeated chapter loads
@@ -434,11 +431,19 @@ struct CachedEpub {
 
 const MAX_CACHED_ASSET_BYTES: usize = 32 * 1024 * 1024;
 
+struct CachedEpubSlot {
+    path: PathBuf,
+    len: u64,
+    mtime: std::time::SystemTime,
+    entry: std::sync::Arc<std::sync::Mutex<CachedEpub>>,
+}
+
 /// Small LRU cache of open EPUB ZIP indices so on-demand `/book/<id>/r/<path>` serving reads
 /// images/fonts directly from `original.epub` without reparsing the central directory per page.
-/// Each entry holds its own `Mutex` so concurrent decompression doesn't block cache lookup.
-fn epub_cache() -> &'static std::sync::Mutex<Vec<std::sync::Arc<std::sync::Mutex<CachedEpub>>>> {
-    static CACHE: LazyLock<std::sync::Mutex<Vec<std::sync::Arc<std::sync::Mutex<CachedEpub>>>>> =
+/// Path/length/mtime metadata lives outside each entry's `Mutex` so concurrent decompression
+/// of one EPUB never blocks cache lookup or eviction of another.
+fn epub_cache() -> &'static std::sync::Mutex<Vec<CachedEpubSlot>> {
+    static CACHE: LazyLock<std::sync::Mutex<Vec<CachedEpubSlot>>> =
         LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
     &CACHE
 }
@@ -449,16 +454,16 @@ fn with_cached_epub<T>(epub_path: &Path, f: impl FnOnce(&mut CachedEpub) -> T) -
     let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
     let entry_arc = {
         let mut cache = epub_cache().lock().unwrap_or_else(|e| e.into_inner());
-        let found = cache.iter().position(|c| {
-            let g = c.lock().unwrap_or_else(|e| e.into_inner());
-            g.path == epub_path && g.len == len && g.mtime == mtime
+        let found = cache.iter().position(|slot| {
+            slot.path == epub_path && slot.len == len && slot.mtime == mtime
         });
         if let Some(pos) = found {
-            let entry = cache.remove(pos);
-            cache.push(entry.clone());
-            Some(entry)
+            let slot = cache.remove(pos);
+            let arc = slot.entry.clone();
+            cache.push(slot);
+            Some(arc)
         } else {
-            cache.retain(|c| c.lock().unwrap_or_else(|e| e.into_inner()).path != epub_path);
+            cache.retain(|slot| slot.path != epub_path);
             None
         }
     };
@@ -471,9 +476,6 @@ fn with_cached_epub<T>(epub_path: &Path, f: impl FnOnce(&mut CachedEpub) -> T) -
         .map(|e| e.entries.into_keys().map(|k| normalize_archive_key(&k)).collect())
         .unwrap_or_default();
     let entry_arc = std::sync::Arc::new(std::sync::Mutex::new(CachedEpub {
-        path: epub_path.to_path_buf(),
-        len,
-        mtime,
         archive,
         encrypted,
         cached_assets: Vec::new(),
@@ -484,11 +486,16 @@ fn with_cached_epub<T>(epub_path: &Path, f: impl FnOnce(&mut CachedEpub) -> T) -
         f(&mut guard)
     };
     let mut cache = epub_cache().lock().unwrap_or_else(|e| e.into_inner());
-    cache.retain(|c| c.lock().unwrap_or_else(|e| e.into_inner()).path != epub_path);
+    cache.retain(|slot| slot.path != epub_path);
     if cache.len() >= 4 {
         cache.remove(0);
     }
-    cache.push(entry_arc);
+    cache.push(CachedEpubSlot {
+        path: epub_path.to_path_buf(),
+        len,
+        mtime,
+        entry: entry_arc,
+    });
     Some(out)
 }
 
@@ -504,7 +511,7 @@ fn is_cacheable_asset_path(key: &str) -> bool {
 /// Evicts any cached open ZIP handle under `dir` so Windows can delete or replace book files.
 pub(crate) fn evict_cached_under(dir: &Path) {
     let mut cache = epub_cache().lock().unwrap_or_else(|e| e.into_inner());
-    cache.retain(|c| !c.lock().unwrap_or_else(|e| e.into_inner()).path.starts_with(dir));
+    cache.retain(|slot| !slot.path.starts_with(dir));
 }
 
 /// Reads a resource entry directly from `original.epub` on demand. Entries listed in

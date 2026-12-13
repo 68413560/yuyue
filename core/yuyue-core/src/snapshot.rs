@@ -364,18 +364,19 @@ fn paper_entry(name: &Path) -> Option<String> {
 
 impl YuyueCore {
     fn snapshot_ops(&self, parts: &SnapshotParts) -> Result<Vec<Op>> {
-        let ops = lock(&self.store).export(&Version::new())?.ops;
+        let ops = self.read_store()?.export(&Version::new())?.ops;
         Ok(ops.into_iter().filter(|op| kind_of(&op.entity).is_some_and(|(_, part)| included(part, parts))).collect())
     }
 
     fn live_books(&self) -> Result<Vec<String>> {
-        Ok(lock(&self.store)
+        let candidates: Vec<String> = self
+            .read_store()?
             .entities("book/")?
             .into_iter()
             .filter(|(_, f)| live(f) && !crate::tracking::is_record(f))
             .filter_map(|(e, _)| e.strip_prefix("book/").map(str::to_string))
-            .filter(|id| self.books_dir.join(id).join("book.json").is_file())
-            .collect())
+            .collect();
+        Ok(candidates.into_iter().filter(|id| self.books_dir.join(id).join("book.json").is_file()).collect())
     }
 
     fn read_header(path: &str) -> Result<(Header, ZipArchive<File>)> {
@@ -420,8 +421,8 @@ impl YuyueCore {
         let books = if parts.files { self.live_books()? } else { Vec::new() };
         counts.file_bytes = books.iter().map(|id| book_file_bytes(&self.books_dir.join(id))).sum();
         let (device, device_name, platform) = {
-            let store = lock(&self.store);
-            let me = store.device().to_string();
+            let store = self.read_store()?;
+            let me = self.device_id.clone();
             let text = |f: &str| store.get(&format!("device/{me}"), f).ok().flatten().and_then(|v| v.as_str().map(str::to_string));
             let (name, platform) = (text("name").unwrap_or_default(), text("platform").unwrap_or_default());
             (me, name, platform)
@@ -656,13 +657,14 @@ impl YuyueCore {
                 }
             }
         }
-        let local = lock(&self.store).export(&Version::new())?.ops;
+        let local = self.read_store()?.export(&Version::new())?.ops;
         let writes = plan(&local, &header.ops, &header.parts, replace);
         let borrowed: Vec<(&str, &str, Value)> = writes.iter().map(|(e, f, v)| (e.as_str(), f.as_str(), v.clone())).collect();
         if !borrowed.is_empty() {
             lock(&self.store).set_many(&borrowed)?;
         }
         lock(&self.manifests).clear();
+        lock(&self.descriptions_cache).clear();
         lock(&self.section_html_cache).clear();
         lock(&self.touched_section_caches).clear();
         self.forget_all_drama();

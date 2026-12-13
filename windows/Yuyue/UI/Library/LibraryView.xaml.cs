@@ -192,12 +192,23 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
     }
 
     private long _lastRefreshTickMs;
+    private string? _lastSyncedCoreVersion;
     private DispatcherTimer? _inlineFilterTimer;
     private DispatcherTimer? _coverZoomTimer;
+    private DispatcherTimer? _scrollerResizeTimer;
 
     public void OnTabActivated()
     {
         if (Environment.TickCount64 - _lastRefreshTickMs < 500) return;
+        string? curVer = null;
+        try { curVer = _library.Core.SyncVersion(); } catch { }
+        if (curVer is not null && string.Equals(curVer, _lastSyncedCoreVersion, StringComparison.Ordinal))
+        {
+            _lastRefreshTickMs = Environment.TickCount64;
+            UpdateSyncFooter();
+            UpdateGlobalNowPlayingDock();
+            return;
+        }
         RefreshBooks();
     }
 
@@ -590,6 +601,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
     public void RefreshBooks()
     {
         _lastRefreshTickMs = Environment.TickCount64;
+        try { _lastSyncedCoreVersion = _library.Core.SyncVersion(); } catch { }
         try
         {
             var (shelf, kept) = _library.GetShelfAndKeptBooks();
@@ -2048,62 +2060,66 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
     public FlyoutBase BuildBookMenuFlyout(BookSummary book)
     {
         var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            if (menu.Items.Count > 0) return;
 
-        MenuFlyoutItem MakeItem(string text, string icon, Action click, string? shortcut = null, bool danger = false)
-        {
-            var mi = new MenuFlyoutItem { Text = L10n.T(text) };
-            if (!string.IsNullOrEmpty(shortcut)) mi.KeyboardAcceleratorTextOverride = shortcut;
-            if (danger) mi.Foreground = (Brush)Application.Current.Resources["YYDangerBrush"];
-            mi.Click += (_, _) => click();
-            return mi;
-        }
-
-        if (!book.Record)
-        {
-            string openVerb = book.Format == BookFormat.Audio
-                ? (book.Progress > 0.001f ? "接着听" : "开始听")
-                : (book.Progress > 0.001f ? "接着读" : "开始读");
-            menu.Items.Add(MakeItem(openVerb, "book-open", () => TryOpenBook(book), "Enter"));
-            menu.Items.Add(MakeItem("在独立窗口打开", "detach", () => DispatcherQueue.TryEnqueue(() => App.CurrentApp.OpenBookInNewWindow(book.Id))));
-            menu.Items.Add(MakeItem("从头听", "headphones", () => TryOpenBook(book, autoListen: true)));
-            menu.Items.Add(new MenuFlyoutSeparator());
-        }
-
-        var statusSub = new MenuFlyoutSubItem { Text = L10n.T("状态") };
-        foreach (var (st, lbl) in new[]
-        {
-            (ReadingStatus.Reading, "在读"),
-            (ReadingStatus.Want, "想读"),
-            (ReadingStatus.Finished, "读过"),
-            (ReadingStatus.Paused, "搁置"),
-            (ReadingStatus.Dropped, "弃读"),
-        })
-        {
-            var sCap = st;
-            var lblCap = lbl;
-            var subItem = new ToggleMenuFlyoutItem { Text = L10n.T(lbl), IsChecked = book.Status == st };
-            subItem.Click += (_, _) => ApplyBookStatusWithFeedback(book, sCap, lblCap);
-            statusSub.Items.Add(subItem);
-        }
-        menu.Items.Add(statusSub);
-        menu.Items.Add(MakeItem("加入合集…", "stack", () => OpenPickCollectionForBook(book)));
-        if (book.Format != BookFormat.Audio && !book.Record)
-        {
-            menu.Items.Add(MakeItem(_pairedBookIds.Contains(book.Id) ? "有声书…" : "合成听读书…", "headphones", () => _ = ShowPairAudiobookDialogAsync(book)));
-        }
-
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MakeItem("编辑信息…", "pencil", () => _ = ShowEditBookDialogAsync(book), "F2"));
-        if (book.Available && !book.Record)
-        {
-            menu.Items.Add(MakeItem("在文件资源管理器中显示", "folder", () => RevealInExplorer(book)));
-            if (book.Format != BookFormat.Audio && book.Format != BookFormat.Pdf)
+            MenuFlyoutItem MakeItem(string text, string icon, Action click, string? shortcut = null, bool danger = false)
             {
-                menu.Items.Add(MakeItem("导出带笔记的 EPUB…", "share-up", () => _ = ExportAnnotatedEpubAsync(book)));
+                var mi = new MenuFlyoutItem { Text = L10n.T(text) };
+                if (!string.IsNullOrEmpty(shortcut)) mi.KeyboardAcceleratorTextOverride = shortcut;
+                if (danger) mi.Foreground = (Brush)Application.Current.Resources["YYDangerBrush"];
+                mi.Click += (_, _) => click();
+                return mi;
             }
-        }
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MakeItem("删除", "trash", () => OpenDeleteForBook(book), "Del", danger: true));
+
+            if (!book.Record)
+            {
+                string openVerb = book.Format == BookFormat.Audio
+                    ? (book.Progress > 0.001f ? "接着听" : "开始听")
+                    : (book.Progress > 0.001f ? "接着读" : "开始读");
+                menu.Items.Add(MakeItem(openVerb, "book-open", () => TryOpenBook(book), "Enter"));
+                menu.Items.Add(MakeItem("在独立窗口打开", "detach", () => DispatcherQueue.TryEnqueue(() => App.CurrentApp.OpenBookInNewWindow(book.Id))));
+                menu.Items.Add(MakeItem("从头听", "headphones", () => TryOpenBook(book, autoListen: true)));
+                menu.Items.Add(new MenuFlyoutSeparator());
+            }
+
+            var statusSub = new MenuFlyoutSubItem { Text = L10n.T("状态") };
+            foreach (var (st, lbl) in new[]
+            {
+                (ReadingStatus.Reading, "在读"),
+                (ReadingStatus.Want, "想读"),
+                (ReadingStatus.Finished, "读过"),
+                (ReadingStatus.Paused, "搁置"),
+                (ReadingStatus.Dropped, "弃读"),
+            })
+            {
+                var sCap = st;
+                var lblCap = lbl;
+                var subItem = new ToggleMenuFlyoutItem { Text = L10n.T(lbl), IsChecked = book.Status == st };
+                subItem.Click += (_, _) => ApplyBookStatusWithFeedback(book, sCap, lblCap);
+                statusSub.Items.Add(subItem);
+            }
+            menu.Items.Add(statusSub);
+            menu.Items.Add(MakeItem("加入合集…", "stack", () => OpenPickCollectionForBook(book)));
+            if (book.Format != BookFormat.Audio && !book.Record)
+            {
+                menu.Items.Add(MakeItem(_pairedBookIds.Contains(book.Id) ? "有声书…" : "合成听读书…", "headphones", () => _ = ShowPairAudiobookDialogAsync(book)));
+            }
+
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MakeItem("编辑信息…", "pencil", () => _ = ShowEditBookDialogAsync(book), "F2"));
+            if (book.Available && !book.Record)
+            {
+                menu.Items.Add(MakeItem("在文件资源管理器中显示", "folder", () => RevealInExplorer(book)));
+                if (book.Format != BookFormat.Audio && book.Format != BookFormat.Pdf)
+                {
+                    menu.Items.Add(MakeItem("导出带笔记的 EPUB…", "share-up", () => _ = ExportAnnotatedEpubAsync(book)));
+                }
+            }
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MakeItem("删除", "trash", () => OpenDeleteForBook(book), "Del", danger: true));
+        };
         return menu;
     }
 
@@ -2524,8 +2540,21 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
 
     private void MainScroller_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (IsBooksSection() && _library.Prefs.ShelfViewMode != "list" && Math.Abs(e.NewSize.Width - _lastRenderWidth) > 40)
-            RenderCurrentSection();
+        if (!IsBooksSection() || _library.Prefs.ShelfViewMode == "list" || Math.Abs(e.NewSize.Width - _lastRenderWidth) <= 40)
+            return;
+        if (_scrollerResizeTimer is null)
+        {
+            _scrollerResizeTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(120) };
+            _scrollerResizeTimer.Tick += (_, _) =>
+            {
+                _scrollerResizeTimer.Stop();
+                if (_disposed) return;
+                if (IsBooksSection() && _library.Prefs.ShelfViewMode != "list")
+                    RenderCurrentSection();
+            };
+        }
+        _scrollerResizeTimer.Stop();
+        _scrollerResizeTimer.Start();
     }
 
     private static string FormatBookTypeBadge(BookFormat fmt) => fmt switch
@@ -2746,6 +2775,9 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         CancelMarqueeSelection(restoreInitialSelection: false);
         _highlightTimer?.Stop();
         _importCardAutoHideTimer?.Stop();
+        _inlineFilterTimer?.Stop();
+        _coverZoomTimer?.Stop();
+        _scrollerResizeTimer?.Stop();
         _library.SystemIntegration.PlaybackStateChanged -= OnPlaybackStateChanged;
         try { _podcastBuilder.Dispose(); } catch { }
     }

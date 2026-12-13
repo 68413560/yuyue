@@ -949,11 +949,16 @@ struct PhoneStorage: View {
 
     private func purge() {
         cleaning = true
-        _ = try? library.core.purgeDeleted(olderThanMs: 0)
+        let core = library.core
         Task {
+            await Self.purgeDeletedOffMain(core: core)
             await measure()
             cleaning = false
         }
+    }
+
+    @concurrent nonisolated private static func purgeDeletedOffMain(core: YuyueCore) async {
+        _ = try? core.purgeDeleted(olderThanMs: 0)
     }
 
     static func size(_ bytes: Int64) -> String {

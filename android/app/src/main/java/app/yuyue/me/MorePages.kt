@@ -455,8 +455,12 @@ fun StoragePage(library: Library) {
             }
         }
         when (asking) {
-            "deleted" -> ConfirmDialog(t("清空最近删除的 %lld 本书？", deleted.size), t("清空后文件将彻底删除，无法恢复。"), t("立即清空"),
-                { runCatching { library.core.purgeDeleted(0) }; version++ }) { asking = null }
+            "deleted" -> ConfirmDialog(t("清空最近删除的 %lld 本书？", deleted.size), t("清空后文件将彻底删除，无法恢复。"), t("立即清空"), {
+                scope.launch {
+                    withContext(Dispatchers.IO) { runCatching { library.core.purgeDeleted(0) } }
+                    version++
+                }
+            }) { asking = null }
             "sectionCache" -> ConfirmDialog(t("清理阅读排版缓存？"), t("仅清理章节排版与分句缓存，不影响书籍原文件、进度和笔记，下次打开书籍时会自动重新生成。"), t("清理"), {
                 scope.launch {
                     withContext(Dispatchers.IO) { runCatching { library.core.pruneSectionCache(0u, 0UL) } }
@@ -464,35 +468,51 @@ fun StoragePage(library: Library) {
                 }
             }) { asking = null }
             "voiceModel" -> ConfirmDialog(t("移除朗读模型与声音包？"), t("移除后将改用在线或系统声音朗读，随时可以在听书设置里重新下载。"), t("移除"), {
-                app.yuyue.speech.KokoroVoice.Engine.close()
-                val modelsDir = File(library.dataDir, "models")
-                val alignerName = app.yuyue.speech.Aligner.file(library.dataDir).name
-                val cohereNames = app.yuyue.speech.CohereListener.allManagedModelFiles
-                    .flatMap { listOf(it, ".$it.part") }
-                    .toSet()
-                modelsDir.listFiles()?.forEach { f ->
-                    if (f.name != alignerName && f.name != ".$alignerName.part" && f.name !in cohereNames) {
-                        f.deleteRecursively()
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        app.yuyue.speech.KokoroVoice.Engine.close()
+                        val modelsDir = File(library.dataDir, "models")
+                        val alignerName = app.yuyue.speech.Aligner.file(library.dataDir).name
+                        val cohereNames = app.yuyue.speech.CohereListener.allManagedModelFiles
+                            .flatMap { listOf(it, ".$it.part") }
+                            .toSet()
+                        modelsDir.listFiles()?.forEach { f ->
+                            if (f.name != alignerName && f.name != ".$alignerName.part" && f.name !in cohereNames) {
+                                f.deleteRecursively()
+                            }
+                        }
+                        app.yuyue.speech.KokoroModel.refresh(library.dataDir)
+                        app.yuyue.speech.LiveVoiceModel.refresh(library.dataDir)
                     }
+                    version++
                 }
-                app.yuyue.speech.KokoroModel.refresh(library.dataDir)
-                app.yuyue.speech.LiveVoiceModel.refresh(library.dataDir)
-                version++
             }) { asking = null }
             "cohere" -> ConfirmDialog(t("移除离线语音识别模型？"), t("已生成的播客字幕与有声书文字版不受影响；移除后可随时重新下载。"), t("移除"), {
-                app.yuyue.speech.CohereListener.deleteModel(library.dataDir)
-                app.yuyue.speech.CohereListener.deleteVad(library.dataDir)
-                app.yuyue.speech.CohereListener.deleteDiarize(library.dataDir)
-                version++
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        app.yuyue.speech.CohereListener.deleteModel(library.dataDir)
+                        app.yuyue.speech.CohereListener.deleteVad(library.dataDir)
+                        app.yuyue.speech.CohereListener.deleteDiarize(library.dataDir)
+                    }
+                    version++
+                }
             }) { asking = null }
             "model" -> ConfirmDialog(t("移除语音对齐模型？"), t("已合成的有声书不受影响；下次合成时将重新下载（约 300 MB）。"), t("移除"), {
-                val f = app.yuyue.speech.Aligner.file(library.dataDir)
-                f.delete()
-                File(f.parentFile, ".${f.name}.part").delete()
-                version++
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        val f = app.yuyue.speech.Aligner.file(library.dataDir)
+                        f.delete()
+                        File(f.parentFile, ".${f.name}.part").delete()
+                    }
+                    version++
+                }
             }) { asking = null }
-            "companion" -> ConfirmDialog(t("清理书伴问答缓存？"), t("将清理此设备保存的书伴问答缓存。"), t("清理"),
-                { File(library.dataDir, "companion").deleteRecursively(); version++ }) { asking = null }
+            "companion" -> ConfirmDialog(t("清理书伴问答缓存？"), t("将清理此设备保存的书伴问答缓存。"), t("清理"), {
+                scope.launch {
+                    withContext(Dispatchers.IO) { File(library.dataDir, "companion").deleteRecursively() }
+                    version++
+                }
+            }) { asking = null }
         }
         if (u != null && u.books.isNotEmpty()) {
             YYLabel(t("各书占用空间"))

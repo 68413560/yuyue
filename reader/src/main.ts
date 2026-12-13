@@ -678,7 +678,7 @@ function boot(): void {
     'load',
     (e) => {
       const t = e.target as Element;
-      if (t && (t.nodeName === 'IMG' || t.nodeName === 'image' || t.nodeName === 'VIDEO')) requestRelayout(50, true);
+      if (t && (t.nodeName === 'IMG' || t.nodeName === 'image' || t.nodeName === 'VIDEO')) requestRelayout(50, true, true);
     },
     true,
   );
@@ -686,7 +686,7 @@ function boot(): void {
     'error',
     (e) => {
       const t = e.target as Element;
-      if (t && t.nodeName === 'IMG') requestRelayout(50, true);
+      if (t && t.nodeName === 'IMG') requestRelayout(50, true, true);
     },
     true,
   );
@@ -706,7 +706,7 @@ function boot(): void {
       if (document.visibilityState === 'hidden') cancelDwellTimer();
       else scheduleDwellConfirm(layoutGeneration);
     });
-    document.fonts?.addEventListener('loadingdone', () => requestRelayout(0, true));
+    document.fonts?.addEventListener('loadingdone', () => requestRelayout(60, true, true));
   };
 
   // measure() forced layout, so any fonts it uses are already loaded or marked as loading.

@@ -234,7 +234,7 @@ impl YuyueCore {
         let id = audio_id(&paths)?;
         if !matches!(book::load(&self.books_dir.join(&id)), Ok(m) if m.format == Format::Audio) {
             let manifest = book::build_into(&self.books_dir, &id, |tmp| build(tmp, &id, &import))?;
-            lock(&self.manifests).insert(id.clone(), std::sync::Arc::new(manifest));
+            lock(&self.manifests).insert(id.clone(), (std::sync::Arc::new(manifest), true));
         }
         let m = self.manifest(&id)?;
         self.record_import(&m)?;
@@ -256,7 +256,7 @@ impl YuyueCore {
         }
         if !matches!(book::load(&self.books_dir.join(&id)), Ok(m) if m.format == Format::Audio) {
             let manifest = book::build_into(&self.books_dir, &id, |tmp| build(tmp, &id, &import))?;
-            lock(&self.manifests).insert(id.clone(), std::sync::Arc::new(manifest));
+            lock(&self.manifests).insert(id.clone(), (std::sync::Arc::new(manifest), true));
         }
         let m = self.manifest(&id)?;
         self.record_import(&m)?;
@@ -285,7 +285,7 @@ impl YuyueCore {
                     sec.ms = ((seconds * 1000.0).round() as u32).max(1);
                     sec.units = (seconds.round() as u32).max(1);
                     fs::write(dir.join("book.json"), serde_json::to_string_pretty(&m)?)?;
-                    lock(&self.manifests).insert(book_id.clone(), std::sync::Arc::new(m));
+                    lock(&self.manifests).insert(book_id.clone(), (std::sync::Arc::new(m), true));
                 }
         }
         Ok(target.to_string_lossy().into_owned())
@@ -311,7 +311,7 @@ impl YuyueCore {
         let tmp = dir.join(format!("book.json.{}", std::process::id()));
         fs::write(&tmp, serde_json::to_string_pretty(&m)?)?;
         fs::rename(&tmp, dir.join("book.json"))?;
-        lock(&self.manifests).insert(book_id.clone(), std::sync::Arc::new(m));
+        lock(&self.manifests).insert(book_id.clone(), (std::sync::Arc::new(m), true));
         self.summary(&book_id)
     }
 
@@ -452,7 +452,7 @@ impl YuyueCore {
         let tmp = dir.join(format!("book.json.{}", std::process::id()));
         fs::write(&tmp, serde_json::to_string_pretty(&m)?)?;
         fs::rename(&tmp, dir.join("book.json"))?;
-        lock(&self.manifests).insert(book_id.to_string(), std::sync::Arc::new(m));
+        lock(&self.manifests).insert(book_id.to_string(), (std::sync::Arc::new(m), true));
         Ok(())
     }
 

@@ -56,6 +56,11 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
     private bool _rightOpen;
     private string _outlineFilterQuery = "";
     private string _searchQuery = "";
+    private IReadOnlyList<(string Title, int PageZeroBased, int Level)>? _cachedOutline;
+    private string? _cachedOutlinePath;
+    private int _searchGen;
+    private int _outlineLoadGen;
+    private DispatcherTimer? _outlineFilterTimer;
     private IReadOnlyList<string> _currentPageSentences = [];
     private int _speakingIdx = -1;
     private bool _disposed;
@@ -387,7 +392,10 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             if (_disposed) return;
             _pageCount = (int)_pdfDoc.PageCount;
             _currentPage = Math.Clamp(_currentPage, 0, Math.Max(0, _pageCount - 1));
-            _pageAspects = PdfInfoReader.GetPageAspectRatios(_pdfDoc, _pdfPath);
+            var doc = _pdfDoc;
+            var pdfPath = _pdfPath;
+            _pageAspects = await Task.Run(() => PdfInfoReader.GetPageAspectRatios(doc, pdfPath));
+            if (_disposed) return;
             if (_cropMargins)
             {
                 _cropPlan = await PdfCropHelper.AnalyzeAsync(_pdfDoc, _currentPage);
@@ -981,6 +989,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         LeftTabsBar.Children.Add(leftSeg);
 
         LeftPaneBody.Children.Clear();
+        _outlineFilterTimer?.Stop();
         if (_leftTab == "search")
         {
             var g = new Grid();
@@ -989,14 +998,38 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             var resStack = new StackPanel { Spacing = 6, Padding = new Thickness(10, 0, 10, 16) };
             TextBox? box = null;
 
-            void RunSearch()
+            async Task RunSearchAsync()
             {
                 _searchQuery = (box?.Text ?? _searchQuery).Trim();
+                int gen = ++_searchGen;
                 resStack.Children.Clear();
                 if (string.IsNullOrEmpty(_searchQuery) || string.IsNullOrEmpty(_pdfPath)) return;
                 bool curDark = IsEffectiveDark;
                 var curP = ThemeHelper.Palette(curDark);
-                foreach (var hit in PdfInfoReader.SearchText(_pdfPath, _searchQuery).Take(80))
+                string query = _searchQuery;
+                string pdfPath = _pdfPath;
+
+                resStack.Children.Add(new TextBlock
+                {
+                    Text = L10n.T("搜索中…"),
+                    FontSize = 11.5,
+                    Foreground = ThemeHelper.Brush(curP.T3),
+                    Margin = new Thickness(4, 6, 4, 0),
+                });
+
+                List<(int PageZeroBased, int CharOffset, int MatchLen, string Snippet)> hits;
+                try
+                {
+                    hits = await Task.Run(() => PdfInfoReader.SearchText(pdfPath, query).Take(80).ToList());
+                }
+                catch
+                {
+                    hits = [];
+                }
+                if (_disposed || gen != _searchGen) return;
+
+                resStack.Children.Clear();
+                foreach (var hit in hits)
                 {
                     int pg = hit.PageZeroBased;
                     int charOff = hit.CharOffset;
@@ -1022,17 +1055,19 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
                     };
                     resStack.Children.Add(btn);
                 }
+                UiTypography.ApplyTree(resStack);
             }
 
             box = YYChrome.MakeSearchBox("在这个 PDF 里找", _searchQuery, height: 30, fontSize: 12, onCleared: () =>
             {
                 _searchQuery = "";
-                RunSearch();
+                _searchGen++;
+                resStack.Children.Clear();
             });
             box.Margin = new Thickness(10, 0, 10, 8);
             box.Padding = new Thickness(9, 0, 4, 0);
-            box.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { RunSearch(); e.Handled = true; } };
-            if (!string.IsNullOrWhiteSpace(_searchQuery)) RunSearch();
+            box.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { _ = RunSearchAsync(); e.Handled = true; } };
+            if (!string.IsNullOrWhiteSpace(_searchQuery)) _ = RunSearchAsync();
             Grid.SetRow(box, 0);
             var sv = new ScrollViewer { Content = resStack };
             Grid.SetRow(sv, 1);
@@ -1051,7 +1086,12 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             filterBox.Padding = new Thickness(9, 0, 4, 0);
 
             var stack = new StackPanel { Spacing = 2, Padding = new Thickness(8, 2, 8, 24) };
-            var outline = !string.IsNullOrEmpty(_pdfPath) ? PdfInfoReader.ExtractOutline(_pdfPath) : [];
+            bool hasCachedOutline = !string.IsNullOrEmpty(_pdfPath)
+                && string.Equals(_cachedOutlinePath, _pdfPath, StringComparison.OrdinalIgnoreCase)
+                && _cachedOutline is not null;
+            IReadOnlyList<(string Title, int PageZeroBased, int Level)> outline = hasCachedOutline
+                ? _cachedOutline!
+                : [];
 
             void AddOutlineRow(string title, int pg, int lvl, bool localizeTitle)
             {
@@ -1123,9 +1163,53 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             filterBox.TextChanged += (_, _) =>
             {
                 _outlineFilterQuery = filterBox.Text ?? "";
-                PopulateOutline(_outlineFilterQuery);
+                if (string.IsNullOrEmpty(_outlineFilterQuery))
+                {
+                    _outlineFilterTimer?.Stop();
+                    PopulateOutline(_outlineFilterQuery);
+                    return;
+                }
+                _outlineFilterTimer?.Stop();
+                _outlineFilterTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(100) };
+                _outlineFilterTimer.Tick += (_, _) =>
+                {
+                    _outlineFilterTimer.Stop();
+                    if (_disposed) return;
+                    PopulateOutline(_outlineFilterQuery);
+                };
+                _outlineFilterTimer.Start();
             };
-            PopulateOutline(_outlineFilterQuery);
+
+            if (hasCachedOutline || string.IsNullOrEmpty(_pdfPath))
+            {
+                PopulateOutline(_outlineFilterQuery);
+            }
+            else
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = L10n.T("正在加载目录…"),
+                    FontSize = 12,
+                    Foreground = ThemeHelper.Brush(p.T3),
+                    Margin = new Thickness(12, 8, 12, 0),
+                });
+                int outlineGen = ++_outlineLoadGen;
+                string outlinePath = _pdfPath;
+                _ = Task.Run(() => PdfInfoReader.ExtractOutline(outlinePath)).ContinueWith(t =>
+                {
+                    IReadOnlyList<(string Title, int PageZeroBased, int Level)> loaded = t.IsCompletedSuccessfully ? t.Result : [];
+                    if (_disposed) return;
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_disposed || outlineGen != _outlineLoadGen) return;
+                        _cachedOutline = loaded;
+                        _cachedOutlinePath = outlinePath;
+                        outline = loaded;
+                        PopulateOutline(_outlineFilterQuery);
+                        UiTypography.ApplyTree(stack);
+                    });
+                });
+            }
 
             var sv = new ScrollViewer
             {
@@ -1647,6 +1731,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         try { _progressSaveTimer.Stop(); } catch { }
         try { _pdfAlertTimer?.Stop(); } catch { }
         try { _speechOverlayTimer.Stop(); } catch { }
+        try { _outlineFilterTimer?.Stop(); } catch { }
         SaveProgress();
         if (!App.CurrentApp.IsExitingApp) _library.Sync.PushIfDirty();
         _audio.SentenceStarted -= OnAudioSentenceStarted;

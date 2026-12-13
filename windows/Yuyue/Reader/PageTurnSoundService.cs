@@ -1266,35 +1266,79 @@ public sealed class PageTurnSoundService : IDisposable
 
     private void PlaySelection(string? raw, double volume)
     {
+        if (_disposed) return;
         string? customId = CustomPageTurnSoundStore.CustomIdFrom(raw);
         if (customId is not null)
         {
-            byte[]? wav = Store.GetWavBytes(customId);
-            if (wav is not null)
+            _ = Task.Run(async () =>
             {
-                PlayWavBytes(wav, volume);
-                return;
-            }
+                if (_disposed) return;
+                byte[]? wav = null;
+                try { wav = Store.GetWavBytes(customId); } catch { }
+                if (wav is not null)
+                {
+                    await PlayWavBytesAsync(wav, volume).ConfigureAwait(false);
+                    return;
+                }
+                await PlayBuiltInAsync(PageTurnSoundSynthesizer.ParseStyle(raw), volume).ConfigureAwait(false);
+            });
+            return;
         }
         PlayBuiltIn(PageTurnSoundSynthesizer.ParseStyle(raw), volume);
     }
 
     private void PlayBuiltIn(PageTurnSoundStyle style, double volume)
     {
+        if (_disposed) return;
+        _ = Task.Run(() => PlayBuiltInAsync(style, volume));
+    }
+
+    private Task PlayBuiltInAsync(PageTurnSoundStyle style, double volume)
+    {
+        if (_disposed) return Task.CompletedTask;
         int variant = Math.Abs(Interlocked.Increment(ref _variantCursor) - 1) % PageTurnSoundSynthesizer.VariantCount;
         byte[] wav = _builtInCache.GetOrAdd((style, variant), static k =>
             PageTurnSoundSynthesizer.SynthesizeWav(k.Style, k.Variant));
-        PlayWavBytes(wav, volume);
+        return PlayWavBytesAsync(wav, volume);
     }
 
     private void PlayWavBytes(byte[] wavBytes, double volume)
     {
+        if (_disposed) return;
+        _ = Task.Run(() => PlayWavBytesAsync(wavBytes, volume));
+    }
+
+    private async Task PlayWavBytesAsync(byte[] wavBytes, double volume)
+    {
+        if (_disposed) return;
         double clamped = Math.Clamp(volume, MinVolume, MaxVolume);
         double gain = clamped * 0.80;
 
+        InMemoryRandomAccessStream? mem = null;
+        try
+        {
+            mem = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(mem.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(wavBytes);
+                await writer.StoreAsync().AsTask().ConfigureAwait(false);
+                writer.DetachStream();
+            }
+            mem.Seek(0);
+        }
+        catch
+        {
+            try { mem?.Dispose(); } catch { }
+            return;
+        }
+
         lock (_playGate)
         {
-            if (_disposed) return;
+            if (_disposed)
+            {
+                try { mem.Dispose(); } catch { }
+                return;
+            }
             var slot = _voices[_voiceCursor++ % VoiceCount];
             try
             {
@@ -1311,17 +1355,10 @@ public sealed class PageTurnSoundService : IDisposable
                     slot.Player = mp;
                 }
 
-                var mem = new InMemoryRandomAccessStream();
-                using (var writer = new DataWriter(mem.GetOutputStreamAt(0)))
-                {
-                    writer.WriteBytes(wavBytes);
-                    writer.StoreAsync().AsTask().GetAwaiter().GetResult();
-                    writer.DetachStream();
-                }
-                mem.Seek(0);
                 var src = MediaSource.CreateFromStream(mem, "audio/wav");
                 slot.Stream = mem;
                 slot.Source = src;
+                mem = null;
                 slot.Player.Volume = gain;
                 slot.Player.Source = src;
                 slot.Player.Play();
@@ -1329,6 +1366,7 @@ public sealed class PageTurnSoundService : IDisposable
             catch
             {
                 // Gracefully ignore playback failures on headless/no-audio environments.
+                try { mem?.Dispose(); } catch { }
                 slot.ClearSource();
             }
         }

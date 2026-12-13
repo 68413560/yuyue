@@ -38,8 +38,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -252,7 +255,15 @@ private fun Card(item: ReviewItem, library: Library, open: (ReviewItem) -> Unit)
             if (book != null) BookCover(book, Modifier.width(26.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(book?.title ?: "", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val chapter = book?.let { b -> runCatching { library.core.book(b.id) }.getOrNull()?.let { ReaderModel.chapterTitle(it, item.mark.section.toInt()) }?.takeIf { it != b.title } }
+                val chapter by produceState<String?>(null, book?.id, item.mark.section) {
+                    value = book?.let { b ->
+                        withContext(Dispatchers.IO) {
+                            runCatching { library.core.book(b.id) }.getOrNull()
+                                ?.let { ReaderModel.chapterTitle(it, item.mark.section.toInt()) }
+                                ?.takeIf { it != b.title }
+                        }
+                    }
+                }
                 Text(listOfNotNull(book?.author, chapter, Notes.whenMarked(item.mark.at)).joinToString(" · "), fontSize = 10.5.sp, color = YY.c.t3, style = YY.tnum, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { open(item) }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

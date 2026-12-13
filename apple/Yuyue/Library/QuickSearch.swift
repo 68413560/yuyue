@@ -95,7 +95,7 @@ final class QuickSearch {
     @ObservationIgnored private var finding: Task<Void, Never>?
     @ObservationIgnored private let many: Bool
     @ObservationIgnored private var loaded = false
-    @ObservationIgnored private var noteTotal: Int?
+    private var noteTotal: Int?
 
     /// Cheap: the ⌘K panel makes one each time the view holding it is drawn again, and keeps
     /// only the first. Contents, notes and words come with `prepare()`.
@@ -109,28 +109,35 @@ final class QuickSearch {
         find(scheduleFullText: false)
     }
 
-    /// Reads contents and words off the main thread, then searches again with them.
+    /// Reads contents, words, and note count off the main thread, then searches again with them.
     /// Highlights and thoughts are queried directly from Core's persistent `mark_index`.
     func prepare() async {
         guard !loaded else { return }
         loaded = true
-        (details, vocab) = await Self.read(core: library.core, books: books.map(\.id), words: many)
+        let result = await Self.read(core: library.core, booksByID: booksByID, books: books.map(\.id), words: many)
+        details = result.details
+        vocab = result.vocab
+        noteTotal = result.noteTotal
         if !query.trimmingCharacters(in: .whitespaces).isEmpty { find() }
     }
 
-    @concurrent nonisolated private static func read(core: YuyueCore, books: [String], words: Bool) async -> ([String: BookDetail], [VocabWord]) {
+    @concurrent nonisolated private static func read(
+        core: YuyueCore,
+        booksByID: [String: BookSummary],
+        books: [String],
+        words: Bool
+    ) async -> (details: [String: BookDetail], vocab: [VocabWord], noteTotal: Int) {
+        let total = MarkIndexStore.totalAvailableNotes(core: core, booksByID: booksByID)
         var details: [String: BookDetail] = [:]
         for id in books {
+            if Task.isCancelled { break }
             details[id] = try? core.book(id: id)
         }
-        return (details, words ? ((try? core.words()) ?? []) : [])
+        return (details, words ? ((try? core.words()) ?? []) : [], total)
     }
 
     var allNotes: Int {
-        if let noteTotal { return noteTotal }
-        let n = MarkIndexStore.totalAvailableNotes(core: library.core, booksByID: booksByID)
-        noteTotal = n
-        return n
+        noteTotal ?? 0
     }
     var bookCount: Int { books.count }
 
@@ -167,17 +174,23 @@ final class QuickSearch {
         }
         titles = Array(t.prefix(limit.titles))
 
-        let foundNotes = MarkIndexStore.searchNotes(core: library.core, booksByID: booksByID, query: q, limit: limit.notes)
-        noteCount = foundNotes.total
-        notes = foundNotes.items.map { NoteHit(book: $0.book, mark: $0.mark, chapter: $0.chapter ?? details[$0.book.id]?.chapterTitle(for: $0.mark.section)) }
         words = vocab.filter { $0.word.localizedCaseInsensitiveContains(q) || ($0.meaning?.localizedCaseInsensitiveContains(q) ?? false) }
 
         guard scheduleFullText else { return }
-        // 全文 can take a moment over a big library: wait for the typing to stop.
+        // Notes & full-text queries run off `@MainActor` after a brief typing pause so typing stays 60fps.
         let core = library.core
         let ids = books.map(\.id)
+        let byID = booksByID
+        let noteLimit = limit.notes
         finding = Task {
-            try? await Task.sleep(for: .milliseconds(140))
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            let foundNotes = await Self.searchNotesOffMain(core: core, booksByID: byID, query: q, limit: noteLimit)
+            guard !Task.isCancelled else { return }
+            noteCount = foundNotes.total
+            notes = foundNotes.items.map { NoteHit(book: $0.book, mark: $0.mark, chapter: $0.chapter ?? details[$0.book.id]?.chapterTitle(for: $0.mark.section)) }
+
+            try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
             let found = await Self.search(core: core, books: ids, query: q)
             guard !Task.isCancelled else { return }
@@ -197,6 +210,15 @@ final class QuickSearch {
             }
             lines = picked
         }
+    }
+
+    @concurrent nonisolated private static func searchNotesOffMain(
+        core: YuyueCore,
+        booksByID: [String: BookSummary],
+        query: String,
+        limit: Int
+    ) async -> (items: [(book: BookSummary, mark: Mark, chapter: String?)], total: Int) {
+        MarkIndexStore.searchNotes(core: core, booksByID: booksByID, query: query, limit: limit)
     }
 
     @concurrent nonisolated private static func search(core: YuyueCore, books: [String], query: String) async -> [(String, [SearchHit])] {

@@ -409,6 +409,7 @@ fun Root(library: Library) {
                 // A page going deeper comes a short way from the right; back, from the left. Switching
                 // tabs snaps immediately with zero transition even when clearing pushed sub-pages.
                 val reducePages = app.yuyue.design.YYMotion.isReduceMotion()
+                val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 androidx.compose.animation.AnimatedContent(
                     Triple(tab, pages.lastOrNull(), pages.size),
                     transitionSpec = {
@@ -421,19 +422,21 @@ fun Root(library: Library) {
                     label = "page",
                 ) { (currentTab, page, _) ->
                 when (page) {
-                    // Instant switch on core high-frequency bottom navigation.
-                    null -> when (currentTab) {
-                        BottomTab.Shelf -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) })
-                        BottomTab.Podcasts -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) }, fixedPlace = app.yuyue.shelf.ShelfPlace.Podcasts)
-                        BottomTab.Audio -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) }, fixedPlace = app.yuyue.shelf.ShelfPlace.Audio)
-                        BottomTab.Progress -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) }, fixedPlace = app.yuyue.shelf.ShelfPlace.Progress)
-                        BottomTab.Notes -> app.yuyue.notes.NotesScreen(library, notesPop)
-                        BottomTab.Me -> app.yuyue.me.MeScreen(
-                            library = library,
-                            pop = mePop,
-                            isForeground = tab == BottomTab.Me && pages.isEmpty() && presentedBook == null && openPodcastID == null,
-                        )
-                        BottomTab.Search -> app.yuyue.search.SearchScreen(library)
+                    // Instant switch on core high-frequency bottom navigation, preserving scroll & saveable state per tab.
+                    null -> tabStateHolder.SaveableStateProvider(currentTab) {
+                        when (currentTab) {
+                            BottomTab.Shelf -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) })
+                            BottomTab.Podcasts -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) }, fixedPlace = app.yuyue.shelf.ShelfPlace.Podcasts)
+                            BottomTab.Audio -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) }, fixedPlace = app.yuyue.shelf.ShelfPlace.Audio)
+                            BottomTab.Progress -> ShelfScreen(library, chrome, openWifi = { pages += Page.Wifi }, openRemote = { pages += Page.Remote }, openWatched = { pages += Page.Watched }, openFeedback = { pages += Page.Feedback }, openRecord = { pages += Page.Record(it) }, fixedPlace = app.yuyue.shelf.ShelfPlace.Progress)
+                            BottomTab.Notes -> app.yuyue.notes.NotesScreen(library, notesPop)
+                            BottomTab.Me -> app.yuyue.me.MeScreen(
+                                library = library,
+                                pop = mePop,
+                                isForeground = tab == BottomTab.Me && pages.isEmpty() && presentedBook == null && openPodcastID == null,
+                            )
+                            BottomTab.Search -> app.yuyue.search.SearchScreen(library)
+                        }
                     }
                     Page.Wifi -> app.yuyue.me.SubPage(t("Wi‑Fi 传书"), { pages.removeAt(pages.lastIndex) }) { app.yuyue.shelf.WifiPage(library) }
                     Page.Remote -> app.yuyue.shelf.RemotePage(library) { pages.removeAt(pages.lastIndex) }

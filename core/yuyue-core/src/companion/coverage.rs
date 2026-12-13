@@ -242,7 +242,7 @@ pub(crate) fn is_book_deleted(core: &YuyueCore, book_id: &str) -> bool {
 /// Deliberately excludes reading progress / `openedAt` / `startedAt` / status fields so
 /// `save_progress()` never invalidates the cache on page turns or TTS sentences.
 fn text_cache_key(core: &YuyueCore, book_id: &str, manifest: &Manifest) -> Result<String> {
-    let store = lock(&core.store);
+    let store = core.read_store()?;
     let book_entity = format!("book/{book_id}");
     let book_script_stamp = store.stamp_of(&book_entity, "script")?.unwrap_or_default();
     let txt_enc_stamp = store.stamp_of(&book_entity, "txtEncoding")?.unwrap_or_default();
@@ -263,15 +263,36 @@ fn text_cache_key(core: &YuyueCore, book_id: &str, manifest: &Manifest) -> Resul
     hasher.update(b"|");
     hasher.update(script_stamp.as_bytes());
     hasher.update(b"|");
-    for (entity, fields) in store.entities("rule/")? {
-        let target = fields.get("book").and_then(Value::as_str).unwrap_or("");
-        if target.is_empty() || target == book_id {
-            if let Some(st) = store.last_stamp(&entity)? {
-                hasher.update(entity.as_bytes());
-                hasher.update(st.as_bytes());
+    // Single prefix scan yielding both `book` target and max HLC per rule entity (eliminates N+1 `last_stamp`).
+    let mut cur_entity = String::new();
+    let mut cur_target = String::new();
+    let mut cur_max_hlc = String::new();
+    let flush = |hasher: &mut blake3::Hasher, entity: &str, target: &str, max_hlc: &str| {
+        if !entity.is_empty() && (target.is_empty() || target == book_id) && !max_hlc.is_empty() {
+            hasher.update(entity.as_bytes());
+            hasher.update(max_hlc.as_bytes());
+        }
+    };
+    store.visit_prefix_rows("rule/", |entity, field, value, hlc| {
+        if entity != cur_entity {
+            flush(&mut hasher, &cur_entity, &cur_target, &cur_max_hlc);
+            cur_entity.clear();
+            cur_entity.push_str(entity);
+            cur_target.clear();
+            cur_max_hlc.clear();
+        }
+        if field == "book" {
+            if let Some(s) = value.as_str() {
+                cur_target.clear();
+                cur_target.push_str(s);
             }
         }
-    }
+        if hlc > cur_max_hlc.as_str() {
+            cur_max_hlc.clear();
+            cur_max_hlc.push_str(hlc);
+        }
+    })?;
+    flush(&mut hasher, &cur_entity, &cur_target, &cur_max_hlc);
     Ok(hasher.finalize().to_hex()[..16].to_string())
 }
 

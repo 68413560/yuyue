@@ -308,7 +308,11 @@ fun ShelfScreen(
                     ) { if (hasSwitcher) panel = PanelFrom.Title }
                 },
             )
-        } else LazyVerticalGrid(
+        } else {
+            val spineRows = remember(viewStyle, shown, innerWidth, coverSize) {
+                if (viewStyle == ShelfViewStyle.SPINE) packSpineRows(shown, innerWidth, coverSize / 100f) else emptyList()
+            }
+            LazyVerticalGrid(
             columns = GridCells.Adaptive((96 * coverSize / 100f).dp),
             state = grid,
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
@@ -367,41 +371,47 @@ fun ShelfScreen(
                     )
                 }
                 if (viewStyle == ShelfViewStyle.LIST) {
-                    item(key = "shelf-list-card", span = { GridItemSpan(maxLineSpan) }) {
-                        val cardShape = RoundedCornerShape(14.dp)
+                    val lastIdx = shown.lastIndex
+                    items(shown.size, key = { idx -> "list-${shown[idx].id}" }, span = { GridItemSpan(maxLineSpan) }) { idx ->
+                        val book = shown[idx]
+                        val topCorner = if (idx == 0) 14.dp else 0.dp
+                        val bottomCorner = if (idx == lastIdx) 14.dp else 0.dp
+                        val rowShape = RoundedCornerShape(
+                            topStart = topCorner,
+                            topEnd = topCorner,
+                            bottomStart = bottomCorner,
+                            bottomEnd = bottomCorner,
+                        )
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(cardShape)
+                                .clip(rowShape)
                                 .background(YY.c.card)
-                                .border(0.5.dp, YY.c.line, cardShape),
+                                .border(0.5.dp, YY.c.line, rowShape),
                         ) {
-                            shown.forEachIndexed { idx, book ->
-                                if (idx > 0) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 14.dp),
-                                        thickness = 0.5.dp,
-                                        color = YY.c.line,
-                                    )
-                                }
-                                ShelfListRow(
-                                    library = library,
-                                    book = book,
-                                    showProgress = showProgress,
-                                    selecting = selecting,
-                                    chosen = book.id in selected,
-                                    onTap = {
-                                        if (selecting) selected = if (book.id in selected) selected - book.id else selected + book.id
-                                        else library.open(book)
-                                    },
-                                    onEdit = { editing = book },
-                                    onPick = { picking = book },
+                            ShelfListRow(
+                                library = library,
+                                book = book,
+                                showProgress = showProgress,
+                                selecting = selecting,
+                                chosen = book.id in selected,
+                                onTap = {
+                                    if (selecting) selected = if (book.id in selected) selected - book.id else selected + book.id
+                                    else library.open(book)
+                                },
+                                onEdit = { editing = book },
+                                onPick = { picking = book },
+                            )
+                            if (idx < lastIdx) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 14.dp),
+                                    thickness = 0.5.dp,
+                                    color = YY.c.line,
                                 )
                             }
                         }
                     }
                 } else if (viewStyle == ShelfViewStyle.SPINE) {
-                    val spineRows = packSpineRows(shown, innerWidth, coverSize / 100f)
                     items(spineRows.size, key = { idx -> "spine-row-$idx-${spineRows[idx].firstOrNull()?.id}" }, span = { GridItemSpan(maxLineSpan) }) { idx ->
                         SpineShelfRow(
                             library = library,
@@ -466,6 +476,7 @@ fun ShelfScreen(
                     }
                 }
             }
+        }
         }
 
         val reduce = YYMotion.isReduceMotion()

@@ -664,28 +664,40 @@ enum Companion {
         }
     }
 
+    /// Cached to avoid synchronous `SystemLanguageModel.default.availability` XPC stalls inside
+    /// SwiftUI `body` passes; refreshes every 30s so System Settings changes still pick up promptly.
+    private static var cachedAppleState: (state: AppleState, at: ContinuousClock.Instant)?
+
     static var appleState: AppleState {
-        #if targetEnvironment(simulator)
-        return .unsupported(String(localized: "模拟器暂不支持 Apple 智能，可改用其他服务商密钥"))
-        #else
-        #if canImport(FoundationModels)
-        if #available(macOS 26, iOS 26, *) {
-            switch SystemLanguageModel.default.availability {
-            case .available: return .available
-            case .unavailable(.deviceNotEligible): return .unsupported(String(localized: "当前设备不支持 Apple 智能，可改用其他服务商密钥"))
-            case .unavailable(.appleIntelligenceNotEnabled):
-                #if os(macOS)
-                return .notEnabled(String(localized: "Apple 智能尚未开启：系统设置 › Apple 智能"))
-                #else
-                return .notEnabled(String(localized: "Apple 智能尚未开启：设置 › Apple 智能"))
-                #endif
-            case .unavailable(.modelNotReady): return .downloading(String(localized: "Apple 智能正在下载模型，请稍后重试"))
-            case .unavailable: return .unsupported(String(localized: "Apple 智能当前暂不可用"))
-            }
+        let now = ContinuousClock.now
+        if let cached = cachedAppleState, now - cached.at < .seconds(30) {
+            return cached.state
         }
-        #endif
-        return .unsupported(String(localized: "需要 macOS 26 或 iOS 26 及以上系统才能使用 Apple 智能，可改用其他服务商密钥"))
-        #endif
+        let resolved: AppleState = {
+            #if targetEnvironment(simulator)
+            return .unsupported(String(localized: "模拟器暂不支持 Apple 智能，可改用其他服务商密钥"))
+            #else
+            #if canImport(FoundationModels)
+            if #available(macOS 26, iOS 26, *) {
+                switch SystemLanguageModel.default.availability {
+                case .available: return .available
+                case .unavailable(.deviceNotEligible): return .unsupported(String(localized: "当前设备不支持 Apple 智能，可改用其他服务商密钥"))
+                case .unavailable(.appleIntelligenceNotEnabled):
+                    #if os(macOS)
+                    return .notEnabled(String(localized: "Apple 智能尚未开启：系统设置 › Apple 智能"))
+                    #else
+                    return .notEnabled(String(localized: "Apple 智能尚未开启：设置 › Apple 智能"))
+                    #endif
+                case .unavailable(.modelNotReady): return .downloading(String(localized: "Apple 智能正在下载模型，请稍后重试"))
+                case .unavailable: return .unsupported(String(localized: "Apple 智能当前暂不可用"))
+                }
+            }
+            #endif
+            return .unsupported(String(localized: "需要 macOS 26 或 iOS 26 及以上系统才能使用 Apple 智能，可改用其他服务商密钥"))
+            #endif
+        }()
+        cachedAppleState = (resolved, now)
+        return resolved
     }
 
     /// Why the model on this device can't answer, or nil when it can.

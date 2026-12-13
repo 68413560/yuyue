@@ -442,16 +442,40 @@ private fun sums(library: Library, days: List<LocalDate>): List<DaySums> {
     }
 }
 
+private object WeekCardCache {
+    var days: List<DaySums> = weekDays().map { DaySums(it, 0, 0) }
+    var marks: Int = 0
+    var words: Int = 0
+}
+
 /** This week's reading and listening, a column a day stacked, and under them the
  *  books finished this year, the lines marked and the words kept. */
 @Composable
 private fun WeekCard(library: Library) {
-    val days = remember(library.notesVersion) { sums(library, weekDays()) }
-    val marks = remember(library.notesVersion, library.books) { runCatching { library.core.markCounts() }.getOrDefault(emptyMap()).let { counts -> library.books.filter { it.available }.sumOf { (counts[it.id] ?: 0u).toInt() } } }
-    val words = remember(library.notesVersion) { runCatching { library.core.words().count { !it.known } }.getOrDefault(0) }
+    var days by remember { mutableStateOf(WeekCardCache.days) }
+    var marks by remember { mutableStateOf(WeekCardCache.marks) }
+    var words by remember { mutableStateOf(WeekCardCache.words) }
+    LaunchedEffect(library.notesVersion, library.books) {
+        val availableIds = library.books.filter { it.available }.map { it.id }
+        val loaded = withContext(Dispatchers.IO) {
+            val d = sums(library, weekDays())
+            val counts = runCatching { library.core.markCounts() }.getOrDefault(emptyMap())
+            val m = availableIds.sumOf { (counts[it] ?: 0u).toInt() }
+            val w = runCatching { library.core.words().count { !it.known } }.getOrDefault(0)
+            Triple(d, m, w)
+        }
+        WeekCardCache.days = loaded.first
+        WeekCardCache.marks = loaded.second
+        WeekCardCache.words = loaded.third
+        days = loaded.first
+        marks = loaded.second
+        words = loaded.third
+    }
     val year = LocalDate.now().year
-    val finished = library.books.count { b ->
-        b.status == ReadingStatus.FINISHED && Instant.ofEpochMilli(b.finishedAt ?: b.openedAt ?: b.addedAt).atZone(ZoneId.systemDefault()).year == year
+    val finished = remember(library.books, year) {
+        library.books.count { b ->
+            b.status == ReadingStatus.FINISHED && Instant.ofEpochMilli(b.finishedAt ?: b.openedAt ?: b.addedAt).atZone(ZoneId.systemDefault()).year == year
+        }
     }
     Column(
         Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(YY.s(16))).background(YY.c.card, RoundedCornerShape(YY.s(16)))

@@ -421,26 +421,38 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(zh, en, resumeTick, kokoroState::class, liveState::class) {
-        if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
-        val system = SystemVoice.Engine.voices()
-        val kokoro = app.yuyue.speech.KokoroModel.voices(lib.core, lib.dataDir)
-        val cards = if (app.yuyue.speech.LiveVoiceModel.ready(lib.dataDir)) {
-            runCatching { lib.core.cardsBuiltin() }.getOrDefault(emptyList())
-        } else emptyList()
-        val cloned = runCatching { lib.core.cardsCloned() }.getOrDefault(emptyList())
-        neuralCount = kokoro.size + cards.size + cloned.size
-        systemCount = system.size
-        SettingsLog.voiceNames += kokoro.associate { it.id to it.name }
-        SettingsLog.voiceNames += system.associate { it.id to it.name }
-        SettingsLog.voiceNames += cards.associate { it.id to it.name }
-        SettingsLog.voiceNames += cloned.associate { it.id to it.name }
-        reading = VoiceBook.entries.mapNotNull { b ->
-            val id = Prefs.string(b.key)
-            val v = (if (id.isNotEmpty()) Voices.find(id)?.takeIf { it.speaks(b.tag) } else null) ?: Voices.best(b.tag)
-            v?.let { b to it }
-        }.toMap()
+        val loaded = withContext(Dispatchers.IO) {
+            if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
+            val system = SystemVoice.Engine.voices()
+            val kokoro = app.yuyue.speech.KokoroModel.voices(lib.core, lib.dataDir)
+            val cards = if (app.yuyue.speech.LiveVoiceModel.ready(lib.dataDir)) {
+                runCatching { lib.core.cardsBuiltin() }.getOrDefault(emptyList())
+            } else emptyList()
+            val cloned = runCatching { lib.core.cardsCloned() }.getOrDefault(emptyList())
+            val names = buildMap {
+                kokoro.forEach { put(it.id, it.name) }
+                system.forEach { put(it.id, it.name) }
+                cards.forEach { put(it.id, it.name) }
+                cloned.forEach { put(it.id, it.name) }
+            }
+            val readingMap = VoiceBook.entries.mapNotNull { b ->
+                val id = Prefs.string(b.key)
+                val v = (if (id.isNotEmpty()) Voices.find(id)?.takeIf { it.speaks(b.tag) } else null) ?: Voices.best(b.tag)
+                v?.let { b to it }
+            }.toMap()
+            Triple(kokoro.size + cards.size + cloned.size to system.size, names, readingMap)
+        }
+        neuralCount = loaded.first.first
+        systemCount = loaded.first.second
+        SettingsLog.voiceNames += loaded.second
+        reading = loaded.third
     }
-    val activeIds = listOf(NEURAL) + CloudVoice.Provider.entries.filter { it.isSetUp }.map { it.key } + listOf(SYSTEM)
+    val activeIds = remember(resumeTick, zh, en) {
+        listOf(NEURAL) + CloudVoice.Provider.entries.filter { it.isSetUp }.map { it.key } + listOf(SYSTEM)
+    }
+    val cloudCountsByProvider = remember(activeIds, resumeTick) {
+        CloudVoice.all().groupingBy { it.provider }.eachCount()
+    }
     YYPage {
         SettingsLead(t("朗读、查词发音与播客音色"))
         YYLabel(t("声音来源"))
@@ -471,10 +483,10 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                                     t("一键下载（125 MB）· 跨端离线自然语音")
                                 }
                                 id == SYSTEM -> t("%lld 个音色 · 免下载，直接调用本机系统语音", systemCount)
-                                p != null && p == CloudVoice.Provider.Edge -> t("%lld 个微软神经音色 · 免密钥直连，已读缓存在本机", CloudVoice.all().count { it.provider == p })
-                                p != null && p == CloudVoice.Provider.Free -> t("%lld 个音色 · 零配置免密钥即点即听", CloudVoice.all().count { it.provider == p })
-                                p != null && p.isLocal -> t("%lld 个音色 · 局域网语音", CloudVoice.all().count { it.provider == p })
-                                p != null -> t("%lld 个音色 · 已连接", CloudVoice.all().count { it.provider == p })
+                                p != null && p == CloudVoice.Provider.Edge -> t("%lld 个微软神经音色 · 免密钥直连，已读缓存在本机", cloudCountsByProvider[p] ?: 0)
+                                p != null && p == CloudVoice.Provider.Free -> t("%lld 个音色 · 零配置免密钥即点即听", cloudCountsByProvider[p] ?: 0)
+                                p != null && p.isLocal -> t("%lld 个音色 · 局域网语音", cloudCountsByProvider[p] ?: 0)
+                                p != null -> t("%lld 个音色 · 已连接", cloudCountsByProvider[p] ?: 0)
                                 else -> ""
                             },
                             style = YY.font(10f), color = YY.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -733,11 +745,17 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(book, chosenID, version, resumeTick, kokoroState::class, liveState::class) {
-        if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
-        val all = Voices.all(book.tag)
-        voices = all.filter { sourceOf(it) == id }
-        current = (if (chosenID.isNotEmpty()) Voices.find(chosenID)?.takeIf { it.speaks(book.tag) } else null) ?: Voices.best(book.tag)
-        SettingsLog.voiceNames += all.associate { it.id to it.name }
+        val loaded = withContext(Dispatchers.IO) {
+            if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
+            val all = Voices.all(book.tag)
+            val filtered = all.filter { sourceOf(it) == id }
+            val active = (if (chosenID.isNotEmpty()) Voices.find(chosenID)?.takeIf { it.speaks(book.tag) } else null) ?: Voices.best(book.tag)
+            val names = all.associate { it.id to it.name }
+            Triple(filtered, active, names)
+        }
+        voices = loaded.first
+        current = loaded.second
+        SettingsLog.voiceNames += loaded.third
     }
     LaunchedEffect(book) {
         DailyQuote.ensureToday(book.tag) {

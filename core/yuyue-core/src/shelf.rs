@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 
 use crate::api::{BookSummary, YuyueCore, check_hex_id, lock, new_hex_id, now_ms};
 use crate::error::{CoreError, Result};
-use crate::store::Store;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ReadingStatus {
@@ -72,7 +71,7 @@ pub(crate) fn status(fields: &BTreeMap<String, Value>, progress: f64) -> Reading
 }
 
 /// Group memberships once for a shelf refresh. A single-book lookup keeps only its own memberships.
-pub(crate) fn collections_by_book(store: &Store, only: Option<&str>) -> Result<BTreeMap<String, Vec<String>>> {
+pub(crate) fn collections_by_book(store: &crate::store::StoreReader, only: Option<&str>) -> Result<BTreeMap<String, Vec<String>>> {
     let live = live_collections(store)?;
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     if live.is_empty() {
@@ -92,7 +91,7 @@ pub(crate) fn collections_by_book(store: &Store, only: Option<&str>) -> Result<B
 }
 
 /// Collection id → its sort key (order, then creation stamp) for collections not deleted.
-fn live_collections(store: &Store) -> Result<BTreeMap<String, (i64, String)>> {
+fn live_collections(store: &crate::store::StoreReader) -> Result<BTreeMap<String, (i64, String)>> {
     Ok(store
         .entities("collection/")?
         .into_iter()
@@ -120,8 +119,13 @@ fn clean_name(name: &str) -> Result<String> {
 impl YuyueCore {
     /// The shelf, in the order the user arranged it (new ones last).
     pub fn collections(&self) -> Result<Vec<BookCollection>> {
-        let store = lock(&self.store);
-        let live = live_collections(&store)?;
+        let store = self.read_store()?;
+        let live_fields: BTreeMap<String, BTreeMap<String, Value>> = store
+            .entities("collection/")?
+            .into_iter()
+            .filter(|(_, f)| f.get("deleted") != Some(&json!(true)) && f.contains_key("name"))
+            .filter_map(|(e, f)| Some((e.strip_prefix("collection/")?.to_string(), f)))
+            .collect();
         let books: BTreeMap<String, bool> = store
             .entities("book/")?
             .into_iter()
@@ -132,16 +136,16 @@ impl YuyueCore {
             let Some((c, b)) = entity.strip_prefix("member/").and_then(|r| r.split_once('/')) else { continue };
             if f.get("in") == Some(&json!(true))
                 && books.get(b) == Some(&true)
-                && let Some((key, _)) = live.get_key_value(c)
+                && let Some((key, _)) = live_fields.get_key_value(c)
             {
                 *counts.entry(key.as_str()).or_default() += 1;
             }
         }
-        let mut out: Vec<((i64, String), BookCollection)> = Vec::new();
-        for (id, key) in &live {
-            let f = store.fields(&format!("collection/{id}"))?;
+        let mut out: Vec<((i64, String), BookCollection)> = Vec::with_capacity(live_fields.len());
+        for (id, f) in &live_fields {
+            let order = f.get("order").and_then(Value::as_i64).unwrap_or(0);
             out.push((
-                key.clone(),
+                (order, id.clone()),
                 BookCollection {
                     id: id.clone(),
                     name: f.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
@@ -198,13 +202,20 @@ impl YuyueCore {
 
     /// Puts the collections in this order (ids not listed keep their place after these).
     pub fn reorder_collections(&self, ids: Vec<String>) -> Result<()> {
-        let mut store = lock(&self.store);
-        for (i, id) in ids.iter().enumerate() {
+        for id in &ids {
             check_id(id)?;
+        }
+        let mut store = lock(&self.store);
+        let mut pending: Vec<(String, Value)> = Vec::new();
+        for (i, id) in ids.iter().enumerate() {
             let entity = format!("collection/{id}");
             if store.get(&entity, "order")? != Some(json!(i)) {
-                store.set(&entity, "order", json!(i))?;
+                pending.push((entity, json!(i)));
             }
+        }
+        if !pending.is_empty() {
+            let writes: Vec<(&str, &str, Value)> = pending.iter().map(|(e, v)| (e.as_str(), "order", v.clone())).collect();
+            store.set_many(&writes)?;
         }
         Ok(())
     }
@@ -212,12 +223,14 @@ impl YuyueCore {
     pub fn set_in_collection(&self, collection: String, book: String, inside: bool) -> Result<()> {
         check_id(&collection)?;
         self.book_dir(&book)?;
+        let member = format!("member/{collection}/{book}");
+        let coll = format!("collection/{collection}");
         let mut store = lock(&self.store);
-        store.set(&format!("member/{collection}/{book}"), "in", json!(inside))?;
         if inside {
-            store.set(&format!("collection/{collection}"), "usedAt", json!(now_ms()))?;
+            store.set_many(&[(member.as_str(), "in", json!(true)), (coll.as_str(), "usedAt", json!(now_ms()))])
+        } else {
+            store.set(&member, "in", json!(false))
         }
-        Ok(())
     }
 
     /// 编辑信息: the title and authors the shelf shows. Empty ones go back to the file's.

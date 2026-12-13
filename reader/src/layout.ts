@@ -107,8 +107,20 @@ function setVar(name: string, value: string): void {
   if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
 }
 
+let lastMarkersN = -1;
+let lastMarkersW = 0;
+let lastMarkersH = 0;
+let lastMarkersVert = false;
+
 function setMarkers(n: number, W: number, H: number): void {
   const vert = vertical();
+  if (n === lastMarkersN && W === lastMarkersW && H === lastMarkersH && vert === lastMarkersVert) {
+    return;
+  }
+  lastMarkersN = n;
+  lastMarkersW = W;
+  lastMarkersH = H;
+  lastMarkersVert = vert;
   while (pagesEl.childNodes.length > n) pagesEl.removeChild(pagesEl.lastChild as Node);
   while (pagesEl.childNodes.length < n) pagesEl.appendChild(document.createElement('yy-page'));
   for (let p = 0; p < n; p++) {
@@ -129,10 +141,10 @@ function setMarkers(n: number, W: number, H: number): void {
 function fitPictures(): void {
   const prevOpen = content.querySelectorAll('.yy-open-pic');
   for (let i = 0; i < prevOpen.length; i++) prevOpen[i].classList.remove('yy-open-pic');
-  root.style.removeProperty('--yy-open-imgh');
+  if (root.style.getPropertyValue('--yy-open-imgh')) root.style.removeProperty('--yy-open-imgh');
 
   if (content.getAttribute('data-kind') === 'image') {
-    root.style.removeProperty('--yy-imgh');
+    if (root.style.getPropertyValue('--yy-imgh')) root.style.removeProperty('--yy-imgh');
     const colh = parseFloat(getComputedStyle(content).minHeight);
     const over = content.offsetHeight - colh;
     if (!(colh > 0) || over <= 0.5) return;

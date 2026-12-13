@@ -35,6 +35,7 @@ struct BookRecordPage: View {
     @State private var statusButtonFrame = CGRect.zero
     @State private var statusRectBox = StatusRectBox()
     @State private var podcastMentions: [BookPodcastMention] = []
+    @State private var reloadTick = 0
     @State private var brewingKind: StudioKind?
     @State private var hoveredPodcastKey: String?
     @FocusState private var commentFocused: Bool
@@ -99,8 +100,8 @@ struct BookRecordPage: View {
                     #endif
                 }
                 .animation(YYMotion.quick, value: statusMenuShown)
-                .task(id: book.id) {
-                    load(book)
+                .task(id: "\(book.id)#\(book.progress)#\(reloadTick)") {
+                    await load(book)
                     #if DEBUG
                     // `-debugStatusMenu 1` opens the status menu; `-debugBookTab log|about|notes` that page.
                     if UserDefaults.standard.bool(forKey: "debugStatusMenu") { statusMenuShown = true }
@@ -112,7 +113,6 @@ struct BookRecordPage: View {
                     }
                     #endif
                 }
-                .onChange(of: book.progress) { load(book) }
                 .deletingRecord($deleting, library: library)
                 .sheet(item: Binding(
                     get: { brewingKind.map { StudioKindLaunch(kind: $0) } },
@@ -122,7 +122,7 @@ struct BookRecordPage: View {
                         library: library,
                         initialKind: box.kind,
                         preselectedBookIDs: [book.id],
-                        onCreated: { _ in load(book) },
+                        onCreated: { _ in reloadTick &+= 1 },
                         onClose: { brewingKind = nil }
                     )
                 }
@@ -134,29 +134,66 @@ struct BookRecordPage: View {
         .background(YYColor.bg)
     }
 
-    private func load(_ book: BookSummary) {
-        if book.record {
-            if tab == .contents { tab = .notes }
-            detail = nil
-            position = nil
-            latestProgressAt = nil
-            timeSpent = (0, 0)
-        } else {
-            detail = try? library.core.book(id: book.id)
-            let progress = (try? library.core.latestProgress(bookId: book.id)) ?? nil
-            position = progress?.position
-            latestProgressAt = progress?.at
-            timeSpent = library.timeSpent(on: book)
-        }
-        marks = ((try? library.core.marks(book: book.id)) ?? []).sorted { $0.at > $1.at }
+    private func load(_ book: BookSummary) async {
+        if book.record && tab == .contents { tab = .notes }
+        if !commentFocused { comment = book.comment ?? "" }
         #if os(macOS)
         if !book.record {
             library.linkedAccess.ensureAccess(forBookID: book.id)
         }
         #endif
-        about = book.record ? nil : (try? library.core.bookDescription(book: book.id)) ?? nil
-        podcastMentions = library.podcastHub.mentions(for: book)
-        if !commentFocused { comment = book.comment ?? "" }
+        let core = library.core
+        let bookID = book.id
+        let bookTitle = book.title
+        let isRecord = book.record
+        let fetched = await Self.fetchRecordData(core: core, bookID: bookID, bookTitle: bookTitle, isRecord: isRecord)
+        guard !Task.isCancelled else { return }
+        detail = fetched.detail
+        position = fetched.position
+        latestProgressAt = fetched.latestProgressAt
+        timeSpent = fetched.timeSpent
+        marks = fetched.marks
+        about = fetched.about
+        podcastMentions = fetched.podcastMentions
+    }
+
+    @concurrent nonisolated private static func fetchRecordData(
+        core: YuyueCore,
+        bookID: String,
+        bookTitle: String,
+        isRecord: Bool
+    ) async -> (
+        detail: BookDetail?,
+        position: Position?,
+        latestProgressAt: Int64?,
+        timeSpent: (read: Int, listen: Int),
+        marks: [Mark],
+        about: String?,
+        podcastMentions: [BookPodcastMention]
+    ) {
+        let detail: BookDetail?
+        let position: Position?
+        let latestProgressAt: Int64?
+        let timeSpent: (read: Int, listen: Int)
+        if isRecord {
+            detail = nil
+            position = nil
+            latestProgressAt = nil
+            timeSpent = (0, 0)
+        } else {
+            detail = try? core.book(id: bookID)
+            let progress = (try? core.latestProgress(bookId: bookID)) ?? nil
+            position = progress?.position
+            latestProgressAt = progress?.at
+            let times = (try? core.sectionTimes(book: bookID)) ?? []
+            let readSec = times.reduce(0) { $0 + Int($1.readSeconds) }
+            let listenSec = times.reduce(0) { $0 + Int($1.listenSeconds) }
+            timeSpent = (readSec / 60, listenSec / 60)
+        }
+        let marks = ((try? core.marks(book: bookID)) ?? []).sorted { $0.at > $1.at }
+        let about = isRecord ? nil : ((try? core.bookDescription(book: bookID)) ?? nil)
+        let podcastMentions = (try? core.podcastMentionsForBook(bookId: bookID, bookTitle: bookTitle)) ?? []
+        return (detail, position, latestProgressAt, timeSpent, marks, about, podcastMentions)
     }
 
     @ViewBuilder

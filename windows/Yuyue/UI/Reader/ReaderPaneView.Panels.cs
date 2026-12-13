@@ -27,6 +27,7 @@ public sealed partial class ReaderPaneView
 {
     private string _tocFilterQuery = "";
     private StackPanel? _tocListStack;
+    private DispatcherTimer? _tocFilterTimer;
     private string _notesPaneQuery = "";
     private string _notesPaneFilter = "all"; // all | plain | thought | yellow | blue | pink | wave | underline | dotted
     private ScrollViewer? _notesPaneScroller;
@@ -487,6 +488,7 @@ public sealed partial class ReaderPaneView
         filterBox.Padding = new Thickness(9, 0, 4, 0);
         var listStack = new StackPanel { Spacing = 2, Padding = new Thickness(8, 2, 8, 24) };
         _tocListStack = listStack;
+        _tocFilterTimer?.Stop();
 
         void PopulateToc(string q)
         {
@@ -522,7 +524,21 @@ public sealed partial class ReaderPaneView
         filterBox.TextChanged += (_, _) =>
         {
             _tocFilterQuery = filterBox.Text ?? "";
-            PopulateToc(_tocFilterQuery);
+            if (string.IsNullOrEmpty(_tocFilterQuery))
+            {
+                _tocFilterTimer?.Stop();
+                PopulateToc(_tocFilterQuery);
+                return;
+            }
+            _tocFilterTimer?.Stop();
+            _tocFilterTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(100) };
+            _tocFilterTimer.Tick += (_, _) =>
+            {
+                _tocFilterTimer.Stop();
+                if (_disposed) return;
+                PopulateToc(_tocFilterQuery);
+            };
+            _tocFilterTimer.Start();
         };
         PopulateToc(_tocFilterQuery);
 

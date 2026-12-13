@@ -164,7 +164,7 @@ pub fn avatar(name: &str, among: &[String]) -> String {
 impl YuyueCore {
     /// 气泡模式 for this book: chosen per book, synced.
     pub fn book_bubbles(&self, book_id: String) -> Result<bool> {
-        Ok(lock(&self.store).get(&format!("layout/book/{book_id}"), "bubbles")?.and_then(|v| v.as_bool()).unwrap_or(false))
+        Ok(self.read_store()?.get(&format!("layout/book/{book_id}"), "bubbles")?.and_then(|v| v.as_bool()).unwrap_or(false))
     }
 
     pub fn set_book_bubbles(&self, book_id: String, on: bool) -> Result<()> {

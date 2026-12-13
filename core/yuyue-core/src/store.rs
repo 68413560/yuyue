@@ -12,9 +12,12 @@
 //! origin device (`clock`), so a sync sends only what the other side is missing.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -46,16 +49,75 @@ pub struct Batch {
     pub ops: Vec<Op>,
 }
 
-pub struct Store {
+/// Read-only view over a SQLite library connection. Shared by `Store` (via `Deref`) and
+/// concurrent WAL read-only connections checked out from `ReadPool`.
+pub struct StoreReader {
     conn: Connection,
+}
+
+pub(crate) struct ReadPool {
+    path: PathBuf,
+    idle: Mutex<Vec<StoreReader>>,
+}
+
+pub(crate) struct PooledReader<'a> {
+    pool: &'a ReadPool,
+    reader: Option<StoreReader>,
+}
+
+impl ReadPool {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self { path, idle: Mutex::new(Vec::new()) }
+    }
+
+    pub(crate) fn checkout(&self) -> Result<PooledReader<'_>> {
+        let existing = {
+            let mut idle = self.idle.lock().unwrap_or_else(|e| e.into_inner());
+            idle.pop()
+        };
+        let reader = match existing {
+            Some(r) => r,
+            None => StoreReader::open_readonly(&self.path)?,
+        };
+        Ok(PooledReader { pool: self, reader: Some(reader) })
+    }
+}
+
+impl Deref for PooledReader<'_> {
+    type Target = StoreReader;
+    fn deref(&self) -> &Self::Target {
+        self.reader.as_ref().expect("PooledReader active until drop")
+    }
+}
+
+impl Drop for PooledReader<'_> {
+    fn drop(&mut self) {
+        if let Some(reader) = self.reader.take() {
+            let mut idle = self.pool.idle.lock().unwrap_or_else(|e| e.into_inner());
+            if idle.len() < 4 {
+                idle.push(reader);
+            }
+        }
+    }
+}
+
+pub struct Store {
+    reader: StoreReader,
     device: String,
     /// The last stamp issued or seen: (milliseconds, counter).
     last: (u64, u32),
     now: Box<dyn Fn() -> u64 + Send>,
-    rules_gen: u64,
-    color_rules_gen: u64,
-    script_gen: u64,
-    mark_index_epoch: u64,
+    rules_gen: Arc<AtomicU64>,
+    color_rules_gen: Arc<AtomicU64>,
+    script_gen: Arc<AtomicU64>,
+    mark_index_epoch: Arc<AtomicU64>,
+}
+
+impl Deref for Store {
+    type Target = StoreReader;
+    fn deref(&self) -> &Self::Target {
+        &self.reader
+    }
 }
 
 pub(crate) const MARK_INDEX_READY_STATE: &str = "ready:v1";
@@ -184,11 +246,30 @@ pub(crate) fn prefix_upper(prefix: &str) -> Option<String> {
     Some(out)
 }
 
+impl StoreReader {
+    fn open_readonly(path: &Path) -> Result<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.pragma_update(None, "query_only", "ON")?;
+        conn.pragma_update(None, "busy_timeout", 5_000i64)?;
+        conn.pragma_update(None, "cache_size", -8_192i64)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        let _ = conn.pragma_update(None, "mmap_size", 67_108_864i64);
+        Ok(Self { conn })
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Store> {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "busy_timeout", 5_000i64)?;
+        conn.pragma_update(None, "cache_size", -16_384i64)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        let _ = conn.pragma_update(None, "mmap_size", 67_108_864i64);
         Store::init(conn, None, Box::new(wall_clock))
     }
 
@@ -213,19 +294,35 @@ impl Store {
         let last = meta("hlc")?.as_deref().and_then(parse_hlc).unwrap_or((0, 0));
         let mark_index_epoch = meta("mark_index_epoch")?.and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
         Ok(Store {
-            conn,
+            reader: StoreReader { conn },
             device,
             last,
             now,
-            rules_gen: 1,
-            color_rules_gen: 1,
-            script_gen: 1,
-            mark_index_epoch,
+            rules_gen: Arc::new(AtomicU64::new(1)),
+            color_rules_gen: Arc::new(AtomicU64::new(1)),
+            script_gen: Arc::new(AtomicU64::new(1)),
+            mark_index_epoch: Arc::new(AtomicU64::new(mark_index_epoch)),
         })
     }
 
     pub fn device(&self) -> &str {
         &self.device
+    }
+
+    pub(crate) fn rules_gen_atomic(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.rules_gen)
+    }
+
+    pub(crate) fn color_rules_gen_atomic(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.color_rules_gen)
+    }
+
+    pub(crate) fn script_gen_atomic(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.script_gen)
+    }
+
+    pub(crate) fn mark_index_epoch_atomic(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.mark_index_epoch)
     }
 }
 
@@ -233,43 +330,17 @@ impl Drop for Store {
     fn drop(&mut self) {
         // Flush and truncate WAL on clean shutdown so portable moves and library migrations copy a
         // self-contained `library.db` without dangling WAL frames.
-        let _ = self.conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
+        let _ = self.reader.conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
     }
 }
 
 impl Store {
-
-    pub(crate) fn conn(&self) -> &Connection {
-        &self.conn
-    }
-
     pub(crate) fn conn_mut(&mut self) -> &mut Connection {
-        &mut self.conn
-    }
-
-    pub(crate) fn meta_get(&self, key: &str) -> Result<Option<String>> {
-        let mut stmt = self.conn.prepare_cached("SELECT value FROM meta WHERE key = ?1")?;
-        Ok(stmt.query_row([key], |r| r.get(0)).optional()?)
-    }
-
-    pub(crate) fn mark_index_is_ready(&self) -> Result<bool> {
-        Ok(self.meta_get("mark_index_state")?.as_deref() == Some(MARK_INDEX_READY_STATE))
+        &mut self.reader.conn
     }
 
     pub(crate) fn mark_index_epoch(&self) -> u64 {
-        self.mark_index_epoch
-    }
-
-    pub(crate) fn rules_gen(&self) -> u64 {
-        self.rules_gen
-    }
-
-    pub(crate) fn color_rules_gen(&self) -> u64 {
-        self.color_rules_gen
-    }
-
-    pub(crate) fn script_gen(&self) -> u64 {
-        self.script_gen
+        self.mark_index_epoch.load(Ordering::Acquire)
     }
 
     /// Sets one field.
@@ -293,7 +364,7 @@ impl Store {
     where
         F: FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
     {
-        let tx = self.conn.transaction()?;
+        let tx = self.reader.conn.transaction()?;
         let mut seq: u64 = tx
             .prepare_cached("SELECT seq FROM clock WHERE device = ?1")?
             .query_row([&self.device], |r| r.get::<_, i64>(0))
@@ -321,7 +392,8 @@ impl Store {
         }
         tx.prepare_cached("INSERT OR REPLACE INTO meta (key, value) VALUES ('hlc', ?1)")?
             .execute([stamp(last, &self.device)])?;
-        let next_mark_epoch = if gens.mark_index { self.mark_index_epoch.wrapping_add(1) } else { self.mark_index_epoch };
+        let cur_mark_epoch = self.mark_index_epoch.load(Ordering::Relaxed);
+        let next_mark_epoch = if gens.mark_index { cur_mark_epoch.wrapping_add(1) } else { cur_mark_epoch };
         if gens.mark_index {
             tx.prepare_cached("INSERT OR REPLACE INTO meta (key, value) VALUES ('mark_index_epoch', ?1)")?
                 .execute([next_mark_epoch.to_string()])?;
@@ -330,16 +402,121 @@ impl Store {
         tx.commit()?;
         self.last = last;
         if gens.rules {
-            self.rules_gen = self.rules_gen.wrapping_add(1);
+            self.rules_gen.fetch_add(1, Ordering::Release);
         }
         if gens.color_rules {
-            self.color_rules_gen = self.color_rules_gen.wrapping_add(1);
+            self.color_rules_gen.fetch_add(1, Ordering::Release);
         }
         if gens.script {
-            self.script_gen = self.script_gen.wrapping_add(1);
+            self.script_gen.fetch_add(1, Ordering::Release);
         }
-        self.mark_index_epoch = next_mark_epoch;
+        if gens.mark_index {
+            self.mark_index_epoch.store(next_mark_epoch, Ordering::Release);
+        }
         Ok(())
+    }
+
+    /// Writes a strictly device-local JSON value (never participates in CRDT sync).
+    pub fn local_set(&mut self, key: &str, value: &Value) -> Result<()> {
+        let json_str = serde_json::to_string(value)?;
+        self.local_set_raw(key, &json_str)
+    }
+
+    /// Writes a pre-serialized strictly device-local JSON string without re-encoding under lock.
+    pub fn local_set_raw(&mut self, key: &str, raw_json: &str) -> Result<()> {
+        self.reader
+            .conn
+            .prepare_cached("INSERT OR REPLACE INTO local_kv (key, value) VALUES (?1, ?2)")?
+            .execute(params![key, raw_json])?;
+        Ok(())
+    }
+
+    /// Deletes a single strictly device-local key.
+    pub fn local_delete(&mut self, key: &str) -> Result<()> {
+        self.reader.conn.execute("DELETE FROM local_kv WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    /// Deletes all strictly device-local keys starting with `prefix`.
+    pub fn local_delete_prefix(&mut self, prefix: &str) -> Result<()> {
+        if let Some(upper) = prefix_upper(prefix) {
+            self.reader.conn.execute("DELETE FROM local_kv WHERE key >= ?1 AND key < ?2", params![prefix, upper])?;
+        } else {
+            self.reader.conn.execute("DELETE FROM local_kv WHERE key >= ?1", params![prefix])?;
+        }
+        Ok(())
+    }
+
+    /// Applies another device's batch. Returns how many operations changed a value.
+    pub fn import(&mut self, batch: &Batch) -> Result<usize> {
+        let tx = self.reader.conn.transaction()?;
+        // Check causal precondition BEFORE applying ops so an out-of-order delta batch whose
+        // `since` hasn't been seen yet never advances our vector clock past missing earlier ops.
+        let pre_mine = version_of(&tx)?;
+        let causal_ok = batch.since.iter().all(|(d, s)| pre_mine.get(d).copied().unwrap_or(0) >= *s);
+        let mut applied = 0;
+        let mut last = self.last;
+        let mut gens = GenDelta::default();
+        let now = (self.now)();
+        for op in &batch.ops {
+            let Some(remote) = parse_canonical_hlc(&op.hlc, &op.device) else {
+                return Err(CoreError::Invalid { detail: format!("bad clock stamp {} for {}", op.hlc, op.device) });
+            };
+            last = receive(last, remote, now);
+            if watched(&op.entity, &op.field) {
+                note_conflict(&tx, op, &batch.version)?;
+            }
+            if apply(&tx, op, causal_ok)? {
+                applied += 1;
+                gens.record(&op.entity, &op.field);
+            }
+        }
+        // The batch held every operation the sender had beyond `since`, except ones that lost
+        // to a newer value; if this store had ALREADY seen at least `since` before this import,
+        // it has now seen all the sender has.
+        if causal_ok {
+            for (device, seq) in &batch.version {
+                bump_clock(&tx, device, *seq)?;
+            }
+        }
+        tx.prepare_cached("INSERT OR REPLACE INTO meta (key, value) VALUES ('hlc', ?1)")?
+            .execute([stamp(last, &self.device)])?;
+        let cur_mark_epoch = self.mark_index_epoch.load(Ordering::Relaxed);
+        let next_mark_epoch = if gens.mark_index { cur_mark_epoch.wrapping_add(1) } else { cur_mark_epoch };
+        if gens.mark_index {
+            tx.prepare_cached("INSERT OR REPLACE INTO meta (key, value) VALUES ('mark_index_epoch', ?1)")?
+                .execute([next_mark_epoch.to_string()])?;
+        }
+        tx.commit()?;
+        self.last = last;
+        if gens.rules {
+            self.rules_gen.fetch_add(1, Ordering::Release);
+        }
+        if gens.color_rules {
+            self.color_rules_gen.fetch_add(1, Ordering::Release);
+        }
+        if gens.script {
+            self.script_gen.fetch_add(1, Ordering::Release);
+        }
+        if gens.mark_index {
+            self.mark_index_epoch.store(next_mark_epoch, Ordering::Release);
+        }
+        Ok(applied)
+    }
+}
+
+impl StoreReader {
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub(crate) fn meta_get(&self, key: &str) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached("SELECT value FROM meta WHERE key = ?1")?;
+        Ok(stmt.query_row([key], |r| r.get(0)).optional()?)
+    }
+
+    pub(crate) fn mark_index_is_ready(&self) -> Result<bool> {
+        Ok(self.meta_get("mark_index_state")?.as_deref() == Some(MARK_INDEX_READY_STATE))
     }
 
     pub fn get(&self, entity: &str, field: &str) -> Result<Option<Value>> {
@@ -350,34 +527,14 @@ impl Store {
 
     /// Reads a strictly device-local JSON value (never participates in CRDT sync).
     pub fn local_get(&self, key: &str) -> Result<Option<Value>> {
-        let mut stmt = self.conn.prepare_cached("SELECT value FROM local_kv WHERE key = ?1")?;
-        let text: Option<String> = stmt.query_row([key], |r| r.get(0)).optional()?;
+        let text = self.local_get_raw(key)?;
         Ok(text.map(|t| serde_json::from_str(&t)).transpose()?)
     }
 
-    /// Writes a strictly device-local JSON value (never participates in CRDT sync).
-    pub fn local_set(&mut self, key: &str, value: &Value) -> Result<()> {
-        let json_str = serde_json::to_string(value)?;
-        self.conn
-            .prepare_cached("INSERT OR REPLACE INTO local_kv (key, value) VALUES (?1, ?2)")?
-            .execute(params![key, json_str])?;
-        Ok(())
-    }
-
-    /// Deletes a single strictly device-local key.
-    pub fn local_delete(&mut self, key: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM local_kv WHERE key = ?1", [key])?;
-        Ok(())
-    }
-
-    /// Deletes all strictly device-local keys starting with `prefix`.
-    pub fn local_delete_prefix(&mut self, prefix: &str) -> Result<()> {
-        if let Some(upper) = prefix_upper(prefix) {
-            self.conn.execute("DELETE FROM local_kv WHERE key >= ?1 AND key < ?2", params![prefix, upper])?;
-        } else {
-            self.conn.execute("DELETE FROM local_kv WHERE key >= ?1", params![prefix])?;
-        }
-        Ok(())
+    /// Reads the raw JSON string for a strictly device-local key without parsing under lock.
+    pub fn local_get_raw(&self, key: &str) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached("SELECT value FROM local_kv WHERE key = ?1")?;
+        Ok(stmt.query_row([key], |r| r.get(0)).optional()?)
     }
 
     /// Reads all strictly device-local key/value entries starting with `prefix`.
@@ -612,79 +769,36 @@ impl Store {
 
     /// Everything a device at version `since` hasn't seen.
     pub fn export(&self, since: &Version) -> Result<Batch> {
-        let mut stmt = self.conn.prepare_cached("SELECT device, seq, hlc, entity, field, value FROM ops ORDER BY hlc")?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)? as u64,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-            ))
-        })?;
+        let mut dev_stmt = self.conn.prepare_cached("SELECT device, MAX(seq) FROM ops GROUP BY device")?;
+        let devices: Vec<(String, u64)> = dev_stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64)))?
+            .collect::<rusqlite::Result<_>>()?;
         let mut ops = Vec::new();
-        for row in rows {
-            let (device, seq, hlc, entity, field, value) = row?;
-            if seq > since.get(&device).copied().unwrap_or(0) {
+        let mut op_stmt = self.conn.prepare_cached(
+            "SELECT device, seq, hlc, entity, field, value FROM ops WHERE device = ?1 AND seq > ?2",
+        )?;
+        for (device, max_seq) in devices {
+            let floor = since.get(&device).copied().unwrap_or(0);
+            if max_seq <= floor {
+                continue;
+            }
+            let rows = op_stmt.query_map(params![device, floor as i64], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)? as u64,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })?;
+            for row in rows {
+                let (device, seq, hlc, entity, field, value) = row?;
                 ops.push(Op { device, seq, hlc, entity, field, value: serde_json::from_str(&value)? });
             }
         }
+        ops.sort_by(|a, b| a.hlc.cmp(&b.hlc));
         Ok(Batch { since: since.clone(), version: self.version()?, ops })
-    }
-
-    /// Applies another device's batch. Returns how many operations changed a value.
-    pub fn import(&mut self, batch: &Batch) -> Result<usize> {
-        let tx = self.conn.transaction()?;
-        // Check causal precondition BEFORE applying ops so an out-of-order delta batch whose
-        // `since` hasn't been seen yet never advances our vector clock past missing earlier ops.
-        let pre_mine = version_of(&tx)?;
-        let causal_ok = batch.since.iter().all(|(d, s)| pre_mine.get(d).copied().unwrap_or(0) >= *s);
-        let mut applied = 0;
-        let mut last = self.last;
-        let mut gens = GenDelta::default();
-        let now = (self.now)();
-        for op in &batch.ops {
-            let Some(remote) = parse_canonical_hlc(&op.hlc, &op.device) else {
-                return Err(CoreError::Invalid { detail: format!("bad clock stamp {} for {}", op.hlc, op.device) });
-            };
-            last = receive(last, remote, now);
-            if watched(&op.entity, &op.field) {
-                note_conflict(&tx, op, &batch.version)?;
-            }
-            if apply(&tx, op, causal_ok)? {
-                applied += 1;
-                gens.record(&op.entity, &op.field);
-            }
-        }
-        // The batch held every operation the sender had beyond `since`, except ones that lost
-        // to a newer value; if this store had ALREADY seen at least `since` before this import,
-        // it has now seen all the sender has.
-        if causal_ok {
-            for (device, seq) in &batch.version {
-                bump_clock(&tx, device, *seq)?;
-            }
-        }
-        tx.prepare_cached("INSERT OR REPLACE INTO meta (key, value) VALUES ('hlc', ?1)")?
-            .execute([stamp(last, &self.device)])?;
-        let next_mark_epoch = if gens.mark_index { self.mark_index_epoch.wrapping_add(1) } else { self.mark_index_epoch };
-        if gens.mark_index {
-            tx.prepare_cached("INSERT OR REPLACE INTO meta (key, value) VALUES ('mark_index_epoch', ?1)")?
-                .execute([next_mark_epoch.to_string()])?;
-        }
-        tx.commit()?;
-        self.last = last;
-        if gens.rules {
-            self.rules_gen = self.rules_gen.wrapping_add(1);
-        }
-        if gens.color_rules {
-            self.color_rules_gen = self.color_rules_gen.wrapping_add(1);
-        }
-        if gens.script {
-            self.script_gen = self.script_gen.wrapping_add(1);
-        }
-        self.mark_index_epoch = next_mark_epoch;
-        Ok(applied)
     }
 }
 
@@ -785,7 +899,7 @@ fn affects_mark_index(entity: &str, field: &str) -> bool {
     if entity.starts_with("book/") {
         return !matches!(
             field,
-            "openedAt" | "startedAt" | "finishedAt" | "status" | "rating" | "comment" | "manual"
+            "openedAt" | "startedAt" | "finishedAt" | "status" | "statusAt" | "addedAt" | "deletedAt" | "isbn" | "rating" | "comment" | "manual"
         );
     }
     entity == "settings/script" && field == "default"

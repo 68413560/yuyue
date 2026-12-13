@@ -372,23 +372,30 @@ final class FontShelf {
         return name
     }
 
-    static func guessKind(_ family: String) -> FontKind {
-        let query = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
-        if let matched = CTFontDescriptorCreateMatchingFontDescriptor(query, nil) {
-            let font = CTFontCreateWithFontDescriptor(matched, 12, nil)
-            let traits = CTFontGetSymbolicTraits(font)
-            let styleClass = CTFontStylisticClass(rawValue: traits.rawValue & CTFontSymbolicTraits.traitClassMask.rawValue)
-            if styleClass == .sansSerifClass { return .hei }
-            if styleClass == .scriptsClass { return .hand }
-        }
+    nonisolated private static let kindCache = Mutex<[String: FontKind]>([:])
 
-        let f = family.lowercased()
-        let words = Set(f.split { !$0.isASCII || !$0.isLetter }.map(String.init))
-        if f.contains("楷") || !words.isDisjoint(with: ["kai", "kaiti", "wenkai"]) { return .kai }
-        if f.contains("仿") || !words.isDisjoint(with: ["fang", "fangsong"]) { return .fang }
-        if f.contains("手") || f.contains("行楷") || f.contains("行书") || !words.isDisjoint(with: ["xingkai", "hand", "handwriting", "script"]) { return .hand }
-        if f.contains("黑") || f.contains("圆") || f.contains("苹方") || !words.isDisjoint(with: ["sans", "hei", "heiti", "yuan", "yuanti", "pingfang", "gothic"]) { return .hei }
-        return .song
+    nonisolated static func guessKind(_ family: String) -> FontKind {
+        if let hit = kindCache.withLock({ $0[family] }) { return hit }
+        let resolved: FontKind = {
+            let query = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+            if let matched = CTFontDescriptorCreateMatchingFontDescriptor(query, nil) {
+                let font = CTFontCreateWithFontDescriptor(matched, 12, nil)
+                let traits = CTFontGetSymbolicTraits(font)
+                let styleClass = CTFontStylisticClass(rawValue: traits.rawValue & CTFontSymbolicTraits.traitClassMask.rawValue)
+                if styleClass == .sansSerifClass { return .hei }
+                if styleClass == .scriptsClass { return .hand }
+            }
+
+            let f = family.lowercased()
+            let words = Set(f.split { !$0.isASCII || !$0.isLetter }.map(String.init))
+            if f.contains("楷") || !words.isDisjoint(with: ["kai", "kaiti", "wenkai"]) { return .kai }
+            if f.contains("仿") || !words.isDisjoint(with: ["fang", "fangsong"]) { return .fang }
+            if f.contains("手") || f.contains("行楷") || f.contains("行书") || !words.isDisjoint(with: ["xingkai", "hand", "handwriting", "script"]) { return .hand }
+            if f.contains("黑") || f.contains("圆") || f.contains("苹方") || !words.isDisjoint(with: ["sans", "hei", "heiti", "yuan", "yuanti", "pingfang", "gothic"]) { return .hei }
+            return .song
+        }()
+        kindCache.withLock { $0[family] = resolved }
+        return resolved
     }
 
     static func fallbackFamily(_ kind: FontKind) -> String? {
