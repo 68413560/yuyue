@@ -470,6 +470,24 @@ public static class YYChrome
         }
     }
 
+    // In-place reader overlays use the same materials as our ContentDialogs.
+    internal static Color DialogSurface(bool dark) =>
+        dark ? Color.FromArgb(255, 32, 30, 28) : Color.FromArgb(255, 250, 248, 244);
+
+    internal static Color DialogEdge(bool dark) =>
+        dark ? Color.FromArgb(36, 255, 255, 255) : Color.FromArgb(28, 42, 43, 46);
+
+    internal static Border MakeDialogCommandBand(bool dark, UIElement? child = null) =>
+        new Border
+        {
+            Background = ThemeHelper.Brush(dark ? Color.FromArgb(255, 25, 24, 22) : Color.FromArgb(255, 242, 239, 234)),
+            BorderBrush = ThemeHelper.Brush(ThemeHelper.Palette(dark).Line),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            CornerRadius = new CornerRadius(0, 0, 10, 10),
+            Padding = new Thickness(24, 14, 24, 14),
+            Child = child,
+        };
+
     /// <summary>
     /// Creates a Windows 11 Fluent 2 <see cref="ContentDialog"/> with warm paper surface,
     /// <c>10px</c> overlay radius, crisp <c>1px</c> elevation border, Esc-to-close, and subtle fade/slide motion.
@@ -487,8 +505,8 @@ public static class YYChrome
         Func<bool>? canDismiss = null)
     {
         var p = ThemeHelper.Palette(dark);
-        Color surfaceBg = dark ? Color.FromArgb(255, 32, 30, 28) : Color.FromArgb(255, 250, 248, 244);
-        Color edgeColor = dark ? Color.FromArgb(36, 255, 255, 255) : Color.FromArgb(28, 42, 43, 46);
+        Color surfaceBg = DialogSurface(dark);
+        Color edgeColor = DialogEdge(dark);
         double effectiveMaxW = maxWidth.HasValue ? Math.Max(width, maxWidth.Value) : width;
 
         var surface = new Border
@@ -726,14 +744,7 @@ public static class YYChrome
         }
         root.Children.Add(body);
 
-        var footerBand = new Border
-        {
-            Background = ThemeHelper.Brush(dark ? Color.FromArgb(255, 25, 24, 22) : Color.FromArgb(255, 242, 239, 234)),
-            BorderBrush = ThemeHelper.Brush(p.Line),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            CornerRadius = new CornerRadius(0, 0, 10, 10),
-            Padding = new Thickness(24, 14, 24, 14),
-        };
+        var footerBand = MakeDialogCommandBand(dark);
         var btnRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -832,15 +843,7 @@ public static class YYChrome
         okBtn.MinWidth = 88;
         okBtn.HorizontalAlignment = HorizontalAlignment.Right;
 
-        root.Children.Add(new Border
-        {
-            Background = ThemeHelper.Brush(dark ? Color.FromArgb(255, 25, 24, 22) : Color.FromArgb(255, 242, 239, 234)),
-            BorderBrush = ThemeHelper.Brush(p.Line),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            CornerRadius = new CornerRadius(0, 0, 10, 10),
-            Padding = new Thickness(24, 14, 24, 14),
-            Child = okBtn,
-        });
+        root.Children.Add(MakeDialogCommandBand(dark, okBtn));
 
         dlgRef = CreateFluentDialog(xamlRoot, dark, 376, root, tint: useTint);
         dlgRef.PreviewKeyDown += (_, e) =>
@@ -929,15 +932,7 @@ public static class YYChrome
         btnRow.Children.Add(okBtn);
         btnRow.Children.Add(cancelBtn);
 
-        root.Children.Add(new Border
-        {
-            Background = ThemeHelper.Brush(dark ? Color.FromArgb(255, 25, 24, 22) : Color.FromArgb(255, 242, 239, 234)),
-            BorderBrush = ThemeHelper.Brush(p.Line),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            CornerRadius = new CornerRadius(0, 0, 10, 10),
-            Padding = new Thickness(24, 14, 24, 14),
-            Child = btnRow,
-        });
+        root.Children.Add(MakeDialogCommandBand(dark, btnRow));
 
         box.KeyDown += (_, e) =>
         {

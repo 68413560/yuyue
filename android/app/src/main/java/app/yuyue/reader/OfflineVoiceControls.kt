@@ -12,6 +12,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +23,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -57,8 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,7 +76,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextLayoutResult
+import uniffi.yuyue_core.captionTokenTimings
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -98,6 +106,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.yuyue_core.AsrTranscriptStyle
+import uniffi.yuyue_core.ShadowToken
 import uniffi.yuyue_core.ShadowTokenKind
 import uniffi.yuyue_core.ShadowingReport
 import uniffi.yuyue_core.evaluateShadowing
@@ -105,11 +114,12 @@ import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.sin
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Central entry-point switch for the oral shadowing UI (temporarily hidden). */
-internal const val SHADOWING_FEATURE_ENABLED = false
+/** Central entry-point switch for the oral shadowing UI. */
+internal const val SHADOWING_FEATURE_ENABLED = true
 
 /**
  * 离线语音输入按钮（Clean 纯净模式）：用于「写想法」与「书伴提问」，
@@ -271,12 +281,67 @@ data class ShadowingPracticeItem(
     val text: String,
     val durationSec: Double? = null,
     val subtitle: String? = null,
+    val translation: String? = null,
 )
 
 data class ShadowingWordInfo(
     val phonetic: String? = null,
     val meaning: String? = null,
 )
+
+// TTS boundaries are exact UTF-16 ranges. Rendered clips only provide a playhead.
+sealed interface ShadowingPosition {
+    data class Fraction(val value: Double) : ShadowingPosition
+    data class Recording(val seconds: Double, val duration: Double) : ShadowingPosition
+    data object Started : ShadowingPosition
+    data class Spoken(val range: IntRange) : ShadowingPosition
+}
+
+internal data class ShadowingCue(val progress: Double = 0.0, val range: IntRange? = null)
+
+internal class ShadowingTimeline(text: String, recordingReport: ShadowingReport? = null) {
+    private val recorded = shadowingAlignment(text, recordingReport).mapNotNull { (range, token) ->
+        val start = token.t0 ?: return@mapNotNull null
+        val end = token.t1 ?: return@mapNotNull null
+        if (end > start) Triple(range, start, end) else null
+    }
+    private val spans = run {
+        var offset = 0
+        captionTokenTimings(text).mapNotNull { span ->
+            val range = offset until offset + span.text.length
+            offset += span.text.length
+            if (span.text.any { it.isLetterOrDigit() }) range to span else null
+        }
+    }
+
+    fun locate(position: ShadowingPosition): ShadowingCue = when (position) {
+        ShadowingPosition.Started -> locate(ShadowingPosition.Fraction(0.0))
+        is ShadowingPosition.Recording -> {
+            val f = if (position.duration > 0) (position.seconds / position.duration).coerceIn(0.0, 1.0) else 0.0
+            if (recorded.isEmpty()) locate(ShadowingPosition.Fraction(f))
+            else ShadowingCue(f, recorded.firstOrNull { it.second <= position.seconds && position.seconds < it.third }?.first)
+        }
+        is ShadowingPosition.Fraction -> {
+            val f = position.value.coerceIn(0.0, 1.0)
+            val span = spans.lastOrNull { it.second.startRatio <= f } ?: spans.firstOrNull()
+            ShadowingCue(f, span?.first)
+        }
+        is ShadowingPosition.Spoken -> {
+            val span = spans.lastOrNull { it.first.first <= position.range.last }
+            ShadowingCue(if (span != null && span == spans.lastOrNull()) 1.0 else span?.second?.endRatio ?: 0.0, position.range)
+        }
+    }
+}
+
+internal fun shadowingAlignment(text: String, report: ShadowingReport?): List<Pair<IntRange, ShadowToken>> {
+    var offset = 0
+    return report?.tokens.orEmpty().mapNotNull { token ->
+        val i = text.indexOf(token.expected, offset)
+        if (i < 0 || token.expected.isEmpty()) return@mapNotNull null
+        offset = i + token.expected.length
+        (i until offset) to token
+    }
+}
 
 class ShadowingPracticeRequest(
     val id: String = UUID.randomUUID().toString(),
@@ -288,7 +353,7 @@ class ShadowingPracticeRequest(
     val initialWordInfo: ShadowingWordInfo? = null,
     val language: String,
     val dataDir: File,
-    val onPlayOriginal: (item: ShadowingPracticeItem, rate: Float, isWordDrill: Boolean, onFinish: () -> Unit) -> Unit,
+    val onPlayOriginal: (item: ShadowingPracticeItem, rate: Float, isWordDrill: Boolean, progress: (ShadowingPosition) -> Unit, onFinish: (Boolean) -> Unit) -> Unit,
     val onStopOriginal: () -> Unit,
     val onDispose: (() -> Unit)? = null,
     val onLookupWord: ((String) -> ShadowingWordInfo?)? = null,
@@ -434,27 +499,29 @@ class ShadowingTtsPlayer(context: Context) {
     private var released = false
     private var pending: Quad<String, String, Float, String>? = null
     private var activeUtteranceId: String? = null
-    private var onDone: (() -> Unit)? = null
+    private var onProgress: ((ShadowingPosition) -> Unit)? = null
+    private var onDone: ((Boolean) -> Unit)? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-    private fun finishIfMatching(uid: String?) {
+    private fun finishIfMatching(uid: String?, success: Boolean = false) {
         val cb = synchronized(lock) {
             if (uid != null && activeUtteranceId != uid) return
             val done = onDone
             onDone = null
+            onProgress = null
             activeUtteranceId = null
             done
         }
-        if (cb != null) mainHandler.post(cb)
+        if (cb != null) mainHandler.post { cb(success) }
     }
 
-    fun speak(text: String, language: String, rate: Float, onFinish: () -> Unit) {
+    fun speak(text: String, language: String, rate: Float, progress: (ShadowingPosition) -> Unit, onFinish: (Boolean) -> Unit) {
         stop()
         val trimmed = text.trim()
         if (trimmed.isEmpty()) {
-            onFinish()
+            onFinish(false)
             return
         }
         val clamped = rate.coerceIn(0.5f, 1.5f)
@@ -463,10 +530,11 @@ class ShadowingTtsPlayer(context: Context) {
         var needCreate = false
         synchronized(lock) {
             if (released) {
-                mainHandler.post(onFinish)
+                mainHandler.post { onFinish(false) }
                 return
             }
             onDone = onFinish
+            onProgress = progress
             activeUtteranceId = uid
             val engine = tts
             if (engine != null && ready) {
@@ -499,9 +567,18 @@ class ShadowingTtsPlayer(context: Context) {
                 }
                 if (status == TextToSpeech.SUCCESS) {
                     inst.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onStart(utteranceId: String?) {
+                            publish(utteranceId, ShadowingPosition.Started)
+                        }
+                        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                            if (end > start) publish(utteranceId, ShadowingPosition.Spoken(start until end))
+                        }
+                        private fun publish(uid: String?, position: ShadowingPosition) {
+                            val cb = synchronized(lock) { if (uid == activeUtteranceId) onProgress else null }
+                            if (cb != null) mainHandler.post { cb(position) }
+                        }
                         override fun onDone(utteranceId: String?) {
-                            finishIfMatching(utteranceId)
+                            finishIfMatching(utteranceId, true)
                         }
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
@@ -512,11 +589,9 @@ class ShadowingTtsPlayer(context: Context) {
                         dispatch(inst, queued.first, queued.second, queued.third, queued.fourth)
                     }
                 } else {
-                    if (queued != null) {
-                        SystemVoice.Engine.preview(null, queued.first, queued.second) {
-                            finishIfMatching(queued.fourth)
-                        }
-                    }
+                    synchronized(lock) { if (tts === inst) tts = null }
+                    runCatching { inst.shutdown() }
+                    if (queued != null) finishIfMatching(queued.fourth)
                 }
             }
             synchronized(lock) {
@@ -543,7 +618,7 @@ class ShadowingTtsPlayer(context: Context) {
         runCatching {
             engine.language = locale
             engine.setSpeechRate(rate)
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid)
+            if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid) == TextToSpeech.ERROR) finishIfMatching(uid)
         }.onFailure {
             finishIfMatching(uid)
         }
@@ -553,6 +628,7 @@ class ShadowingTtsPlayer(context: Context) {
         val engine = synchronized(lock) {
             pending = null
             onDone = null
+            onProgress = null
             activeUtteranceId = null
             tts
         }
@@ -566,6 +642,7 @@ class ShadowingTtsPlayer(context: Context) {
             ready = false
             pending = null
             onDone = null
+            onProgress = null
             activeUtteranceId = null
             tts.also { tts = null }
         }
@@ -585,7 +662,7 @@ fun buildBookStreamShadowingRequest(model: ReaderModel, context: Context): Shado
         val trimmed = line.trim()
         if (trimmed.isNotEmpty() && trimmed.any { it.isLetterOrDigit() }) {
             if (idx <= targetRaw) mappedIndex = items.size
-            items.add(ShadowingPracticeItem("sec-$sec-$idx", trimmed))
+            items.add(ShadowingPracticeItem("sec-$sec-$idx", trimmed, translation = model.pager.cachedTranslation(sec, trimmed)))
         }
     }
     if (items.isEmpty()) {
@@ -656,7 +733,7 @@ private fun makeBookShadowingRequest(
         initialWordInfo = initialWordInfo,
         language = language,
         dataDir = model.library.dataDir,
-        onPlayOriginal = { item, rate, _, onFinish ->
+        onPlayOriginal = { item, rate, _, progress, onFinish ->
             stopBookOriginal()
             model.player?.pause()
             val lang = ShadowingTextSplitter.effectiveLanguage(language, item.text)
@@ -711,8 +788,10 @@ private fun makeBookShadowingRequest(
                                     val expectedMs = ((totalFrames * 1000.0) / speech.rate / clampedRate).toLong()
                                     val deadline = SystemClock.elapsedRealtime() + expectedMs + 600L
                                     while (isActive && track.playbackHeadPosition < totalFrames && SystemClock.elapsedRealtime() < deadline) {
-                                        delay(25L)
+                                        progress(ShadowingPosition.Fraction(track.playbackHeadPosition.toDouble() / totalFrames))
+                                        delay(45L)
                                     }
+                                    check(track.playbackHeadPosition >= totalFrames)
                                     if (isActive) delay(40L)
                                 } finally {
                                     runCatching { track.stop() }
@@ -720,7 +799,7 @@ private fun makeBookShadowingRequest(
                                     if (activeTrack === track) activeTrack = null
                                 }
                             }
-                            onFinish()
+                            onFinish(true)
                             return@launch
                         } catch (e: CancellationException) {
                             throw e
@@ -729,7 +808,7 @@ private fun makeBookShadowingRequest(
                         }
                     }
                 }
-                speaker.speak(item.text, lang, rate, onFinish)
+                speaker.speak(item.text, lang, rate, progress, onFinish)
             }
         },
         onStopOriginal = ::stopBookOriginal,
@@ -775,6 +854,47 @@ private fun makeBookShadowingRequest(
     )
 }
 
+private fun IntRange.overlaps(other: IntRange?) =
+    other != null && first <= other.last && other.first <= last
+
+// Use actual glyph bounds so the dots survive line wraps and font scaling.
+private fun Modifier.missedDots(layout: TextLayoutResult?, ranges: List<IntRange>, color: Color) =
+    drawBehind {
+        val result = layout ?: return@drawBehind
+        val radius = 0.95.dp.toPx()
+        ranges.forEach { range ->
+            if (range.last >= result.layoutInput.text.length) return@forEach
+            for (line in result.getLineForOffset(range.first)..result.getLineForOffset(range.last)) {
+                val start = maxOf(range.first, result.getLineStart(line))
+                val end = minOf(range.last, result.getLineEnd(line) - 1)
+                if (end < start) continue
+                val a = result.getBoundingBox(start)
+                val b = result.getBoundingBox(end)
+                val y = minOf(size.height - radius, result.getLineBaseline(line) + 3.dp.toPx())
+                var x = minOf(a.left, b.left) + radius
+                while (x < maxOf(a.right, b.right)) {
+                    drawCircle(color, radius, Offset(x, y))
+                    x += 4.dp.toPx()
+                }
+            }
+        }
+    }
+
+@Composable
+private fun ShadowingWave(progress: Double, pal: ShadowingColors, modifier: Modifier) {
+    Canvas(modifier.height(40.dp)) {
+        val step = 5.dp.toPx()
+        val count = (size.width / step).toInt()
+        repeat(count) { i ->
+            val color = if (i < progress * count) pal.ok else pal.secondary.copy(alpha = 0.34f)
+            val lift = if (progress > 0) maxOf(0.0, 1 - abs(i - progress * count) / 3) * 6 else 0.0
+            val h = (4 + lift + abs(sin(i * 0.41) * 13 + sin(i * 1.17) * 7)).toFloat().dp.toPx() / 2
+            val x = i * step + 1.3.dp.toPx()
+            drawLine(color, Offset(x, center.y - h), Offset(x, center.y + h), 2.6.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
 private data class ShadowingColors(
     val surface: Color,
     val inset: Color,
@@ -790,59 +910,48 @@ private data class ShadowingColors(
     val coral: Color,
     val coralSoft: Color,
     val coralEdge: Color,
-    val orbFill: Color,
-    val orbEdge: Color,
     val orbRec: Color,
 )
 
 private fun shadowingColors(dark: Boolean): ShadowingColors = if (dark) {
     ShadowingColors(
-        surface = Color(0xFF1C1D21),
+        surface = Color(0xFF2A2E2E),
         inset = Color(0xFF26282F),
         chipBg = Color(0xFF23252B),
         hairline = Color(0x1AFFFFFF),
         ink = Color(0xFFF2F3F5),
         secondary = Color(0xFFA9ACB8),
         muted = Color(0xFF787B87),
-        ok = Color(0xFF4EC28D),
-        okSoft = Color(0x244EC28D),
-        okEdge = Color(0x3D4EC28D),
+        ok = Color(0xFFAFCBC0),
+        okSoft = Color(0x24AFCBC0),
+        okEdge = Color(0x3DAFCBC0),
         warn = Color(0xFFDFAD5B),
         coral = Color(0xFFEF7B70),
         coralSoft = Color(0x1FEF7B70),
         coralEdge = Color(0x42EF7B70),
-        orbFill = Color(0xFF2A2C33),
-        orbEdge = Color(0x1FFFFFFF),
         orbRec = Color(0xFFD65A4D),
     )
 } else {
     ShadowingColors(
         surface = Color(0xFFFFFFFF),
-        inset = Color(0xFFF1F1F3),
-        chipBg = Color(0xFFF5F5F7),
+        inset = Color(0xFFF0F4F2),
+        chipBg = Color(0xFFF4F6F5),
         hairline = Color(0x16121418),
-        ink = Color(0xFF18191D),
-        secondary = Color(0xFF5B5E68),
-        muted = Color(0xFF8A8D98),
-        ok = Color(0xFF1F7A52),
-        okSoft = Color(0x171F7A52),
-        okEdge = Color(0x381F7A52),
+        ink = Color(0xFF48504D),
+        secondary = Color(0xFF646E6A),
+        muted = Color(0xFF7A8480),
+        ok = Color(0xFF4C695F),
+        okSoft = Color(0x174C695F),
+        okEdge = Color(0x384C695F),
         warn = Color(0xFF9E6B1E),
         coral = Color(0xFFC24136),
         coralSoft = Color(0x11C24136),
         coralEdge = Color(0x2EC24136),
-        orbFill = Color(0xFFEFEFF2),
-        orbEdge = Color(0x18121418),
         orbRec = Color(0xFFC94B3E),
     )
 }
 
-private data class ShadowingErrorChip(
-    val key: String,
-    val expected: String,
-    val heard: String?,
-    val missed: Boolean,
-)
+private enum class ShadowFollowUp { None, Record, Compare }
 
 private data class ShadowingDrill(
     val word: String,
@@ -852,7 +961,7 @@ private data class ShadowingDrill(
 
 /**
  * 统一跨场景专注跟读练习底栏（单字 / 片段 / 多句段落（逐句练 ↔ 整段连读）/ 连续跟读）。
- * 纯中性素白 / 炭灰面板 + 瓷灰圆形麦克风主钮，不占用原底端听书导航栏。
+ * 练习句游标与本轮待练标记仅在面板内生效。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -864,7 +973,19 @@ fun ShadowingPracticeSheet(
     val scope = rememberCoroutineScope()
     val dark = YY.dark
     val pal = remember(dark) { shadowingColors(dark) }
-    val speeds = remember { listOf(1.0f, 0.75f, 0.9f) }
+    val speeds = remember { listOf(0.65f, 0.75f, 0.85f, 1f, 1.15f) }
+    var listenFirst by remember { mutableStateOf(true) }
+    var playOnStep by remember { mutableStateOf(false) }
+    var manualStop by remember { mutableStateOf(false) }
+    var previewItem by remember { mutableStateOf<String?>(null) }
+    var showTranslation by remember { mutableStateOf(true) }
+    var options by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var rateOpen by remember { mutableStateOf(false) }
+    var pinned by remember(request.id) { mutableStateOf(emptySet<String>()) }
+    var followUp by remember { mutableStateOf(ShadowFollowUp.None) }
+    var playbackToken by remember { mutableStateOf(UUID.randomUUID()) }
+    var permissionToken by remember { mutableStateOf<UUID?>(null) }
 
     var baseMode by remember(request.id) { mutableStateOf(request.mode) }
     var items by remember(request.id) { mutableStateOf(request.items) }
@@ -887,6 +1008,7 @@ fun ShadowingPracticeSheet(
     var liveSeconds by remember { mutableDoubleStateOf(0.0) }
     var analyzing by remember { mutableStateOf(false) }
     var playingOriginal by remember { mutableStateOf(false) }
+    var cue by remember(request.id) { mutableStateOf(ShadowingCue()) }
     var playingMine by remember { mutableStateOf(false) }
     var mineJob by remember { mutableStateOf<Job?>(null) }
     var attemptToken by remember { mutableStateOf(UUID.randomUUID()) }
@@ -926,7 +1048,10 @@ fun ShadowingPracticeSheet(
     }
 
     fun stopOriginal() {
+        playbackToken = UUID.randomUUID()
+        followUp = ShadowFollowUp.None
         playingOriginal = false
+        cue = ShadowingCue()
         request.onStopOriginal()
     }
 
@@ -934,9 +1059,11 @@ fun ShadowingPracticeSheet(
         mineJob?.cancel()
         mineJob = null
         playingMine = false
+        cue = ShadowingCue()
     }
 
     fun stopAllActive() {
+        previewItem = null
         attemptToken = UUID.randomUUID()
         analyzing = false
         stopOriginal()
@@ -949,21 +1076,6 @@ fun ShadowingPracticeSheet(
         }
     }
 
-    fun playOriginalAt(rate: Float) {
-        if (recording) return
-        stopMine()
-        stopOriginal()
-        errorHint = null
-        val tok = UUID.randomUUID()
-        attemptToken = tok
-        playingOriginal = true
-        val itemNow = activeItem
-        val inDrill = drill != null
-        request.onPlayOriginal(itemNow, rate, inDrill) {
-            if (attemptToken == tok) playingOriginal = false
-        }
-    }
-
     fun togglePlayMine() {
         if (playingMine) {
             stopMine()
@@ -973,6 +1085,7 @@ fun ShadowingPracticeSheet(
         if (recording) return
         stopOriginal()
         playingMine = true
+        val timeline = ShadowingTimeline(activeItem.text, activeReport)
         mineJob = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -1001,6 +1114,14 @@ fun ShadowingPracticeSheet(
                         .build()
                     try {
                         track.play()
+                        var lastUpdate = 0L
+                        suspend fun syncPlayhead() {
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastUpdate < 40) return
+                            lastUpdate = now
+                            val position = ShadowingPosition.Recording(track.playbackHeadPosition.toDouble() / sr, shorts.size.toDouble() / sr)
+                            withContext(Dispatchers.Main.immediate) { cue = timeline.locate(position) }
+                        }
                         var offset = 0
                         val chunk = 1024
                         while (offset < shorts.size && isActive) {
@@ -1008,12 +1129,14 @@ fun ShadowingPracticeSheet(
                             val written = track.write(shorts, offset, n)
                             if (written <= 0) break
                             offset += written
+                            syncPlayhead()
                         }
                         // Wait for AudioTrack sink to finish draining the buffered tail (100~250 ms) before stop/release.
                         val totalFrames = offset
                         val maxWaitMs = ((totalFrames * 1000L) / sr) + 600L
                         val deadline = SystemClock.elapsedRealtime() + maxWaitMs
                         while (isActive && track.playbackHeadPosition < totalFrames && SystemClock.elapsedRealtime() < deadline) {
+                            syncPlayhead()
                             delay(25L)
                         }
                         if (isActive) delay(50L)
@@ -1023,7 +1146,10 @@ fun ShadowingPracticeSheet(
                     }
                 }
             } finally {
-                playingMine = false
+                if (mineJob === coroutineContext[Job]) {
+                    playingMine = false
+                    cue = ShadowingCue()
+                }
             }
         }
     }
@@ -1033,7 +1159,9 @@ fun ShadowingPracticeSheet(
         lastPcm = null
         errorHint = null
         peekRevealed = false
-        currentIndex = idx.coerceIn(0, maxOf(0, items.lastIndex))
+        val target = idx.coerceIn(0, maxOf(0, items.lastIndex))
+        if (playOnStep && currentIndex != target) previewItem = items[target].id
+        currentIndex = target
     }
 
     fun enterDrill(rawWord: String) {
@@ -1044,6 +1172,7 @@ fun ShadowingPracticeSheet(
         drillReport = null
         errorHint = null
         drill = ShadowingDrill(clean, null, false)
+        previewItem = "drill-$clean"
         scope.launch {
             val info = withContext(Dispatchers.IO) { request.onLookupWord?.invoke(clean) }
             val saved = withContext(Dispatchers.IO) { request.isWordSaved?.invoke(clean) ?: false }
@@ -1082,7 +1211,13 @@ fun ShadowingPracticeSheet(
                     return@launch
                 }
                 val (samples, rate) = captured
-                if (inDrill) drillPcm = captured else lastPcm = captured
+                if (inDrill) {
+                    drillPcm = captured
+                    drillReport = null
+                } else {
+                    lastPcm = captured
+                    reports = reports - itemNow.id
+                }
                 val heard = Listener.wordsPreferred(request.dataDir, samples, rate, lang)
                 if (attemptToken != tok) return@launch
                 if (heard.isNullOrEmpty()) {
@@ -1105,6 +1240,7 @@ fun ShadowingPracticeSheet(
                         drillReport = evaluated
                     } else {
                         reports = reports + (itemNow.id to evaluated)
+                        if (evaluated.accuracyPct.toInt() == 100) pinned = pinned - itemNow.id
                     }
                 }
             } finally {
@@ -1119,17 +1255,104 @@ fun ShadowingPracticeSheet(
         errorHint = null
         liveSeconds = 0.0
         attemptToken = UUID.randomUUID()
-        val rec = VoiceSampleRecorder()
-        if (rec.start()) {
+        val rec = VoiceSampleRecorder(SilenceAutoStopper(
+            silenceStopSec = if (manualStop) Double.POSITIVE_INFINITY else 1.2,
+            maxTotalSec = 45.0,
+        ))
+        if (runCatching { rec.start() }.getOrDefault(false)) {
             recorder = rec
             recording = true
         } else {
+            rec.stop()
             errorHint = t("麦克风启动失败")
         }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecord() else errorHint = t("请先允许麦克风权限后再开始跟读")
+        if (permissionToken == attemptToken) {
+            if (granted) startRecord() else errorHint = t("请先允许麦克风权限后再开始跟读")
+        }
+        permissionToken = null
+    }
+
+    fun requestRecording() {
+        if (recording || analyzing || permissionToken != null) return
+        stopOriginal()
+        stopMine()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startRecord()
+        } else {
+            permissionToken = attemptToken
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun playOriginalAt(rate: Float, next: ShadowFollowUp = ShadowFollowUp.None) {
+        if (recording || analyzing || permissionToken != null) return
+        stopMine()
+        stopOriginal()
+        val token = playbackToken
+        errorHint = null
+        followUp = next
+        playingOriginal = true
+        val timeline = ShadowingTimeline(activeItem.text)
+        var boundarySeen = false
+        request.onPlayOriginal(activeItem, rate, drill != null, { position ->
+            scope.launch {
+                if (playbackToken != token || !playingOriginal) return@launch
+                if (position != ShadowingPosition.Started) boundarySeen = true
+                cue = timeline.locate(position)
+                // Some system engines only send onStart/onDone. Start the estimate
+                // at actual audio onset and yield immediately to real boundaries.
+                if (position == ShadowingPosition.Started && !boundarySeen) {
+                    val start = SystemClock.elapsedRealtime()
+                    val text = activeItem.text
+                    val units = if (ShadowingTextSplitter.isUnspacedLanguage(effectiveLang, text))
+                        text.count { it.isLetterOrDigit() } / 5.0 else Regex("""\S+""").findAll(text).count() / 2.6
+                    val durationMs = maxOf(350.0, units * 1000.0 / rate)
+                    while (playbackToken == token && playingOriginal && !boundarySeen) {
+                        val f = (SystemClock.elapsedRealtime() - start) / durationMs
+                        cue = timeline.locate(ShadowingPosition.Fraction(f))
+                        if (f >= 1.0) break
+                        delay(50L)
+                    }
+                }
+            }
+        }) { success ->
+            scope.launch {
+                if (success && next != ShadowFollowUp.None) delay(250)
+                if (playbackToken != token) return@launch
+                playingOriginal = false
+                cue = ShadowingCue()
+                followUp = ShadowFollowUp.None
+                if (!success) {
+                    errorHint = t("原声播放失败")
+                    return@launch
+                }
+                when (next) {
+                    ShadowFollowUp.Record -> requestRecording()
+                    ShadowFollowUp.Compare -> togglePlayMine()
+                    ShadowFollowUp.None -> Unit
+                }
+            }
+        }
+    }
+
+    // Wait for composition to switch to the new sentence before starting its playback.
+    LaunchedEffect(activeItem.id) {
+        if (previewItem == activeItem.id) {
+            previewItem = null
+            playOriginalAt(if (activeDrill != null) minOf(speed, 0.75f) else speed)
+        }
+    }
+
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, request.id) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) stopAllActive()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(recording, recorder) {
@@ -1152,7 +1375,9 @@ fun ShadowingPracticeSheet(
         }
     }
 
+    val busy = recording || analyzing || permissionToken != null
     ModalBottomSheet(
+        scrimColor = Color.Black.copy(alpha = if (dark) 0.40f else 0.13f),
         onDismissRequest = {
             stopAllActive()
             onDismiss()
@@ -1165,195 +1390,106 @@ fun ShadowingPracticeSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(if (isWordView) 0.66f else 0.84f)
+                .heightIn(max = 510.dp)
                 .navigationBarsPadding(),
         ) {
-            // Header
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 12.dp),
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (activeDrill != null) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(pal.inset)
-                            .clickable(role = Role.Button, onClick = ::exitDrill)
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(Icons.chevronLeft, null, tint = pal.secondary, modifier = Modifier.size(12.dp))
-                        Text(t("返回句中"), style = YY.font(12f, FontWeight.Medium), color = pal.secondary)
-                    }
-                    Text(t("单词精练"), style = YY.font(14f, FontWeight.SemiBold), color = pal.ink, maxLines = 1)
+                    ShadowNeutralChip(Icons.chevronLeft, t("返回句中"), pal, onClick = ::exitDrill)
                 } else {
-                    val title = when (baseMode) {
-                        ShadowingPracticeMode.Word -> t("单词跟读")
-                        ShadowingPracticeMode.Phrase, ShadowingPracticeMode.Para -> t("选段跟读")
-                        ShadowingPracticeMode.Stream -> t("跟读 · %lld / %lld", (currentIndex + 1).toLong(), maxOf(1, items.size).toLong())
-                    }
-                    Text(title, style = YY.font(14f, FontWeight.SemiBold, tnum = true), color = pal.ink, maxLines = 1)
-                    val tag = when (baseMode) {
-                        ShadowingPracticeMode.Phrase -> t("片段")
-                        ShadowingPracticeMode.Para -> t("%lld 句", items.size.toLong())
-                        else -> null
-                    }
-                    if (tag != null) {
-                        Text(
-                            tag,
-                            style = YY.font(10.5f, FontWeight.Medium, tnum = true),
-                            color = pal.secondary,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(pal.inset)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                    activeItem.subtitle?.takeIf { it.isNotBlank() && baseMode == ShadowingPracticeMode.Stream }?.let { sub ->
-                        Text(
-                            sub,
-                            style = YY.font(11f, tnum = true),
-                            color = pal.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
+                    Icon(Icons.waveform, null, tint = pal.secondary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(if (isWordView) t("单词跟读") else t("跟读"), style = YY.font(14f, FontWeight.SemiBold), color = pal.ink)
+                    if (canStep) {
+                        Row(
+                            Modifier.clickable(enabled = !busy) {
+                                stopOriginal()
+                                stopMine()
+                                picking = !picking
+                            }.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text((currentIndex + 1).toString() + " / " + items.size, style = YY.font(13f, tnum = true), color = pal.secondary)
+                            Icon(Icons.chevronDown, null, tint = pal.secondary, modifier = Modifier.padding(start = 5.dp).size(10.dp))
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                val rateLabel = if (abs(speed - 0.75f) < 0.01f) "0.75×" else String.format(Locale.US, "%.1f×", speed)
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (speed < 0.99f) pal.inset else Color.Transparent)
-                        .border(0.75.dp, pal.hairline, CircleShape)
-                        .clickable(role = Role.Button) {
-                            val idx = speeds.indexOfFirst { abs(it - speed) < 0.02f }.coerceAtLeast(0)
-                            speed = speeds[(idx + 1) % speeds.size]
-                        }
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        rateLabel,
-                        style = YY.font(11.5f, if (speed < 0.99f) FontWeight.SemiBold else FontWeight.Medium, tnum = true),
-                        color = if (speed < 0.99f) pal.ink else pal.secondary,
-                    )
-                }
-                if (!isWordView) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (blindListen) pal.inset else Color.Transparent)
-                            .border(0.75.dp, pal.hairline, CircleShape)
-                            .clickable(role = Role.Button) {
-                                blindListen = !blindListen
-                                peekRevealed = false
-                            }
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            if (blindListen) t("显文") else t("盲听"),
-                            style = YY.font(11.5f, if (blindListen) FontWeight.SemiBold else FontWeight.Medium),
-                            color = if (blindListen) pal.ink else pal.secondary,
-                        )
+                if (!picking) {
+                    activeItem.subtitle?.let {
+                        Text(it, style = YY.font(11f), color = pal.muted, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 68.dp))
                     }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(pal.inset)
-                        .clickable(role = Role.Button, onClickLabel = t("关闭跟读")) {
-                            stopAllActive()
-                            onDismiss()
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.close, t("关闭跟读"), tint = pal.secondary, modifier = Modifier.size(12.dp))
-                }
-            }
-
-            // Paragraph split switcher (`逐句练` | `整段连读`)
-            if (baseMode == ShadowingPracticeMode.Para && activeDrill == null && items.size > 1) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .padding(bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(pal.inset)
-                            .padding(2.5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        ShadowSegmentChip(
-                            text = t("逐句练 (%lld/%lld)", (currentIndex + 1).toLong(), items.size.toLong()),
-                            selected = !paraWhole,
-                            pal = pal,
-                        ) {
-                            if (paraWhole) {
-                                stopAllActive()
-                                paraWhole = false
-                            }
-                        }
-                        ShadowSegmentChip(
-                            text = t("整段连读"),
-                            selected = paraWhole,
-                            pal = pal,
-                        ) {
-                            if (!paraWhole) {
-                                stopAllActive()
-                                paraWhole = true
-                            }
-                        }
+                    if (canStep) {
+                        val saved = activeItem.id in pinned
+                        Icon(if (saved) Icons.bookmark else Icons.bookmarkOutline, t("本轮待练"), tint = pal.secondary,
+                            modifier = Modifier.size(42.dp).clickable {
+                                pinned = if (saved) pinned - activeItem.id else pinned + activeItem.id
+                            }.padding(13.dp))
                     }
-                    if (!paraWhole) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items.forEachIndexed { idx, item ->
-                                val r = reports[item.id]
-                                val c = when {
-                                    idx == currentIndex -> pal.ink
-                                    r != null -> when {
-                                        r.accuracyPct.toInt() >= 80 -> pal.ok.copy(alpha = 0.75f)
-                                        r.accuracyPct.toInt() >= 60 -> pal.warn.copy(alpha = 0.75f)
-                                        else -> pal.coral.copy(alpha = 0.72f)
-                                    }
-                                    else -> pal.hairline
+                    Box {
+                        Icon(Icons.more, t("跟读设置"), tint = pal.secondary,
+                            modifier = Modifier.size(42.dp).clickable(enabled = !busy && !playingOriginal) { options = true }.padding(12.dp))
+                        DropdownMenu(options, { options = false }, containerColor = pal.surface) {
+                            DropdownMenuItem(text = { Text(if (listenFirst) t("直接跟读") else t("听后跟读"), color = pal.ink) },
+                                onClick = { listenFirst = !listenFirst; options = false })
+                            DropdownMenuItem(text = { Text(t("手动结束录音"), color = pal.ink) },
+                                trailingIcon = { if (manualStop) Icon(Icons.check, null, tint = pal.secondary) },
+                                onClick = { manualStop = !manualStop; options = false })
+                            if (canStep) DropdownMenuItem(text = { Text(t("切句时播放原声"), color = pal.ink) },
+                                trailingIcon = { if (playOnStep) Icon(Icons.check, null, tint = pal.secondary) },
+                                onClick = { playOnStep = !playOnStep; options = false })
+                            if (!isWordView) {
+                                DropdownMenuItem(text = { Text(if (blindListen) t("查看原文") else t("盲听"), color = pal.ink) },
+                                    onClick = { blindListen = !blindListen; peekRevealed = false; options = false })
+                                if (!activeItem.translation.isNullOrBlank()) {
+                                    DropdownMenuItem(text = { Text(if (showTranslation) t("隐藏译文") else t("显示译文"), color = pal.ink) },
+                                        onClick = { showTranslation = !showTranslation; options = false })
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { if (idx != currentIndex) jumpTo(idx) }
-                                        .padding(vertical = 4.dp)
-                                        .height(3.5.dp)
-                                        .clip(CircleShape)
-                                        .background(c),
-                                )
+                                if (baseMode == ShadowingPracticeMode.Para) {
+                                    DropdownMenuItem(text = { Text(if (paraWhole) t("逐句练") else t("整段连读"), color = pal.ink) },
+                                        onClick = { jumpTo(currentIndex); paraWhole = !paraWhole; options = false })
+                                }
                             }
                         }
                     }
                 }
+                Icon(Icons.close, t("关闭"), tint = pal.secondary, modifier = Modifier.size(42.dp)
+                    .clickable { stopAllActive(); onDismiss() }.padding(13.dp))
             }
 
-            HorizontalDivider(color = pal.hairline, thickness = 0.5.dp)
+            if (picking) {
+                val saved = items.indices.filter { items[it].id in pinned }
+                LazyColumn(Modifier.heightIn(max = 330.dp).padding(horizontal = 16.dp),
+                    state = rememberLazyListState(if (saved.isEmpty()) currentIndex else 0)) {
+                    items(saved.size + items.size) { position ->
+                        val index = saved.getOrNull(position) ?: (position - saved.size)
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+                            .background(if (index == currentIndex) pal.inset else Color.Transparent)
+                            .clickable { if (index != currentIndex) jumpTo(index); picking = false }.padding(11.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (position < saved.size) Icon(Icons.bookmark, t("本轮待练"), tint = pal.secondary, modifier = Modifier.size(14.dp))
+                            Text((index + 1).toString(), style = YY.font(13f), color = pal.muted)
+                            if (!blindListen) Text(items[index].text, modifier = Modifier.weight(1f), style = YY.font(15f),
+                                color = pal.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            reports[items[index].id]?.let {
+                                Text(it.accuracyPct.toInt().toString() + "%", style = YY.font(12f), color = pal.muted)
+                            }
+                        }
+                    }
+                }
+                return@Column
+            }
 
-            // Scrollable practice canvas
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth()
+                    .verticalScroll(key(activeItem.id) { rememberScrollState() })
+                    .heightIn(min = 95.dp).padding(horizontal = 22.dp, vertical = 12.dp),
                 horizontalAlignment = if (isWordView) Alignment.CenterHorizontally else Alignment.Start,
-                verticalArrangement = if (isWordView) Arrangement.Center else Arrangement.spacedBy(14.dp),
+                verticalArrangement = if (isWordView) Arrangement.Center else Arrangement.spacedBy(9.dp),
             ) {
                 if (isWordView) {
                     val word = activeItem.text
@@ -1361,21 +1497,25 @@ fun ShadowingPracticeSheet(
                     val matched = activeReport?.let {
                         it.accuracyPct.toInt() >= 95 || (it.tokens.size == 1 && it.tokens[0].kind == ShadowTokenKind.MATCHED)
                     }
+                    var wordLayout by remember(word) { mutableStateOf<TextLayoutResult?>(null) }
                     Text(
                         text = word,
+                        onTextLayout = { wordLayout = it },
+                        textDecoration = if (cue.range != null) TextDecoration.Underline else null,
                         fontFamily = YY.serif,
                         fontSize = when {
-                            isCjk -> 40.sp
+                            isCjk -> 32.sp
                             word.length > 16 -> 28.sp
-                            else -> 36.sp
+                            else -> 32.sp
                         },
                         lineHeight = if (isCjk) 48.sp else 44.sp,
-                        color = if (matched == true) pal.ok else pal.ink,
+                        color = if (cue.range != null || matched == true) pal.ok else pal.ink,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(enabled = !recording) { playOriginalAt(speed) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .missedDots(wordLayout, if (matched == false && cue.range == null) listOf(word.indices) else emptyList(), pal.warn),
                     )
                     activeWordInfo?.phonetic?.takeIf { it.isNotBlank() }?.let { ph ->
                         Spacer(Modifier.height(6.dp))
@@ -1423,14 +1563,6 @@ fun ShadowingPracticeSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (activePcm != null) {
-                            ShadowNeutralChip(
-                                icon = if (playingMine) Icons.stop else Icons.play,
-                                text = if (playingMine) t("停止回听") else t("回听我的"),
-                                pal = pal,
-                                onClick = ::togglePlayMine,
-                            )
-                        }
                         if (matched == false) {
                             ShadowNeutralChip(
                                 icon = Icons.speakerWave,
@@ -1489,11 +1621,11 @@ fun ShadowingPracticeSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 152.dp)
+                                .heightIn(min = 86.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(pal.chipBg)
                                 .border(0.5.dp, pal.hairline, RoundedCornerShape(14.dp))
-                                .padding(20.dp),
+                                .padding(7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         ) {
@@ -1501,250 +1633,70 @@ fun ShadowingPracticeSheet(
                             Text(t("盲听中 · 先听原句再开口跟读"), style = YY.font(13f), color = pal.secondary)
                             ShadowNeutralChip(icon = Icons.eye, text = t("查看原文"), pal = pal) { peekRevealed = true }
                         }
-                    } else if (activeReport != null) {
-                        if (isUnspaced) {
-                            val diff = remember(activeReport, pal) {
-                                buildAnnotatedString {
-                                    activeReport.tokens.forEach { tok ->
-                                        when (tok.kind) {
-                                            ShadowTokenKind.MATCHED -> withStyle(SpanStyle(color = pal.ok)) { append(tok.expected) }
-                                            ShadowTokenKind.MISSED -> withStyle(SpanStyle(color = pal.coral, textDecoration = TextDecoration.LineThrough)) {
-                                                append(tok.expected)
-                                            }
-                                            ShadowTokenKind.SUBSTITUTED -> {
-                                                withStyle(SpanStyle(color = pal.coral, textDecoration = TextDecoration.Underline)) {
-                                                    append(tok.expected)
-                                                }
-                                                tok.heard?.takeIf { it.isNotBlank() }?.let { h ->
-                                                    withStyle(SpanStyle(color = pal.muted, fontSize = 12.sp)) { append("($h)") }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Text(diff, fontFamily = YY.serif, fontSize = if (dense) 17.5.sp else 21.sp, lineHeight = if (dense) 29.sp else 34.sp)
-                        } else {
-                            val fontSize = if (dense) 17.sp else 20.5.sp
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                activeReport.tokens.forEach { tok ->
-                                    val clean = ShadowingTextSplitter.cleanLookupToken(tok.expected)
-                                    Row(
-                                        verticalAlignment = Alignment.Bottom,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .clickable(enabled = clean.isNotEmpty()) { enterDrill(clean) }
-                                            .padding(horizontal = 1.dp),
-                                    ) {
-                                        Text(
-                                            text = tok.expected,
-                                            fontFamily = YY.serif,
-                                            fontSize = fontSize,
-                                            color = if (tok.kind == ShadowTokenKind.MATCHED) pal.ok else pal.coral,
-                                            textDecoration = when (tok.kind) {
-                                                ShadowTokenKind.MATCHED -> TextDecoration.None
-                                                ShadowTokenKind.MISSED -> TextDecoration.LineThrough
-                                                ShadowTokenKind.SUBSTITUTED -> TextDecoration.Underline
-                                            },
-                                        )
-                                        if (tok.kind == ShadowTokenKind.SUBSTITUTED) {
-                                            tok.heard?.takeIf { it.isNotBlank() }?.let { h ->
-                                                Text("($h)", style = YY.font(11.5f), color = pal.muted, modifier = Modifier.padding(start = 2.dp))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Score & coaching feedback
-                        val pct = activeReport.accuracyPct.toInt()
-                        val scoreColor = when {
-                            pct >= 80 -> pal.ok
-                            pct >= 60 -> pal.warn
-                            else -> pal.coral
-                        }
-                        val issues = remember(activeReport) {
-                            val seen = LinkedHashSet<String>()
-                            buildList {
-                                activeReport.tokens.filter { it.kind != ShadowTokenKind.MATCHED }.forEach { tok ->
-                                    val label = ShadowingTextSplitter.cleanLookupToken(tok.expected).ifEmpty { tok.expected }
-                                    val heard = tok.heard?.trim()?.takeIf { it.isNotEmpty() }
-                                    val key = "${label.lowercase(Locale.US)}|${if (tok.kind == ShadowTokenKind.MISSED) "m" else heard.orEmpty()}"
-                                    if (seen.add(key)) {
-                                        add(ShadowingErrorChip(key, label, heard, tok.kind == ShadowTokenKind.MISSED || heard == null))
-                                    }
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = pal.hairline, thickness = 0.5.dp)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(scoreColor))
-                            Text("$pct%", style = YY.font(14f, FontWeight.SemiBold, tnum = true), color = scoreColor)
-                            activeReport.paceRatio?.let { pace ->
-                                Text(String.format(Locale.US, "· %.2f×", pace), style = YY.font(12f, tnum = true), color = pal.secondary)
-                            }
-                            Text(
-                                if (issues.isEmpty()) t("· 全句准确") else t("· %lld 处待纠正", issues.size.toLong()),
-                                style = YY.font(12f, tnum = true),
-                                color = pal.muted,
-                                maxLines = 1,
-                            )
-                            if (activeReport.hesitationCount > 0u) {
-                                Text(
-                                    t("· 卡顿 %lld", activeReport.hesitationCount.toLong()),
-                                    style = YY.font(12f, tnum = true),
-                                    color = pal.muted,
-                                    maxLines = 1,
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if (activePcm != null) {
-                                ShadowNeutralChip(
-                                    icon = if (playingMine) Icons.stop else Icons.play,
-                                    text = if (playingMine) t("停止") else t("回听我的"),
-                                    compact = true,
-                                    pal = pal,
-                                    onClick = ::togglePlayMine,
-                                )
-                            }
-                        }
-                        if (pct < 60) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(pal.coralSoft)
-                                    .border(0.5.dp, pal.coralEdge, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    if (baseMode == ShadowingPracticeMode.Para && paraWhole) {
-                                        t("整段偏差较多，可切「逐句练」或先慢听")
-                                    } else {
-                                        t("偏差较多，先慢放听一遍会更轻松")
-                                    },
-                                    style = YY.font(12f),
-                                    color = pal.coral,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (baseMode == ShadowingPracticeMode.Para && paraWhole && items.size > 1) {
-                                        Text(
-                                            t("切逐句练"),
-                                            style = YY.font(11.5f, FontWeight.SemiBold),
-                                            color = pal.coral,
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(pal.surface)
-                                                .border(0.75.dp, pal.coralEdge, CircleShape)
-                                                .clickable {
-                                                    stopAllActive()
-                                                    paraWhole = false
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
-                                    }
-                                    Text(
-                                        t("0.75× 慢听"),
-                                        style = YY.font(11.5f, FontWeight.SemiBold),
-                                        color = pal.coral,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(pal.surface)
-                                            .border(0.75.dp, pal.coralEdge, CircleShape)
-                                            .clickable {
-                                                speed = 0.75f
-                                                playOriginalAt(0.75f)
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    )
-                                }
-                            }
-                        }
-                        if (issues.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Row(Modifier.fillMaxWidth()) {
-                                    Text(t("待纠正词"), style = YY.font(11f, FontWeight.Medium), color = pal.muted)
-                                    Spacer(Modifier.weight(1f))
-                                    Text(t("点一下可单独精练该词"), style = YY.font(11f), color = pal.muted)
-                                }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    issues.forEach { chip ->
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(pal.chipBg)
-                                                .border(0.6.dp, pal.hairline, CircleShape)
-                                                .clickable(role = Role.Button) { enterDrill(chip.expected) }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Box(Modifier.size(4.5.dp).clip(CircleShape).background(pal.coral))
-                                            Text(chip.expected, style = YY.font(12f, FontWeight.Medium), color = pal.ink)
-                                            Text(
-                                                if (chip.missed) t("漏读") else "→ ${chip.heard.orEmpty()}",
-                                                style = YY.font(11f),
-                                                color = pal.muted,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (activeReport.extraWords.isNotEmpty()) {
-                            Text(
-                                t("多出/语气词：%@", activeReport.extraWords.joinToString("、")),
-                                style = YY.font(11.5f),
-                                color = pal.muted,
-                            )
-                        }
-                    } else if (isUnspaced) {
-                        Text(
-                            text,
-                            fontFamily = YY.serif,
-                            fontSize = if (dense) 17.5.sp else 21.sp,
-                            lineHeight = if (dense) 29.sp else 34.sp,
-                            color = pal.ink,
-                        )
                     } else {
-                        val words = remember(text) { text.split(Regex("\\s+")).filter { it.isNotEmpty() } }
-                        val fontSize = if (dense) 17.5.sp else 21.sp
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            words.forEach { w ->
-                                val clean = ShadowingTextSplitter.cleanLookupToken(w)
-                                Text(
-                                    text = w,
-                                    fontFamily = YY.serif,
-                                    fontSize = fontSize,
-                                    color = pal.ink,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .clickable(enabled = clean.isNotEmpty()) { enterDrill(clean) }
-                                        .padding(horizontal = 1.dp),
-                                )
+                        val size = if (dense) 17.5.sp else 21.sp
+                        val issues = remember(text, activeReport) {
+                            shadowingAlignment(text, activeReport).filter { it.second.kind != ShadowTokenKind.MATCHED }.map { it.first }
+                        }
+                        val sounding = cue.range
+                        if (isUnspaced) {
+                            var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+                            val line = buildAnnotatedString {
+                                append(text)
+                                issues.forEach { addStyle(SpanStyle(color = pal.warn), it.first, it.last + 1) }
+                                if (sounding != null && sounding.last < text.length) {
+                                    addStyle(SpanStyle(color = pal.ok, background = pal.okSoft, textDecoration = TextDecoration.Underline),
+                                        sounding.first, sounding.last + 1)
+                                }
+                            }
+                            Text(line, fontFamily = YY.serif, fontSize = size, lineHeight = 30.sp, color = pal.ink,
+                                onTextLayout = { layout = it },
+                                modifier = Modifier.missedDots(layout, issues.filterNot { it.overlaps(sounding) }, pal.warn))
+                        } else {
+                            val words = remember(text) { Regex("""\S+""").findAll(text).toList() }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                words.forEach { part ->
+                                    val word = part.value
+                                    val active = part.range.overlaps(sounding)
+                                    val missed = issues.any { it.overlaps(part.range) }
+                                    var layout by remember(word) { mutableStateOf<TextLayoutResult?>(null) }
+                                    Text(word, fontFamily = YY.serif, fontSize = size,
+                                        color = if (active) pal.ok else if (missed) pal.warn else pal.ink,
+                                        textDecoration = if (active) TextDecoration.Underline else null,
+                                        onTextLayout = { layout = it },
+                                        modifier = Modifier.clickable(enabled = !busy) { enterDrill(word) }
+                                            .background(if (active) pal.okSoft else Color.Transparent, RoundedCornerShape(4.dp))
+                                            .missedDots(layout, if (missed && !active) listOf(word.indices) else emptyList(), pal.warn))
+                                }
+                            }
+                        }
+                        activeItem.translation?.takeIf { showTranslation && it.isNotBlank() }?.let {
+                            Text(it, style = YY.font(14f), color = pal.muted)
+                        }
+                        if (activeReport != null) {
+                            val issues = activeReport.tokens.filter { it.kind != ShadowTokenKind.MATCHED }
+                                .distinctBy { it.expected to it.heard }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(activeReport.accuracyPct.toInt().toString() + "%", style = YY.font(12f), color = pal.secondary)
+                                activeReport.paceRatio?.let { Text(String.format(Locale.US, "%.2f×", it), style = YY.font(12f), color = pal.secondary) }
+                                if (activeReport.hesitationCount > 0u) Text(t("· 卡顿 %lld", activeReport.hesitationCount.toLong()), style = YY.font(12f), color = pal.secondary)
+                                if (issues.isEmpty()) Text(t("· 全句准确"), style = YY.font(12f), color = pal.secondary)
+                            }
+                            issues.forEach { issue ->
+                                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { enterDrill(issue.expected) }.heightIn(min = 36.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (issue.heard.isNullOrBlank()) t("未听到") + " " + issue.expected else issue.expected + " → " + issue.heard,
+                                        modifier = Modifier.weight(1f), style = YY.font(13f), color = pal.warn)
+                                    Text(t("单练"), style = YY.font(13f), color = pal.secondary)
+                                    Icon(Icons.chevronRight, null, tint = pal.secondary, modifier = Modifier.size(12.dp))
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Live status line
-            Row(
+            if (busy || errorHint != null) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 28.dp)
@@ -1781,155 +1733,87 @@ fun ShadowingPracticeSheet(
                         Box(Modifier.size(5.5.dp).clip(CircleShape).background(pal.coral))
                         Text(errorHint.orEmpty(), style = YY.font(11.5f), color = pal.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    activeReport == null -> {
-                        Text(
-                            if (isWordView) t("点单词或左侧按钮听读音，再点麦克风跟读") else t("点下方麦克风开口，或先听一遍原句"),
-                            style = YY.font(11.5f),
-                            color = pal.muted,
-                            textAlign = TextAlign.Center,
-                        )
+                }
+            }
+            if (!busy) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.clickable { if (playingOriginal) stopOriginal() else playOriginalAt(speed) }.height(44.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(if (playingOriginal) Icons.stop else Icons.play, if (playingOriginal) t("停止播放") else t("原声"), tint = pal.secondary,
+                        modifier = Modifier.size(34.dp).background(pal.chipBg, CircleShape).padding(10.dp))
+                    if (activePcm != null) Text(t("原声"), style = YY.font(12f), color = pal.secondary)
+                }
+                if (activePcm != null) {
+                    ShadowNeutralChip(if (playingMine) Icons.stop else Icons.play, t("我的录音"), pal, compact = true, onClick = ::togglePlayMine)
+                    if (playingMine || playingOriginal) ShadowingWave(cue.progress, pal, Modifier.weight(1f))
+                    else Spacer(Modifier.weight(1f))
+                    Text(t("对比回听"), modifier = Modifier.clickable { playOriginalAt(speed, ShadowFollowUp.Compare) }.padding(vertical = 12.dp),
+                        style = YY.font(12f), color = pal.secondary)
+                } else {
+                    ShadowingWave(cue.progress, pal, Modifier.weight(1f).clickable {
+                        if (playingOriginal) stopOriginal() else playOriginalAt(speed)
+                    })
+                    activeItem.durationSec?.let { Text(PodcastFormat.clock(it), style = YY.font(12f, tnum = true), color = pal.muted) }
+                }
+                Box {
+                    Row(Modifier.clickable(enabled = !playingOriginal) { rateOpen = true }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(speed.toString() + "×", style = YY.font(12f), color = pal.secondary)
+                        Icon(Icons.chevronDown, null, modifier = Modifier.size(11.dp), tint = pal.secondary)
+                    }
+                    DropdownMenu(rateOpen, { rateOpen = false }, containerColor = pal.surface) {
+                        speeds.forEach { rate ->
+                            DropdownMenuItem(text = { Text(rate.toString() + "×", color = pal.ink) },
+                                onClick = { speed = rate; rateOpen = false })
+                        }
                     }
                 }
             }
-
-            HorizontalDivider(color = pal.hairline, thickness = 0.5.dp)
-
-            // Fixed thumb-zone bottom bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(pal.surface)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                val prevEnabled = canStep && currentIndex > 0
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .alpha(if (canStep) 1f else 0f)
-                        .clip(CircleShape)
-                        .border(0.8.dp, pal.hairline, CircleShape)
-                        .clickable(enabled = prevEnabled, role = Role.Button, onClickLabel = t("上一句")) {
-                            jumpTo(currentIndex - 1)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.chevronLeft, t("上一句"), tint = if (prevEnabled) pal.ink else pal.muted.copy(alpha = 0.45f), modifier = Modifier.size(14.dp))
-                }
-
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = pal.hairline, thickness = 0.5.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (canStep) ShadowStep(true, currentIndex > 0, pal) { jumpTo(currentIndex - 1) }
                 Spacer(Modifier.weight(1f))
-
-                Row(
-                    modifier = Modifier
-                        .height(42.dp)
-                        .clip(CircleShape)
-                        .background(pal.surface)
-                        .border(0.9.dp, pal.hairline, CircleShape)
-                        .clickable(enabled = !recording, role = Role.Button) {
-                            if (playingOriginal) stopOriginal() else playOriginalAt(speed)
-                        }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        if (playingOriginal) Icons.stop else Icons.speakerWave,
-                        contentDescription = null,
-                        tint = pal.ink,
-                        modifier = Modifier.size(if (playingOriginal) 12.dp else 14.dp),
-                    )
-                    Text(
+                val armed = followUp == ShadowFollowUp.Record
+                val tint = if (recording) pal.coral else pal.ok
+                Row(Modifier.clip(CircleShape).background(if (recording) pal.coralSoft else pal.okSoft)
+                    .clickable(enabled = !analyzing && permissionToken == null, role = Role.Button) {
                         when {
-                            playingOriginal -> t("停止播放")
-                            isWordView -> t("听发音")
-                            else -> t("听原句")
-                        },
-                        style = YY.font(13f, FontWeight.Medium),
-                        color = pal.ink,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(62.dp)
-                        .semantics { contentDescription = if (recording) t("停止跟读") else t("开始跟读") }
-                        .pressable(scale = 0.93f) {
-                            if (analyzing) return@pressable
-                            if (recording) {
-                                finishRecord()
-                            } else {
-                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                                    PackageManager.PERMISSION_GRANTED
-                                if (granted) startRecord() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (recording) {
-                        Box(
-                            Modifier
-                                .size(62.dp)
-                                .clip(CircleShape)
-                                .border(5.dp, pal.orbRec.copy(alpha = 0.22f), CircleShape),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(if (recording) pal.orbRec else pal.orbFill)
-                            .then(if (!recording) Modifier.border(0.85.dp, pal.orbEdge, CircleShape) else Modifier),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when {
-                            analyzing -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = pal.secondary)
-                            recording -> Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(Color.White))
-                            else -> Icon(Icons.microphoneFill, null, tint = pal.ink, modifier = Modifier.size(20.dp))
+                            recording -> finishRecord()
+                            armed -> stopOriginal()
+                            listenFirst -> playOriginalAt(speed, ShadowFollowUp.Record)
+                            else -> requestRecording()
                         }
-                    }
+                    }.heightIn(min = 44.dp).padding(horizontal = 23.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (recording || armed) Icons.stop else Icons.microphoneFill, null, tint = tint, modifier = Modifier.size(15.dp))
+                    Text(when {
+                        recording -> t("停止跟读")
+                        armed -> t("取消跟读")
+                        listenFirst -> t("听后跟读")
+                        else -> t("直接跟读")
+                    }, style = YY.font(14f, FontWeight.SemiBold), color = tint, maxLines = 1)
                 }
-
                 Spacer(Modifier.weight(1f))
-
-                val nextEnabled = canStep && currentIndex + 1 < items.size
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .alpha(if (canStep) 1f else 0f)
-                        .clip(CircleShape)
-                        .border(0.8.dp, pal.hairline, CircleShape)
-                        .clickable(enabled = nextEnabled, role = Role.Button, onClickLabel = t("下一句")) {
-                            jumpTo(currentIndex + 1)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.chevronRight, t("下一句"), tint = if (nextEnabled) pal.ink else pal.muted.copy(alpha = 0.45f), modifier = Modifier.size(14.dp))
-                }
+                if (canStep) ShadowStep(false, currentIndex < items.lastIndex, pal) { jumpTo(currentIndex + 1) }
             }
         }
     }
 }
 
 @Composable
-private fun ShadowSegmentChip(
-    text: String,
-    selected: Boolean,
-    pal: ShadowingColors,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) pal.surface else Color.Transparent)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text,
-            style = YY.font(11.5f, if (selected) FontWeight.SemiBold else FontWeight.Medium, tnum = true),
-            color = if (selected) pal.ink else pal.secondary,
-        )
+private fun ShadowStep(previous: Boolean, enabled: Boolean, pal: ShadowingColors, onClick: () -> Unit) {
+    Row(Modifier.heightIn(min = 44.dp).alpha(if (enabled) 1f else 0.4f).clickable(enabled = enabled, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val label = if (previous) t("上一句") else t("下一句")
+        if (app.yuyue.L10n.chinese) {
+            if (previous) Icon(Icons.chevronLeft, null, modifier = Modifier.size(11.dp), tint = pal.secondary)
+            Text(label, style = YY.font(13f), color = pal.secondary, maxLines = 1)
+            if (!previous) Icon(Icons.chevronRight, null, modifier = Modifier.size(11.dp), tint = pal.secondary)
+        } else {
+            Icon(if (previous) Icons.chevronLeft else Icons.chevronRight, label,
+                modifier = Modifier.size(44.dp).padding(15.dp), tint = pal.secondary)
+        }
     }
 }
 

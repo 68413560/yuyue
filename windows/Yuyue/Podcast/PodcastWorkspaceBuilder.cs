@@ -528,6 +528,12 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
     public bool HandleKeyDown(VirtualKey key)
     {
+        if (_shadowingOpen)
+        {
+            if (key != VirtualKey.Escape) return false;
+            CloseShadowing();
+            return true;
+        }
         if (OpenIssueId is string issueId)
         {
             var issue = _library.Podcasts.GetIssues().FirstOrDefault(x => x.Id == issueId);
@@ -637,11 +643,6 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     if (SupportsTrackSwitch(issue, sents)) SwitchTrack(issue.Id, issue, PodcastTrack.Coach);
                     return true;
                 case VirtualKey.Escape:
-                    if (_shadowingOpen)
-                    {
-                        CloseShadowing();
-                        return true;
-                    }
                     if (_interruptOpen)
                     {
                         CloseInterrupt(resumeAudio: true);
@@ -4387,7 +4388,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
         readerViewport.Children.Add(interruptHost);
 
-        // Centered pure-white 专注跟读 (Shadowing Practice) modal host
+        // Share the reader’s Fluent practice overlay.
         var shadowingHost = new Border
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -8250,7 +8251,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             string sub = string.IsNullOrWhiteSpace(s.Speaker)
                 ? FormatClock(s.T0)
                 : $"{FormatClock(s.T0)} · {s.Speaker.Trim()}";
-            items.Add(new ShadowingPracticeItem(s.Id, s.TextOrig, Math.Max(0.0, s.T1 - s.T0), sub));
+            items.Add(new ShadowingPracticeItem(s.Id, s.TextOrig, Math.Max(0.0, s.T1 - s.T0), sub, s.TextTrans));
         }
 
         var request = new ShadowingPracticeRequest
@@ -8261,6 +8262,16 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             InitialIndex = startIdx,
             FullText = items[startIdx].Text,
             Language = issue.Language,
+            ReadOriginalProgress = (item, isWordDrill) =>
+            {
+                if (isWordDrill) return AudioPlayer.PreviewProgress;
+                if (!_playing || _disposed || !indexById.TryGetValue(item.Id, out int idx)) return null;
+                if (!_usingExternalMedia) return _ttsPlayer.CurrentSpeechProgress;
+                var seg = sentences[idx];
+                if (!_mediaOpened || seg.T1 <= seg.T0) return null;
+                double position = _mediaPlayer.PlaybackSession.Position.TotalSeconds;
+                return position >= seg.T0 && position <= seg.T1 ? (position - seg.T0) / (seg.T1 - seg.T0) : null;
+            },
             OnPlayOriginal = (item, rate, isWordDrill, onFinish) =>
             {
                 try { _shadowingClipCts?.Cancel(); } catch { }
@@ -8279,15 +8290,16 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     string? voiceId = _library.Prefs.GetVoiceForLanguage(effLang);
                     _ = Task.Run(async () =>
                     {
-                        try { await AudioPlayer.PreviewVoiceAsync(_library, voiceId, rate, item.Text); }
+                        bool completed = false;
+                        try { completed = await AudioPlayer.PlayPreviewToEndAsync(_library, voiceId, rate, item.Text); }
                         catch { }
-                        finally { onFinish(); }
+                        finally { onFinish(completed); }
                     });
                     return;
                 }
                 if (!indexById.TryGetValue(item.Id, out int segIdx))
                 {
-                    onFinish();
+                    onFinish(false);
                     return;
                 }
                 var seg = sentences[segIdx];
@@ -8307,6 +8319,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 {
                     try
                     {
+                        bool completed = false;
                         bool sawPlaybackReachStart = !usingExt;
                         while (!cts.IsCancellationRequested && !_disposed)
                         {
@@ -8329,11 +8342,15 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                                     if (!sawPlaybackReachStart && posNow >= Math.Max(0.0, startSec - 0.6))
                                         sawPlaybackReachStart = true;
                                     if (sawPlaybackReachStart && posNow >= endSec - 0.03)
+                                    {
+                                        completed = true;
                                         break;
+                                    }
                                 }
                             }
                             else if (_playingTurnIdx != segIdx)
                             {
+                                completed = true;
                                 break;
                             }
                         }
@@ -8349,12 +8366,12 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                                     else _ttsPlayer.Pause();
                                     _playing = false;
                                 }
-                                onFinish();
+                                onFinish(completed);
                             });
                         }
                         else
                         {
-                            onFinish();
+                            onFinish(completed);
                         }
                     }
                     catch (OperationCanceledException) { }

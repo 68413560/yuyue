@@ -684,7 +684,7 @@ internal class SilenceAutoStopper(
 }
 
 /** Mono 16-bit `AudioRecord` at 24 kHz (or 16 kHz fallback) with live meter & 1.2 s silence auto-stop. */
-internal class VoiceSampleRecorder {
+internal class VoiceSampleRecorder(private val stopper: SilenceAutoStopper = SilenceAutoStopper()) {
     var rate: Int = 24_000
         private set
     private var record: AudioRecord? = null
@@ -722,7 +722,6 @@ internal class VoiceSampleRecorder {
         }
         val r = record ?: return false
         r.startRecording()
-        val stopper = SilenceAutoStopper()
         thread = Thread {
             val chunk = maxOf(1, rate / 10) // 100 ms frames
             val buf = ShortArray(chunk)

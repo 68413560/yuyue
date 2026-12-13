@@ -1,5 +1,11 @@
 package app.yuyue.speech
 
+import app.yuyue.reader.shadowingAlignment
+import uniffi.yuyue_core.ShadowToken
+import uniffi.yuyue_core.ShadowTokenKind
+import uniffi.yuyue_core.ShadowingReport
+import app.yuyue.reader.SHADOWING_FEATURE_ENABLED
+import app.yuyue.reader.ShadowingPracticeItem
 import app.yuyue.reader.ShadowingPracticeMode
 import app.yuyue.reader.ShadowingTextSplitter
 import org.junit.Assert.assertEquals
@@ -9,6 +15,26 @@ import org.junit.Test
 import uniffi.yuyue_core.SpeakerTurn
 
 class CohereAndOfflineVoiceTest {
+
+    @Test
+    fun shadowingPracticeIsAvailableWithOptionalTranslation() {
+        assertTrue(SHADOWING_FEATURE_ENABLED)
+        val item = ShadowingPracticeItem("1", "Hello.", subtitle = "0:05", translation = "你好。")
+        assertEquals("你好。", item.translation)
+        assertEquals("0:05", item.subtitle)
+        assertEquals(null, ShadowingPracticeItem("2", "Hello.").translation)
+    }
+
+    @Test
+    fun shadowingDotsStayOnSecondOccurrenceAfterEmojiAndPunctuation() {
+        val report = ShadowingReport(50u, 1u, 2u, 0u, null, 1.0, listOf(
+            ShadowToken("你", "你", ShadowTokenKind.MATCHED, 0.0, 0.3),
+            ShadowToken("你", null, ShadowTokenKind.MISSED, null, null),
+        ), emptyList())
+        val aligned = shadowingAlignment("🌱你，你。", report)
+        assertEquals(listOf(2..2, 4..4), aligned.map { it.first })
+        assertEquals(4..4, aligned.single { it.second.kind == ShadowTokenKind.MISSED }.first)
+    }
 
     @Test
     fun shadowingTextSplitterDistinguishesKoreanJapaneseChineseAndEnglish() {

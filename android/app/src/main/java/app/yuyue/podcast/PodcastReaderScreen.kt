@@ -104,6 +104,7 @@ import app.yuyue.reader.Dictionary
 import app.yuyue.reader.READ_HIGHLIGHT_STYLES
 import app.yuyue.reader.ReadHighlightPreviewCard
 import app.yuyue.reader.ReadHighlightStyleRow
+import app.yuyue.reader.ShadowingPosition
 import app.yuyue.reader.ShadowingPracticeItem
 import app.yuyue.reader.ShadowingPracticeMode
 import app.yuyue.reader.ShadowingPracticeRequest
@@ -240,6 +241,7 @@ fun PodcastReaderScreen(
                 text = s.textOrig,
                 durationSec = (s.t1 - s.t0).coerceAtLeast(0.0),
                 subtitle = sub,
+                translation = s.textTrans,
             )
         }
         shadowingRequest = ShadowingPracticeRequest(
@@ -249,18 +251,18 @@ fun PodcastReaderScreen(
             fullText = items[startIdx].text,
             language = targetIssue.language,
             dataDir = library.dataDir,
-            onPlayOriginal = { item, rate, isWordDrill, onFinish ->
+            onPlayOriginal = { item, rate, isWordDrill, progress, onFinish ->
                 shadowingClipJob?.cancel()
                 shadowingClipJob = null
                 shadowingWordPlayer.stop()
                 if (isWordDrill) {
                     if (hub.isPlaying) hub.pause()
                     val lang = ShadowingTextSplitter.effectiveLanguage(targetIssue.language, item.text)
-                    shadowingWordPlayer.speak(item.text, lang, rate, onFinish)
+                    shadowingWordPlayer.speak(item.text, lang, rate, progress, onFinish)
                 } else {
                     val seg = byId[item.id]
                     if (seg == null) {
-                        onFinish()
+                        onFinish(false)
                     } else {
                         if (shadowingSavedRate == null) shadowingSavedRate = hub.rate
                         hub.setPlaybackRate(rate)
@@ -269,12 +271,19 @@ fun PodcastReaderScreen(
                         val maxWaitMs = maxOf(expectedMs + 12_000L, expectedMs * 3L)
                         val deadline = android.os.SystemClock.elapsedRealtime() + maxWaitMs
                         shadowingClipJob = scope.launch {
+                            var completed = false
                             try {
                                 var sawNearStart = false
                                 while (android.os.SystemClock.elapsedRealtime() < deadline) {
                                     val pos = hub.currentTime
                                     if (pos >= seg.t0 - 0.5 && pos <= seg.t1 + 0.5) sawNearStart = true
-                                    if (sawNearStart && pos >= seg.t1 - 0.04) break
+                                    if (seg.t1 > seg.t0 && pos in seg.t0..seg.t1) {
+                                        progress(ShadowingPosition.Fraction((pos - seg.t0) / (seg.t1 - seg.t0)))
+                                    }
+                                    if (sawNearStart && pos >= seg.t1 - 0.04) {
+                                        completed = true
+                                        break
+                                    }
                                     if (!hub.isPlaying && sawNearStart && pos > seg.t0 + 0.1) break
                                     kotlinx.coroutines.delay(45L)
                                 }
@@ -288,7 +297,7 @@ fun PodcastReaderScreen(
                                     shadowingClipJob = null
                                 }
                             }
-                            onFinish()
+                            onFinish(completed)
                         }
                     }
                 }

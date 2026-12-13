@@ -1171,6 +1171,11 @@ public sealed partial class ReaderPaneView
 
     private void HandleForwardedWebViewKey(ReaderMessage msg)
     {
+        if (ShadowingOverlayHost.Visibility == Visibility.Visible)
+        {
+            if (msg.Key == "Escape") CloseShadowingOverlay();
+            return;
+        }
         bool ctrl = msg.Ctrl == true;
         bool shift = msg.Shift == true;
         bool alt = msg.Alt == true;
@@ -2423,6 +2428,8 @@ public sealed partial class ReaderPaneView
 
         SelectionColorBtn.Visibility = canQuickColor ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(SelectionShareBtn, canQuickColor ? 1 : 0);
+        SelectionShadowBtn.Visibility = OfflineVoiceControls.ShadowingFeatureEnabled && selectedText.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(SelectionShadowBtn, canQuickColor ? 2 : 1);
         SelectionCopyBtn.Visibility = Visibility.Visible;
         SelectionExpandBtn.Visibility = Visibility.Visible;
@@ -3125,13 +3132,23 @@ public sealed partial class ReaderPaneView
         var raw = _currentSentences is { Count: > 0 } ? _currentSentences : _library.GetSpokenSentences(_bookId, _currentSection);
         var items = new List<ShadowingPracticeItem>();
         int targetRaw = Math.Max(0, CurrentReadingSentence());
+        var translations = new Dictionary<int, string>();
+        if (_captionTransSection == _currentSection)
+        {
+            int previous = -1;
+            foreach (var (last, text) in _captionSectionTranslations)
+            {
+                if (last == previous + 1) translations[last] = text;
+                previous = last;
+            }
+        }
         int mappedIdx = 0;
         for (int i = 0; i < raw.Count; i++)
         {
             string trimmed = (raw[i] ?? "").Trim();
             if (trimmed.Length == 0 || !trimmed.Any(char.IsLetterOrDigit)) continue;
             if (i <= targetRaw) mappedIdx = items.Count;
-            items.Add(new ShadowingPracticeItem($"sec-{_currentSection}-{i}", trimmed));
+            items.Add(new ShadowingPracticeItem($"sec-{_currentSection}-{i}", trimmed, Translation: translations.GetValueOrDefault(i)));
         }
         if (items.Count == 0)
         {
@@ -3181,6 +3198,7 @@ public sealed partial class ReaderPaneView
             ContextSentence = contextSentence,
             InitialWordInfo = initialWordInfo,
             Language = language,
+            ReadOriginalProgress = (_, _) => AudioPlayer.PreviewProgress,
             OnPlayOriginal = (item, rate, inDrill, onFinish) =>
             {
                 _audio?.Pause();
@@ -3188,9 +3206,10 @@ public sealed partial class ReaderPaneView
                 string? voiceId = _library.Prefs.GetVoiceForLanguage(effLang);
                 _ = Task.Run(async () =>
                 {
-                    try { await AudioPlayer.PreviewVoiceAsync(_library, voiceId, rate, item.Text); }
+                    bool completed = false;
+                    try { completed = await AudioPlayer.PlayPreviewToEndAsync(_library, voiceId, rate, item.Text); }
                     catch { }
-                    finally { onFinish(); }
+                    finally { onFinish(completed); }
                 });
             },
             OnStopOriginal = AudioPlayer.StopActivePreview,

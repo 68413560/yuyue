@@ -1545,7 +1545,31 @@ public sealed class AudioPlayer : IDisposable
         }
     }
 
-    public static async Task PreviewVoiceAsync(LibraryService library, string? voiceId, double rate, string sampleText)
+    public static Task PreviewVoiceAsync(LibraryService library, string? voiceId, double rate, string sampleText) =>
+        PlayPreviewToEndAsync(library, voiceId, rate, sampleText, 12000);
+
+    internal double? CurrentSpeechProgress
+    {
+        get
+        {
+            if (!_playing || _currentRawDurationMs <= 0) return null;
+            try { return _player.PlaybackSession.Position.TotalMilliseconds / _currentRawDurationMs; }
+            catch (ObjectDisposedException) { return null; }
+            catch (System.Runtime.InteropServices.COMException) { return null; }
+        }
+    }
+
+    internal static double? PreviewProgress
+    {
+        get
+        {
+            AudioPlayer? preview;
+            lock (PreviewGate) preview = ActivePreviewPlayer;
+            return preview?.CurrentSpeechProgress;
+        }
+    }
+
+    public static async Task<bool> PlayPreviewToEndAsync(LibraryService library, string? voiceId, double rate, string sampleText, int timeoutMs = 90000)
     {
         StopActivePreview();
         var cts = new CancellationTokenSource();
@@ -1560,14 +1584,16 @@ public sealed class AudioPlayer : IDisposable
         {
             try { App.CurrentApp?.ClaimAudioPlayback(preview, StopActivePreview); } catch { }
             preview.SetRate(rate);
-            var tcs = new TaskCompletionSource();
-            preview.SectionFinished += () => tcs.TrySetResult();
-            preview.SentenceFinished += () => tcs.TrySetResult();
-            using var reg = cts.Token.Register(() => tcs.TrySetResult());
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            preview.SectionFinished += () => tcs.TrySetResult(true);
+            preview.SentenceFinished += () => tcs.TrySetResult(true);
+            preview.SynthesisError += _ => tcs.TrySetResult(false);
+            using var reg = cts.Token.Register(() => tcs.TrySetResult(false));
             preview.Start([sampleText], 0);
-            await Task.WhenAny(tcs.Task, Task.Delay(12000, cts.Token));
+            var ended = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs, cts.Token));
+            return ended == tcs.Task && !cts.IsCancellationRequested && await tcs.Task;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { return false; }
         finally
         {
             lock (PreviewGate)

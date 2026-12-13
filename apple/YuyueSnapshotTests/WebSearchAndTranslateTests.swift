@@ -158,6 +158,31 @@ struct WebSearchAndTranslateTests {
         #expect(TranslatePrefs.apiSecret(for: providerID).isEmpty)
     }
 
+    @Test @MainActor func shadowingPracticeIsAvailableWithOptionalTranslation() {
+        #expect(ShadowingFeature.enabled)
+        let item = ShadowingPracticeItem(id: "1", text: "Hello.", subtitle: "0:05", translation: "你好。")
+        #expect(item.translation == "你好。")
+        #expect(item.subtitle == "0:05")
+        #expect(ShadowingPracticeItem(id: "2", text: "Hello.").translation == nil)
+    }
+
+    @Test @MainActor func shadowingCursorPreservesPunctuationAndSkipsMissingAudio() {
+        let text = "🌱你，你好。"
+        let report = ShadowingReport(accuracyPct: 67, matchedCount: 2, totalCount: 3, hesitationCount: 0,
+            paceRatio: nil, spokenSeconds: 1, tokens: [
+                ShadowToken(expected: "你", heard: "你", kind: .matched, t0: 0, t1: 0.3),
+                ShadowToken(expected: "你", heard: nil, kind: .missed, t0: nil, t1: nil),
+                ShadowToken(expected: "好", heard: "好", kind: .matched, t0: 0.5, t1: 0.9)
+            ], extraWords: [])
+        let timeline = ShadowingTimeline(text, recordingReport: report)
+        let missed = NSRange(location: 4, length: 1)
+        #expect(ShadowingTimeline.mistakes(in: text, report: report) == [missed])
+        #expect(timeline.locate(.spoken(missed)).1 == missed)
+        #expect(timeline.locate(.recording(seconds: 0.4, duration: 1)).1 == nil)
+        #expect(timeline.locate(.recording(seconds: 0.6, duration: 1)).1 == NSRange(location: 5, length: 1))
+        #expect(timeline.locate(.fraction(1)).1 == NSRange(location: 5, length: 1))
+    }
+
     @Test @MainActor func shadowingTextSplitterDistinguishesKoreanJapaneseChineseAndEnglish() {
         let ko = "안녕하세요 반갑습니다"
         #expect(ShadowingTextSplitter.containsHangul(ko))

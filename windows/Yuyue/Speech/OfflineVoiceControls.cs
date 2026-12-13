@@ -31,7 +31,7 @@ internal sealed class OfflineMicCapture : IDisposable
     private InMemoryRandomAccessStream? _stream;
     public bool IsRecording { get; private set; }
 
-    public async Task<bool> StartAsync()
+    public async Task<bool> StartAsync(Func<bool>? stillRequested = null)
     {
         Dispose();
         try
@@ -41,6 +41,11 @@ internal sealed class OfflineMicCapture : IDisposable
             {
                 StreamingCaptureMode = StreamingCaptureMode.Audio,
             });
+            if (stillRequested is not null && !stillRequested())
+            {
+                capture.Dispose();
+                return false;
+            }
             var stream = new InMemoryRandomAccessStream();
             var profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.Low);
             profile.Audio.SampleRate = 16_000;
@@ -48,6 +53,7 @@ internal sealed class OfflineMicCapture : IDisposable
             profile.Audio.BitsPerSample = 16;
             await capture.StartRecordToStreamAsync(profile, stream);
             _capture = capture;
+            _lastMeterSize = 0;
             _stream = stream;
             IsRecording = true;
             return true;
@@ -58,6 +64,30 @@ internal sealed class OfflineMicCapture : IDisposable
             return false;
         }
     }
+
+    // Poll only new PCM in the in-memory WAV. Some drivers buffer until stop.
+    public async Task<double?> ReadLevelAsync()
+    {
+        if (!IsRecording || _stream is not { } stream) return null;
+        try
+        {
+            ulong size = stream.Size & ~1UL;
+            if (size < 6444 || size <= _lastMeterSize) return null;
+            _lastMeterSize = size;
+            using var input = stream.GetInputStreamAt(size - 6400);
+            using var reader = new DataReader(input) { ByteOrder = ByteOrder.LittleEndian };
+            if (await reader.LoadAsync(6400) < 6400) return null;
+            double energy = 0;
+            for (int i = 0; i < 3200; i++)
+            {
+                double sample = reader.ReadInt16() / 32768.0;
+                energy += sample * sample;
+            }
+            return 10 * Math.Log10(Math.Max(1e-10, energy / 3200));
+        }
+        catch { return null; }
+    }
+    private ulong _lastMeterSize;
 
     public async Task<(float[] Samples, int SampleRate)?> StopAsync()
     {
@@ -155,8 +185,8 @@ internal sealed class OfflineMicCapture : IDisposable
 /// </summary>
 public static class OfflineVoiceControls
 {
-    /// <summary>Central entry-point switch for the oral shadowing UI (temporarily hidden).</summary>
-    public const bool ShadowingFeatureEnabled = false;
+    /// <summary>Central entry-point switch for the oral shadowing UI.</summary>
+    public const bool ShadowingFeatureEnabled = true;
 
     public static Button CreateMicButton(
         LibraryService? library,
@@ -416,16 +446,30 @@ public static class OfflineVoiceControls
             referenceDurationSec is > 0.2 ? referenceDurationSec : null), ct);
     }
 
+    private enum ShadowFollowUp { None, Record, Compare }
+
     public static (Grid Overlay, Action Dispose) CreateShadowingPracticeOverlay(
         ShadowingPracticeRequest request,
         bool dark,
         Action onClose)
     {
-        var pal = ShadowingPalette.For(dark);
+        var pal = ThemeHelper.Palette(dark);
+        var appTint = request.Library.Prefs.Tint;
+        var buttons = ThemeHelper.ButtonPalette(appTint.Id, dark);
+        var resources = Application.Current.Resources;
+        var textStyle = (Style)resources["YYTextActionButtonStyle"];
+        var iconStyle = (Style)resources["YYToolbarIconButtonStyle"];
+        var controlRadius = (CornerRadius)resources["ControlCornerRadius"];
         var serif = new FontFamily(YYFontFamily.Serif.WindowsFamily());
         var latinSerif = new FontFamily(YYFontFamily.LatinSerif.WindowsFamily());
         var mono = new FontFamily("Consolas, Cascadia Mono, Courier New");
-        double[] speeds = [1.0, 0.75, 0.9];
+        double[] speeds = [0.65, 0.75, 0.85, 1.0, 1.15];
+        bool listenFirst = true, showTranslation = true, picking = false, starting = false;
+        bool manualStop = false, playOnStep = false, metering = false;
+        int voicedFrames = 0, quietFrames = 0;
+        var pinned = new HashSet<string>(StringComparer.Ordinal);
+        var followUp = ShadowFollowUp.None;
+        var playbackToken = Guid.NewGuid();
 
         ShadowingPracticeMode baseMode = request.Mode;
         var items = new List<ShadowingPracticeItem>(request.Items);
@@ -454,6 +498,23 @@ public static class OfflineVoiceControls
         string? drillWavPath = null;
         OfflineMicCapture? micCapture = null;
         MediaPlayer? clipPlayer = null;
+        var playbackClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };
+        Action<double, double?>? paintProgress = null;
+        playbackClock.Tick += (_, _) =>
+        {
+            if (disposed || paintProgress is null) return;
+            double? fraction = null, seconds = null;
+            if (playingOriginal)
+                fraction = request.ReadOriginalProgress(ActiveItem(), drill is not null);
+            else if (playingMine && clipPlayer is { } clip)
+            {
+                var session = clip.PlaybackSession;
+                double duration = session.NaturalDuration.TotalSeconds;
+                seconds = session.Position.TotalSeconds;
+                if (duration > 0) fraction = seconds / duration;
+            }
+            if (fraction is double f && double.IsFinite(f)) paintProgress(Math.Clamp(f, 0, 1), seconds);
+        };
         var recTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(200) };
 
         if (baseMode == ShadowingPracticeMode.Word && items.Count > 0)
@@ -508,6 +569,8 @@ public static class OfflineVoiceControls
 
         void StopOriginal()
         {
+            playbackToken = Guid.NewGuid();
+            followUp = ShadowFollowUp.None;
             playingOriginal = false;
             try { request.OnStopOriginal(); } catch { }
         }
@@ -526,6 +589,7 @@ public static class OfflineVoiceControls
         {
             attemptToken = Guid.NewGuid();
             analyzing = false;
+            starting = false;
             recording = false;
             recTimer.Stop();
             StopOriginal();
@@ -541,6 +605,8 @@ public static class OfflineVoiceControls
         {
             if (disposed) return;
             disposed = true;
+            playbackClock.Stop();
+            paintProgress = null;
             StopAllActive();
             TryDeleteFile(ref lastWavPath);
             TryDeleteFile(ref drillWavPath);
@@ -556,8 +622,12 @@ public static class OfflineVoiceControls
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Background = ThemeHelper.Brush(pal.Scrim),
+            RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
+            Background = ThemeHelper.Brush(Color.FromArgb(dark ? (byte)112 : (byte)32, 0, 0, 0)),
+            TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle,
         };
+        ThemeHelper.ApplyControlThemeResources(overlay.Resources, dark, appTint);
+        UiTypography.ApplyThemeFontResource(overlay.Resources);
         overlay.PointerPressed += (s, e) =>
         {
             if (ReferenceEquals(e.OriginalSource, overlay))
@@ -566,17 +636,16 @@ public static class OfflineVoiceControls
 
         var card = new Border
         {
-            Width = IsWordView() ? 416 : 486,
-            Height = IsWordView() ? 404 : 520,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(8),
-            Background = ThemeHelper.Brush(pal.Surface),
-            BorderBrush = ThemeHelper.Brush(pal.Hairline),
+            MaxWidth = 420,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            CornerRadius = (CornerRadius)resources["OverlayCornerRadius"],
+            Background = ThemeHelper.Brush(YYChrome.DialogSurface(dark)),
+            BorderBrush = ThemeHelper.Brush(YYChrome.DialogEdge(dark)),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(24),
+            Margin = new Thickness(12),
         };
-        ThemeHelper.ApplyElevation(card, overlay, 24f);
+        ThemeHelper.ApplyElevation(card, overlay);
         overlay.Children.Add(card);
         overlay.Unloaded += (_, _) => DisposeAll();
 
@@ -584,11 +653,11 @@ public static class OfflineVoiceControls
         {
             FontSize = 11.5,
             FontWeight = FontWeights.Medium,
-            Foreground = ThemeHelper.Brush(pal.Secondary),
+            Foreground = ThemeHelper.Brush(pal.T2),
             VerticalAlignment = VerticalAlignment.Center,
         };
         Action rebuild = () => { };
-        recTimer.Tick += (_, _) =>
+        recTimer.Tick += async (_, _) =>
         {
             if (!recording || disposed) return;
             var elapsed = DateTime.UtcNow - recordStartedUtc;
@@ -604,75 +673,90 @@ public static class OfflineVoiceControls
                 L10n.T("正在收音"),
                 (int)elapsed.TotalMinutes,
                 elapsed.Seconds);
+            if (manualStop || metering || micCapture is not { } mic) return;
+            metering = true;
+            double? db = await mic.ReadLevelAsync();
+            metering = false;
+            if (!recording || disposed || mic != micCapture || db is null) return;
+            if (db >= -35) voicedFrames++;
+            quietFrames = voicedFrames >= 2 && db < -42 ? quietFrames + 1 : 0;
+            if (quietFrames >= 6) await ToggleRecordAsync();
         };
 
-        Button MakeFlatButton(object content, double height, Thickness pad, Color bg, Color border, double borderThickness, double radius, Action onClick)
+        Button Plain(object content, Action onClick, double height = 30, double padding = 6)
         {
-            var b = new Button
+            var button = new Button
             {
+                Style = textStyle,
                 Content = content,
-                Height = height,
-                MinHeight = height,
                 MinWidth = 0,
-                Padding = pad,
-                CornerRadius = new CornerRadius(radius),
-                Background = ThemeHelper.Brush(bg),
-                BorderBrush = ThemeHelper.Brush(border),
-                BorderThickness = new Thickness(borderThickness),
-                UseSystemFocusVisuals = false,
+                MinHeight = double.IsNaN(height) ? 0 : height,
+                Height = height,
+                Padding = new Thickness(padding, 0, padding, 0),
                 VerticalAlignment = VerticalAlignment.Center,
+                UseSystemFocusVisuals = true,
             };
-            b.Click += (_, _) => onClick();
-            return b;
+            button.Click += (_, _) => onClick();
+            return button;
         }
 
-        Button MakeChip(string iconName, string label, bool highlighted, bool compact, Action onClick)
+        Button Toolbar(string icon, string label, Action? onClick = null, bool filled = false)
         {
-            var fg = ThemeHelper.Brush(highlighted ? pal.Ok : pal.Ink);
-            var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-            sp.Children.Add(YYIcons.Make(iconName, compact ? 10 : 11, fg));
-            sp.Children.Add(L10n.Skip(new TextBlock
+            var button = new Button
             {
-                Text = label,
-                FontSize = compact ? 11 : 12,
-                FontWeight = FontWeights.Medium,
-                Foreground = fg,
-                VerticalAlignment = VerticalAlignment.Center,
-            }));
-            return MakeFlatButton(
-                sp,
-                height: compact ? 25 : 30,
-                pad: compact ? new Thickness(9, 0, 9, 0) : new Thickness(11, 0, 11, 0),
-                bg: highlighted ? pal.OkSoft : pal.ChipBg,
-                border: highlighted ? pal.OkEdge : pal.Hairline,
-                borderThickness: 1,
-                radius: 6,
-                onClick: onClick);
+                Style = iconStyle,
+                Content = YYIcons.Make(icon, 15, ThemeHelper.Brush(filled ? pal.T1 : pal.T2), filled),
+                Padding = new Thickness(0),
+                Width = 32,
+                Height = 32,
+                UseSystemFocusVisuals = true,
+            };
+            if (onClick is not null) button.Click += (_, _) => onClick();
+            AutomationProperties.SetName(button, label);
+            ToolTipService.SetToolTip(button, label);
+            return button;
         }
 
-        void PlayOriginalAt(double rate)
+        Button MakeChip(string icon, string label, bool selected, bool compact, Action onClick)
         {
-            if (recording || disposed) return;
+            var fg = ThemeHelper.Brush(pal.T2);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(YYIcons.Make(icon, 12, fg));
+            row.Children.Add(L10n.Skip(new TextBlock
+            {
+                Text = label, FontSize = 12.5, Foreground = fg, VerticalAlignment = VerticalAlignment.Center,
+            }));
+            var button = YYChrome.MakeDialogButton(row, onClick, dark, appTint,
+                kind: selected ? "active" : "secondary", height: compact ? 28 : 30, horizontalPadding: compact ? 8 : 10);
+            button.UseSystemFocusVisuals = true;
+            AutomationProperties.SetName(button, label);
+            return button;
+        }
+
+        void PlayOriginalAt(double rate, ShadowFollowUp next = ShadowFollowUp.None)
+        {
+            if (recording || analyzing || starting || disposed) return;
             StopMine();
             StopOriginal();
             errorHint = null;
-            var tok = Guid.NewGuid();
-            attemptToken = tok;
+            var token = playbackToken;
+            followUp = next;
             playingOriginal = true;
-            var itemNow = ActiveItem();
-            bool inDrill = drill is not null;
             var dq = overlay.DispatcherQueue;
             rebuild();
-            request.OnPlayOriginal(itemNow, rate, inDrill, () =>
+            request.OnPlayOriginal(ActiveItem(), rate, drill is not null, success =>
             {
-                void Done()
+                dq.TryEnqueue(async () =>
                 {
-                    if (disposed || attemptToken != tok) return;
+                    if (success && next != ShadowFollowUp.None) await Task.Delay(250);
+                    if (disposed || playbackToken != token) return;
                     playingOriginal = false;
+                    followUp = ShadowFollowUp.None;
+                    if (!success) errorHint = L10n.T("原声播放失败");
+                    else if (next == ShadowFollowUp.Record) { await ToggleRecordAsync(); return; }
+                    else if (next == ShadowFollowUp.Compare) { TogglePlayMine(); return; }
                     rebuild();
-                }
-                if (dq is not null) dq.TryEnqueue(Done);
-                else Done();
+                });
             });
         }
 
@@ -719,8 +803,10 @@ public static class OfflineVoiceControls
             TryDeleteFile(ref lastWavPath);
             errorHint = null;
             peekRevealed = false;
+            int previous = currentIndex;
             currentIndex = items.Count > 0 ? Math.Clamp(idx, 0, items.Count - 1) : 0;
-            rebuild();
+            if (playOnStep && previous != currentIndex) PlayOriginalAt(speed);
+            else rebuild();
         }
 
         void EnterDrill(string rawWord)
@@ -734,7 +820,7 @@ public static class OfflineVoiceControls
             var info = request.OnLookupWord?.Invoke(clean);
             bool saved = request.IsWordSaved?.Invoke(clean) ?? false;
             drill = new ShadowingDrillState(clean, info, saved);
-            rebuild();
+            PlayOriginalAt(Math.Min(speed, 0.75));
         }
 
         void ExitDrill()
@@ -749,51 +835,43 @@ public static class OfflineVoiceControls
 
         async Task ToggleRecordAsync()
         {
-            if (analyzing || disposed) return;
+            if (starting || analyzing || disposed) return;
             if (!recording)
             {
                 StopOriginal();
                 StopMine();
                 errorHint = null;
-                attemptToken = Guid.NewGuid();
+                var startToken = attemptToken = Guid.NewGuid();
                 var cap = new OfflineMicCapture();
+                starting = true;
+                rebuild();
                 bool started = false;
                 try
                 {
-                    started = await cap.StartAsync();
+                    started = await cap.StartAsync(() => !disposed && attemptToken == startToken);
                 }
-                catch (OperationCanceledException)
-                {
-                    cap.Dispose();
-                    return;
-                }
+                catch (OperationCanceledException) { }
                 catch (Exception ex)
                 {
-                    cap.Dispose();
-                    if (!disposed)
-                    {
+                    if (!disposed && attemptToken == startToken)
                         errorHint = UserErrorFormatter.Format(ex, "无法打开麦克风，请检查系统麦克风权限");
-                        rebuild();
-                    }
+                }
+                if (disposed || attemptToken != startToken)
+                {
+                    cap.Dispose();
                     return;
                 }
+                starting = false;
                 if (!started)
                 {
                     cap.Dispose();
-                    if (!disposed)
-                    {
-                        errorHint = L10n.T("无法打开麦克风，请检查系统麦克风权限");
-                        rebuild();
-                    }
-                    return;
-                }
-                if (disposed)
-                {
-                    cap.Dispose();
+                    errorHint ??= L10n.T("无法打开麦克风，请检查系统麦克风权限");
+                    rebuild();
                     return;
                 }
                 micCapture = cap;
                 recording = true;
+                voicedFrames = quietFrames = 0;
                 recordStartedUtc = DateTime.UtcNow;
                 recClockText.Text = $"{L10n.T("正在收音")} · 00:00";
                 recTimer.Start();
@@ -823,19 +901,17 @@ public static class OfflineVoiceControls
                     errorHint = L10n.T("录音太短，请完整跟读后再试");
                     return;
                 }
-                string? savedWav = WriteTempWav(captured.Value.WavBytes);
-                if (savedWav is not null)
+                if (inDrill)
                 {
-                    if (inDrill)
-                    {
-                        TryDeleteFile(ref drillWavPath);
-                        drillWavPath = savedWav;
-                    }
-                    else
-                    {
-                        TryDeleteFile(ref lastWavPath);
-                        lastWavPath = savedWav;
-                    }
+                    drillReport = null;
+                    TryDeleteFile(ref drillWavPath);
+                    drillWavPath = WriteTempWav(captured.Value.WavBytes);
+                }
+                else
+                {
+                    reports.Remove(itemNow.Id);
+                    TryDeleteFile(ref lastWavPath);
+                    lastWavPath = WriteTempWav(captured.Value.WavBytes);
                 }
                 var report = await EvaluateRecordedShadowingAsync(
                     request.Library,
@@ -855,7 +931,11 @@ public static class OfflineVoiceControls
                 {
                     errorHint = null;
                     if (inDrill) drillReport = report;
-                    else reports[itemNow.Id] = report;
+                    else
+                    {
+                        reports[itemNow.Id] = report;
+                        if (report.AccuracyPct == 100) pinned.Remove(itemNow.Id);
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -882,210 +962,221 @@ public static class OfflineVoiceControls
         rebuild = () =>
         {
             if (disposed) return;
+            playbackClock.Stop();
+            paintProgress = null;
             bool wordView = IsWordView();
             bool canStepNow = CanStep();
             var item = ActiveItem();
             var report = ActiveReport();
             string effLang = ShadowingTextSplitter.EffectiveLanguage(request.Language, item.Text);
 
-            card.Width = wordView ? 416 : 486;
-            card.Height = wordView ? 404 : 520;
+            bool busy = recording || starting || analyzing;
+            bool hasClip = !string.IsNullOrEmpty(ActiveWavPath());
+            // Let the text viewport yield first in a short reader window.
+            card.MaxHeight = picking ? 376 : wordView ? (hasClip ? 376 : 336)
+                : (paraWhole || item.Text.Length > 105 ? 352 : 272) + (report is null ? 0 : 64) + (errorHint is null ? 0 : 32);
 
+            TextBlock Caption(string text, double size = 13, Color? color = null) =>
+                L10n.Skip(new TextBlock
+                {
+                    Text = text, FontSize = size, Foreground = ThemeHelper.Brush(color ?? pal.T2),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            MenuFlyoutItem Option(string title, Action action)
+            {
+                var option = new MenuFlyoutItem { Text = title };
+                option.Click += (_, _) => action();
+                return option;
+            }
             var root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            // Top header + optional paragraph sub-strip
-            var topStack = new StackPanel { Spacing = 0 };
-            var header = new Grid { Padding = new Thickness(18, 13, 18, 12), ColumnSpacing = 8 };
+            var header = new Grid { Padding = new Thickness(20, 12, 12, 6), ColumnSpacing = 6 };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var headerLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
             if (drill is not null)
-            {
-                var backSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-                backSp.Children.Add(YYIcons.Make("chevron-left", 11, ThemeHelper.Brush(pal.Secondary)));
-                backSp.Children.Add(L10n.Skip(new TextBlock { Text = L10n.T("返回句中"), FontSize = 12, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(pal.Secondary) }));
-                headerLeft.Children.Add(MakeFlatButton(backSp, 27, new Thickness(9, 0, 9, 0), pal.Inset, Colors.Transparent, 0, 14, ExitDrill));
-                headerLeft.Children.Add(L10n.Skip(new TextBlock { Text = L10n.T("单词精练"), FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(pal.Ink), VerticalAlignment = VerticalAlignment.Center }));
-            }
+                left.Children.Add(MakeChip("chevron-left", L10n.T("返回句中"), false, false, ExitDrill));
             else
             {
-                string title = baseMode switch
+                left.Children.Add(YYIcons.Make("waveform", 16, ThemeHelper.Brush(pal.T2)));
+                var title = Caption(wordView ? L10n.T("单词跟读") : L10n.T("跟读"), 15, pal.T1);
+                title.FontWeight = FontWeights.SemiBold;
+                left.Children.Add(title);
+                if (canStepNow)
                 {
-                    ShadowingPracticeMode.Word => L10n.T("单词跟读"),
-                    ShadowingPracticeMode.Phrase or ShadowingPracticeMode.Para => L10n.T("选段跟读"),
-                    _ => $"{L10n.T("跟读")} · {currentIndex + 1} / {Math.Max(1, items.Count)}",
-                };
-                headerLeft.Children.Add(L10n.Skip(new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(pal.Ink), VerticalAlignment = VerticalAlignment.Center }));
-                string? tag = baseMode switch
-                {
-                    ShadowingPracticeMode.Phrase => L10n.T("片段"),
-                    ShadowingPracticeMode.Para => $"{items.Count} {L10n.T("句")}",
-                    _ => null,
-                };
-                if (tag is not null)
-                {
-                    headerLeft.Children.Add(new Border
-                    {
-                        Background = ThemeHelper.Brush(pal.Inset),
-                        CornerRadius = new CornerRadius(4),
-                        Padding = new Thickness(7, 2, 7, 2),
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Child = L10n.Skip(new TextBlock { Text = tag, FontSize = 10.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(pal.Secondary) }),
-                    });
-                }
-                if (baseMode == ShadowingPracticeMode.Stream && !string.IsNullOrWhiteSpace(item.Subtitle))
-                {
-                    headerLeft.Children.Add(L10n.Skip(new TextBlock
-                    {
-                        Text = item.Subtitle,
-                        FontSize = 11,
-                        Foreground = ThemeHelper.Brush(pal.Muted),
-                        MaxLines = 1,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    }));
+                    var position = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                    position.Children.Add(Caption($"{currentIndex + 1} / {items.Count}"));
+                    position.Children.Add(YYIcons.Make("chevron-down", 11, ThemeHelper.Brush(pal.T3)));
+                    var picker = Plain(position, () => { StopOriginal(); StopMine(); picking = !picking; rebuild(); });
+                    picker.IsEnabled = !busy;
+                    left.Children.Add(picker);
                 }
             }
-            Grid.SetColumn(headerLeft, 0);
-            header.Children.Add(headerLeft);
-
-            var headerRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            string rateText = Math.Abs(speed - 0.75) < 0.01 ? "0.75×" : speed.ToString("0.0×", CultureInfo.InvariantCulture);
-            headerRight.Children.Add(MakeFlatButton(
-                L10n.Skip(new TextBlock
+            if (!picking && !string.IsNullOrWhiteSpace(item.Subtitle))
+            {
+                var sub = Caption(item.Subtitle, 11, pal.T3);
+                Grid.SetColumn(sub, 1);
+                sub.TextTrimming = TextTrimming.CharacterEllipsis;
+                header.Children.Add(sub);
+            }
+            header.Children.Add(left);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Right };
+            Grid.SetColumn(right, 2);
+            if (canStepNow && !picking)
+            {
+                var save = Toolbar("bookmark", L10n.T("本轮待练"), () =>
                 {
-                    Text = rateText,
-                    FontSize = 11.5,
-                    FontWeight = speed < 0.99 ? FontWeights.SemiBold : FontWeights.Medium,
-                    Foreground = ThemeHelper.Brush(speed < 0.99 ? pal.Ink : pal.Secondary),
-                }),
-                height: 27,
-                pad: new Thickness(9, 0, 9, 0),
-                bg: speed < 0.99 ? pal.Inset : Colors.Transparent,
-                border: pal.Hairline,
-                borderThickness: 0.75,
-                radius: 14,
-                onClick: () =>
-                {
-                    int idx = Array.FindIndex(speeds, s => Math.Abs(s - speed) < 0.02);
-                    speed = speeds[(Math.Max(0, idx) + 1) % speeds.Length];
+                    if (!pinned.Add(item.Id)) pinned.Remove(item.Id);
                     rebuild();
-                }));
-
-            if (!wordView)
-            {
-                headerRight.Children.Add(MakeFlatButton(
-                    L10n.Skip(new TextBlock
-                    {
-                        Text = blindListen ? L10n.T("显文") : L10n.T("盲听"),
-                        FontSize = 11.5,
-                        FontWeight = blindListen ? FontWeights.SemiBold : FontWeights.Medium,
-                        Foreground = ThemeHelper.Brush(blindListen ? pal.Ink : pal.Secondary),
-                    }),
-                    height: 27,
-                    pad: new Thickness(9, 0, 9, 0),
-                    bg: blindListen ? pal.Inset : Colors.Transparent,
-                    border: pal.Hairline,
-                    borderThickness: 0.75,
-                    radius: 14,
-                    onClick: () =>
-                    {
-                        blindListen = !blindListen;
-                        peekRevealed = false;
-                        rebuild();
-                    }));
+                }, pinned.Contains(item.Id));
+                right.Children.Add(save);
             }
-
-            var closeBtn = MakeFlatButton(
-                YYIcons.Make("xmark", 10.5, ThemeHelper.Brush(pal.Secondary)),
-                height: 27,
-                pad: new Thickness(0),
-                bg: pal.Inset,
-                border: Colors.Transparent,
-                borderThickness: 0,
-                radius: 14,
-                onClick: RequestClose);
-            closeBtn.Width = 27;
-            AutomationProperties.SetName(closeBtn, L10n.T("关闭跟读"));
-            headerRight.Children.Add(closeBtn);
-            Grid.SetColumn(headerRight, 1);
-            header.Children.Add(headerRight);
-            topStack.Children.Add(header);
-
-            if (baseMode == ShadowingPracticeMode.Para && drill is null && items.Count > 1)
+            if (!picking)
             {
-                var paraStack = new StackPanel { Spacing = 8, Padding = new Thickness(18, 0, 18, 10) };
-                var segRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-                segRow.Children.Add(MakeFlatButton(
-                    L10n.Skip(new TextBlock
-                    {
-                        Text = $"{L10n.T("逐句练")} ({currentIndex + 1}/{items.Count})",
-                        FontSize = 11.5,
-                        FontWeight = !paraWhole ? FontWeights.SemiBold : FontWeights.Medium,
-                        Foreground = ThemeHelper.Brush(!paraWhole ? pal.Ink : pal.Secondary),
-                    }),
-                    25, new Thickness(11, 0, 11, 0), !paraWhole ? pal.Surface : Colors.Transparent, Colors.Transparent, 0, 4,
-                    () => { if (paraWhole) { StopAllActive(); paraWhole = false; rebuild(); } }));
-                segRow.Children.Add(MakeFlatButton(
-                    L10n.Skip(new TextBlock
-                    {
-                        Text = L10n.T("整段连读"),
-                        FontSize = 11.5,
-                        FontWeight = paraWhole ? FontWeights.SemiBold : FontWeights.Medium,
-                        Foreground = ThemeHelper.Brush(paraWhole ? pal.Ink : pal.Secondary),
-                    }),
-                    25, new Thickness(11, 0, 11, 0), paraWhole ? pal.Surface : Colors.Transparent, Colors.Transparent, 0, 4,
-                    () => { if (!paraWhole) { StopAllActive(); paraWhole = true; rebuild(); } }));
-                paraStack.Children.Add(new Border
+                var menu = new MenuFlyout();
+                menu.Items.Add(Option(listenFirst ? L10n.T("直接跟读") : L10n.T("听后跟读"), () => { listenFirst = !listenFirst; rebuild(); }));
+                var manual = new ToggleMenuFlyoutItem { Text = L10n.T("手动结束录音"), IsChecked = manualStop };
+                manual.Click += (_, _) => manualStop = manual.IsChecked;
+                menu.Items.Add(manual);
+                if (canStepNow)
                 {
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    Background = ThemeHelper.Brush(pal.Inset),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(2),
-                    Child = segRow,
-                });
-
-                if (!paraWhole)
-                {
-                    var pips = new Grid { ColumnSpacing = 4 };
-                    for (int i = 0; i < items.Count; i++)
-                    {
-                        int captured = i;
-                        pips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                        Color pipColor = i == currentIndex
-                            ? pal.Ink
-                            : reports.TryGetValue(items[i].Id, out var rep)
-                                ? (rep.AccuracyPct >= 80 ? pal.Ok : (rep.AccuracyPct >= 60 ? pal.Warn : pal.Coral))
-                                : pal.Hairline;
-                        var pipBtn = new Button
-                        {
-                            HorizontalAlignment = HorizontalAlignment.Stretch,
-                            Height = 12,
-                            MinHeight = 12,
-                            MinWidth = 0,
-                            Padding = new Thickness(0, 4, 0, 4),
-                            Background = new SolidColorBrush(Colors.Transparent),
-                            BorderThickness = new Thickness(0),
-                            UseSystemFocusVisuals = false,
-                            Content = new Border { Height = 3.5, CornerRadius = new CornerRadius(2), Background = ThemeHelper.Brush(pipColor) },
-                        };
-                        pipBtn.Click += (_, _) => { if (captured != currentIndex) JumpTo(captured); };
-                        Grid.SetColumn(pipBtn, i);
-                        pips.Children.Add(pipBtn);
-                    }
-                    paraStack.Children.Add(pips);
+                    var auto = new ToggleMenuFlyoutItem { Text = L10n.T("切句时播放原声"), IsChecked = playOnStep };
+                    auto.Click += (_, _) => playOnStep = auto.IsChecked;
+                    menu.Items.Add(auto);
                 }
-                topStack.Children.Add(paraStack);
+                if (!wordView)
+                {
+                    menu.Items.Add(Option(blindListen ? L10n.T("查看原文") : L10n.T("盲听"), () => { blindListen = !blindListen; peekRevealed = false; rebuild(); }));
+                    if (!string.IsNullOrWhiteSpace(item.Translation))
+                        menu.Items.Add(Option(showTranslation ? L10n.T("隐藏译文") : L10n.T("显示译文"), () => { showTranslation = !showTranslation; rebuild(); }));
+                    if (baseMode == ShadowingPracticeMode.Para)
+                        menu.Items.Add(Option(paraWhole ? L10n.T("逐句练") : L10n.T("整段连读"), () => { paraWhole = !paraWhole; JumpTo(currentIndex); }));
+                }
+                var more = Toolbar("more", L10n.T("跟读设置"));
+                more.Flyout = menu;
+                more.IsEnabled = !busy && !playingOriginal;
+                UiTypography.ApplyFlyout(menu);
+                right.Children.Add(more);
+            }
+            var close = YYChrome.MakeDialogCloseButton(RequestClose, dark);
+            close.UseSystemFocusVisuals = true;
+            right.Children.Add(close);
+            header.Children.Add(right);
+            root.Children.Add(header);
+            if (picking)
+            {
+                var list = new ListView { Margin = new Thickness(14, 0, 14, 12), IsItemClickEnabled = true, SelectionMode = ListViewSelectionMode.None };
+                var indices = Enumerable.Range(0, items.Count).ToArray();
+                var saved = indices.Where(i => pinned.Contains(items[i].Id)).ToArray();
+                var order = saved.Concat(indices).ToArray();
+                var rows = order.Select((i, row) =>
+                {
+                    string score = reports.TryGetValue(items[i].Id, out var result) ? $"  {result.AccuracyPct}%" : "";
+                    return $"{(row < saved.Length ? "★ " : "")}{i + 1}   {(blindListen ? "" : items[i].Text)}{score}";
+                }).ToArray();
+                list.ItemsSource = rows;
+                list.ItemClick += (_, args) =>
+                {
+                    int index = order[Array.IndexOf(rows, (string)args.ClickedItem)];
+                    picking = false;
+                    if (index != currentIndex) JumpTo(index);
+                    else rebuild();
+                };
+                if (saved.Length == 0) list.Loaded += (_, _) => list.ScrollIntoView(rows[currentIndex]);
+                Grid.SetRow(list, 1);
+                root.Children.Add(list);
+                UiTypography.ApplyTree(root);
+                list.Loaded += (_, _) => list.Focus(FocusState.Programmatic);
+                card.Child = root;
+                return;
             }
 
-            topStack.Children.Add(new Border { Height = 0.75, Background = ThemeHelper.Brush(pal.Hairline) });
-            Grid.SetRow(topStack, 0);
-            root.Children.Add(topStack);
+            // Keep the same controls, scroll and focus while the playback head advances.
+            var cues = new List<(double Start, int Offset, int End, Action<bool> SetActive)>();
+            var bars = new List<Border>();
+            var activeInk = ThemeHelper.Brush(buttons.InkSoft);
+            var normalInk = ThemeHelper.Brush(pal.T1);
+            var issueInk = ThemeHelper.Brush(pal.Warn);
+            var aligned = ShadowingTextSplitter.AlignTokens(item.Text, report);
+            var mistakes = aligned.Where(a => a.Token.Kind != ShadowTokenKind.Matched).ToArray();
+            var timed = aligned.Where(a => a.Token.T1 > a.Token.T0).ToArray();
+            FrameworkElement MarkedText(TextBlock line, int offset, string value, double? wordStart)
+            {
+                var layer = new Grid();
+                layer.Children.Add(UiTypography.PreserveFont(L10n.Skip(line)));
+                var dots = new Canvas { IsHitTestVisible = false };
+                var marks = new List<(Run Token, Microsoft.UI.Xaml.Shapes.Line Dots)>();
+                void AddRun(string part, double? start)
+                {
+                    bool missed = mistakes.Any(m => m.Start < offset + part.Length && offset < m.End);
+                    var ink = missed ? issueInk : normalInk;
+                    var run = new Run { Text = part, Foreground = ink };
+                    line.Inlines.Add(run);
+                    offset += part.Length;
+                    Microsoft.UI.Xaml.Shapes.Line? underline = null;
+                    if (missed)
+                    {
+                        underline = new Microsoft.UI.Xaml.Shapes.Line
+                        {
+                            Stroke = issueInk, StrokeThickness = 1.8, StrokeDashCap = PenLineCap.Round,
+                            StrokeDashArray = new DoubleCollection { 0.1, 2.1 },
+                        };
+                        dots.Children.Add(underline);
+                        marks.Add((run, underline));
+                    }
+                    if (start is double ratio) cues.Add((ratio, offset - part.Length, offset, active =>
+                    {
+                        run.Foreground = active ? activeInk : ink;
+                        run.TextDecorations = active ? TextDecorations.Underline : TextDecorations.None;
+                        if (underline is not null) underline.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+                    }));
+                }
+                if (wordStart.HasValue) AddRun(value, wordStart);
+                else
+                {
+                    foreach (var span in YuyueCoreMethods.CaptionTokenTimings(value))
+                        AddRun(span.Text, span.Text.Any(char.IsLetterOrDigit) ? span.StartRatio : null);
+                }
+                if (marks.Count > 0)
+                {
+                    layer.Children.Add(dots);
+                    void PositionDots()
+                    {
+                        foreach (var (token, mark) in marks)
+                        {
+                            var a = token.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+                            var b = token.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+                            if (a.IsEmpty || b.IsEmpty) continue;
+                            mark.X1 = Math.Min(a.Left, b.Left);
+                            mark.X2 = Math.Max(a.Right, b.Right);
+                            mark.Y1 = mark.Y2 = Math.Min(line.ActualHeight - 1, a.Bottom);
+                        }
+                    }
+                    line.Loaded += (_, _) => PositionDots();
+                    line.SizeChanged += (_, _) => PositionDots();
+                }
+                return layer;
+            }
+            FrameworkElement Wave()
+            {
+                var wave = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
+                var stroke = ThemeHelper.Brush(pal.T2);
+                for (int i = 0; i < 48; i++)
+                {
+                    var bar = new Border
+                    {
+                        Width = 2, CornerRadius = new CornerRadius(1), Background = stroke, Opacity = 0.34,
+                        Height = 3 + Math.Abs(Math.Sin(i * 0.41) * 10 + Math.Sin(i * 1.17) * 6),
+                    };
+                    bars.Add(bar);
+                    wave.Children.Add(bar);
+                }
+                return new Viewbox { Child = wave, Stretch = Stretch.Fill, Height = 19 };
+            }
 
             // Scrollable practice canvas
             var scroll = new ScrollViewer
@@ -1106,20 +1197,16 @@ public static class OfflineVoiceControls
                     Spacing = 10,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(24, 28, 24, 20),
+                    Padding = new Thickness(24, 7, 24, 9),
                 };
-                var wordBtn = MakeFlatButton(
-                    L10n.Skip(new TextBlock
-                    {
-                        Text = word,
-                        FontFamily = isCjk ? serif : latinSerif,
-                        FontSize = isCjk ? 40 : (word.Length > 16 ? 28 : 36),
-                        Foreground = ThemeHelper.Brush(matched == true ? pal.Ok : pal.Ink),
-                        TextAlignment = TextAlignment.Center,
-                        TextWrapping = TextWrapping.Wrap,
-                    }),
-                    double.NaN, new Thickness(8, 2, 8, 2), Colors.Transparent, Colors.Transparent, 0, 10,
-                    () => PlayOriginalAt(speed));
+                var headline = MarkedText(new TextBlock
+                {
+                    FontFamily = isCjk ? serif : latinSerif,
+                    FontSize = isCjk ? 32 : (word.Length > 16 ? 25 : 32),
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                }, 0, word, 0);
+                var wordBtn = Plain(headline, () => PlayOriginalAt(speed), double.NaN, 8);
                 wordBtn.HorizontalAlignment = HorizontalAlignment.Center;
                 wordBtn.IsEnabled = !recording;
                 wStack.Children.Add(wordBtn);
@@ -1132,7 +1219,7 @@ public static class OfflineVoiceControls
                         Text = info.Phonetic,
                         FontFamily = mono,
                         FontSize = 13.5,
-                        Foreground = ThemeHelper.Brush(pal.Muted),
+                        Foreground = ThemeHelper.Brush(pal.T3),
                         HorizontalAlignment = HorizontalAlignment.Center,
                     }));
                 }
@@ -1142,7 +1229,7 @@ public static class OfflineVoiceControls
                     {
                         Text = info.Meaning,
                         FontSize = 13,
-                        Foreground = ThemeHelper.Brush(pal.Secondary),
+                        Foreground = ThemeHelper.Brush(pal.T2),
                         TextAlignment = TextAlignment.Center,
                         TextWrapping = TextWrapping.Wrap,
                         MaxLines = 3,
@@ -1158,33 +1245,17 @@ public static class OfflineVoiceControls
                         : heard is not null
                             ? $"{L10n.T("听起来像")}「{heard}」，{L10n.T("再试一次")}"
                             : L10n.T("未识别到清晰发音，再试一次");
-                    var vp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                    vp.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(isMatch ? pal.Ok : pal.Coral) });
-                    vp.Children.Add(L10n.Skip(new TextBlock
-                    {
-                        Text = verdict,
-                        FontSize = 12.5,
-                        FontWeight = isMatch ? FontWeights.SemiBold : FontWeights.Medium,
-                        Foreground = ThemeHelper.Brush(isMatch ? pal.Ok : pal.Coral),
-                    }));
-                    wStack.Children.Add(new Border
-                    {
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        Margin = new Thickness(0, 4, 0, 0),
-                        Padding = new Thickness(12, 6, 12, 6),
-                        CornerRadius = new CornerRadius(6),
-                        Background = ThemeHelper.Brush(isMatch ? pal.OkSoft : pal.CoralSoft),
-                        BorderBrush = ThemeHelper.Brush(isMatch ? pal.OkEdge : pal.CoralEdge),
-                        BorderThickness = new Thickness(1),
-                        Child = vp,
-                    });
+                    var feedback = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    feedback.Children.Add(YYIcons.Make(isMatch ? "checkmark" : "speaker", 13, ThemeHelper.Brush(isMatch ? pal.Ok : pal.Warn)));
+                    var message = Caption(verdict, 12.5);
+                    message.TextWrapping = TextWrapping.Wrap;
+                    message.MaxWidth = 280;
+                    feedback.Children.Add(message);
+                    feedback.HorizontalAlignment = HorizontalAlignment.Center;
+                    wStack.Children.Add(feedback);
                 }
 
                 var chips = new ShadowingWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8, Centered = true, Margin = new Thickness(0, 6, 0, 0) };
-                if (!string.IsNullOrEmpty(ActiveWavPath()))
-                {
-                    chips.Children.Add(MakeChip(playingMine ? "stop" : "play", playingMine ? L10n.T("停止回听") : L10n.T("回听我的"), false, false, TogglePlayMine));
-                }
                 if (matched == false)
                 {
                     chips.Children.Add(MakeChip("speaker", L10n.T("0.75× 慢读"), false, false, () =>
@@ -1223,7 +1294,7 @@ public static class OfflineVoiceControls
                     }));
                 }
                 if (chips.Children.Count > 0) wStack.Children.Add(chips);
-                var centerHost = new Grid { MinHeight = 230 };
+                var centerHost = new Grid { MinHeight = 154 };
                 centerHost.Children.Add(wStack);
                 scroll.Content = centerHost;
             }
@@ -1232,7 +1303,7 @@ public static class OfflineVoiceControls
                 string text = item.Text;
                 bool dense = (baseMode == ShadowingPracticeMode.Para && paraWhole) || text.Length > 140;
                 bool isUnspaced = ShadowingTextSplitter.IsUnspacedLanguage(effLang, text);
-                var pStack = new StackPanel { Spacing = 14, Padding = new Thickness(22, 22, 22, 18) };
+                var pStack = new StackPanel { Spacing = 8, Padding = new Thickness(20, 6, 20, 8) };
 
                 if (blindListen && !peekRevealed && report is null)
                 {
@@ -1242,437 +1313,330 @@ public static class OfflineVoiceControls
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
                     };
-                    veil.Children.Add(YYIcons.Make("eye", 20, ThemeHelper.Brush(pal.Muted)));
-                    veil.Children.Add(L10n.Skip(new TextBlock { Text = L10n.T("盲听中 · 先听原句再开口跟读"), FontSize = 13, Foreground = ThemeHelper.Brush(pal.Secondary) }));
-                    var peekBtn = MakeChip("eye", L10n.T("偷看原文"), false, false, () => { peekRevealed = true; rebuild(); });
+                    veil.Children.Add(YYIcons.Make("eye", 20, ThemeHelper.Brush(pal.T3)));
+                    veil.Children.Add(L10n.Skip(new TextBlock { Text = L10n.T("盲听中 · 先听原句再开口跟读"), FontSize = 13, Foreground = ThemeHelper.Brush(pal.T2) }));
+                    var peekBtn = MakeChip("eye", L10n.T("查看原文"), false, false, () => { peekRevealed = true; rebuild(); });
                     peekBtn.HorizontalAlignment = HorizontalAlignment.Center;
                     veil.Children.Add(peekBtn);
                     pStack.Children.Add(new Border
                     {
-                        MinHeight = 148,
-                        Padding = new Thickness(20),
-                        CornerRadius = new CornerRadius(8),
-                        Background = ThemeHelper.Brush(pal.ChipBg),
-                        BorderBrush = ThemeHelper.Brush(pal.Hairline),
+                        MinHeight = 88,
+                        Padding = new Thickness(6),
+                        CornerRadius = controlRadius,
+                        Background = ThemeHelper.Brush(pal.Inset),
+                        BorderBrush = ThemeHelper.Brush(pal.Line),
                         BorderThickness = new Thickness(1),
                         Child = veil,
                     });
                 }
-                else if (report is not null)
+                else
                 {
                     if (isUnspaced)
                     {
-                        var tb = new TextBlock
-                        {
-                            FontFamily = serif,
-                            FontSize = dense ? 17.5 : 21,
-                            LineHeight = dense ? 29 : 34,
-                            TextWrapping = TextWrapping.Wrap,
-                        };
-                        foreach (var tok in report.Tokens)
-                        {
-                            switch (tok.Kind)
-                            {
-                                case ShadowTokenKind.Matched:
-                                    tb.Inlines.Add(new Run { Text = tok.Expected, Foreground = ThemeHelper.Brush(pal.Ok) });
-                                    break;
-                                case ShadowTokenKind.Missed:
-                                    tb.Inlines.Add(new Run { Text = tok.Expected, Foreground = ThemeHelper.Brush(pal.Coral), TextDecorations = TextDecorations.Strikethrough });
-                                    break;
-                                case ShadowTokenKind.Substituted:
-                                    tb.Inlines.Add(new Run { Text = tok.Expected, Foreground = ThemeHelper.Brush(pal.Coral), TextDecorations = TextDecorations.Underline });
-                                    if (!string.IsNullOrWhiteSpace(tok.Heard))
-                                        tb.Inlines.Add(new Run { Text = $"({tok.Heard})", FontSize = 12, Foreground = ThemeHelper.Brush(pal.Muted) });
-                                    break;
-                            }
-                        }
-                        pStack.Children.Add(tb);
+                        var line = new TextBlock { FontFamily = serif, FontSize = dense ? 17.5 : 21, LineHeight = 30,
+                            Foreground = ThemeHelper.Brush(pal.T1), TextWrapping = TextWrapping.Wrap };
+                        pStack.Children.Add(MarkedText(line, 0, text, null));
                     }
                     else
                     {
-                        double fs = dense ? 17 : 20.5;
-                        var wrap = new ShadowingWrapPanel { HorizontalSpacing = 5, VerticalSpacing = 6 };
-                        foreach (var tok in report.Tokens)
+                        var wrap = new ShadowingWrapPanel { HorizontalSpacing = 5, VerticalSpacing = 4 };
+                        int offset = 0;
+                        var spans = YuyueCoreMethods.CaptionTokenTimings(text);
+                        int spanIndex = 0, charIndex = 0;
+                        foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
                         {
-                            string clean = ShadowingTextSplitter.CleanLookupToken(tok.Expected);
-                            var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-                            sp.Children.Add(L10n.Skip(new TextBlock
-                            {
-                                Text = tok.Expected,
-                                FontFamily = latinSerif,
-                                FontSize = fs,
-                                Foreground = ThemeHelper.Brush(tok.Kind == ShadowTokenKind.Matched ? pal.Ok : pal.Coral),
-                                TextDecorations = tok.Kind switch
-                                {
-                                    ShadowTokenKind.Missed => TextDecorations.Strikethrough,
-                                    ShadowTokenKind.Substituted => TextDecorations.Underline,
-                                    _ => TextDecorations.None,
-                                },
-                                VerticalAlignment = VerticalAlignment.Bottom,
-                            }));
-                            if (tok.Kind == ShadowTokenKind.Substituted && !string.IsNullOrWhiteSpace(tok.Heard))
-                            {
-                                sp.Children.Add(L10n.Skip(new TextBlock
-                                {
-                                    Text = $"({tok.Heard})",
-                                    FontSize = 11.5,
-                                    Foreground = ThemeHelper.Brush(pal.Muted),
-                                    VerticalAlignment = VerticalAlignment.Bottom,
-                                    Margin = new Thickness(0, 0, 0, 2),
-                                }));
-                            }
-                            var wb = MakeFlatButton(sp, double.NaN, new Thickness(2, 1, 2, 1), Colors.Transparent, Colors.Transparent, 0, 5, () =>
-                            {
-                                if (!string.IsNullOrEmpty(clean)) EnterDrill(clean);
-                            });
-                            wrap.Children.Add(wb);
+                            offset = text.IndexOf(word, offset, StringComparison.Ordinal);
+                            var label = new TextBlock { FontSize = dense ? 17.5 : 21, FontFamily = latinSerif, TextWrapping = TextWrapping.Wrap };
+                            while (spanIndex < spans.Length && charIndex + spans[spanIndex].Text.Length <= offset)
+                                charIndex += spans[spanIndex++].Text.Length;
+                            var content = MarkedText(label, offset, word, spanIndex < spans.Length ? spans[spanIndex].StartRatio : 0);
+                            offset += word.Length;
+                            wrap.Children.Add(Plain(content, () => EnterDrill(word), double.NaN, 0));
                         }
                         pStack.Children.Add(wrap);
                     }
-
-                    // Score & feedback
-                    int pct = (int)report.AccuracyPct;
-                    Color scoreColor = pct >= 80 ? pal.Ok : (pct >= 60 ? pal.Warn : pal.Coral);
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    var issues = new List<(string Expected, string? Heard, bool Missed)>();
-                    foreach (var tok in report.Tokens)
+                    if (showTranslation && !string.IsNullOrWhiteSpace(item.Translation))
                     {
-                        if (tok.Kind == ShadowTokenKind.Matched) continue;
-                        string label = ShadowingTextSplitter.CleanLookupToken(tok.Expected);
-                        if (string.IsNullOrEmpty(label)) label = tok.Expected;
-                        string? heard = string.IsNullOrWhiteSpace(tok.Heard) ? null : tok.Heard.Trim();
-                        string key = $"{label.ToLowerInvariant()}|{(tok.Kind == ShadowTokenKind.Missed ? "m" : heard ?? "")}";
-                        if (seen.Add(key))
-                            issues.Add((label, heard, tok.Kind == ShadowTokenKind.Missed || heard is null));
+                        var translation = Caption(item.Translation, 14, pal.T3);
+                        translation.TextWrapping = TextWrapping.Wrap;
+                        pStack.Children.Add(translation);
                     }
-
-                    pStack.Children.Add(new Border { Height = 0.75, Background = ThemeHelper.Brush(pal.Hairline) });
-                    var scoreRow = new Grid { ColumnSpacing = 8 };
-                    scoreRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    scoreRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                    var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
-                    meta.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(scoreColor) });
-                    meta.Children.Add(L10n.Skip(new TextBlock { Text = $"{pct}%", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(scoreColor) }));
-                    if (report.PaceRatio is { } pace)
-                        meta.Children.Add(L10n.Skip(new TextBlock { Text = $"· {pace:0.00}× {L10n.T("语速")}", FontSize = 12, Foreground = ThemeHelper.Brush(pal.Secondary) }));
-                    meta.Children.Add(L10n.Skip(new TextBlock
+                    if (report is not null)
                     {
-                        Text = issues.Count == 0 ? $"· {L10n.T("全句准确")}" : $"· {issues.Count} {L10n.T("处待纠正")}",
-                        FontSize = 12,
-                        Foreground = ThemeHelper.Brush(pal.Muted),
-                    }));
-                    if (report.HesitationCount > 0)
-                        meta.Children.Add(L10n.Skip(new TextBlock { Text = $"· {L10n.T("卡顿")} {report.HesitationCount}", FontSize = 12, Foreground = ThemeHelper.Brush(pal.Muted) }));
-                    Grid.SetColumn(meta, 0);
-                    scoreRow.Children.Add(meta);
-
-                    if (!string.IsNullOrEmpty(ActiveWavPath()))
-                    {
-                        var mineBtn = MakeChip(playingMine ? "stop" : "play", playingMine ? L10n.T("停止") : L10n.T("回听我的"), false, true, TogglePlayMine);
-                        Grid.SetColumn(mineBtn, 1);
-                        scoreRow.Children.Add(mineBtn);
-                    }
-                    pStack.Children.Add(scoreRow);
-
-                    if (pct < 60)
-                    {
-                        var coachGrid = new Grid { ColumnSpacing = 8 };
-                        coachGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                        coachGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                        coachGrid.Children.Add(L10n.Skip(new TextBlock
-                        {
-                            Text = baseMode == ShadowingPracticeMode.Para && paraWhole
-                                ? L10n.T("整段偏差较多，可切「逐句练」或先慢听")
-                                : L10n.T("偏差较多，先慢放听一遍会更轻松"),
-                            FontSize = 12,
-                            Foreground = ThemeHelper.Brush(pal.Coral),
-                            TextWrapping = TextWrapping.Wrap,
-                            VerticalAlignment = VerticalAlignment.Center,
-                        }));
-                        var coachBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                        if (baseMode == ShadowingPracticeMode.Para && paraWhole && items.Count > 1)
-                        {
-                            coachBtns.Children.Add(MakeFlatButton(
-                                L10n.Skip(new TextBlock { Text = L10n.T("切逐句练"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(pal.Coral) }),
-                                26, new Thickness(9, 0, 9, 0), pal.Surface, pal.CoralEdge, 1, 6,
-                                () => { StopAllActive(); paraWhole = false; rebuild(); }));
-                        }
-                        coachBtns.Children.Add(MakeFlatButton(
-                            L10n.Skip(new TextBlock { Text = L10n.T("0.75× 慢听"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(pal.Coral) }),
-                            26, new Thickness(9, 0, 9, 0), pal.Surface, pal.CoralEdge, 1, 6,
-                            () => { speed = 0.75; PlayOriginalAt(0.75); }));
-                        Grid.SetColumn(coachBtns, 1);
-                        coachGrid.Children.Add(coachBtns);
-                        pStack.Children.Add(new Border
-                        {
-                            Padding = new Thickness(12, 9, 12, 9),
-                            CornerRadius = new CornerRadius(8),
-                            Background = ThemeHelper.Brush(pal.CoralSoft),
-                            BorderBrush = ThemeHelper.Brush(pal.CoralEdge),
-                            BorderThickness = new Thickness(1),
-                            Child = coachGrid,
-                        });
-                    }
-
-                    if (issues.Count > 0)
-                    {
-                        var issueWrapSection = new StackPanel { Spacing = 7 };
-                        var captionGrid = new Grid();
-                        captionGrid.Children.Add(L10n.Skip(new TextBlock { Text = L10n.T("待纠正词"), FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(pal.Muted), HorizontalAlignment = HorizontalAlignment.Left }));
-                        captionGrid.Children.Add(L10n.Skip(new TextBlock { Text = L10n.T("点击可单独精练该词"), FontSize = 11, Foreground = ThemeHelper.Brush(pal.Muted), HorizontalAlignment = HorizontalAlignment.Right }));
-                        issueWrapSection.Children.Add(captionGrid);
-
-                        var chipWrap = new ShadowingWrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
+                        var issues = report.Tokens.Where(t => t.Kind != ShadowTokenKind.Matched).DistinctBy(t => (t.Expected, t.Heard)).ToArray();
+                        string meta = $"{(int)report.AccuracyPct}%";
+                        if (report.PaceRatio is { } pace) meta += $"   {pace:0.00}×";
+                        if (report.HesitationCount > 0) meta += $"   {L10n.T("卡顿")} {report.HesitationCount}";
+                        if (issues.Length == 0) meta += $"   {L10n.T("全句准确")}";
+                        pStack.Children.Add(Caption(meta, 12));
                         foreach (var issue in issues)
                         {
-                            string targetWord = issue.Expected;
-                            var csp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-                            csp.Children.Add(new Border { Width = 4.5, Height = 4.5, CornerRadius = new CornerRadius(2.25), Background = ThemeHelper.Brush(pal.Coral) });
-                            csp.Children.Add(L10n.Skip(new TextBlock { Text = issue.Expected, FontSize = 12, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(pal.Ink) }));
-                            csp.Children.Add(L10n.Skip(new TextBlock { Text = issue.Missed ? L10n.T("漏读") : $"→ {issue.Heard}", FontSize = 11, Foreground = ThemeHelper.Brush(pal.Muted) }));
-                            chipWrap.Children.Add(MakeFlatButton(csp, 28, new Thickness(10, 0, 10, 0), pal.ChipBg, pal.Hairline, 0.6, 14, () => EnterDrill(targetWord)));
+                            string detail = string.IsNullOrEmpty(issue.Heard) ? $"{L10n.T("未听到")} {issue.Expected}" : $"{issue.Expected} → {issue.Heard}";
+                            var row = new Grid();
+                            var label = Caption(detail, 13, pal.Warn);
+                            label.Margin = new Thickness(0, 0, 65, 0);
+                            label.TextTrimming = TextTrimming.CharacterEllipsis;
+                            row.Children.Add(label);
+                            var single = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                            single.Children.Add(Caption(L10n.T("单练"), 12.5));
+                            single.Children.Add(YYIcons.Make("chevron-right", 10, ThemeHelper.Brush(pal.T2)));
+                            single.HorizontalAlignment = HorizontalAlignment.Right;
+                            row.Children.Add(single);
+                            var button = Plain(row, () => EnterDrill(issue.Expected), 29);
+                            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                            pStack.Children.Add(button);
                         }
-                        issueWrapSection.Children.Add(chipWrap);
-                        pStack.Children.Add(issueWrapSection);
                     }
-
-                    if (report.ExtraWords.Length > 0)
-                    {
-                        pStack.Children.Add(L10n.Skip(new TextBlock
-                        {
-                            Text = $"{L10n.T("多出/语气词")}：{string.Join("、", report.ExtraWords)}",
-                            FontSize = 11.5,
-                            Foreground = ThemeHelper.Brush(pal.Muted),
-                            TextWrapping = TextWrapping.Wrap,
-                        }));
-                    }
-                }
-                else if (isUnspaced)
-                {
-                    pStack.Children.Add(L10n.Skip(new TextBlock
-                    {
-                        Text = text,
-                        FontFamily = serif,
-                        FontSize = dense ? 17.5 : 21,
-                        LineHeight = dense ? 29 : 34,
-                        Foreground = ThemeHelper.Brush(pal.Ink),
-                        TextWrapping = TextWrapping.Wrap,
-                    }));
-                }
-                else
-                {
-                    var wrap = new ShadowingWrapPanel { HorizontalSpacing = 4.5, VerticalSpacing = 6 };
-                    double fs = dense ? 17.5 : 21.5;
-                    foreach (string w in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        string clean = ShadowingTextSplitter.CleanLookupToken(w);
-                        wrap.Children.Add(MakeFlatButton(
-                            L10n.Skip(new TextBlock { Text = w, FontFamily = latinSerif, FontSize = fs, Foreground = ThemeHelper.Brush(pal.Ink) }),
-                            double.NaN, new Thickness(2, 1, 2, 1), Colors.Transparent, Colors.Transparent, 0, 5,
-                            () => { if (!string.IsNullOrEmpty(clean)) EnterDrill(clean); }));
-                    }
-                    pStack.Children.Add(wrap);
                 }
                 scroll.Content = pStack;
             }
+            scroll.IsEnabled = !busy;
             Grid.SetRow(scroll, 1);
             root.Children.Add(scroll);
 
             // Live status strip
-            var statusRow = new StackPanel
+            var statusRow = new Grid
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 7,
+                ColumnSpacing = 7,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 MinHeight = 28,
                 Padding = new Thickness(18, 0, 18, 6),
             };
-            if (analyzing)
+            statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            if (analyzing || starting)
             {
                 statusRow.Children.Add(new ProgressRing { Width = 12, Height = 12, IsActive = true });
-                statusRow.Children.Add(L10n.Skip(new TextBlock { Text = L10n.T("正在比对逐词发音与语速…"), FontSize = 11.5, Foreground = ThemeHelper.Brush(pal.Muted) }));
+                statusRow.Children.Add(L10n.Skip(new TextBlock { Text = starting ? L10n.T("正在准备麦克风…") : L10n.T("正在比对逐词发音与语速…"), FontSize = 11.5, Foreground = ThemeHelper.Brush(pal.T3) }));
             }
             else if (recording)
             {
                 if (recClockText.Parent is Panel oldClockParent)
                     oldClockParent.Children.Remove(recClockText);
-                statusRow.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(pal.OrbRec) });
+                statusRow.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(pal.Danger) });
                 statusRow.Children.Add(recClockText);
             }
             else if (!string.IsNullOrWhiteSpace(errorHint))
             {
-                statusRow.Children.Add(new Border { Width = 5.5, Height = 5.5, CornerRadius = new CornerRadius(2.75), Background = ThemeHelper.Brush(pal.Coral) });
+                statusRow.Children.Add(new Border { Width = 5.5, Height = 5.5, CornerRadius = new CornerRadius(2.75), Background = ThemeHelper.Brush(pal.Danger) });
                 statusRow.Children.Add(L10n.Skip(new TextBlock
                 {
                     Text = errorHint,
-                    FontSize = 11.5,
-                    Foreground = ThemeHelper.Brush(pal.Secondary),
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 12,
+                    Foreground = ThemeHelper.Brush(pal.T2),
                     MaxLines = 2,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 }));
             }
-            else if (report is null)
-            {
-                statusRow.Children.Add(L10n.Skip(new TextBlock
-                {
-                    Text = wordView
-                        ? L10n.T("点单词或左侧按钮听读音，再点麦克风跟读")
-                        : L10n.T("点下方麦克风开口，或先听一遍原句"),
-                    FontSize = 11.5,
-                    Foreground = ThemeHelper.Brush(pal.Muted),
-                }));
-            }
+            if (statusRow.Children.Count == 2 && statusRow.Children[1] is FrameworkElement statusText)
+                Grid.SetColumn(statusText, 1);
+            statusRow.Visibility = busy || errorHint is not null ? Visibility.Visible : Visibility.Collapsed;
             Grid.SetRow(statusRow, 2);
             root.Children.Add(statusRow);
 
-            // Bottom thumb bar
-            var footerStack = new StackPanel { Spacing = 0 };
-            footerStack.Children.Add(new Border { Height = 0.75, Background = ThemeHelper.Brush(pal.Hairline) });
-            var bar = new Grid { Padding = new Thickness(18, 12, 18, 12), Background = ThemeHelper.Brush(pal.Surface) };
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Button? playbackFocus = null;
+            var footerStack = new StackPanel();
+            if (!busy)
+            {
+                var audio = new Grid { Margin = new Thickness(16, 2, 16, 10), ColumnSpacing = 4 };
+                audio.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                audio.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                audio.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                audio.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                void ToggleOriginal()
+                {
+                    if (playingOriginal) { StopOriginal(); rebuild(); }
+                    else PlayOriginalAt(speed);
+                }
+                string playLabel = playingOriginal ? L10n.T("停止播放") : L10n.T("原声");
+                var listen = Toolbar(playingOriginal ? "stop" : "play", playLabel, ToggleOriginal, filled: true);
+                audio.Children.Add(listen);
+                if (playingOriginal && followUp != ShadowFollowUp.Record) playbackFocus = listen;
+                if (hasClip)
+                {
+                    var tracks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    tracks.Children.Add(Plain(Caption(L10n.T("原声"), 12.5), ToggleOriginal));
+                    var mine = MakeChip(playingMine ? "stop" : "play", L10n.T("我的录音"), playingMine, true, TogglePlayMine);
+                    tracks.Children.Add(mine);
+                    if (playingMine) playbackFocus = mine;
+                    var playback = new Grid { ColumnSpacing = 6 };
+                    playback.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    playback.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    playback.Children.Add(tracks);
+                    if (playingOriginal || playingMine)
+                    {
+                        var wave = Wave();
+                        Grid.SetColumn(wave, 1);
+                        playback.Children.Add(wave);
+                    }
+                    Grid.SetColumn(playback, 1);
+                    audio.Children.Add(playback);
+                    var compare = Plain(Caption(L10n.T("对比回听"), 12.5), () => PlayOriginalAt(speed, ShadowFollowUp.Compare));
+                    Grid.SetColumn(compare, 2);
+                    audio.Children.Add(compare);
+                }
+                else
+                {
+                    var replay = Plain(Wave(), ToggleOriginal);
+                    replay.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    replay.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                    replay.IsTabStop = false;
+                    AutomationProperties.SetName(replay, playLabel);
+                    Grid.SetColumn(replay, 1);
+                    audio.Children.Add(replay);
+                    if (item.DurationSec is { } seconds)
+                    {
+                        var time = Caption(System.TimeSpan.FromSeconds(seconds).ToString(@"m\:ss"), 12, pal.T3);
+                        Grid.SetColumn(time, 2);
+                        audio.Children.Add(time);
+                    }
+                }
+                var rateLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                rateLabel.Children.Add(Caption(speed.ToString("0.0#", CultureInfo.InvariantCulture) + "×", 12.5));
+                rateLabel.Children.Add(YYIcons.Make("chevron-down", 10, ThemeHelper.Brush(pal.T2)));
+                var rate = Plain(rateLabel, () => { });
+                rate.IsEnabled = !playingOriginal;
+                var menu = new MenuFlyout();
+                foreach (double preset in speeds)
+                {
+                    var choice = new RadioMenuFlyoutItem
+                    {
+                        Text = preset.ToString("0.0#", CultureInfo.InvariantCulture) + "×",
+                        IsChecked = speed == preset,
+                    };
+                    choice.Click += (_, _) => { speed = preset; rebuild(); };
+                    menu.Items.Add(choice);
+                }
+                UiTypography.ApplyFlyout(menu);
+                rate.Flyout = menu;
+                Grid.SetColumn(rate, 3);
+                audio.Children.Add(rate);
+                footerStack.Children.Add(audio);
+            }
+
+            var bar = new Grid { ColumnSpacing = 8 };
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            bool prevEnabled = canStepNow && currentIndex > 0;
-            var prevBtn = MakeFlatButton(
-                YYIcons.Make("chevron-left", 13, ThemeHelper.Brush(prevEnabled ? pal.Ink : pal.Muted)),
-                36, new Thickness(0), pal.Surface, pal.Hairline, 0.8, 18,
-                () => JumpTo(currentIndex - 1));
-            prevBtn.Width = 36;
-            prevBtn.IsEnabled = prevEnabled;
-            prevBtn.Opacity = canStepNow ? (prevEnabled ? 1.0 : 0.45) : 0.0;
-            prevBtn.IsHitTestVisible = canStepNow;
-            AutomationProperties.SetName(prevBtn, L10n.T("上一句"));
-            Grid.SetColumn(prevBtn, 0);
-            bar.Children.Add(prevBtn);
-
-            var centerActs = new StackPanel
+            if (canStepNow)
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 14,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var listenSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            listenSp.Children.Add(YYIcons.Make(playingOriginal ? "stop" : "speaker", playingOriginal ? 11 : 13, ThemeHelper.Brush(pal.Ink)));
-            listenSp.Children.Add(L10n.Skip(new TextBlock
+                var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                Button StepButton(bool previous)
+                {
+                    var target = currentIndex + (previous ? -1 : 1);
+                    string label = previous ? L10n.T("上一句") : L10n.T("下一句");
+                    var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                    var arrow = YYIcons.Make(previous ? "chevron-left" : "chevron-right", 11, ThemeHelper.Brush(pal.T2));
+                    if (previous) content.Children.Add(arrow);
+                    var text = Caption(L10n.IsEnglish ? (previous ? "Prev" : "Next") : label, 12.5);
+                    content.Children.Add(text);
+                    if (!previous) content.Children.Add(arrow);
+                    var step = Plain(content, () => JumpTo(target), 32, 6);
+                    step.IsEnabled = target >= 0 && target < items.Count;
+                    AutomationProperties.SetName(step, label);
+                    ToolTipService.SetToolTip(step, label);
+                    navigation.SizeChanged += (_, e) => text.Visibility = e.NewSize.Width < 160 ? Visibility.Collapsed : Visibility.Visible;
+                    return step;
+                }
+                navigation.Children.Add(StepButton(true));
+                navigation.Children.Add(StepButton(false));
+                bar.Children.Add(navigation);
+            }
+            bool armed = followUp == ShadowFollowUp.Record;
+            string action = recording ? L10n.T("停止跟读") : armed ? L10n.T("取消跟读") :
+                listenFirst ? L10n.T("听后跟读") : L10n.T("直接跟读");
+            var primary = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            Color actionInk = recording ? buttons.DangerInk : buttons.InkSoft;
+            primary.Children.Add(YYIcons.Make(recording || armed ? "stop" : "mic", 14, ThemeHelper.Brush(actionInk)));
+            var actionText = Caption(action, 13, actionInk);
+            actionText.FontWeight = FontWeights.SemiBold;
+            primary.Children.Add(actionText);
+            var record = YYChrome.MakeDialogButton(primary, () =>
             {
-                Text = playingOriginal
-                    ? L10n.T("停止播放")
-                    : (wordView ? L10n.T("听发音") : L10n.T("听原句")),
-                FontSize = 13,
-                FontWeight = FontWeights.Medium,
-                Foreground = ThemeHelper.Brush(pal.Ink),
-            }));
-            var listenBtn = MakeFlatButton(listenSp, 40, new Thickness(16, 0, 16, 0), pal.Surface, pal.Hairline, 0.9, 20, () =>
-            {
-                if (playingOriginal) { StopOriginal(); rebuild(); }
-                else PlayOriginalAt(speed);
-            });
-            listenBtn.IsEnabled = !recording;
-            centerActs.Children.Add(listenBtn);
-
-            object orbGlyph = analyzing
-                ? new ProgressRing { Width = 18, Height = 18, IsActive = true }
-                : recording
-                    ? new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Background = ThemeHelper.Brush(Colors.White) }
-                    : YYIcons.Make("mic", 18, ThemeHelper.Brush(pal.Ink));
-            var orbBtn = MakeFlatButton(
-                orbGlyph,
-                52,
-                new Thickness(0),
-                recording ? pal.OrbRec : pal.OrbFill,
-                recording ? pal.OrbRecRing : pal.OrbEdge,
-                recording ? 4.0 : 0.85,
-                26,
-                () => _ = ToggleRecordAsync());
-            orbBtn.Width = 52;
-            orbBtn.IsEnabled = !analyzing;
-            AutomationProperties.SetName(orbBtn, recording ? L10n.T("停止跟读") : L10n.T("开始跟读"));
-            centerActs.Children.Add(orbBtn);
-
-            Grid.SetColumn(centerActs, 1);
-            bar.Children.Add(centerActs);
-
-            bool nextEnabled = canStepNow && currentIndex + 1 < items.Count;
-            var nextBtn = MakeFlatButton(
-                YYIcons.Make("chevron-right", 13, ThemeHelper.Brush(nextEnabled ? pal.Ink : pal.Muted)),
-                36, new Thickness(0), pal.Surface, pal.Hairline, 0.8, 18,
-                () => JumpTo(currentIndex + 1));
-            nextBtn.Width = 36;
-            nextBtn.IsEnabled = nextEnabled;
-            nextBtn.Opacity = canStepNow ? (nextEnabled ? 1.0 : 0.45) : 0.0;
-            nextBtn.IsHitTestVisible = canStepNow;
-            AutomationProperties.SetName(nextBtn, L10n.T("下一句"));
-            Grid.SetColumn(nextBtn, 2);
-            bar.Children.Add(nextBtn);
-
-            footerStack.Children.Add(bar);
+                if (armed) { StopOriginal(); rebuild(); }
+                else if (recording || !listenFirst) _ = ToggleRecordAsync();
+                else PlayOriginalAt(speed, ShadowFollowUp.Record);
+            }, dark, appTint, kind: recording ? "danger" : "active", horizontalPadding: 16);
+            record.MinWidth = 108;
+            record.IsEnabled = !starting && !analyzing;
+            record.UseSystemFocusVisuals = true;
+            AutomationProperties.SetName(record, action);
+            Grid.SetColumn(record, 1);
+            bar.Children.Add(record);
+            var band = YYChrome.MakeDialogCommandBand(dark, bar);
+            band.Padding = new Thickness(16, 12, 20, 12);
+            footerStack.Children.Add(band);
             Grid.SetRow(footerStack, 3);
             root.Children.Add(footerStack);
 
+            UiTypography.ApplyTree(root);
+            root.Loaded += (_, _) =>
+            {
+                if (!disposed && ReferenceEquals(card.Child, root))
+                    (playbackFocus ?? (record.IsEnabled ? record : close)).Focus(FocusState.Programmatic);
+            };
             card.Child = root;
+            if (playingOriginal || playingMine)
+            {
+                int current = -1, filled = 0;
+                paintProgress = (fraction, seconds) =>
+                {
+                    int next;
+                    if (seconds.HasValue && timed.Length > 0)
+                    {
+                        int spoken = Array.FindIndex(timed, a => a.Token.T0 <= seconds && seconds < a.Token.T1);
+                        next = spoken < 0 ? -1 : cues.FindIndex(cue => cue.Offset < timed[spoken].End && timed[spoken].Start < cue.End);
+                    }
+                    else
+                    {
+                        next = cues.FindLastIndex(cue => cue.Start <= fraction);
+                        if (next < 0 && cues.Count > 0) next = 0;
+                    }
+                    if (next != current)
+                    {
+                        if (current >= 0) cues[current].SetActive(false);
+                        if (next >= 0) cues[next].SetActive(true);
+                        current = next;
+                    }
+                    int count = (int)Math.Ceiling(fraction * bars.Count);
+                    for (int i = Math.Max(0, Math.Min(count, filled) - 3); i < Math.Min(bars.Count, Math.Max(count, filled) + 4); i++)
+                    {
+                        double lift = fraction > 0 ? Math.Max(0, 1 - Math.Abs(i - fraction * bars.Count) / 3) * 5 : 0;
+                        bars[i].Height = 3 + lift + Math.Abs(Math.Sin(i * 0.41) * 10 + Math.Sin(i * 1.17) * 6);
+                    }
+                    while (filled < count) bars[filled++].Opacity = 1;
+                    while (filled > count) bars[--filled].Opacity = 0.34;
+                };
+                playbackClock.Start();
+            }
         };
 
+        overlay.KeyDown += (_, e) =>
+        {
+            if (!CanStep() || picking || recording || starting || analyzing) return;
+            int delta = e.Key switch
+            {
+                Windows.System.VirtualKey.Left => -1,
+                Windows.System.VirtualKey.Right => 1,
+                _ => 0,
+            };
+            if (delta == 0) return;
+            e.Handled = true;
+            int target = currentIndex + delta;
+            if (target >= 0 && target < items.Count) JumpTo(target);
+        };
         rebuild();
         return (overlay, DisposeAll);
     }
 
     private sealed record ShadowingDrillState(string Word, ShadowingWordInfo? Info, bool Saved);
-
-    private readonly record struct ShadowingPalette(
-        Color Surface,
-        Color Inset,
-        Color ChipBg,
-        Color Hairline,
-        Color Ink,
-        Color Secondary,
-        Color Muted,
-        Color Ok,
-        Color OkSoft,
-        Color OkEdge,
-        Color Warn,
-        Color Coral,
-        Color CoralSoft,
-        Color CoralEdge,
-        Color OrbFill,
-        Color OrbEdge,
-        Color OrbRec,
-        Color OrbRecRing,
-        Color Scrim)
-    {
-        public static ShadowingPalette For(bool dark)
-        {
-            var p = ThemeHelper.Palette(dark);
-            return new(
-                Surface: p.Card,
-                Inset: p.Inset,
-                ChipBg: p.Inset,
-                Hairline: p.Line,
-                Ink: p.T1,
-                Secondary: p.T2,
-                Muted: p.T3,
-                Ok: p.Ok,
-                OkSoft: Color.FromArgb(dark ? (byte)36 : (byte)24, p.Ok.R, p.Ok.G, p.Ok.B),
-                OkEdge: Color.FromArgb(dark ? (byte)70 : (byte)58, p.Ok.R, p.Ok.G, p.Ok.B),
-                Warn: p.Warn,
-                Coral: p.Danger,
-                CoralSoft: Color.FromArgb(dark ? (byte)34 : (byte)20, p.Danger.R, p.Danger.G, p.Danger.B),
-                CoralEdge: Color.FromArgb(dark ? (byte)70 : (byte)52, p.Danger.R, p.Danger.G, p.Danger.B),
-                OrbFill: p.Inset,
-                OrbEdge: p.Line,
-                OrbRec: p.Danger,
-                OrbRecRing: Color.FromArgb(64, p.Danger.R, p.Danger.G, p.Danger.B),
-                Scrim: Color.FromArgb(dark ? (byte)136 : (byte)48, 0, 0, 0));
-        }
-    }
 }
 
 public enum ShadowingPracticeMode { Word, Phrase, Para, Stream }
 
-public sealed record ShadowingPracticeItem(string Id, string Text, double? DurationSec = null, string? Subtitle = null);
+public sealed record ShadowingPracticeItem(string Id, string Text, double? DurationSec = null, string? Subtitle = null, string? Translation = null);
 
 public sealed record ShadowingWordInfo(string? Phonetic, string? Meaning);
 
@@ -1686,7 +1650,8 @@ public sealed class ShadowingPracticeRequest
     public string? ContextSentence { get; init; }
     public ShadowingWordInfo? InitialWordInfo { get; init; }
     public required string Language { get; init; }
-    public required Action<ShadowingPracticeItem, double, bool, Action> OnPlayOriginal { get; init; }
+    public required Action<ShadowingPracticeItem, double, bool, Action<bool>> OnPlayOriginal { get; init; }
+    public required Func<ShadowingPracticeItem, bool, double?> ReadOriginalProgress { get; init; }
     public required Action OnStopOriginal { get; init; }
     public Func<string, ShadowingWordInfo?>? OnLookupWord { get; init; }
     public Func<string, bool>? IsWordSaved { get; init; }
@@ -1695,6 +1660,24 @@ public sealed class ShadowingPracticeRequest
 
 public static class ShadowingTextSplitter
 {
+    // Reports omit punctuation. Walk all tokens in order so a repeated word
+    // only gets marked at the occurrence the learner actually missed.
+    internal static List<(int Start, int End, ShadowToken Token)> AlignTokens(string text, ShadowingReport? report)
+    {
+        var ranges = new List<(int, int, ShadowToken)>();
+        if (report is null) return ranges;
+        int offset = 0;
+        foreach (var token in report.Tokens)
+        {
+            if (token.Expected.Length == 0) continue;
+            int i = text.IndexOf(token.Expected, offset, StringComparison.Ordinal);
+            if (i < 0) continue;
+            offset = i + token.Expected.Length;
+            ranges.Add((i, offset, token));
+        }
+        return ranges;
+    }
+
     private static readonly char[] Terminators = ['。', '！', '？', '!', '?', ';', '；'];
     private static readonly char[] Closers = ['”', '’', '"', '\'', '」', '』', ')', '）', '】', ']'];
     private static readonly char[] InternalBreaks = ['。', '！', '？', '.', '!', '?', ';', '；', '，', ',', '：', ':', '\n', '\r'];

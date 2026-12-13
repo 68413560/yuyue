@@ -1127,7 +1127,7 @@ features:
           - rust:yuyue-core/src/podcast_hub/store.rs::imports_subtitle_bytes_and_backfills_legacy_word_timings_and_rss_transcript_url
 
   - id: podcast.cohere_offline_asr
-    title: 本地离线 14 语语音识别（Cohere Transcribe 2.0 Nano/Full · GPU 批处理 · 神经 VAD · 流式 4 说话人分离 · 秒出字幕 · 离线语音输入 · 开口跟读）
+    title: 本地离线 14 语语音识别（Cohere Transcribe 2.0 Nano/Full · GPU 批处理 · 神经 VAD · 流式 4 说话人分离 · 秒出字幕 · 离线语音输入 · 小窗听后跟读、单词精练与对比回听）
     owner_layer: core+native
     testing_ref: 六.2
     platforms:

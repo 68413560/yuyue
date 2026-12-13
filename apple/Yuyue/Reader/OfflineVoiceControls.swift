@@ -173,9 +173,9 @@ struct OfflineVoiceMicButton: View {
 
 // MARK: - Unified Shadowing Practice Sheet (专注练习页)
 
-/// Central entry-point switch for the oral shadowing UI (temporarily hidden until redesigned).
+/// Central entry-point switch for the oral shadowing UI.
 enum ShadowingFeature {
-    static let enabled = false
+    static let enabled = true
 }
 
 enum ShadowingPracticeMode: Equatable {
@@ -190,12 +190,14 @@ struct ShadowingPracticeItem: Identifiable, Equatable {
     let text: String
     let durationSec: Double?
     let subtitle: String?
+    let translation: String?
 
-    init(id: String, text: String, durationSec: Double? = nil, subtitle: String? = nil) {
+    init(id: String, text: String, durationSec: Double? = nil, subtitle: String? = nil, translation: String? = nil) {
         self.id = id
         self.text = text
         self.durationSec = durationSec
         self.subtitle = subtitle
+        self.translation = translation
     }
 }
 
@@ -214,24 +216,24 @@ struct ShadowingPracticeRequest: Identifiable {
     let initialWordInfo: ShadowingWordInfo?
     let language: String
     let dataDir: URL?
-    let onPlayOriginal: @MainActor (_ item: ShadowingPracticeItem, _ rate: Float, _ isWordDrill: Bool, _ onFinish: @escaping @MainActor () -> Void) -> Void
+    let onPlayOriginal: @MainActor (_ item: ShadowingPracticeItem, _ rate: Float, _ isWordDrill: Bool, _ onProgress: @escaping ShadowingProgress, _ onFinish: @escaping @MainActor (Bool) -> Void) -> Void
     let onStopOriginal: @MainActor () -> Void
     let onLookupWord: (@MainActor (_ word: String) -> ShadowingWordInfo?)?
     let isWordSaved: (@MainActor (_ word: String) -> Bool)?
     let onToggleVocab: (@MainActor (_ word: String, _ info: ShadowingWordInfo?, _ context: String?, _ save: Bool) -> Bool)?
 
     @MainActor
-    static func forBookStream(model: ReaderModel, speaker: ShadowingSpeaker = .shared) -> ShadowingPracticeRequest? {
+    static func forBookStream(model: ReaderModel, speaker: ShadowingSpeaker? = nil) -> ShadowingPracticeRequest? {
         let section = model.player?.spot?.section ?? model.section ?? 0
         let raw = (try? model.core.spokenSentences(bookId: model.bookID, section: section)) ?? []
         var items: [ShadowingPracticeItem] = []
         var mappedIndex = 0
-        let targetRaw = Int(model.player?.spot?.sentence ?? 0)
+        let targetRaw = model.player?.spot?.sentence ?? model.sentence
         for (idx, line) in raw.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, trimmed.unicodeScalars.contains(where: { CharacterSet.alphanumerics.contains($0) }) else { continue }
             if idx <= targetRaw { mappedIndex = items.count }
-            items.append(ShadowingPracticeItem(id: "sec-\(section)-\(idx)", text: trimmed))
+            items.append(ShadowingPracticeItem(id: "sec-\(section)-\(idx)", text: trimmed, translation: model.cachedSectionTranslations[section]?[trimmed]))
         }
         guard !items.isEmpty else { return nil }
         model.player?.pause()
@@ -246,7 +248,7 @@ struct ShadowingPracticeRequest: Identifiable {
             initialWordInfo: nil,
             language: lang,
             section: section,
-            speaker: speaker
+            speaker: speaker ?? .shared
         )
     }
 
@@ -258,7 +260,7 @@ struct ShadowingPracticeRequest: Identifiable {
         initialWordInfo: ShadowingWordInfo? = nil,
         forceWord: Bool = false,
         section: UInt32? = nil,
-        speaker: ShadowingSpeaker = .shared
+        speaker: ShadowingSpeaker? = nil
     ) -> ShadowingPracticeRequest? {
         let classified = ShadowingTextSplitter.classify(rawText, forceWord: forceWord)
         guard !classified.items.isEmpty else { return nil }
@@ -277,7 +279,7 @@ struct ShadowingPracticeRequest: Identifiable {
             initialWordInfo: initialWordInfo,
             language: lang,
             section: sec,
-            speaker: speaker
+            speaker: speaker ?? .shared
         )
     }
 
@@ -303,11 +305,11 @@ struct ShadowingPracticeRequest: Identifiable {
             initialWordInfo: initialWordInfo,
             language: language,
             dataDir: model.library?.dataDir ?? LiveVoiceModel.context?.dataDir,
-            onPlayOriginal: { item, rate, _, onFinish in
+            onPlayOriginal: { item, rate, _, progress, onFinish in
                 model.player?.pause()
                 let resolvedLang = ShadowingTextSplitter.effectiveLanguage(language: language, text: item.text)
                 let voice = model.player?.currentVoice(for: resolvedLang)
-                speaker.speak(text: item.text, language: resolvedLang, voice: voice, rate: rate, onFinish: onFinish)
+                speaker.speak(text: item.text, language: resolvedLang, voice: voice, rate: rate, onProgress: progress, onFinish: onFinish)
             },
             onStopOriginal: {
                 speaker.stopSpeech()
@@ -482,6 +484,67 @@ enum ShadowingTextSplitter {
     }
 }
 
+enum ShadowingPosition {
+    case fraction(Double)
+    case spoken(NSRange)
+    case recording(seconds: Double, duration: Double)
+}
+
+typealias ShadowingProgress = @MainActor (ShadowingPosition) -> Void
+
+/// Speech delegate offsets and NSString ranges both use UTF-16. For audio without
+/// boundaries, reuse the caption engine's punctuation-aware timing estimates.
+struct ShadowingTimeline {
+    private let cues: [(range: NSRange, start: Double, end: Double)]
+
+    private let recorded: [(range: NSRange, start: Double, end: Double)]
+
+    init(_ text: String, recordingReport: ShadowingReport? = nil) {
+        recorded = Self.aligned(text, recordingReport).compactMap { range, token in
+            guard let start = token.t0, let end = token.t1, end > start else { return nil }
+            return (range, start, end)
+        }
+        var offset = 0
+        cues = captionTokenTimings(text: text).compactMap { span in
+            let range = NSRange(location: offset, length: span.text.utf16.count)
+            offset += range.length
+            guard span.text.rangeOfCharacter(from: .alphanumerics) != nil else { return nil }
+            return (range, span.startRatio, span.endRatio)
+        }
+    }
+
+    func locate(_ position: ShadowingPosition) -> (Double, NSRange?) {
+        switch position {
+        case .fraction(let f):
+            let fraction = min(1, max(0, f))
+            let cue = cues.last { $0.start <= fraction } ?? cues.first
+            return (fraction, cue?.range)
+        case .recording(let seconds, let duration):
+            let f = duration > 0 ? min(1, max(0, seconds / duration)) : 0
+            guard !recorded.isEmpty else { return locate(.fraction(f)) }
+            return (f, recorded.first { $0.start <= seconds && seconds < $0.end }?.range)
+        case .spoken(let range):
+            let end = cues.last { $0.range.location < NSMaxRange(range) }?.end ?? 0
+            return (end == cues.last?.end ? 1 : end, range)
+        }
+    }
+
+    static func mistakes(in text: String, report: ShadowingReport?) -> [NSRange] {
+        aligned(text, report).compactMap { range, token in token.kind == .matched ? nil : range }
+    }
+
+    private static func aligned(_ text: String, _ report: ShadowingReport?) -> [(NSRange, ShadowToken)] {
+        guard let report else { return [] }
+        var start = text.startIndex
+        return report.tokens.compactMap { token in
+            guard !token.expected.isEmpty,
+                  let found = text.range(of: token.expected, range: start..<text.endIndex) else { return nil }
+            start = found.upperBound
+            return (NSRange(found, in: text), token)
+        }
+    }
+}
+
 /// Self-contained pitch-preserving short-text speaker (rendered Voice or AVSpeechSynthesizer fallback)
 /// and local WAV clip replayer used by `ShadowingPracticeSheet`.
 @MainActor
@@ -495,7 +558,10 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
     private let synthesizer = AVSpeechSynthesizer()
     private var renderTask: Task<Void, Never>?
     private var speechGen = 0
-    private var speechFinish: (@MainActor () -> Void)?
+    private var speechProgress: ShadowingProgress?
+    private var bufferClock: Task<Void, Never>?
+    private var clipClock: Task<Void, Never>?
+    private var speechFinish: (@MainActor (Bool) -> Void)?
     private var activeUtterance: (id: ObjectIdentifier, gen: Int)?
 
     private var clipPlayer: AVAudioPlayer?
@@ -506,17 +572,18 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
         synthesizer.delegate = self
     }
 
-    func speak(text: String, language: String, voice: (any Voice)?, rate: Float, onFinish: @escaping @MainActor () -> Void) {
+    func speak(text: String, language: String, voice: (any Voice)?, rate: Float, onProgress: @escaping ShadowingProgress, onFinish: @escaping @MainActor (Bool) -> Void) {
         stopSpeech()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            onFinish()
+            onFinish(false)
             return
         }
         let clampedRate = max(0.5, min(1.5, rate))
         speechGen += 1
         let gen = speechGen
         speechFinish = onFinish
+        speechProgress = onProgress
         Voices.stopPreview()
         Voices.claimPreviewAudio()
 
@@ -526,7 +593,7 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
             renderTask = Task {
                 do {
                     guard let speech = try await voice.render(trimmed, language: language), !Task.isCancelled, self.speechGen == gen else {
-                        if self.speechGen == gen { self.completeSpeech(gen: gen) }
+                        if self.speechGen == gen { self.completeSpeech(gen: gen, succeeded: false) }
                         return
                     }
                     self.playBuffer(speech.buffer, rate: clampedRate, gen: gen)
@@ -560,7 +627,7 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
             do {
                 try engine.start()
             } catch {
-                completeSpeech(gen: gen)
+                completeSpeech(gen: gen, succeeded: false)
                 return
             }
         }
@@ -570,6 +637,16 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
             }
         }
         playerNode.play()
+        let frames = Double(buffer.frameLength)
+        bufferClock = Task { @MainActor [weak self] in
+            while !Task.isCancelled, let self, self.speechGen == gen, frames > 0 {
+                if let time = self.playerNode.lastRenderTime,
+                   let sample = self.playerNode.playerTime(forNodeTime: time) {
+                    self.speechProgress?(.fraction(Double(sample.sampleTime) / frames))
+                }
+                try? await Task.sleep(for: .milliseconds(45))
+            }
+        }
     }
 
     private func speakSystem(_ text: String, language: String, preferredVoiceID: String?, rate: Float, gen: Int) {
@@ -598,6 +675,8 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
 
     func stopSpeech() {
         speechGen += 1
+        bufferClock?.cancel()
+        speechProgress = nil
         renderTask?.cancel()
         renderTask = nil
         speechFinish = nil
@@ -609,7 +688,7 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 
-    func playClip(url: URL, onFinish: @escaping @MainActor () -> Void) -> Bool {
+    func playClip(url: URL, onProgress: @escaping ShadowingProgress, onFinish: @escaping @MainActor () -> Void) -> Bool {
         stopClip()
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
@@ -626,24 +705,41 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
             clipFinish = nil
             return false
         }
+        clipClock = Task { @MainActor [weak self, weak player] in
+            while !Task.isCancelled, let player, self?.clipPlayer === player, player.duration > 0 {
+                onProgress(.recording(seconds: player.currentTime, duration: player.duration))
+                try? await Task.sleep(for: .milliseconds(45))
+            }
+        }
         return true
     }
 
     func stopClip() {
+        clipClock?.cancel()
         clipFinish = nil
         clipPlayer?.stop()
         clipPlayer?.delegate = nil
         clipPlayer = nil
     }
 
-    private func completeSpeech(gen: Int) {
+    private func completeSpeech(gen: Int, succeeded: Bool = true) {
         guard speechGen == gen else { return }
         if engineWired && engine.isRunning && !playerNode.isPlaying {
             engine.stop()
         }
+        bufferClock?.cancel()
+        speechProgress = nil
         let cb = speechFinish
         speechFinish = nil
-        cb?()
+        cb?(succeeded)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        let uid = ObjectIdentifier(utterance)
+        Task { @MainActor [weak self] in
+            guard let self, self.activeUtterance?.id == uid else { return }
+            self.speechProgress?(.spoken(range))
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -658,8 +754,9 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         let uid = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            guard let self, self.activeUtterance?.id == uid else { return }
+            guard let self, let active = self.activeUtterance, active.id == uid else { return }
             self.activeUtterance = nil
+            self.completeSpeech(gen: active.gen, succeeded: false)
         }
     }
 
@@ -676,24 +773,21 @@ final class ShadowingSpeaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesiz
 
 private struct ShadowingPalette {
     let dark: Bool
-    var surface: Color { dark ? Color(yy: YYRGBA(28, 29, 33)) : Color(yy: YYRGBA(255, 255, 255)) }
-    var inset: Color { dark ? Color(yy: YYRGBA(38, 40, 47)) : Color(yy: YYRGBA(241, 241, 243)) }
-    var chipBg: Color { dark ? Color(yy: YYRGBA(35, 37, 43)) : Color(yy: YYRGBA(245, 245, 247)) }
+    var surface: Color { dark ? Color(yy: YYRGBA(42, 46, 46)) : Color(yy: YYRGBA(255, 255, 255)) }
+    var inset: Color { dark ? Color(yy: YYRGBA(38, 40, 47)) : Color(yy: YYRGBA(240, 244, 242)) }
+    var chipBg: Color { dark ? Color(yy: YYRGBA(35, 37, 43)) : Color(yy: YYRGBA(244, 246, 245)) }
     var hairline: Color { dark ? Color(yy: YYRGBA(255, 255, 255, 0.10)) : Color(yy: YYRGBA(18, 20, 24, 0.085)) }
-    var ink: Color { dark ? Color(yy: YYRGBA(242, 243, 245)) : Color(yy: YYRGBA(24, 25, 29)) }
-    var secondary: Color { dark ? Color(yy: YYRGBA(169, 172, 184)) : Color(yy: YYRGBA(91, 94, 104)) }
-    var muted: Color { dark ? Color(yy: YYRGBA(120, 123, 135)) : Color(yy: YYRGBA(138, 141, 152)) }
-    var ok: Color { dark ? Color(yy: YYRGBA(78, 194, 141)) : Color(yy: YYRGBA(31, 122, 82)) }
-    var okSoft: Color { dark ? Color(yy: YYRGBA(78, 194, 141, 0.14)) : Color(yy: YYRGBA(31, 122, 82, 0.09)) }
+    var ink: Color { dark ? Color(yy: YYRGBA(242, 243, 245)) : Color(yy: YYRGBA(72, 80, 77)) }
+    var secondary: Color { dark ? Color(yy: YYRGBA(169, 172, 184)) : Color(yy: YYRGBA(100, 110, 106)) }
+    var muted: Color { dark ? Color(yy: YYRGBA(120, 123, 135)) : Color(yy: YYRGBA(122, 132, 128)) }
+    var ok: Color { dark ? Color(yy: YYRGBA(175, 203, 192)) : Color(yy: YYRGBA(76, 105, 95)) }
+    var okSoft: Color { dark ? Color(yy: YYRGBA(175, 203, 192, 0.14)) : Color(yy: YYRGBA(76, 105, 95, 0.09)) }
     var warn: Color { dark ? Color(yy: YYRGBA(223, 173, 91)) : Color(yy: YYRGBA(158, 107, 30)) }
     var coral: Color { dark ? Color(yy: YYRGBA(239, 123, 112)) : Color(yy: YYRGBA(194, 65, 54)) }
     var coralSoft: Color { dark ? Color(yy: YYRGBA(239, 123, 112, 0.12)) : Color(yy: YYRGBA(194, 65, 54, 0.065)) }
     var coralEdge: Color { dark ? Color(yy: YYRGBA(239, 123, 112, 0.26)) : Color(yy: YYRGBA(194, 65, 54, 0.18)) }
-    var orbFill: Color { dark ? Color(yy: YYRGBA(42, 44, 51)) : Color(yy: YYRGBA(239, 239, 242)) }
-    var orbHover: Color { dark ? Color(yy: YYRGBA(52, 55, 64)) : Color(yy: YYRGBA(229, 230, 235)) }
-    var orbEdge: Color { dark ? Color(yy: YYRGBA(255, 255, 255, 0.12)) : Color(yy: YYRGBA(18, 20, 24, 0.095)) }
     var orbRec: Color { dark ? Color(yy: YYRGBA(214, 90, 77)) : Color(yy: YYRGBA(201, 75, 62)) }
-    var scrim: Color { dark ? Color(yy: YYRGBA(0, 0, 0, 0.52)) : Color(yy: YYRGBA(18, 20, 24, 0.16)) }
+    var scrim: Color { dark ? Color(yy: YYRGBA(0, 0, 0, 0.52)) : Color(yy: YYRGBA(43, 52, 49, 0.13)) }
 }
 
 private struct ShadowingErrorChipData: Identifiable {
@@ -766,12 +860,11 @@ private struct ShadowingDrillState {
     let saved: Bool
 }
 
-/// 跨场景统一专注跟读练习页：支持单词 / 片段 / 多句段落（逐句练 ↔ 整段连读）/ 连续跟读（书页与播客），
-/// 采用中性素白 / 炭灰浮动层与瓷灰麦克风主钮，绝不修改底栏导航或使用暖纸重色块。
+/// 阅读器与播客共用。练习句游标和本轮待练标记只属于此面板。
 struct ShadowingPracticeSheet: View {
     let request: ShadowingPracticeRequest
     let onClose: () -> Void
-    var onCompactChanged: ((Bool) -> Void)? = nil
+    var onHeightChanged: ((CGFloat) -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @State private var baseMode: ShadowingPracticeMode
@@ -790,20 +883,32 @@ struct ShadowingPracticeSheet: View {
     @State private var recorder = SampleRecorder()
     @State private var analyzing = false
     @State private var playingOriginal = false
+    @State private var sounding: NSRange?
+    @State private var progress = 0.0
     @State private var playingMine = false
     @State private var reports: [String: ShadowingReport] = [:]
     @State private var drillReport: ShadowingReport?
     @State private var lastRecordingURL: URL?
     @State private var drillRecordingURL: URL?
     @State private var errorHint: String?
-    @State private var hoveringOrb = false
+    private enum FollowUp { case none, record, compare }
+    @State private var followUp = FollowUp.none
+    @State private var listenFirst = true
+    @State private var playOnStep = false
+    @State private var manualStop = false
+    @State private var showTranslation = true
+    @State private var requestingMic = false
+    @State private var picking = false
+    @State private var pinned: Set<String> = []
+    @State private var playbackToken = UUID()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var hoveredWordKey: String?
     @State private var attemptToken = UUID()
 
-    init(request: ShadowingPracticeRequest, onClose: @escaping () -> Void, onCompactChanged: ((Bool) -> Void)? = nil) {
+    init(request: ShadowingPracticeRequest, onClose: @escaping () -> Void, onHeightChanged: ((CGFloat) -> Void)? = nil) {
         self.request = request
         self.onClose = onClose
-        self.onCompactChanged = onCompactChanged
+        self.onHeightChanged = onHeightChanged
         _baseMode = State(initialValue: request.mode)
         _items = State(initialValue: request.items)
         _fullText = State(initialValue: request.fullText)
@@ -853,250 +958,185 @@ struct ShadowingPracticeSheet: View {
         drill?.saved ?? wordSaved
     }
 
+    private var panelHeight: CGFloat {
+        if picking { return 404 }
+        if isWordView { return activeRecordingURL == nil ? 350 : 408 }
+        let long = activeItem.text.count > 105 || paraWhole
+        return (long ? 375 : 292) + (activeReport == nil ? 0 : 62) + (errorHint == nil ? 0 : 30)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             headerBar
-            if baseMode == .para && drill == nil && items.count > 1 {
-                paragraphStrip
-            }
-            Rectangle().fill(pal.hairline).frame(height: 0.5)
-
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: isWordView ? .center : .leading, spacing: 16) {
-                    if isWordView {
-                        wordBody
-                    } else {
-                        passageBody
+            if picking {
+                sentencePicker
+            } else {
+                ScrollView {
+                    VStack(alignment: isWordView ? .center : .leading, spacing: 9) {
+                        if isWordView { wordBody } else { passageBody }
                     }
+                    .frame(maxWidth: .infinity, alignment: isWordView ? .center : .leading)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 7)
                 }
-                .frame(maxWidth: .infinity, alignment: isWordView ? .center : .leading)
-                .padding(.horizontal, isWordView ? 24 : 22)
-                .padding(.top, isWordView ? 26 : 22)
-                .padding(.bottom, 18)
+                .id(activeItem.id)
+                .disabled(busy)
+                if busy || errorHint != nil {
+                    statusStrip
+                } else {
+                    playbackBar
+                }
+                Rectangle().fill(pal.hairline).frame(height: 0.5).padding(.horizontal, 20)
+                bottomThumbBar
             }
-            .frame(maxHeight: .infinity)
-
-            statusStrip
-            Rectangle().fill(pal.hairline).frame(height: 0.5)
-            bottomThumbBar
         }
         .background(pal.surface)
+        .tint(pal.secondary)
         .onAppear {
-            onCompactChanged?(isWordView)
+            onHeightChanged?(panelHeight)
             if baseMode == .word {
                 let text = activeItem.text
                 if wordInfo == nil { wordInfo = request.onLookupWord?(text) }
                 wordSaved = request.isWordSaved?(text) ?? false
             }
         }
-        .onChange(of: isWordView) { _, compact in
-            onCompactChanged?(compact)
+        .onChange(of: blindListen) { _, _ in peekRevealed = false }
+        .onChange(of: panelHeight) { _, height in onHeightChanged?(height) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { stopPlaybackAndDiscardRecording() }
         }
-        .onDisappear {
-            cleanupAllMedia()
-        }
+        .onDisappear { cleanupAllMedia() }
     }
 
-    // MARK: - Header
+    private var busy: Bool { requestingMic || recorder.starting || recorder.recording || analyzing }
 
     private var headerBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             if drill != nil {
                 Button { exitDrill() } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(String(localized: "返回句中"))
-                            .font(.yy(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(pal.secondary)
-                    .padding(.horizontal, 9)
-                    .frame(height: 27)
-                    .background(pal.inset, in: Capsule())
+                    Label(String(localized: "返回句中"), systemImage: "chevron.left")
                 }
-                .buttonStyle(YYPressStyle(scale: 0.96))
-
-                Text(String(localized: "单词精练"))
-                    .font(.yy(size: 13.5, weight: .semibold))
-                    .foregroundStyle(pal.ink)
-                    .lineLimit(1)
             } else {
-                Text(headerTitle)
-                    .font(.yy(size: 13.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(pal.ink)
-                    .lineLimit(1)
-
-                if let tag = headerTag {
-                    Text(tag)
-                        .font(.yy(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(pal.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(pal.inset, in: Capsule())
-                }
-
-                if let sub = activeItem.subtitle, !sub.isEmpty, baseMode == .stream {
-                    Text(sub)
-                        .font(.yy(size: 11).monospacedDigit())
-                        .foregroundStyle(pal.muted)
-                        .lineLimit(1)
+                Image(systemName: "waveform")
+                Text(isWordView ? String(localized: "单词跟读") : String(localized: "跟读"))
+                    .fontWeight(.semibold)
+                if canStep {
+                    Button {
+                        stopOriginal()
+                        stopMine()
+                        picking.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("\(currentIndex + 1) / \(items.count)").monospacedDigit()
+                            Image(systemName: picking ? "chevron.up" : "chevron.down").font(.caption2)
+                        }.frame(height: 36)
+                    }.disabled(busy)
                 }
             }
-
-            Spacer(minLength: 6)
-
-            YYSpeedMenu(rate: Double(speed), presets: YYPlaybackRate.practice, choose: { speed = Float($0) }) {
-                Text(YYPlaybackRate.label(Double(speed)))
-                    .font(.yy(size: 11.5, weight: speed < 0.99 ? .semibold : .medium).monospacedDigit())
-                    .foregroundStyle(speed < 0.99 ? pal.ink : pal.secondary)
-                    .padding(.horizontal, 9)
-                    .frame(height: 27)
-                    .background(speed < 0.99 ? pal.inset : Color.clear, in: Capsule())
-                    .overlay(Capsule().strokeBorder(pal.hairline, lineWidth: 0.75))
+            Spacer(minLength: 0)
+            if let subtitle = activeItem.subtitle, !picking {
+                Text(subtitle).font(.yy(size: 11)).foregroundStyle(pal.muted).lineLimit(1)
             }
-            .help(String(localized: "原句跟读倍速"))
-
-            if !isWordView {
+            if canStep && !picking {
                 Button {
-                    withAnimation(YYMotion.quick) {
-                        blindListen.toggle()
-                        peekRevealed = false
+                    if !pinned.insert(activeItem.id).inserted { pinned.remove(activeItem.id) }
+                } label: {
+                    Image(systemName: pinned.contains(activeItem.id) ? "bookmark.fill" : "bookmark")
+                        .frame(width: 34, height: 38).contentShape(Rectangle())
+                }.accessibilityLabel(String(localized: "本轮待练"))
+            }
+            if !picking {
+                Menu {
+                    Toggle(String(localized: "听后跟读"), isOn: $listenFirst)
+                    Toggle(String(localized: "手动结束录音"), isOn: $manualStop)
+                    if canStep { Toggle(String(localized: "切句时播放原声"), isOn: $playOnStep) }
+                    if !isWordView {
+                        Toggle(String(localized: "盲听"), isOn: $blindListen)
+                        if activeItem.translation?.isEmpty == false {
+                            Toggle(String(localized: "显示译文"), isOn: $showTranslation)
+                        }
+                        if baseMode == .para {
+                            Button(paraWhole ? String(localized: "逐句练") : String(localized: "整段连读")) {
+                                jumpToIndex(currentIndex)
+                                paraWhole.toggle()
+                            }
+                        }
                     }
                 } label: {
-                    Text(blindListen ? String(localized: "显文") : String(localized: "盲听"))
-                        .font(.yy(size: 11.5, weight: blindListen ? .semibold : .medium))
-                        .foregroundStyle(blindListen ? pal.ink : pal.secondary)
-                        .padding(.horizontal, 9)
-                        .frame(height: 27)
-                        .background(blindListen ? pal.inset : Color.clear, in: Capsule())
-                        .overlay(Capsule().strokeBorder(pal.hairline, lineWidth: 0.75))
+                    Image(systemName: "ellipsis").frame(width: 32, height: 38).contentShape(Rectangle())
                 }
-                .buttonStyle(YYPressStyle(scale: 0.95))
+                #if os(macOS)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                #endif
+                .fixedSize()
+                .disabled(busy || playingOriginal)
+                .accessibilityLabel(String(localized: "跟读设置"))
             }
-
-            Button {
-                cleanupAllMedia()
-                onClose()
-            } label: {
-                // Same size and glyph as every sheet's ×; the practice palette keeps its own ink.
-                Image(systemName: "xmark")
-                    .font(YYUI.font(10, .bold))
-                    .foregroundStyle(pal.secondary)
-                    .frame(width: YYUI.sheetCloseSize, height: YYUI.sheetCloseSize)
-                    .background(pal.inset, in: Circle())
-            }
-            .buttonStyle(YYPressStyle(scale: 0.92))
-            .accessibilityLabel(String(localized: "关闭跟读"))
+            Button { cleanupAllMedia(); onClose() } label: {
+                Image(systemName: "xmark").frame(width: 34, height: 38).contentShape(Rectangle())
+            }.accessibilityLabel(String(localized: "关闭"))
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 13)
-    }
-
-    private var headerTitle: String {
-        switch baseMode {
-        case .word: return String(localized: "单词跟读")
-        case .phrase, .para: return String(localized: "选段跟读")
-        case .stream: return String(localized: "跟读 · \(currentIndex + 1) / \(max(1, items.count))")
-        }
-    }
-
-    private var headerTag: String? {
-        switch baseMode {
-        case .phrase: return String(localized: "片段")
-        case .para: return String(localized: "\(items.count) 句")
-        case .word, .stream: return nil
-        }
-    }
-
-    // MARK: - Paragraph Sub-strip
-
-    private var paragraphStrip: some View {
-        VStack(spacing: 9) {
-            HStack(spacing: 2) {
-                segmentPill(
-                    title: String(localized: "逐句练 (\(currentIndex + 1)/\(items.count))"),
-                    selected: !paraWhole
-                ) {
-                    if paraWhole {
-                        stopPlaybackAndDiscardRecording()
-                        withAnimation(YYMotion.quick) { paraWhole = false }
-                    }
-                }
-                segmentPill(
-                    title: String(localized: "整段连读"),
-                    selected: paraWhole
-                ) {
-                    if !paraWhole {
-                        stopPlaybackAndDiscardRecording()
-                        withAnimation(YYMotion.quick) { paraWhole = true }
-                    }
-                }
-            }
-            .padding(2.5)
-            .background(pal.inset, in: Capsule())
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !paraWhole {
-                HStack(spacing: 4) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                        let r = reports[item.id]
-                        let color: Color = if idx == currentIndex {
-                            pal.ink
-                        } else if let r {
-                            r.accuracyPct >= 80 ? pal.ok.opacity(0.75) : (r.accuracyPct >= 60 ? pal.warn.opacity(0.75) : pal.coral.opacity(0.72))
-                        } else {
-                            pal.hairline
-                        }
-                        Button {
-                            guard idx != currentIndex else { return }
-                            jumpToIndex(idx)
-                        } label: {
-                            Capsule()
-                                .fill(color)
-                                .frame(height: 3.5)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 11)
-    }
-
-    private func segmentPill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.yy(size: 11.5, weight: selected ? .semibold : .medium).monospacedDigit())
-                .foregroundStyle(selected ? pal.ink : pal.secondary)
-                .padding(.horizontal, 11)
-                .frame(height: 25)
-                .background(selected ? pal.surface : Color.clear, in: Capsule())
-                .shadow(color: selected ? Color.black.opacity(scheme == .dark ? 0.25 : 0.06) : .clear, radius: 2, y: 1)
-        }
+        .font(.yy(size: 13))
+        .foregroundStyle(pal.secondary)
         .buttonStyle(.plain)
+        .padding(.leading, 21).padding(.trailing, 11).padding(.top, 11).padding(.bottom, 5)
     }
 
-    // MARK: - Word Body
+    private var sentencePicker: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(items.indices.filter { pinned.contains(items[$0].id) }, id: \.self) { idx in
+                        sentenceRow(idx, saved: true)
+                    }
+                    ForEach(items.indices, id: \.self) { idx in
+                        sentenceRow(idx, saved: false).id(idx)
+                    }
+                }
+            }
+            .onAppear {
+                if pinned.isEmpty { proxy.scrollTo(currentIndex, anchor: .center) }
+            }
+        }.padding(.horizontal, 16).padding(.bottom, 14)
+    }
+
+    private func sentenceRow(_ index: Int, saved: Bool) -> some View {
+        Button {
+            if index != currentIndex { jumpToIndex(index) }
+            picking = false
+        } label: {
+            HStack {
+                if saved { Image(systemName: "bookmark.fill") }
+                Text("\(index + 1)").monospacedDigit().foregroundStyle(pal.muted)
+                if !blindListen {
+                    Text(items[index].text).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                if let report = reports[items[index].id] { Text("\(Int(report.accuracyPct))%") }
+                Spacer()
+            }
+            .font(.yy(size: 14)).foregroundStyle(pal.ink).padding(10)
+            .background(currentIndex == index ? pal.inset : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
 
     private var wordBody: some View {
         let word = activeItem.text
         let isCjk = ShadowingTextSplitter.containsCJK(word)
         let font: SwiftUI.Font = isCjk
-            ? PodcastStyle.songti(40)
-            : .custom("Georgia", size: word.count > 16 ? 28 : 36)
+            ? PodcastStyle.songti(32)
+            : .custom("Georgia", size: word.count > 16 ? 25 : 32)
 
-        return VStack(spacing: 12) {
-            Spacer(minLength: 4)
+        return VStack(spacing: 7) {
             Button {
                 playOriginal(at: speed)
             } label: {
                 Text(word)
                     .font(font)
-                    .foregroundStyle(wordHeadlineColor)
+                    .foregroundStyle(sounding == nil ? wordHeadlineColor : pal.ok)
+                    .underline(sounding != nil || activeReport?.tokens.contains { $0.kind != .matched } == true,
+                               pattern: sounding != nil ? .solid : .dot, color: sounding != nil ? pal.ok : pal.warn)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10)
@@ -1128,8 +1168,7 @@ struct ShadowingPracticeSheet: View {
             }
 
             wordActionChips
-                .padding(.top, 6)
-            Spacer(minLength: 4)
+                .padding(.top, 2)
         }
     }
 
@@ -1173,14 +1212,6 @@ struct ShadowingPracticeSheet: View {
         let showContext = drill == nil && request.contextSentence != nil
         let showVocab = request.onToggleVocab != nil && !ShadowingTextSplitter.cleanLookupToken(activeItem.text).isEmpty
         return ShadowingFlowLayout(horizontalSpacing: 8, verticalSpacing: 8, centered: true) {
-            if activeRecordingURL != nil {
-                neutralChip(
-                    symbol: playingMine ? "stop.fill" : "play.fill",
-                    title: playingMine ? String(localized: "停止回听") : String(localized: "回听我的")
-                ) {
-                    togglePlayMine()
-                }
-            }
             if missed {
                 neutralChip(symbol: "tortoise", title: String(localized: "0.75× 慢读")) {
                     speed = 0.75
@@ -1233,49 +1264,61 @@ struct ShadowingPracticeSheet: View {
                     withAnimation(YYMotion.quick) { peekRevealed = true }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 148)
-            .padding(20)
+            .frame(maxWidth: .infinity, minHeight: 65)
+            .padding(6)
             .background(pal.chipBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(pal.hairline, lineWidth: 0.5))
-        } else if let report {
-            if isUnspaced {
-                Text(attributedUnspacedDiff(for: report))
-                    .font(PodcastStyle.songti(dense ? 17.5 : 21))
-                    .lineSpacing(dense ? 8 : 10)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                interactiveScoredWords(report: report, fontSize: dense ? 17 : 20.5)
-            }
-            scoredFeedbackSection(report)
         } else {
+            let issues = ShadowingTimeline.mistakes(in: text, report: report)
             if isUnspaced {
-                Text(text)
+                Text(styledPassage(text, issues: issues))
                     .font(PodcastStyle.songti(dense ? 17.5 : 21))
-                    .foregroundStyle(pal.ink)
                     .lineSpacing(dense ? 8 : 10)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                interactivePlainWords(text: text, fontSize: dense ? 17.5 : 21.5)
+                interactiveWords(text: text, issues: issues, fontSize: dense ? 17.5 : 21.5)
             }
+            translationLine
+            if let report { scoredFeedbackSection(report) }
         }
     }
 
-    private func interactivePlainWords(text: String, fontSize: CGFloat) -> some View {
-        let words = ShadowingTextSplitter.displayWords(text)
-        return ShadowingFlowLayout(horizontalSpacing: 4.5, verticalSpacing: 6) {
-            ForEach(Array(words.enumerated()), id: \.offset) { idx, word in
+    private func styledPassage(_ text: String, issues: [NSRange]) -> AttributedString {
+        var out = AttributedString(text)
+        out.foregroundColor = pal.ink
+        func mark(_ range: NSRange, active: Bool) {
+            guard let original = Range(range, in: text),
+                  let start = AttributedString.Index(original.lowerBound, within: out),
+                  let end = AttributedString.Index(original.upperBound, within: out) else { return }
+            out[start..<end].foregroundColor = active ? pal.ok : pal.warn
+            if active { out[start..<end].backgroundColor = pal.okSoft }
+            out[start..<end].underlineStyle = Text.LineStyle(pattern: active ? .solid : .dot, color: active ? pal.ok : pal.warn)
+        }
+        for issue in issues { mark(issue, active: false) }
+        if let sounding { mark(sounding, active: true) }
+        return out
+    }
+
+    private func interactiveWords(text: String, issues: [NSRange], fontSize: CGFloat) -> some View {
+        let words = text.split(whereSeparator: { $0.isWhitespace })
+        return ShadowingFlowLayout(horizontalSpacing: 4, verticalSpacing: 4) {
+            ForEach(Array(words.enumerated()), id: \.offset) { idx, part in
                 let key = "plain-\(idx)"
                 let hovered = hoveredWordKey == key
+                let word = String(part)
+                let range = NSRange(part.startIndex..<part.endIndex, in: text)
+                let active = sounding.map { NSIntersectionRange(range, $0).length > 0 } ?? false
+                let missed = issues.contains { NSIntersectionRange(range, $0).length > 0 }
                 let clean = ShadowingTextSplitter.cleanLookupToken(word)
                 Button {
                     if !clean.isEmpty { enterDrill(word: clean) }
                 } label: {
                     Text(word)
                         .font(.custom("Georgia", size: fontSize))
-                        .foregroundStyle(pal.ink)
-                        .padding(.horizontal, 2)
+                        .foregroundStyle(active ? pal.ok : missed ? pal.warn : pal.ink)
+                        .underline(active || missed, pattern: active ? .solid : .dot, color: active ? pal.ok : pal.warn)
                         .padding(.vertical, 1)
-                        .background(hovered ? pal.inset : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .background(active ? pal.okSoft : hovered ? pal.inset : Color.clear, in: RoundedRectangle(cornerRadius: 5))
                 }
                 .buttonStyle(.plain)
                 #if os(macOS)
@@ -1285,203 +1328,33 @@ struct ShadowingPracticeSheet: View {
         }
     }
 
-    private func interactiveScoredWords(report: ShadowingReport, fontSize: CGFloat) -> some View {
-        ShadowingFlowLayout(horizontalSpacing: 5, verticalSpacing: 7) {
-            ForEach(Array(report.tokens.enumerated()), id: \.offset) { idx, tok in
-                let key = "diff-\(idx)"
-                let hovered = hoveredWordKey == key
-                let clean = ShadowingTextSplitter.cleanLookupToken(tok.expected)
-                Button {
-                    if !clean.isEmpty { enterDrill(word: clean) }
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        switch tok.kind {
-                        case .matched:
-                            Text(tok.expected)
-                                .font(.custom("Georgia", size: fontSize))
-                                .foregroundStyle(pal.ok)
-                        case .missed:
-                            Text(tok.expected)
-                                .font(.custom("Georgia", size: fontSize))
-                                .foregroundStyle(pal.coral)
-                                .strikethrough(true, color: pal.coral.opacity(0.85))
-                        case .substituted:
-                            Text(tok.expected)
-                                .font(.custom("Georgia", size: fontSize))
-                                .foregroundStyle(pal.coral)
-                                .underline(true, pattern: .dot, color: pal.coral.opacity(0.9))
-                            if let heard = tok.heard, !heard.isEmpty {
-                                Text("(\(heard))")
-                                    .font(.yy(size: max(11, fontSize * 0.6)))
-                                    .foregroundStyle(pal.muted)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 2)
-                    .padding(.vertical, 1)
-                    .background(hovered ? pal.inset : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                #if os(macOS)
-                .onHover { over in hoveredWordKey = over ? key : (hoveredWordKey == key ? nil : hoveredWordKey) }
-                #endif
-            }
+    @ViewBuilder private var translationLine: some View {
+        if showTranslation, let translation = activeItem.translation, !translation.isEmpty {
+            Text(translation).font(.yy(size: 14)).foregroundStyle(pal.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func attributedUnspacedDiff(for report: ShadowingReport) -> AttributedString {
-        var out = AttributedString()
-        for tok in report.tokens {
-            var piece = AttributedString(tok.expected)
-            switch tok.kind {
-            case .matched:
-                piece.foregroundColor = pal.ok
-            case .missed:
-                piece.foregroundColor = pal.coral
-                piece.strikethroughStyle = .single
-            case .substituted:
-                piece.foregroundColor = pal.coral
-                piece.underlineStyle = .single
-                if let heard = tok.heard, !heard.isEmpty {
-                    var note = AttributedString("(\(heard))")
-                    note.foregroundColor = pal.muted
-                    note.font = .yy(size: 12)
-                    piece.append(note)
-                }
-            }
-            out.append(piece)
-        }
-        return out
-    }
-
-    @ViewBuilder
     private func scoredFeedbackSection(_ report: ShadowingReport) -> some View {
-        let pct = Int(report.accuracyPct)
-        let scoreColor = pct >= 80 ? pal.ok : (pct >= 60 ? pal.warn : pal.coral)
         let issues = errorChips(for: report)
-
-        VStack(alignment: .leading, spacing: 12) {
-            Rectangle().fill(pal.hairline).frame(height: 0.5)
-
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Circle().fill(scoreColor).frame(width: 6, height: 6)
-                    Text("\(pct)%")
-                        .font(.yy(size: 14, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(scoreColor)
-                }
-                if let pace = report.paceRatio {
-                    Text(String(format: "· %.2f× 语速", pace))
-                        .font(.yy(size: 12).monospacedDigit())
-                        .foregroundStyle(pal.secondary)
-                }
-                if issues.isEmpty {
-                    Text(String(localized: "· 全句准确"))
-                        .font(.yy(size: 12))
-                        .foregroundStyle(pal.muted)
-                } else {
-                    Text(String(localized: "· \(issues.count) 处待纠正"))
-                        .font(.yy(size: 12).monospacedDigit())
-                        .foregroundStyle(pal.muted)
-                }
-                if report.hesitationCount > 0 {
-                    Text(String(localized: "· 卡顿 \(report.hesitationCount)"))
-                        .font(.yy(size: 12).monospacedDigit())
-                        .foregroundStyle(pal.muted)
-                }
-                Spacer(minLength: 6)
-                if activeRecordingURL != nil {
-                    neutralChip(
-                        symbol: playingMine ? "stop.fill" : "play.fill",
-                        title: playingMine ? String(localized: "停止") : String(localized: "回听我的"),
-                        compact: true
-                    ) {
-                        togglePlayMine()
-                    }
-                }
-            }
-
-            if pct < 60 {
-                HStack(spacing: 8) {
-                    Text(baseMode == .para && paraWhole
-                        ? String(localized: "整段偏差较多，可切「逐句练」或先慢听")
-                        : String(localized: "偏差较多，先慢放听一遍会更轻松"))
-                        .font(.yy(size: 12))
-                        .foregroundStyle(pal.coral)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 6)
-                    if baseMode == .para && paraWhole && items.count > 1 {
-                        Button(String(localized: "切逐句练")) {
-                            stopPlaybackAndDiscardRecording()
-                            withAnimation(YYMotion.quick) { paraWhole = false }
-                        }
-                        .font(.yy(size: 11.5, weight: .semibold))
-                        .foregroundStyle(pal.coral)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(pal.surface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(pal.coralEdge, lineWidth: 0.75))
-                        .buttonStyle(.plain)
-                    }
-                    Button(String(localized: "0.75× 慢听")) {
-                        speed = 0.75
-                        playOriginal(at: 0.75)
-                    }
-                    .font(.yy(size: 11.5, weight: .semibold))
-                    .foregroundStyle(pal.coral)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
-                    .background(pal.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(pal.coralEdge, lineWidth: 0.75))
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(pal.coralSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(pal.coralEdge, lineWidth: 0.5))
-            }
-
-            if !issues.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(Int(report.accuracyPct))%")
+                if let pace = report.paceRatio { Text(String(format: "%.2f×", pace)) }
+                if report.hesitationCount > 0 { Text(String(localized: "· 卡顿 \(report.hesitationCount)")) }
+                if issues.isEmpty { Text(String(localized: "· 全句准确")) }
+            }.font(.yy(size: 12).monospacedDigit()).foregroundStyle(pal.secondary)
+            ForEach(issues) { issue in
+                Button { enterDrill(word: issue.expected) } label: {
                     HStack {
-                        Text(String(localized: "待纠正词"))
-                            .font(.yy(size: 11, weight: .medium))
-                            .foregroundStyle(pal.muted)
+                        Text(issue.missed ? String(localized: "未听到") + " " + issue.expected
+                             : issue.expected + " → " + (issue.heard ?? ""))
+                            .foregroundStyle(pal.warn)
                         Spacer()
-                        Text(String(localized: "点一下可单独精练该词"))
-                            .font(.yy(size: 11))
-                            .foregroundStyle(pal.muted)
-                    }
-                    ShadowingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-                        ForEach(issues) { chip in
-                            Button {
-                                enterDrill(word: chip.expected)
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Circle().fill(pal.coral).frame(width: 4.5, height: 4.5)
-                                    Text(chip.expected)
-                                        .font(.yy(size: 12, weight: .medium))
-                                        .foregroundStyle(pal.ink)
-                                    Text(chip.missed ? String(localized: "漏读") : "→ \(chip.heard ?? "")")
-                                        .font(.yy(size: 11))
-                                        .foregroundStyle(pal.muted)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5.5)
-                                .background(pal.chipBg, in: Capsule())
-                                .overlay(Capsule().strokeBorder(pal.hairline, lineWidth: 0.6))
-                            }
-                            .buttonStyle(YYPressStyle(scale: 0.96))
-                        }
-                    }
-                }
-            }
-
-            if !report.extraWords.isEmpty {
-                Text(String(localized: "多出/语气词：\(report.extraWords.joined(separator: "、"))"))
-                    .font(.yy(size: 11.5))
-                    .foregroundStyle(pal.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                        Text(String(localized: "单练")).foregroundStyle(pal.secondary)
+                        Image(systemName: "chevron.right").font(.caption2)
+                    }.frame(minHeight: 30).contentShape(Rectangle())
+                }.buttonStyle(.plain).font(.yy(size: 13))
             }
         }
     }
@@ -1509,7 +1382,7 @@ struct ShadowingPracticeSheet: View {
     @ViewBuilder
     private var statusStrip: some View {
         HStack(spacing: 7) {
-            if recorder.starting {
+            if requestingMic || recorder.starting {
                 ProgressView().controlSize(.mini)
                 Text(String(localized: "正在准备麦克风…"))
                     .font(.yy(size: 11.5))
@@ -1530,113 +1403,117 @@ struct ShadowingPracticeSheet: View {
                     .font(.yy(size: 11.5))
                     .foregroundStyle(pal.secondary)
                     .lineLimit(2)
-            } else if activeReport == nil {
-                Text(isWordView
-                    ? String(localized: "点单词或左侧按钮听读音，再点麦克风跟读")
-                    : String(localized: "点下方麦克风开口，或先听一遍原句"))
-                    .font(.yy(size: 11.5))
-                    .foregroundStyle(pal.muted)
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 28)
+        .frame(maxWidth: .infinity, minHeight: 40)
         .padding(.horizontal, 18)
         .padding(.bottom, 6)
+        if errorHint != nil && !busy { playbackBar }
     }
 
-    private var bottomThumbBar: some View {
-        HStack(spacing: 14) {
-            stepArrowButton(symbol: "chevron.left", enabled: canStep && currentIndex > 0, label: String(localized: "上一句")) {
-                jumpToIndex(currentIndex - 1)
+    private var progressWave: some View {
+        Canvas { context, size in
+            let count = max(1, Int(size.width / 5))
+            for index in 0..<count {
+                let t = Double(index)
+                let distance = abs(t - progress * Double(count))
+                let lift = progress > 0 ? max(0, 1 - distance / 3) * 6 : 0
+                let height = 4 + lift + abs(sin(t * 0.41) * 13 + sin(t * 1.17) * 7)
+                let rect = CGRect(x: t * 5, y: (size.height - height) / 2, width: 2.6, height: height)
+                let played = t / Double(count) < progress
+                context.fill(Path(roundedRect: rect, cornerRadius: 1.3), with: .color(played ? pal.ok : pal.secondary.opacity(0.34)))
             }
+        }.frame(height: 34).contentShape(Rectangle())
+    }
 
-            Spacer(minLength: 4)
-
+    private var playbackBar: some View {
+        HStack(spacing: 8) {
             Button {
                 if playingOriginal { stopOriginal() } else { playOriginal(at: speed) }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: playingOriginal ? "stop.fill" : "speaker.wave.2")
-                        .font(.system(size: playingOriginal ? 10.5 : 12.5, weight: .medium))
-                    Text(playingOriginal
-                        ? String(localized: "停止播放")
-                        : (isWordView ? String(localized: "听发音") : String(localized: "听原句")))
-                        .font(.yy(size: 13, weight: .medium))
+                HStack(spacing: 7) {
+                    Image(systemName: playingOriginal ? "stop.fill" : "play.fill")
+                        .frame(width: 33, height: 33).background(pal.chipBg, in: Circle())
+                    if activeRecordingURL != nil { Text(String(localized: "原声")) }
                 }
-                .foregroundStyle(pal.ink)
-                .padding(.horizontal, 16)
-                .frame(height: 40)
-                .background(pal.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(pal.hairline, lineWidth: 0.9))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(YYPressStyle(scale: 0.96))
-            .disabled(recorder.recording || recorder.starting)
-
-            Button { toggleRecord() } label: {
-                ZStack {
-                    if recorder.recording {
-                        Circle()
-                            .stroke(pal.orbRec.opacity(0.22), lineWidth: 5)
-                            .frame(width: 60, height: 60)
-                    }
-                    Circle()
-                        .fill(recorder.recording ? pal.orbRec : (hoveringOrb ? pal.orbHover : pal.orbFill))
-                        .frame(width: 52, height: 52)
-                        .overlay {
-                            if !recorder.recording {
-                                Circle().strokeBorder(pal.orbEdge, lineWidth: 0.85)
-                            }
-                        }
-                    if recorder.starting || analyzing {
-                        ProgressView().controlSize(.small)
-                    } else if recorder.recording {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color.white)
-                            .frame(width: 16, height: 16)
-                    } else {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(pal.ink)
-                    }
+            }.accessibilityLabel(playingOriginal ? String(localized: "停止播放") : String(localized: "原声"))
+            if activeRecordingURL != nil {
+                Button { togglePlayMine() } label: {
+                    Label(String(localized: "我的录音"), systemImage: playingMine ? "stop.fill" : "play.fill")
                 }
-                .frame(width: 60, height: 60)
-                .contentShape(Circle())
+                if playingMine || playingOriginal { progressWave } else { Spacer(minLength: 1) }
+                Button { playOriginal(at: speed, then: .compare) } label: {
+                    Label(String(localized: "对比回听"), systemImage: "repeat")
+                }
+            } else {
+                Button {
+                    if playingOriginal { stopOriginal() } else { playOriginal(at: speed) }
+                } label: {
+                    progressWave
+                }.accessibilityLabel(String(localized: "原声"))
+                if let duration = activeItem.durationSec {
+                    Text(PodcastFormat.clock(duration)).monospacedDigit()
+                }
             }
-            .buttonStyle(YYPressStyle(scale: 0.93))
-            #if os(macOS)
-            .onHover { hoveringOrb = $0 }
-            #endif
-            .disabled(recorder.starting || analyzing)
-            .accessibilityLabel(recorder.recording ? String(localized: "停止跟读") : String(localized: "开始跟读"))
-
-            Spacer(minLength: 4)
-
-            stepArrowButton(symbol: "chevron.right", enabled: canStep && currentIndex + 1 < items.count, label: String(localized: "下一句")) {
-                jumpToIndex(currentIndex + 1)
+            YYSpeedMenu(rate: Double(speed), presets: YYPlaybackRate.practice, choose: { speed = Float($0) }) {
+                HStack(spacing: 4) {
+                    Text(YYPlaybackRate.label(Double(speed))).monospacedDigit()
+                    Image(systemName: "chevron.down").font(.caption2)
+                }
             }
+            .disabled(playingOriginal)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(pal.surface)
+        .buttonStyle(.plain).font(.yy(size: 12)).foregroundStyle(pal.secondary)
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .frame(minHeight: 45).padding(.horizontal, 20).padding(.bottom, 8)
     }
 
-    private func stepArrowButton(symbol: String, enabled: Bool, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(enabled ? pal.ink : pal.muted.opacity(0.45))
-                .frame(width: 36, height: 36)
-                .background(pal.surface, in: Circle())
-                .overlay(Circle().strokeBorder(pal.hairline, lineWidth: 0.8))
-                .contentShape(Circle())
+    private var bottomThumbBar: some View {
+        HStack(spacing: 4) {
+            if canStep { stepButton(previous: true) }
+            Spacer(minLength: 0)
+            Button {
+                if recorder.recording { finishRecord() }
+                else if followUp == .record { stopOriginal() }
+                else if listenFirst { playOriginal(at: speed, then: .record) }
+                else { startRecord() }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: recorder.recording || followUp == .record ? "stop.fill" : "mic")
+                    Text(recorder.recording ? String(localized: "停止跟读") :
+                         followUp == .record ? String(localized: "取消跟读") :
+                         listenFirst ? String(localized: "听后跟读") : String(localized: "直接跟读"))
+                }
+                .font(.yy(size: 14, weight: .semibold))
+                .foregroundStyle(recorder.recording ? pal.coral : pal.ok)
+                .padding(.horizontal, 22).frame(minWidth: 132, minHeight: 42)
+                .background(recorder.recording ? pal.coralSoft : pal.okSoft, in: Capsule())
+            }.disabled(analyzing || requestingMic || recorder.starting)
+            Spacer(minLength: 0)
+            if canStep { stepButton(previous: false) }
         }
-        .buttonStyle(YYPressStyle(scale: 0.93))
-        .disabled(!enabled)
-        .opacity(canStep ? 1 : 0)
-        .allowsHitTesting(canStep)
-        .accessibilityHidden(!canStep)
+        .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.8)
+        .padding(.horizontal, 20).padding(.vertical, 13)
+    }
+
+    private func stepButton(previous: Bool) -> some View {
+        let target = currentIndex + (previous ? -1 : 1)
+        let label = previous ? String(localized: "上一句") : String(localized: "下一句")
+        let arrow = Image(systemName: previous ? "chevron.left" : "chevron.right")
+        return Button { jumpToIndex(target) } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    if previous { arrow.font(.caption2) }
+                    Text(label)
+                    if !previous { arrow.font(.caption2) }
+                }.fixedSize()
+                arrow.frame(width: 38)
+            }
+            .font(.yy(size: 13)).foregroundStyle(pal.secondary)
+            .frame(maxWidth: 76, minHeight: 42).contentShape(Rectangle())
+        }
         .accessibilityLabel(label)
+        .disabled(!items.indices.contains(target))
     }
 
     private func neutralChip(
@@ -1675,7 +1552,9 @@ struct ShadowingPracticeSheet: View {
         clearRecording(&lastRecordingURL)
         errorHint = nil
         peekRevealed = false
+        let changed = currentIndex != clamped
         currentIndex = clamped
+        if changed && playOnStep { playOriginal(at: speed) }
     }
 
     private func enterDrill(word: String) {
@@ -1690,6 +1569,7 @@ struct ShadowingPracticeSheet: View {
         withAnimation(YYMotion.quick) {
             drill = ShadowingDrillState(word: clean, info: info, saved: saved)
         }
+        playOriginal(at: min(speed, 0.75))
     }
 
     private func exitDrill() {
@@ -1719,25 +1599,56 @@ struct ShadowingPracticeSheet: View {
 
     // MARK: - Playback & Recording Lifecycle
 
-    private func playOriginal(at rate: Float) {
-        guard !recorder.recording, !recorder.starting else { return }
+    private func updateProgress(_ position: ShadowingPosition, timeline: ShadowingTimeline) {
+        let (fraction, range) = timeline.locate(position)
+        progress = fraction
+        sounding = range
+    }
+
+    private func resetProgress() {
+        progress = 0
+        sounding = nil
+    }
+
+    private func playOriginal(at rate: Float, then next: FollowUp = .none) {
+        guard !busy else { return }
         stopMine()
         stopOriginal()
         errorHint = nil
-        let token = UUID()
-        attemptToken = token
+        let token = playbackToken
+        followUp = next
         playingOriginal = true
-        let item = activeItem
-        let isDrill = drill != nil
-        request.onPlayOriginal(item, rate, isDrill) {
-            if attemptToken == token {
+        let timeline = ShadowingTimeline(activeItem.text)
+        request.onPlayOriginal(activeItem, rate, drill != nil, { position in
+            guard playbackToken == token, playingOriginal else { return }
+            updateProgress(position, timeline: timeline)
+        }) { succeeded in
+            guard playbackToken == token else { return }
+            guard succeeded else {
+                stopOriginal()
+                errorHint = String(localized: "原声播放失败")
+                return
+            }
+            Task { @MainActor in
+                if next != .none { try? await Task.sleep(for: .milliseconds(250)) }
+                guard playbackToken == token else { return }
                 playingOriginal = false
+                resetProgress()
+                followUp = .none
+                switch next {
+                case .record: startRecord()
+                case .compare: togglePlayMine()
+                case .none: break
+                }
             }
         }
     }
 
     private func stopOriginal() {
+        playbackToken = UUID()
+        followUp = .none
         playingOriginal = false
+        resetProgress()
         request.onStopOriginal()
     }
 
@@ -1748,47 +1659,53 @@ struct ShadowingPracticeSheet: View {
         }
         guard let url = activeRecordingURL, !recorder.recording, !recorder.starting else { return }
         stopOriginal()
-        playingMine = ShadowingSpeaker.shared.playClip(url: url) {
+        let timeline = ShadowingTimeline(activeItem.text, recordingReport: activeReport)
+        playingMine = ShadowingSpeaker.shared.playClip(url: url, onProgress: { position in
+            updateProgress(position, timeline: timeline)
+        }) {
+            resetProgress()
             playingMine = false
         }
     }
 
     private func stopMine() {
         playingMine = false
+        resetProgress()
         ShadowingSpeaker.shared.stopClip()
     }
 
-    private func toggleRecord() {
-        guard !analyzing, !recorder.starting else { return }
-        if recorder.recording {
-            finishRecord()
-            return
-        }
+    private func startRecord() {
+        guard !busy else { return }
         stopOriginal()
         stopMine()
         errorHint = nil
         let token = UUID()
         attemptToken = token
+        requestingMic = true
         Task {
-            guard await SampleRecorder.allowed() else {
-                if attemptToken == token {
-                    #if os(macOS)
-                    errorHint = String(localized: "请在「系统设置」中允许语阅使用麦克风")
-                    #else
-                    errorHint = String(localized: "请在「设置」中允许语阅使用麦克风")
-                    #endif
-                }
+            let allowed = await SampleRecorder.allowed()
+            guard attemptToken == token else { return }
+            requestingMic = false
+            guard allowed else {
+                #if os(macOS)
+                errorHint = String(localized: "请在「系统设置」中允许语阅使用麦克风")
+                #else
+                errorHint = String(localized: "请在「设置」中允许语阅使用麦克风")
+                #endif
                 return
             }
-            recorder.onSilenceStop = { finishRecord() }
+            recorder.silenceTimeout = manualStop ? 0 : 1.2
+            recorder.onSilenceStop = { if attemptToken == token { finishRecord() } }
             if !(await recorder.startAsync()), attemptToken == token {
+                recorder.onSilenceStop = nil
                 errorHint = String(localized: "麦克风启动失败")
             }
         }
     }
 
     private func finishRecord() {
-        guard recorder.recording else { return }
+        guard recorder.recording, !analyzing else { return }
+        recorder.onSilenceStop = nil
         let recordedSeconds = recorder.seconds
         analyzing = true
         let token = attemptToken
@@ -1820,6 +1737,7 @@ struct ShadowingPracticeSheet: View {
             } else {
                 replaceRecording(&lastRecordingURL, with: wav)
             }
+            if inDrill { drillReport = nil } else { reports[item.id] = nil }
             var heardWords: [HeardWord] = []
             var speechPermissionNeeded = false
             var attemptedCohere = false
@@ -1880,6 +1798,7 @@ struct ShadowingPracticeSheet: View {
                     drillReport = evaluated
                 } else {
                     reports[item.id] = evaluated
+                    if evaluated.accuracyPct == 100 { pinned.remove(item.id) }
                 }
             }
         }
@@ -1901,9 +1820,11 @@ struct ShadowingPracticeSheet: View {
 
     private func stopPlaybackAndDiscardRecording() {
         attemptToken = UUID()
+        requestingMic = false
         analyzing = false
         stopOriginal()
         stopMine()
+        recorder.onSilenceStop = nil
         if recorder.recording || recorder.starting {
             let rec = recorder
             Task { await rec.discardAsync() }
@@ -1920,7 +1841,7 @@ struct ShadowingPracticeSheet: View {
 private struct ShadowingPracticeHostModifier: ViewModifier {
     @Binding var request: ShadowingPracticeRequest?
     @Environment(\.colorScheme) private var scheme
-    @State private var compactWord = false
+    @State private var panelHeight: CGFloat = 292
 
     func body(content: Content) -> some View {
         let pal = ShadowingPalette(dark: scheme == .dark)
@@ -1936,10 +1857,10 @@ private struct ShadowingPracticeHostModifier: ViewModifier {
                     ShadowingPracticeSheet(
                         request: active,
                         onClose: { withAnimation(YYMotion.quick) { request = nil } },
-                        onCompactChanged: { compactWord = $0 }
+                        onHeightChanged: { panelHeight = $0 }
                     )
                     .id(active.id)
-                    .frame(width: compactWord ? 416 : 486, height: compactWord ? 404 : 520)
+                    .frame(maxWidth: 426, maxHeight: panelHeight)
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -1956,7 +1877,7 @@ private struct ShadowingPracticeHostModifier: ViewModifier {
                         withAnimation(YYMotion.quick) { request = nil }
                     }
                 }
-                .animation(YYMotion.quick, value: compactWord)
+                .animation(YYMotion.quick, value: panelHeight)
                 .zIndex(900)
             }
         }
@@ -1965,10 +1886,10 @@ private struct ShadowingPracticeHostModifier: ViewModifier {
             ShadowingPracticeSheet(
                 request: active,
                 onClose: { request = nil },
-                onCompactChanged: { compactWord = $0 }
+                onHeightChanged: { panelHeight = $0 }
             )
             .id(active.id)
-            .presentationDetents([.fraction(compactWord ? 0.68 : 0.84), .large])
+            .presentationDetents([.height(panelHeight + 8), .large])
             .presentationCornerRadius(YYUI.sheetRadius)
             .presentationDragIndicator(.visible)
             .presentationBackground(pal.surface)

@@ -9,6 +9,28 @@ namespace Yuyue.Tests;
 public sealed class CohereAndOfflineVoiceTests
 {
     [Fact]
+    public void ShadowingPracticeIsAvailableWithOptionalTranslation()
+    {
+        Assert.True(OfflineVoiceControls.ShadowingFeatureEnabled);
+        var item = new ShadowingPracticeItem("1", "Hello.", Subtitle: "0:05", Translation: "你好。");
+        Assert.Equal("你好。", item.Translation);
+        Assert.Equal("0:05", item.Subtitle);
+        Assert.Null(new ShadowingPracticeItem("2", "Hello.").Translation);
+    }
+
+    [Fact]
+    public void ShadowingDotsStayOnSecondOccurrenceAfterEmojiAndPunctuation()
+    {
+        var report = new ShadowingReport(50, 1, 2, 0, null, 1.0,
+            [new ShadowToken("你", "你", ShadowTokenKind.Matched, 0.0, 0.3),
+             new ShadowToken("你", null, ShadowTokenKind.Missed, null, null)], []);
+        var aligned = ShadowingTextSplitter.AlignTokens("🌱你，你。", report);
+        Assert.Equal(2, aligned.Count);
+        var missed = Assert.Single(aligned.Where(a => a.Token.Kind == ShadowTokenKind.Missed));
+        Assert.Equal((4, 5), (missed.Start, missed.End));
+    }
+
+    [Fact]
     public void ShadowingTextSplitterDistinguishesHanKanaHangulAndLatin()
     {
         Assert.True(ShadowingTextSplitter.ContainsHan("天下真有这样标致的人物"));

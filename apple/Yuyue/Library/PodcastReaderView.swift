@@ -546,7 +546,8 @@ struct PodcastReaderView: View {
                 id: s.id,
                 text: s.textOrig,
                 durationSec: max(0.0, s.t1 - s.t0),
-                subtitle: parts.joined(separator: " · ")
+                subtitle: parts.joined(separator: " · "),
+                translation: s.textTrans
             )
         }
         let req = ShadowingPracticeRequest(
@@ -558,18 +559,18 @@ struct PodcastReaderView: View {
             initialWordInfo: nil,
             language: issue.language,
             dataDir: library.dataDir,
-            onPlayOriginal: { item, rate, isWordDrill, onFinish in
+            onPlayOriginal: { item, rate, isWordDrill, progress, onFinish in
                 shadowingClipTask?.cancel()
                 shadowingClipTask = nil
                 ShadowingSpeaker.shared.stopSpeech()
                 if isWordDrill {
                     if hub.isPlaying { hub.pause() }
                     let lang = ShadowingTextSplitter.effectiveLanguage(language: issue.language, text: item.text)
-                    ShadowingSpeaker.shared.speak(text: item.text, language: lang, voice: nil, rate: rate, onFinish: onFinish)
+                    ShadowingSpeaker.shared.speak(text: item.text, language: lang, voice: nil, rate: rate, onProgress: progress, onFinish: onFinish)
                     return
                 }
                 guard let target = sentenceByID[item.id] else {
-                    onFinish()
+                    onFinish(false)
                     return
                 }
                 if shadowingSavedRate == nil {
@@ -585,22 +586,27 @@ struct PodcastReaderView: View {
                     var sawPlaying = false
                     while !Task.isCancelled {
                         if hub.activeIssueID != issue.id {
-                            onFinish()
+                            onFinish(false)
                             return
                         }
-                        if hub.isPlaying { sawPlaying = true }
+                        if hub.isPlaying {
+                            sawPlaying = true
+                            if target.t1 > target.t0, (target.t0...target.t1).contains(hub.currentTime) {
+                                progress(.fraction((hub.currentTime - target.t0) / (target.t1 - target.t0)))
+                            }
+                        }
                         if Date().timeIntervalSince(startedAt) >= 0.12 && hub.currentTime >= target.t1 - 0.04 {
                             hub.pause()
-                            onFinish()
+                            onFinish(sawPlaying)
                             return
                         }
                         if sawPlaying && !hub.isPlaying && Date().timeIntervalSince(startedAt) > 0.4 {
-                            onFinish()
+                            onFinish(false)
                             return
                         }
                         if Date() >= deadline {
                             hub.pause()
-                            onFinish()
+                            onFinish(false)
                             return
                         }
                         try? await Task.sleep(for: .milliseconds(50))

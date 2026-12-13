@@ -847,6 +847,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
 
         LeftPaneCloseBtn.Content = YYIcons.Make("xmark", 11.5, fg2);
         RefreshDeleteMarkButtonVisual(pDark, overlappingOnly: _editingMark is null && _overlappingSelectionMark is not null);
+        WordShadowBtn.Visibility = Yuyue.Speech.OfflineVoiceControls.ShadowingFeatureEnabled ? Visibility.Visible : Visibility.Collapsed;
         WordShadowBtn.Content = YYIcons.Make("waveform", 12.5, fg2);
         WordSpeakBtn.Content = YYIcons.Make("speaker", 13, fg2);
         ListenOnlyIcon.Content = YYIcons.Make("headphones", 15, accent);
@@ -1691,6 +1692,14 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
 
     public bool HandleWindowKeyDown(VirtualKey key, bool ctrl, bool shift, bool alt)
     {
+        // Leave Space, arrows and Tab to the focused WinUI controls in the practice overlay.
+        if (ShadowingOverlayHost.Visibility == Visibility.Visible)
+        {
+            if (key != VirtualKey.Escape) return false;
+            CloseShadowingOverlay();
+            return true;
+        }
+
         if (ctrl && alt)
         {
             if (key == VirtualKey.T)

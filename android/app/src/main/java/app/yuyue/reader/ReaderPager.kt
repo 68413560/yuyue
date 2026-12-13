@@ -2423,6 +2423,11 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         private set
     private var translationOnly: Boolean = false
     private val translated = mutableMapOf<Int, org.json.JSONArray>()
+    private val translatedText = mutableMapOf<Int, Map<String, String>>()
+
+    internal fun cachedTranslation(section: Int, sentence: String): String? =
+        translatedText[section]?.get(sentence.trim())
+
     private val translatingInFlight = mutableSetOf<Int>()
     /** 难词注释: the harder words of a section and their meanings, from the core. */
     var glosser: ((Int) -> List<Pair<String, String>>)? = null
@@ -2509,6 +2514,9 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                     if (translating && page === current) onTranslateFailed?.invoke(null)
                     return@launch
                 }
+                translatedText[section] = texts.zip(out).mapNotNull { (source, translatedLine) ->
+                    translatedLine?.takeIf { it.isNotBlank() }?.let { source.trim() to it }
+                }.toMap()
                 translated[section] = items
                 if (translating && page.section == section) {
                     page.call("yy.setTranslations($items, $translationOnly)")
