@@ -201,7 +201,8 @@ struct PhoneShelf: View {
                                     library.podcastHub.requestedOpenIssueID = activeEp.id
                                 }
                             }
-                            .padding(.bottom, 10)
+                            .padding(.top, 14)
+                            .padding(.bottom, 12)
                             .transition(YYMotion.reduce ? .opacity : .move(edge: .bottom).combined(with: .scale(scale: 0.97)).combined(with: .opacity))
                         }
                     }

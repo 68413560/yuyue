@@ -22,8 +22,8 @@ enum NowPlayingBarPrefs {
     static let key = "appearance.nowPlayingBar"
 }
 
-/// Pure frosted milk-white capsule glass: top-to-bottom 94% -> 80% milk-glass lighting gradient
-/// over ultraThinMaterial, 0.75pt hairline border, 1pt top specular inner rim, and soft diffuse shadow.
+/// Pure frosted milk-white capsule glass: top-to-bottom luminous milk-glass lighting gradient
+/// over ultraThinMaterial, 0.75pt hairline border, 1pt top specular inner rim, and diffuse floating shadow.
 struct NowPlayingCapsuleGlass: ViewModifier {
     let eink: Bool
     @Environment(\.colorScheme) private var scheme
@@ -36,17 +36,17 @@ struct NowPlayingCapsuleGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         let hairline: Color = scheme == .dark
-            ? Color.white.opacity(0.12)
-            : Color.black.opacity(0.075)
+            ? Color.white.opacity(0.14)
+            : Color.black.opacity(0.085)
         let tintWash: Color = scheme == .dark
-            ? Color(red: 34 / 255, green: 35 / 255, blue: 39 / 255).opacity(0.45)
-            : Color.white.opacity(0.55)
+            ? Color(red: 34 / 255, green: 35 / 255, blue: 39 / 255).opacity(0.50)
+            : Color.white.opacity(0.65)
         let topGlass = scheme == .dark
-            ? Color(red: 48 / 255, green: 49 / 255, blue: 55 / 255).opacity(0.74)
-            : Color.white.opacity(0.94)
+            ? Color(red: 50 / 255, green: 51 / 255, blue: 58 / 255).opacity(0.84)
+            : Color.white.opacity(0.96)
         let bottomGlass = scheme == .dark
-            ? Color(red: 34 / 255, green: 35 / 255, blue: 39 / 255).opacity(0.78)
-            : Color.white.opacity(0.80)
+            ? Color(red: 34 / 255, green: 35 / 255, blue: 39 / 255).opacity(0.86)
+            : Color.white.opacity(0.88)
 
         content
             .background {
@@ -66,9 +66,9 @@ struct NowPlayingCapsuleGlass: ViewModifier {
                 fill: eink ? YYColor.card : .clear,
                 line: eink ? YYColor.line : hairline,
                 material: .ultraThinMaterial,
-                shadow: scheme == .dark ? 0.42 : 0.058,
-                radius: scheme == .dark ? 22 : 18,
-                y: scheme == .dark ? 8 : 4,
+                shadow: scheme == .dark ? 0.44 : 0.095,
+                radius: scheme == .dark ? 14 : 11,
+                y: scheme == .dark ? 6 : 4,
                 tint: tintWash,
                 interactive: true,
                 liquid: !eink
@@ -79,7 +79,7 @@ struct NowPlayingCapsuleGlass: ViewModifier {
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(scheme == .dark ? 0.16 : 0.96),
+                                    Color.white.opacity(scheme == .dark ? 0.18 : 0.98),
                                     Color.clear,
                                 ],
                                 startPoint: .top,
@@ -103,12 +103,12 @@ struct NowPlayingMicroWave: View {
     private var animateWave: Bool { playing && !eink && !YYMotion.reduce }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 1.8) {
-            bar(height: animateWave ? (phase ? 8.0 : 3.0) : (playing ? 5.2 : 2.8), duration: 0.72)
-            bar(height: animateWave ? (phase ? 3.2 : 8.5) : (playing ? 7.8 : 4.2), duration: 0.58)
-            bar(height: animateWave ? (phase ? 7.5 : 3.2) : (playing ? 4.4 : 2.8), duration: 0.84)
+        HStack(alignment: .center, spacing: 2.0) {
+            bar(height: animateWave ? (phase ? 8.8 : 3.2) : (playing ? 5.6 : 3.0), duration: 0.72)
+            bar(height: animateWave ? (phase ? 3.5 : 9.2) : (playing ? 8.4 : 4.6), duration: 0.58)
+            bar(height: animateWave ? (phase ? 8.2 : 3.8) : (playing ? 4.8 : 3.0), duration: 0.84)
         }
-        .frame(height: 9)
+        .frame(height: 9.5)
         .onAppear { if animateWave { phase = true } }
         .onChange(of: animateWave) { _, on in phase = on }
         .accessibilityHidden(true)
@@ -117,7 +117,7 @@ struct NowPlayingMicroWave: View {
     private func bar(height: CGFloat, duration: Double) -> some View {
         Capsule()
             .fill(eink ? YYColor.t1 : accent)
-            .frame(width: 1.6, height: height)
+            .frame(width: 1.8, height: height)
             .animation(
                 animateWave
                     ? .easeInOut(duration: duration).repeatForever(autoreverses: true)

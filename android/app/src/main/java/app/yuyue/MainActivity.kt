@@ -52,6 +52,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -804,7 +805,7 @@ fun Placeholder(title: String) {
     }
 }
 
-/** The 播放条 while a book or podcast plays in the background (44dp slim frosted milk-glass capsule
+/** The 播放条 while a book or podcast plays in the background (52dp slim frosted milk-glass capsule
  *  with trailing fold pill, paused `×` close, and `appearance.nowPlayingBar` visibility toggle). */
 @Composable
 private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false, haze: HazeState? = null) {
@@ -855,11 +856,22 @@ private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false, haz
     val chapter = spot?.let { s -> model.detail?.let { app.yuyue.reader.ReaderModel.chapterTitle(it, s.section) } }
     val primaryLine = player.line?.takeIf { it.isNotBlank() } ?: chapter ?: book.title
     val playing = player.state == app.yuyue.speech.Player.State.Playing || player.state == app.yuyue.speech.Player.State.Loading
+    var sentenceTickSec by remember(spot) { mutableDoubleStateOf(0.0) }
+    LaunchedEffect(spot, playing) {
+        if (!playing || spot == null) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(1000L)
+            sentenceTickSec += 1.0
+        }
+    }
+    val clockText = remember(spot, player.rate, sentenceTickSec) {
+        spot?.let { app.yuyue.podcast.PodcastFormat.clock(player.sectionElapsedSeconds(sentenceTickSec)) }
+    }
 
     app.yuyue.design.SlimNowPlayingCapsule(
         title = primaryLine,
         sourceName = book.title,
-        clock = null,
+        clock = clockText,
         isPlaying = playing,
         progress = player.sectionProgress.toFloat().coerceIn(0f, 1f),
         collapsed = collapsed,
@@ -872,7 +884,7 @@ private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false, haz
         },
         haze = haze,
     ) { mini ->
-        val shape = RoundedCornerShape(if (mini) 3.dp else 4.dp)
+        val shape = RoundedCornerShape(if (mini) 3.5.dp else 5.dp)
         val borderColor = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f)
         Box(
             Modifier
@@ -880,15 +892,15 @@ private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false, haz
                 .border(0.5.dp, borderColor, shape),
         ) {
             if (mini) {
-                app.yuyue.shelf.BookCover(book, Modifier.size(width = 14.dp, height = 18.dp))
+                app.yuyue.shelf.BookCover(book, Modifier.size(width = 15.dp, height = 20.dp))
             } else {
-                app.yuyue.shelf.BookCover(book, Modifier.size(width = 20.dp, height = 26.dp))
+                app.yuyue.shelf.BookCover(book, Modifier.size(width = 23.dp, height = 31.dp))
             }
         }
     }
 }
 
-/** The 播放条 for an 有声书: 44dp slim frosted milk-glass capsule with fold & close. */
+/** The 播放条 for an 有声书: 52dp slim frosted milk-glass capsule with fold & close. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun AudioPlayingBar(
@@ -905,7 +917,7 @@ private fun AudioPlayingBar(
     app.yuyue.design.SlimNowPlayingCapsule(
         title = player.title(player.chapter),
         sourceName = book.title,
-        clock = app.yuyue.speech.AudiobookPlayer.clock(at),
+        clock = app.yuyue.podcast.PodcastFormat.clock(at),
         isPlaying = player.isPlaying,
         progress = progress,
         collapsed = collapsed,
@@ -918,7 +930,7 @@ private fun AudioPlayingBar(
         },
         haze = haze,
     ) { mini ->
-        val shape = RoundedCornerShape(if (mini) 4.dp else 5.dp)
+        val shape = RoundedCornerShape(if (mini) 5.dp else 7.dp)
         val borderColor = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f)
         Box(
             Modifier
@@ -926,9 +938,9 @@ private fun AudioPlayingBar(
                 .border(0.5.dp, borderColor, shape),
         ) {
             if (mini) {
-                app.yuyue.shelf.SquareCover(book, Modifier.size(16.dp), radius = 4.dp, shadow = 0.dp)
+                app.yuyue.shelf.SquareCover(book, Modifier.size(19.dp), radius = 5.dp, shadow = 0.dp)
             } else {
-                app.yuyue.shelf.SquareCover(book, Modifier.size(24.dp), radius = 5.dp, shadow = 0.dp)
+                app.yuyue.shelf.SquareCover(book, Modifier.size(30.dp), radius = 7.dp, shadow = 0.dp)
             }
         }
     }

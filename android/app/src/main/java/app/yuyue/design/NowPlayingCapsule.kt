@@ -1,8 +1,11 @@
 package app.yuyue.design
 
+import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
 import android.graphics.RectF
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,6 +33,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -75,48 +79,49 @@ object NowPlayingBarPrefs {
 }
 
 /**
- * Subtle 2-layer diffuse floating glass shadow (`dy=4dp, blur=18dp` wide mist + `dy=1dp, blur=3dp`
- * contact layer in light mode) — avoids muddy grey Material elevation shadows on light paper surfaces.
+ * 2-layer diffuse exterior floating shadow (`BlurMaskFilter` + `clipOutPath` so the interior stays
+ * transparent for frosted backdrop blur while casting a crisp floating halo outside the capsule).
  */
 private fun Modifier.capsuleGlassShadow(dark: Boolean, eink: Boolean): Modifier {
     if (eink) return this
     return this.drawBehind {
         val r = size.height / 2f
-        val rect = RectF(0f, 0f, size.width, size.height)
+        val wideDy = (if (dark) 6.dp else 4.5.dp).toPx()
+        val wideBlur = (if (dark) 16.dp else 13.dp).toPx()
+        val contactDy = 1.5.dp.toPx()
+        val contactBlur = 3.dp.toPx()
+        val pillPath = AndroidPath().apply {
+            addRoundRect(RectF(0f, 0f, size.width, size.height), r, r, AndroidPath.Direction.CW)
+        }
+        val wideRect = RectF(0f, wideDy, size.width, size.height + wideDy)
+        val contactRect = RectF(0f, contactDy, size.width, size.height + contactDy)
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
             val widePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.TRANSPARENT
-                setShadowLayer(
-                    (if (dark) 22.dp else 18.dp).toPx(),
-                    0f,
-                    (if (dark) 8.dp else 4.dp).toPx(),
-                    (if (dark) Color(0x6B000000) else Color(0x11000000)).toArgb(),
-                )
+                color = (if (dark) Color(0x6E000000) else Color(0x16000000)).toArgb()
+                maskFilter = BlurMaskFilter(wideBlur, BlurMaskFilter.Blur.NORMAL)
             }
             val contactPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.TRANSPARENT
-                setShadowLayer(
-                    3.dp.toPx(),
-                    0f,
-                    1.dp.toPx(),
-                    (if (dark) Color(0x40000000) else Color(0x0A000000)).toArgb(),
-                )
+                color = (if (dark) Color(0x42000000) else Color(0x0D000000)).toArgb()
+                maskFilter = BlurMaskFilter(contactBlur, BlurMaskFilter.Blur.NORMAL)
             }
-            native.drawRoundRect(rect, r, r, widePaint)
-            native.drawRoundRect(rect, r, r, contactPaint)
+            native.save()
+            native.clipOutPath(pillPath)
+            native.drawRoundRect(wideRect, r, r, widePaint)
+            native.drawRoundRect(contactRect, r, r, contactPaint)
+            native.restore()
         }
     }
 }
 
 /**
  * Minimalist frosted milk-glass slim playback capsule:
- * - Expanded: `44dp` centered frosted milk-glass capsule with top-to-bottom glass lighting
- *   gradient (`94% -> 80%` white), `0.75dp` crisp hairline border, `1dp` top specular rim,
- *   soft diffuse shadow, `1.5dp` inset bottom progress filament, hairline Play/Pause,
- *   Fold `⌄` (or Dismiss `×` when paused), and right-swipe to fold.
- * - Collapsed: `40dp` trailing corner mini-pill with `28dp` circular progress ring +
- *   monospaced clock (when present) + expand `⌃` + inline Play/Pause.
+ * - Expanded: `52dp` centered frosted milk-glass capsule with top-to-bottom luminous lighting
+ *   gradient, `0.75dp` hairline border, `1dp` top specular rim, 2-layer exterior diffuse shadow,
+ *   `2dp` inset bottom progress filament, hairline Play/Pause, Fold `⌄` (or Dismiss `×` when
+ *   paused), and right-swipe to fold.
+ * - Collapsed: `44dp` trailing corner mini-pill with `32dp` circular progress ring +
+ *   monospaced clock + expand `⌃` + inline Play/Pause.
  */
 @Composable
 fun SlimNowPlayingCapsule(
@@ -147,16 +152,16 @@ fun SlimNowPlayingCapsule(
         when {
             eink -> Brush.verticalGradient(listOf(cardColor, cardColor))
             dark && haze != null -> Brush.verticalGradient(
-                listOf(Color(0xFF303137).copy(alpha = 0.74f), Color(0xFF222327).copy(alpha = 0.78f)),
+                listOf(Color(0xFF32333A).copy(alpha = 0.84f), Color(0xFF222327).copy(alpha = 0.86f)),
             )
             dark -> Brush.verticalGradient(
-                listOf(Color(0xFF303137).copy(alpha = 0.90f), Color(0xFF222327).copy(alpha = 0.93f)),
+                listOf(Color(0xFF32333A).copy(alpha = 0.93f), Color(0xFF222327).copy(alpha = 0.95f)),
             )
             haze != null -> Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.94f), Color.White.copy(alpha = 0.80f)),
+                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.88f)),
             )
             else -> Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.87f)),
+                listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.92f)),
             )
         }
     }
@@ -164,24 +169,24 @@ fun SlimNowPlayingCapsule(
         HazeBlurStyle {
             blurRadius(24.dp)
             backgroundColor(if (dark) Color(0xFF222327) else Color.White)
-            colorEffects(listOf(HazeColorEffect.tint(if (dark) Color(0x28222327) else Color(0x26FFFFFF))))
+            colorEffects(listOf(HazeColorEffect.tint(if (dark) Color(0x28222327) else Color(0x38FFFFFF))))
         }
     }
     val capsuleBorder = when {
         eink -> YY.c.line
-        dark -> Color.White.copy(alpha = 0.12f)
-        else -> Color.Black.copy(alpha = 0.075f)
+        dark -> Color.White.copy(alpha = 0.14f)
+        else -> Color.Black.copy(alpha = 0.085f)
     }
     val topHighlight = when {
         eink -> Color.Transparent
-        dark -> Color.White.copy(alpha = 0.16f)
-        else -> Color.White.copy(alpha = 0.96f)
+        dark -> Color.White.copy(alpha = 0.18f)
+        else -> Color.White.copy(alpha = 0.98f)
     }
     val accentColor = if (eink) YY.c.t1 else tint.accent
     val trackColor = when {
         eink -> YY.c.line.copy(alpha = 0.6f)
-        dark -> Color.White.copy(alpha = 0.09f)
-        else -> Color.Black.copy(alpha = 0.068f)
+        dark -> Color.White.copy(alpha = 0.11f)
+        else -> Color.Black.copy(alpha = 0.08f)
     }
 
     // Soft bottom mist fade behind the floating capsule
@@ -191,27 +196,28 @@ fun SlimNowPlayingCapsule(
         Modifier.background(
             Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.38f to YY.c.bg.copy(alpha = 0.48f),
-                1f to YY.c.bg.copy(alpha = 0.90f),
+                0.30f to YY.c.bg.copy(alpha = 0.45f),
+                0.68f to YY.c.bg.copy(alpha = 0.86f),
+                1f to YY.c.bg.copy(alpha = 0.96f),
             ),
         )
     }
 
     val tightNoPad = remember { PlatformTextStyle(includeFontPadding = false) }
-    val titleStyle = YY.font(12f, FontWeight.Medium).copy(
-        fontSize = 12.sp,
-        lineHeight = 14.sp,
+    val titleStyle = YY.font(13f, FontWeight.Medium).copy(
+        fontSize = 13.sp,
+        lineHeight = 16.sp,
         platformStyle = tightNoPad,
     )
-    val subStyle = YY.font(10f).copy(
-        fontSize = 10.sp,
-        lineHeight = 12.sp,
+    val subStyle = YY.font(11f).copy(
+        fontSize = 11.sp,
+        lineHeight = 13.sp,
         platformStyle = tightNoPad,
     )
     val clockStyle = subStyle.copy(fontFeatureSettings = "tnum")
-    val pillClockStyle = YY.font(11f, tnum = true).copy(
-        fontSize = 11.sp,
-        lineHeight = 13.sp,
+    val pillClockStyle = YY.font(11.5f, tnum = true).copy(
+        fontSize = 11.5.sp,
+        lineHeight = 14.sp,
         platformStyle = tightNoPad,
     )
 
@@ -238,12 +244,13 @@ fun SlimNowPlayingCapsule(
         targetState = collapsed,
         modifier = modifier.fillMaxWidth().then(mistBackdrop),
         transitionSpec = {
-            if (reduce || eink) {
+            val contentTransform = if (reduce || eink) {
                 fadeIn(tween(120)) togetherWith fadeOut(tween(90))
             } else {
                 (fadeIn(tween(160, delayMillis = 45)) + scaleIn(tween(180, delayMillis = 35), initialScale = 0.96f)) togetherWith
                     (fadeOut(tween(90)) + scaleOut(tween(90), targetScale = 0.96f))
             }
+            contentTransform using SizeTransform(clip = false)
         },
         label = "nowPlayingBarMode",
     ) { isCollapsed ->
@@ -251,31 +258,31 @@ fun SlimNowPlayingCapsule(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = 16.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(end = 18.dp, top = 14.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier
-                        .height(40.dp)
+                        .height(44.dp)
                         .capsuleSurface()
-                        .padding(start = 6.dp, end = 4.dp),
+                        .padding(start = 6.dp, end = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(
                         modifier = Modifier
-                            .height(40.dp)
+                            .height(44.dp)
                             .clip(CircleShape)
                             .clickable(onClickLabel = t("展开播放条"), role = Role.Button) {
                                 onCollapsedChange(false)
                             }
                             .padding(end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.size(28.dp)) {
+                        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            Canvas(Modifier.size(32.dp)) {
                                 val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
                                 drawArc(trackColor, startAngle = 0f, sweepAngle = 360f, useCenter = false, style = stroke)
                                 drawArc(
@@ -300,14 +307,14 @@ fun SlimNowPlayingCapsule(
                             Icons.chevronUp,
                             contentDescription = t("展开播放条"),
                             tint = YY.c.t3,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(12.5.dp),
                         )
                     }
 
                     val playLabel = if (isPlaying) t("暂停") else t("接着听")
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .pressable(label = playLabel, scale = 0.90f) { onTogglePlay() },
                         contentAlignment = Alignment.Center,
@@ -316,14 +323,14 @@ fun SlimNowPlayingCapsule(
                             if (isPlaying) Icons.pauseOutline else Icons.playOutline,
                             contentDescription = playLabel,
                             tint = YY.c.t1,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                     }
 
                     if (!isPlaying && onDismiss != null) {
                         Box(
                             modifier = Modifier
-                                .size(26.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .clickable(onClickLabel = t("关闭播放条"), role = Role.Button) { onDismiss() },
                             contentAlignment = Alignment.Center,
@@ -332,7 +339,7 @@ fun SlimNowPlayingCapsule(
                                 Icons.close,
                                 contentDescription = t("关闭播放条"),
                                 tint = YY.c.t3,
-                                modifier = Modifier.size(12.dp),
+                                modifier = Modifier.size(12.5.dp),
                             )
                         }
                     }
@@ -346,7 +353,7 @@ fun SlimNowPlayingCapsule(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp)
                     .offset { IntOffset(dragX.roundToInt(), 0) }
                     .alpha((1f - dragX / (foldThresholdPx * 3.2f)).coerceIn(0.45f, 1f))
                     .pointerInput(Unit) {
@@ -366,33 +373,35 @@ fun SlimNowPlayingCapsule(
                             },
                         )
                     },
+                contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .widthIn(max = 372.dp)
+                        .height(52.dp)
                         .capsuleSurface(),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .padding(start = 8.dp, end = 6.dp, bottom = 1.5.dp),
+                            .height(52.dp)
+                            .padding(start = 11.dp, end = 8.dp, bottom = 2.5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(42.dp)
+                                .height(48.dp)
                                 .clickable(onClickLabel = t("回到正在读的页"), role = Role.Button) { onOpen() },
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             cover(false)
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.5.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Text(
                                     title,
@@ -403,19 +412,19 @@ fun SlimNowPlayingCapsule(
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.5.dp),
                                 ) {
                                     if (!clock.isNullOrEmpty()) {
                                         Text(
                                             clock,
                                             style = clockStyle,
-                                            color = YY.c.t3,
+                                            color = YY.c.t2.copy(alpha = 0.82f),
                                             maxLines = 1,
                                         )
                                         Text(
                                             "·",
                                             style = subStyle,
-                                            color = YY.c.t3.copy(alpha = 0.7f),
+                                            color = YY.c.t3.copy(alpha = 0.65f),
                                             maxLines = 1,
                                         )
                                     }
@@ -438,7 +447,7 @@ fun SlimNowPlayingCapsule(
                             val playLabel = if (isPlaying) t("暂停") else t("接着听")
                             Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minWidth = 32.dp, minHeight = 32.dp)
+                                    .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
                                     .clip(CircleShape)
                                     .pressable(label = playLabel, scale = 0.90f) { onTogglePlay() },
                                 contentAlignment = Alignment.Center,
@@ -447,7 +456,7 @@ fun SlimNowPlayingCapsule(
                                     if (isPlaying) Icons.pauseOutline else Icons.playOutline,
                                     contentDescription = playLabel,
                                     tint = YY.c.t1,
-                                    modifier = Modifier.size(14.5.dp),
+                                    modifier = Modifier.size(15.5.dp),
                                 )
                             }
 
@@ -458,7 +467,7 @@ fun SlimNowPlayingCapsule(
                             if (isPlaying || onDismiss == null) {
                                 Box(
                                     modifier = Modifier
-                                        .defaultMinSize(minWidth = 28.dp, minHeight = 32.dp)
+                                        .defaultMinSize(minWidth = 30.dp, minHeight = 34.dp)
                                         .clip(CircleShape)
                                         .clickable(onClickLabel = t("收起播放条"), role = Role.Button) {
                                             onCollapsedChange(true)
@@ -469,13 +478,13 @@ fun SlimNowPlayingCapsule(
                                         Icons.chevronDown,
                                         contentDescription = t("收起播放条"),
                                         tint = YY.c.t3,
-                                        modifier = Modifier.size(13.dp),
+                                        modifier = Modifier.size(13.5.dp),
                                     )
                                 }
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .defaultMinSize(minWidth = 28.dp, minHeight = 32.dp)
+                                        .defaultMinSize(minWidth = 30.dp, minHeight = 34.dp)
                                         .clip(CircleShape)
                                         .clickable(onClickLabel = t("关闭播放条"), role = Role.Button) {
                                             onDismiss()
@@ -486,27 +495,27 @@ fun SlimNowPlayingCapsule(
                                         Icons.close,
                                         contentDescription = t("关闭播放条"),
                                         tint = YY.c.t3,
-                                        modifier = Modifier.size(12.5.dp),
+                                        modifier = Modifier.size(13.dp),
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Whisper-thin 1.5dp inset bottom hairline progress filament (left/right 24dp, bottom 2dp)
+                    // Inset bottom hairline progress filament (left/right 26dp, bottom 3dp)
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, bottom = 2.dp)
-                            .height(1.5.dp)
+                            .padding(start = 26.dp, end = 26.dp, bottom = 3.dp)
+                            .height(2.dp)
                             .drawBehind {
                                 val r = CornerRadius(size.height / 2f)
                                 drawRoundRect(trackColor, cornerRadius = r)
                                 if (clampedProgress > 0f) {
                                     drawRoundRect(
                                         accentColor,
-                                        size = Size(maxOf(3.dp.toPx(), size.width * clampedProgress), size.height),
+                                        size = Size(maxOf(4.dp.toPx(), size.width * clampedProgress), size.height),
                                         cornerRadius = r,
                                     )
                                 }
@@ -526,21 +535,21 @@ private fun NowPlayingMicroWave(playing: Boolean, color: Color, eink: Boolean) {
     val h3: Float
     if (animate) {
         val inf = rememberInfiniteTransition(label = "npWave")
-        h1 = inf.animateFloat(3f, 8f, infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "w1").value
-        h2 = inf.animateFloat(8.5f, 3.2f, infiniteRepeatable(tween(580, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "w2").value
-        h3 = inf.animateFloat(3.5f, 7.5f, infiniteRepeatable(tween(840, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "w3").value
+        h1 = inf.animateFloat(3.2f, 8.8f, infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "w1").value
+        h2 = inf.animateFloat(9.2f, 3.5f, infiniteRepeatable(tween(580, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "w2").value
+        h3 = inf.animateFloat(3.8f, 8.2f, infiniteRepeatable(tween(840, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "w3").value
     } else if (playing) {
-        h1 = 5.2f; h2 = 7.8f; h3 = 4.4f
+        h1 = 5.6f; h2 = 8.4f; h3 = 4.8f
     } else {
-        h1 = 2.8f; h2 = 4.2f; h3 = 2.8f
+        h1 = 3.0f; h2 = 4.6f; h3 = 3.0f
     }
     Row(
-        modifier = Modifier.height(9.dp),
+        modifier = Modifier.height(9.5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(1.8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Box(Modifier.width(1.6.dp).height(h1.dp).clip(CircleShape).background(color))
-        Box(Modifier.width(1.6.dp).height(h2.dp).clip(CircleShape).background(color))
-        Box(Modifier.width(1.6.dp).height(h3.dp).clip(CircleShape).background(color))
+        Box(Modifier.width(1.8.dp).height(h1.dp).clip(CircleShape).background(color))
+        Box(Modifier.width(1.8.dp).height(h2.dp).clip(CircleShape).background(color))
+        Box(Modifier.width(1.8.dp).height(h3.dp).clip(CircleShape).background(color))
     }
 }

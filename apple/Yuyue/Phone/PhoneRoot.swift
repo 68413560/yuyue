@@ -468,12 +468,17 @@ private struct PhoneNowPlayingBarHost: ViewModifier {
                                 held?.stopAndClose()
                             }
                         )
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
+                        .padding(.top, 14)
+                        .padding(.bottom, 12)
                         .background {
                             if !eink {
                                 LinearGradient(
-                                    colors: [.clear, YYColor.bg.opacity(0.50), YYColor.bg.opacity(0.90)],
+                                    stops: [
+                                        .init(color: .clear, location: 0),
+                                        .init(color: YYColor.bg.opacity(0.45), location: 0.30),
+                                        .init(color: YYColor.bg.opacity(0.86), location: 0.68),
+                                        .init(color: YYColor.bg.opacity(0.96), location: 1.0),
+                                    ],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
@@ -489,12 +494,17 @@ private struct PhoneNowPlayingBarHost: ViewModifier {
                             onDismiss: { library.podcastHub.stop() },
                             onOpenReader: { library.podcastHub.requestedOpenIssueID = activeEp.id }
                         )
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
+                        .padding(.top, 14)
+                        .padding(.bottom, 12)
                         .background {
                             if !eink {
                                 LinearGradient(
-                                    colors: [.clear, YYColor.bg.opacity(0.50), YYColor.bg.opacity(0.90)],
+                                    stops: [
+                                        .init(color: .clear, location: 0),
+                                        .init(color: YYColor.bg.opacity(0.45), location: 0.30),
+                                        .init(color: YYColor.bg.opacity(0.86), location: 0.68),
+                                        .init(color: YYColor.bg.opacity(0.96), location: 1.0),
+                                    ],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
@@ -517,9 +527,9 @@ private struct PhoneNowPlayingBarHost: ViewModifier {
     }
 }
 
-/// 44pt centered frosted milk-glass slim capsule:
+/// 52pt centered frosted milk-glass slim capsule:
 /// miniature cover + live line/clock + fine hairline Play/Pause + Fold `⌄` (or Dismiss `×` when paused),
-/// with a 1.5pt inset bottom progress hairline and swipe-right-to-fold into a trailing 40pt corner mini-pill.
+/// with a 2pt inset bottom progress hairline and swipe-right-to-fold into a trailing 44pt corner mini-pill.
 struct NowPlayingBar: View {
     let playing: any NowPlaying
     let book: BookSummary
@@ -528,6 +538,7 @@ struct NowPlayingBar: View {
     let dismiss: () -> Void
 
     @State private var swipeX: CGFloat = 0
+    @State private var sentenceTickSec: Double = 0
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @AppStorage(EInk.key) private var eink = false
@@ -545,41 +556,63 @@ struct NowPlayingBar: View {
     }
 
     private var subtitleClock: String? {
-        audio.map { AudiobookPlayer.clock($0.inChapter.at) }
+        if let audio {
+            return PodcastFormat.clock(audio.inChapter.at)
+        }
+        guard let player = playing.player, player.spot != nil else { return nil }
+        return PodcastFormat.clock(player.sectionElapsedSeconds(withinSentenceSec: sentenceTickSec))
+    }
+
+    private var clockTickID: String {
+        let spot = playing.player?.spot
+        return "\(playing.isPlaying)|\(audio != nil)|\(spot?.section ?? 0)|\(spot?.sentence ?? -1)"
     }
 
     var body: some View {
-        if collapsed {
-            collapsedCornerPill
-                .transition(YYMotion.reduce ? .opacity : .scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
-        } else {
-            expandedSlimCapsule
-                .transition(YYMotion.reduce ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+        Group {
+            if collapsed {
+                collapsedCornerPill
+                    .transition(YYMotion.reduce ? .opacity : .scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
+            } else {
+                expandedSlimCapsule
+                    .transition(YYMotion.reduce ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+            }
+        }
+        .onChange(of: playing.player?.spot) { _, _ in
+            sentenceTickSec = 0
+        }
+        .task(id: clockTickID) {
+            guard playing.isPlaying, audio == nil, playing.player?.spot != nil else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { break }
+                sentenceTickSec += 1
+            }
         }
     }
 
     private var expandedSlimCapsule: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 9) {
+        HStack(spacing: 2) {
+            HStack(spacing: 10) {
                 coverThumb(mini: false)
-                VStack(alignment: .leading, spacing: 1.5) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(primaryLine)
-                        .font(.yy(size: 12, weight: .medium))
+                        .font(.yy(size: 13, weight: .medium))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
-                    HStack(spacing: 5) {
+                    HStack(spacing: 5.5) {
                         if let clock = subtitleClock {
                             Text(clock)
-                                .font(.yy(size: 10))
+                                .font(.yy(size: 11))
                                 .monospacedDigit()
-                                .foregroundStyle(YYColor.t3)
+                                .foregroundStyle(YYColor.t2.opacity(0.82))
                             Text("·")
-                                .font(.yy(size: 10))
-                                .foregroundStyle(YYColor.t3.opacity(0.7))
+                                .font(.yy(size: 11))
+                                .foregroundStyle(YYColor.t3.opacity(0.65))
                         }
                         NowPlayingMicroWave(playing: playing.isPlaying, accent: tint.accent, eink: eink)
                         Text(book.title)
-                            .font(.yy(size: 10))
+                            .font(.yy(size: 11))
                             .foregroundStyle(YYColor.t3)
                             .lineLimit(1)
                     }
@@ -589,15 +622,15 @@ struct NowPlayingBar: View {
             .contentShape(.rect)
             .onTapGesture(perform: open)
 
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 Button { playing.togglePlay() } label: {
                     Image(systemName: playing.isPlaying ? "pause" : "play")
                         .contentTransition(.symbolEffect(.replace))
                         .animation(YYMotion.quick, value: playing.isPlaying)
-                        .font(.system(size: 13, weight: .regular))
+                        .font(.system(size: 14, weight: .regular))
                         .foregroundStyle(YYColor.t1)
                         .offset(x: playing.isPlaying ? 0 : 0.8)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
                 .accessibilityLabel(playing.isPlaying ? String(localized: "暂停") : String(localized: "接着听"))
@@ -607,9 +640,9 @@ struct NowPlayingBar: View {
                         withAnimation(YYMotion.standard) { collapsed = true }
                     } label: {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(YYColor.t3)
-                            .frame(width: 28, height: 32)
+                            .frame(width: 30, height: 34)
                             .contentShape(Circle())
                     }
                     .accessibilityLabel(String(localized: "收起播放条"))
@@ -618,9 +651,9 @@ struct NowPlayingBar: View {
                         withAnimation(YYMotion.standard) { dismiss() }
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(YYColor.t3)
-                            .frame(width: 28, height: 32)
+                            .frame(width: 30, height: 34)
                             .contentShape(Circle())
                     }
                     .accessibilityLabel(String(localized: "关闭播放条"))
@@ -629,27 +662,28 @@ struct NowPlayingBar: View {
             .buttonStyle(YYPressStyle(scale: 0.90))
             .fixedSize()
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .padding(.bottom, 1.5)
-        .frame(height: 44)
+        .padding(.leading, 11)
+        .padding(.trailing, 8)
+        .padding(.bottom, 2.5)
+        .frame(height: 52)
         .overlay(alignment: .bottom) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(eink ? YYColor.line.opacity(0.6) : (scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.068)))
+                    Capsule().fill(eink ? YYColor.line.opacity(0.6) : (scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08)))
                     if progress > 0 {
                         Capsule()
                             .fill(eink ? YYColor.t1 : tint.accent)
-                            .frame(width: max(3, g.size.width * progress))
+                            .frame(width: max(4, g.size.width * progress))
                     }
                 }
             }
-            .frame(height: 1.5)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 2)
+            .frame(height: 2)
+            .padding(.horizontal, 26)
+            .padding(.bottom, 3)
             .allowsHitTesting(false)
         }
         .modifier(NowPlayingCapsuleGlass(eink: eink))
+        .frame(maxWidth: 372)
         .offset(x: swipeX)
         .opacity(max(0.45, 1.0 - Double(swipeX) / 220.0))
         .gesture(
@@ -671,12 +705,13 @@ struct NowPlayingBar: View {
                 }
         )
         .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("正在听《\(book.title)》")
         .accessibilityAction(named: Text("回到正在读的页"), open)
     }
 
-    /// Trailing 40pt corner mini-pill leaving ~80% of the screen width unobstructed for switches & content.
+    /// Trailing 44pt corner mini-pill leaving ~80% of the screen width unobstructed for switches & content.
     private var collapsedCornerPill: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -684,32 +719,32 @@ struct NowPlayingBar: View {
                 Button {
                     withAnimation(YYMotion.standard) { collapsed = false }
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         ZStack {
                             Circle()
-                                .stroke(scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.068), lineWidth: 1.8)
+                                .stroke(scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08), lineWidth: 1.8)
                             Circle()
                                 .trim(from: 0, to: max(0.02, progress))
                                 .stroke(eink ? YYColor.t1 : tint.accent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                             coverThumb(mini: true)
                         }
-                        .frame(width: 28, height: 28)
+                        .frame(width: 32, height: 32)
 
                         if let clock = subtitleClock {
                             Text(clock)
-                                .font(.yy(size: 11))
+                                .font(.yy(size: 11.5))
                                 .monospacedDigit()
                                 .foregroundStyle(YYColor.t2)
                         }
 
                         Image(systemName: "chevron.up")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(YYColor.t3)
                     }
                     .padding(.leading, 6)
-                    .padding(.trailing, 3)
-                    .frame(height: 40)
+                    .padding(.trailing, 4)
+                    .frame(height: 44)
                     .contentShape(.rect)
                 }
                 .accessibilityLabel(String(localized: "展开播放条"))
@@ -718,10 +753,10 @@ struct NowPlayingBar: View {
                     Image(systemName: playing.isPlaying ? "pause" : "play")
                         .contentTransition(.symbolEffect(.replace))
                         .animation(YYMotion.quick, value: playing.isPlaying)
-                        .font(.system(size: 12, weight: .regular))
+                        .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(YYColor.t1)
                         .offset(x: playing.isPlaying ? 0 : 0.6)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
                 .accessibilityLabel(playing.isPlaying ? String(localized: "暂停") : String(localized: "接着听"))
@@ -731,18 +766,18 @@ struct NowPlayingBar: View {
                         withAnimation(YYMotion.standard) { dismiss() }
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(YYColor.t3)
-                            .frame(width: 26, height: 30)
+                            .frame(width: 28, height: 32)
                             .contentShape(Circle())
                     }
                     .accessibilityLabel(String(localized: "关闭播放条"))
                 }
             }
-            .padding(.trailing, 4)
+            .padding(.trailing, 5)
             .buttonStyle(YYPressStyle(scale: 0.90))
             .modifier(NowPlayingCapsuleGlass(eink: eink))
-            .padding(.trailing, 16)
+            .padding(.trailing, 18)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("正在听《\(book.title)》")
@@ -751,22 +786,22 @@ struct NowPlayingBar: View {
     @ViewBuilder
     private func coverThumb(mini: Bool) -> some View {
         if audio != nil {
-            let side: CGFloat = mini ? 16 : 24
+            let side: CGFloat = mini ? 19 : 30
             SquareCover(book: book, shadow: false)
                 .frame(width: side, height: side)
-                .clipShape(RoundedRectangle(cornerRadius: mini ? 4 : 5, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: mini ? 5 : 7, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: mini ? 4 : 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: mini ? 5 : 7, style: .continuous)
                         .strokeBorder(Color.black.opacity(scheme == .dark ? 0.25 : 0.09), lineWidth: 0.5)
                 )
         } else {
-            let w: CGFloat = mini ? 14 : 20
-            let h: CGFloat = mini ? 18 : 26
+            let w: CGFloat = mini ? 15 : 23
+            let h: CGFloat = mini ? 20 : 31
             BookCover(book: book)
                 .frame(width: w, height: h)
-                .clipShape(RoundedRectangle(cornerRadius: mini ? 3 : 4, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: mini ? 3.5 : 5, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: mini ? 3 : 4, style: .continuous)
+                    RoundedRectangle(cornerRadius: mini ? 3.5 : 5, style: .continuous)
                         .strokeBorder(Color.black.opacity(scheme == .dark ? 0.25 : 0.09), lineWidth: 0.5)
                 )
         }

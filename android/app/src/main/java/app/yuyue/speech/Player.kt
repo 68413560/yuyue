@@ -279,6 +279,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
 
     private var pending = java.util.concurrent.LinkedBlockingQueue<TrackChunk>()
     private var texts = mutableMapOf<Int, List<String>>()
+    private val sectionCharPrefixes = mutableMapOf<Int, IntArray>()
     private val voices = mutableMapOf<String, BookVoice?>()
     private var fetching: Triple<Int, Int, Job>? = null
     /** Sliding prefetch window for paid cloud voices: keeps only the next few sentences warm. */
@@ -798,10 +799,41 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
 
     val sectionProgress: Double get() = spot?.let { s -> sentences(s.section).size.takeIf { it > 0 }?.let { (s.sentence + 1.0) / it } } ?: 0.0
 
+    /** Estimated elapsed seconds within the current section (adjusted by playback rate) for the playback bar clock. */
+    fun sectionElapsedSeconds(withinSentenceSec: Double = 0.0): Double {
+        val s = spot ?: return 0.0
+        val prefix = sectionCharPrefix(s.section)
+        val totalChars = prefix.lastOrNull() ?: 0
+        val idx = s.sentence.coerceIn(0, (prefix.size - 1).coerceAtLeast(0))
+        val beforeChars = prefix.getOrElse(idx) { 0 }
+        val nextChars = prefix.getOrElse((idx + 1).coerceAtMost(prefix.size - 1)) { beforeChars }
+        val lineChars = (nextChars - beforeChars).coerceAtLeast(1)
+        val sectionUnits = detail.sections.getOrNull(s.section)?.units?.toDouble() ?: 0.0
+        val effectiveUnits = if (sectionUnits > 0.0) sectionUnits else totalChars.toDouble()
+        if (effectiveUnits <= 0.0 || totalChars <= 0) return maxOf(0.0, withinSentenceSec)
+        val effRate = maxOf(0.5, rate.toDouble())
+        val totalSec = (effectiveUnits / 5.0) / effRate
+        val baseSec = totalSec * (beforeChars.toDouble() / totalChars.toDouble())
+        val lineSpanSec = totalSec * (lineChars.toDouble() / totalChars.toDouble())
+        return baseSec + withinSentenceSec.coerceIn(0.0, maxOf(1.0, lineSpanSec))
+    }
+
+    private fun sectionCharPrefix(section: Int): IntArray = sectionCharPrefixes.getOrPut(section) {
+        val list = sentences(section)
+        val arr = IntArray(list.size + 1)
+        var acc = 0
+        for (i in list.indices) {
+            acc += list[i].length
+            arr[i + 1] = acc
+        }
+        arr
+    }
+
     val language: String get() = (spot ?: failedSpot)?.let { lang(it.section) } ?: detail.summary.language
 
     fun textsChanged() {
         texts.clear()
+        sectionCharPrefixes.clear()
         invalidateRenderedSpeech()
         render()
     }

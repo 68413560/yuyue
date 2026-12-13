@@ -1251,7 +1251,7 @@ fun PodcastMiniPlayerBar(
         extraAction = {
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 30.dp, minHeight = 38.dp)
+                    .defaultMinSize(minWidth = 30.dp, minHeight = 34.dp)
                     .clip(CircleShape)
                     .clickable {
                         scope.launch {
@@ -1272,7 +1272,7 @@ fun PodcastMiniPlayerBar(
                     if (clipFlash) Icons.bookmark else Icons.bookmarkOutline,
                     contentDescription = t("原声划线"),
                     tint = if (clipFlash) tint.accent else YY.c.t2,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(14.5.dp),
                 )
             }
         },
@@ -1281,7 +1281,7 @@ fun PodcastMiniPlayerBar(
             title = sourceTitle,
             artworkURL = issue.artworkUrl,
             isStudio = issue.studioKind != null,
-            size = if (mini) 16.dp else 24.dp,
+            size = if (mini) 19.dp else 30.dp,
         )
     }
 }

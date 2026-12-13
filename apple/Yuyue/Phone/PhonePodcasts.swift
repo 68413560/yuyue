@@ -757,8 +757,8 @@ struct PhonePodcasts: View {
 }
 
 /// iPhone Floating Mini Podcast Player Bar — aligned with `NowPlayingBar` (44pt frosted milk-glass capsule):
-/// 44pt centered frosted milk-glass slim capsule, 1.5pt inset bottom progress hairline, hairline Play/Pause,
-/// quick bookmark clip, and Fold `⌄` (or Dismiss `×` when paused) collapsing into a 38pt corner mini-pill.
+/// 52pt centered frosted milk-glass slim capsule, 2pt inset bottom progress hairline, hairline Play/Pause,
+/// quick bookmark clip, and Fold `⌄` (or Dismiss `×` when paused) collapsing into a 44pt corner mini-pill.
 struct PhonePodcastMiniPlayerBar: View {
     let library: Library
     let issue: PodcastIssue
@@ -791,31 +791,31 @@ struct PhonePodcastMiniPlayerBar: View {
     }
 
     private var expandedCapsule: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 9) {
+        HStack(spacing: 2) {
+            HStack(spacing: 10) {
                 PodcastShowMark(
                     title: issue.studioKind != nil ? String(localized: "书房电台") : issue.showTitle,
                     artworkURL: issue.artworkUrl,
                     isStudio: issue.studioKind != nil,
-                    size: 24
+                    size: 30
                 )
 
-                VStack(alignment: .leading, spacing: 1.5) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(issue.title)
-                        .font(.yy(size: 12, weight: .medium))
+                        .font(.yy(size: 13, weight: .medium))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
-                    HStack(spacing: 5) {
+                    HStack(spacing: 5.5) {
                         Text(PodcastFormat.clock(pos))
-                            .font(.yy(size: 10))
+                            .font(.yy(size: 11))
                             .monospacedDigit()
-                            .foregroundStyle(YYColor.t3)
+                            .foregroundStyle(YYColor.t2.opacity(0.82))
                         Text("·")
-                            .font(.yy(size: 10))
-                            .foregroundStyle(YYColor.t3.opacity(0.7))
+                            .font(.yy(size: 11))
+                            .foregroundStyle(YYColor.t3.opacity(0.65))
                         NowPlayingMicroWave(playing: isPlaying, accent: tint.accent, eink: eink)
                         Text(issue.studioKind != nil ? String(localized: "书房电台") : issue.showTitle)
-                            .font(.yy(size: 10))
+                            .font(.yy(size: 11))
                             .foregroundStyle(YYColor.t3)
                             .lineLimit(1)
                     }
@@ -825,15 +825,15 @@ struct PhonePodcastMiniPlayerBar: View {
             .contentShape(.rect)
             .onTapGesture(perform: onOpenReader)
 
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 Button { hub.selectAndPlay(issue) } label: {
                     Image(systemName: isPlaying ? "pause" : "play")
                         .contentTransition(.symbolEffect(.replace))
                         .animation(YYMotion.quick, value: isPlaying)
-                        .font(.system(size: 13, weight: .regular))
+                        .font(.system(size: 14, weight: .regular))
                         .foregroundStyle(YYColor.t1)
                         .offset(x: isPlaying ? 0 : 0.8)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
                 .accessibilityLabel(isPlaying ? String(localized: "暂停") : String(localized: "播放"))
@@ -853,11 +853,11 @@ struct PhonePodcastMiniPlayerBar: View {
                 } label: {
                     PodcastGlyphView(
                         glyph: clipFlash ? .bookmarkFilled : .bookmark,
-                        size: 13,
+                        size: 14,
                         lineWidth: 1.45
                     )
                     .foregroundStyle(clipFlash ? tint.accent : YYColor.t2)
-                    .frame(width: 28, height: 32)
+                    .frame(width: 30, height: 34)
                     .contentShape(Circle())
                 }
                 .accessibilityLabel(String(localized: "原声划线"))
@@ -867,9 +867,9 @@ struct PhonePodcastMiniPlayerBar: View {
                         withAnimation(YYMotion.standard) { collapsed = true }
                     } label: {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(YYColor.t3)
-                            .frame(width: 28, height: 32)
+                            .frame(width: 30, height: 34)
                             .contentShape(Circle())
                     }
                     .accessibilityLabel(String(localized: "收起播放条"))
@@ -878,9 +878,9 @@ struct PhonePodcastMiniPlayerBar: View {
                         withAnimation(YYMotion.standard) { onDismiss?() }
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(YYColor.t3)
-                            .frame(width: 28, height: 32)
+                            .frame(width: 30, height: 34)
                             .contentShape(Circle())
                     }
                     .accessibilityLabel(String(localized: "关闭播放条"))
@@ -889,27 +889,28 @@ struct PhonePodcastMiniPlayerBar: View {
             .buttonStyle(YYPressStyle(scale: 0.90))
             .fixedSize()
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .padding(.bottom, 1.5)
-        .frame(height: 44)
+        .padding(.leading, 11)
+        .padding(.trailing, 8)
+        .padding(.bottom, 2.5)
+        .frame(height: 52)
         .overlay(alignment: .bottom) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(eink ? YYColor.line.opacity(0.6) : (scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.068)))
+                    Capsule().fill(eink ? YYColor.line.opacity(0.6) : (scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08)))
                     if frac > 0 {
                         Capsule()
                             .fill(eink ? YYColor.t1 : tint.accent)
-                            .frame(width: max(3, g.size.width * frac))
+                            .frame(width: max(4, g.size.width * frac))
                     }
                 }
             }
-            .frame(height: 1.5)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 2)
+            .frame(height: 2)
+            .padding(.horizontal, 26)
+            .padding(.bottom, 3)
             .allowsHitTesting(false)
         }
         .modifier(NowPlayingCapsuleGlass(eink: eink))
+        .frame(maxWidth: 372)
         .offset(x: swipeX)
         .opacity(max(0.45, 1.0 - Double(swipeX) / 220.0))
         .gesture(
@@ -931,6 +932,7 @@ struct PhonePodcastMiniPlayerBar: View {
                 }
         )
         .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity)
     }
 
     private var collapsedPill: some View {
@@ -940,9 +942,9 @@ struct PhonePodcastMiniPlayerBar: View {
                 Button {
                     withAnimation(YYMotion.standard) { collapsed = false }
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         ZStack {
-                            Circle().stroke(scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.068), lineWidth: 1.8)
+                            Circle().stroke(scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08), lineWidth: 1.8)
                             Circle()
                                 .trim(from: 0, to: max(0.02, frac))
                                 .stroke(eink ? YYColor.t1 : tint.accent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
@@ -951,23 +953,23 @@ struct PhonePodcastMiniPlayerBar: View {
                                 title: issue.studioKind != nil ? String(localized: "书房电台") : issue.showTitle,
                                 artworkURL: issue.artworkUrl,
                                 isStudio: issue.studioKind != nil,
-                                size: 16
+                                size: 19
                             )
                         }
-                        .frame(width: 28, height: 28)
+                        .frame(width: 32, height: 32)
 
                         Text(PodcastFormat.clock(pos))
-                            .font(.yy(size: 11))
+                            .font(.yy(size: 11.5))
                             .monospacedDigit()
                             .foregroundStyle(YYColor.t2)
 
                         Image(systemName: "chevron.up")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(YYColor.t3)
                     }
                     .padding(.leading, 6)
-                    .padding(.trailing, 3)
-                    .frame(height: 40)
+                    .padding(.trailing, 4)
+                    .frame(height: 44)
                     .contentShape(.rect)
                 }
                 .accessibilityLabel(String(localized: "展开播放条"))
@@ -976,10 +978,10 @@ struct PhonePodcastMiniPlayerBar: View {
                     Image(systemName: isPlaying ? "pause" : "play")
                         .contentTransition(.symbolEffect(.replace))
                         .animation(YYMotion.quick, value: isPlaying)
-                        .font(.system(size: 12, weight: .regular))
+                        .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(YYColor.t1)
                         .offset(x: isPlaying ? 0 : 0.6)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
                 .accessibilityLabel(isPlaying ? String(localized: "暂停") : String(localized: "播放"))
@@ -989,18 +991,18 @@ struct PhonePodcastMiniPlayerBar: View {
                         withAnimation(YYMotion.standard) { onDismiss() }
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(YYColor.t3)
-                            .frame(width: 26, height: 30)
+                            .frame(width: 28, height: 32)
                             .contentShape(Circle())
                     }
                     .accessibilityLabel(String(localized: "关闭播放条"))
                 }
             }
-            .padding(.trailing, 4)
+            .padding(.trailing, 5)
             .buttonStyle(YYPressStyle(scale: 0.90))
             .modifier(NowPlayingCapsuleGlass(eink: eink))
-            .padding(.trailing, 16)
+            .padding(.trailing, 18)
         }
     }
 }

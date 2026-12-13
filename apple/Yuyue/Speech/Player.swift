@@ -317,6 +317,7 @@ final class Player {
     /// Pause duration (seconds) after which Smart Rewind gently replays/backs up one sentence.
     private static let smartRewindThreshold: TimeInterval = 90
     @ObservationIgnored private var texts: [UInt32: [String]] = [:]
+    @ObservationIgnored private var sectionCharPrefixes: [UInt32: [Int]] = [:]
     @ObservationIgnored private var voices: [String: (any Voice)?] = [:]
     /// 上一次因朗读出错而停下时的位置，供「重试」或「换成系统声音」后从原地续播。
     @ObservationIgnored private var failedSpot: Spot?
@@ -712,6 +713,42 @@ final class Player {
         guard let spot else { return 0 }
         let n = sentences(spot.section).count
         return n > 0 ? Double(spot.sentence + 1) / Double(n) : 0
+    }
+
+    /// Estimated elapsed seconds within the current section (adjusted by playback rate) for the playback bar clock.
+    func sectionElapsedSeconds(withinSentenceSec: Double = 0) -> Double {
+        guard let spot else { return 0 }
+        let prefix = sectionCharPrefix(spot.section)
+        let totalChars = prefix.last ?? 0
+        let idx = min(max(0, spot.sentence), max(0, prefix.count - 1))
+        let beforeChars = idx < prefix.count ? prefix[idx] : 0
+        let nextIdx = min(idx + 1, max(0, prefix.count - 1))
+        let nextChars = nextIdx < prefix.count ? prefix[nextIdx] : beforeChars
+        let lineChars = max(1, nextChars - beforeChars)
+        let secIdx = Int(spot.section)
+        let sectionUnits = detail.sections.indices.contains(secIdx) ? Double(detail.sections[secIdx].units) : 0
+        let effectiveUnits = sectionUnits > 0 ? sectionUnits : Double(totalChars)
+        guard effectiveUnits > 0, totalChars > 0 else { return max(0, withinSentenceSec) }
+        let effRate = max(0.5, Double(rate))
+        let totalSec = (effectiveUnits / 5.0) / effRate
+        let baseSec = totalSec * (Double(beforeChars) / Double(totalChars))
+        let lineSpanSec = totalSec * (Double(lineChars) / Double(totalChars))
+        return baseSec + min(max(0, withinSentenceSec), max(1, lineSpanSec))
+    }
+
+    private func sectionCharPrefix(_ section: UInt32) -> [Int] {
+        if let cached = sectionCharPrefixes[section] { return cached }
+        let list = sentences(section)
+        var arr: [Int] = []
+        arr.reserveCapacity(list.count + 1)
+        var acc = 0
+        arr.append(0)
+        for line in list {
+            acc += line.count
+            arr.append(acc)
+        }
+        sectionCharPrefixes[section] = arr
+        return arr
     }
 
     /// 双击耳机: the sentence just heard is the one playing, or the one before when this one has
@@ -1591,6 +1628,7 @@ final class Player {
     /// The words changed (替换规则): sentences not yet rendered are read anew.
     func textsChanged() {
         texts = [:]
+        sectionCharPrefixes = [:]
         invalidateRenderedSpeech()
         render()
     }
