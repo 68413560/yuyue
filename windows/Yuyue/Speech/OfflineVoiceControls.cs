@@ -498,7 +498,7 @@ public static class OfflineVoiceControls
         string? drillWavPath = null;
         OfflineMicCapture? micCapture = null;
         MediaPlayer? clipPlayer = null;
-        var playbackClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };
+        var playbackClock = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(45) };
         Action<double, double?>? paintProgress = null;
         playbackClock.Tick += (_, _) =>
         {

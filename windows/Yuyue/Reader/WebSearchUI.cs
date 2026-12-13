@@ -316,7 +316,7 @@ public static class WebSearchUI
             },
         };
 
-        var dq = border.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
+        var dq = border.DispatcherQueue ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         if (dq is not null)
         {
             _ = ApplyFaviconAsync(border, dq, engine.UrlTemplate, dark, size, active);

@@ -307,7 +307,7 @@ public sealed class BookRecordPageBuilder
                 {
                     var prog = _library.GetProgress(book.Id);
                     curSection = prog is not null ? Math.Clamp((int)prog.Position.Section, 0, sectionCount - 1) : (int)Math.Floor(book.Progress * sectionCount);
-                    _curSectionCache[book.Id] = (book.Progress, book.OpenedAt, curSection);
+                    _curSectionCache[book.Id] = ((float)book.Progress, book.OpenedAt, curSection);
                 }
             }
             catch { }
