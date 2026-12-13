@@ -1212,143 +1212,77 @@ fun PodcastMiniPlayerBar(
     library: Library,
     issue: PodcastIssue,
     modifier: Modifier = Modifier,
+    collapsed: Boolean = false,
+    onCollapsedChange: ((Boolean) -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+    haze: dev.chrisbanes.haze.HazeState? = null,
     onOpenReader: () -> Unit,
 ) {
     val hub = library.podcastHub
     val scope = rememberCoroutineScope()
     val tint = YY.tint
     var clipFlash by remember { mutableStateOf(false) }
+    var localCollapsed by remember { mutableStateOf(collapsed) }
+    val effectiveCollapsed = if (onCollapsedChange != null) collapsed else localCollapsed
+    val setCollapsed: (Boolean) -> Unit = { next ->
+        if (onCollapsedChange != null) onCollapsedChange(next) else localCollapsed = next
+    }
 
     val isCurrent = hub.activeIssueID == issue.id
     val isPlaying = isCurrent && hub.isPlaying
     val pos = if (isCurrent) hub.currentTime else issue.positionSec
     val dur = if (isCurrent && hub.duration > 0) hub.duration else issue.durationSec.toDouble()
     val frac = if (dur > 0) (pos / dur).toFloat().coerceIn(0f, 1f) else 0f
-    val shape = RoundedCornerShape(14.dp)
+    val sourceTitle = if (issue.studioKind != null) t("书房电台") else issue.showTitle
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(if (YY.dark) 0.dp else 6.dp, shape, ambientColor = Color(0x18000000), spotColor = Color(0x18000000))
-            .clip(shape)
-            .background(YY.c.card.copy(alpha = 0.95f))
-            .border(0.5.dp, YY.c.line, shape),
-    ) {
-        val railTrack = YY.c.inset
-        val railFill = tint.accent
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .drawBehind {
-                    drawRect(railTrack)
-                    if (frac > 0f) drawRect(railFill, size = Size(max(4f, size.width * frac), size.height))
-                }
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .padding(start = 10.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp).clickable(onClick = onOpenReader),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                PodcastShowMark(
-                    title = if (issue.studioKind != null) t("书房电台") else issue.showTitle,
-                    artworkURL = issue.artworkUrl,
-                    isStudio = issue.studioKind != null,
-                    size = 28.dp,
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
-                        issue.title,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = YY.c.t1,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${PodcastFormat.clock(pos)} / ${PodcastFormat.clock(dur)}",
-                        fontSize = 10.5.sp,
-                        color = YY.c.t3,
-                        style = YY.tnum,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 44.dp).clip(CircleShape).clickable { hub.skip(-15.0) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("-15s", fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t2, style = YY.tnum, maxLines = 1)
-                }
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 38.dp, minHeight = 44.dp)
-                        .clip(CircleShape)
-                        .pressable(label = if (isPlaying) t("暂停") else t("接着听"), scale = 0.93f) {
-                            hub.selectAndPlay(issue)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(YY.c.t1),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (isPlaying) Icons.pause else Icons.play,
-                            contentDescription = null,
-                            tint = YY.c.card,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-                Box(
-                    Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 44.dp).clip(CircleShape).clickable { hub.skip(15.0) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("+15s", fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t2, style = YY.tnum, maxLines = 1)
-                }
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 38.dp, minHeight = 44.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            scope.launch {
-                                if (!isCurrent) {
-                                    hub.start(issue, from = pos)
-                                    hub.pause()
-                                }
-                                if (hub.markCurrentMoment() != null) {
-                                    clipFlash = true
-                                    kotlinx.coroutines.delay(1400)
-                                    clipFlash = false
-                                }
+    app.yuyue.design.SlimNowPlayingCapsule(
+        title = issue.title,
+        sourceName = sourceTitle,
+        clock = PodcastFormat.clock(pos),
+        isPlaying = isPlaying,
+        progress = frac,
+        collapsed = effectiveCollapsed,
+        onCollapsedChange = setCollapsed,
+        onOpen = onOpenReader,
+        onTogglePlay = { hub.selectAndPlay(issue) },
+        onDismiss = onDismiss,
+        modifier = modifier,
+        haze = haze,
+        extraAction = {
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 30.dp, minHeight = 38.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        scope.launch {
+                            if (!isCurrent) {
+                                hub.start(issue, from = pos)
+                                hub.pause()
                             }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (clipFlash) Icons.bookmark else Icons.bookmarkOutline,
-                        contentDescription = t("原声划线"),
-                        tint = if (clipFlash) tint.accent else YY.c.t2,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
+                            if (hub.markCurrentMoment() != null) {
+                                clipFlash = true
+                                kotlinx.coroutines.delay(1400)
+                                clipFlash = false
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (clipFlash) Icons.bookmark else Icons.bookmarkOutline,
+                    contentDescription = t("原声划线"),
+                    tint = if (clipFlash) tint.accent else YY.c.t2,
+                    modifier = Modifier.size(14.dp),
+                )
             }
-        }
+        },
+    ) { mini ->
+        PodcastShowMark(
+            title = sourceTitle,
+            artworkURL = issue.artworkUrl,
+            isStudio = issue.studioKind != null,
+            size = if (mini) 16.dp else 24.dp,
+        )
     }
 }
 

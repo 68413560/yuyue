@@ -285,6 +285,7 @@ fun Root(library: Library) {
     }
     var notesPop by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var mePop by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var captionSettingsOpen by rememberSaveable { mutableStateOf(false) }
     val pages = remember { mutableStateListOf<Page>() }
     // 书架 tapped again, and where the shelf is, for its tab to wear (restored across tabs and launches).
     val chrome = remember {
@@ -433,7 +434,8 @@ fun Root(library: Library) {
                             BottomTab.Me -> app.yuyue.me.MeScreen(
                                 library = library,
                                 pop = mePop,
-                                isForeground = tab == BottomTab.Me && pages.isEmpty() && presentedBook == null && openPodcastID == null,
+                                isForeground = tab == BottomTab.Me && pages.isEmpty() && !captionSettingsOpen && presentedBook == null && openPodcastID == null,
+                                onOpenCaption = { captionSettingsOpen = true },
                             )
                             BottomTab.Search -> app.yuyue.search.SearchScreen(library)
                         }
@@ -446,21 +448,34 @@ fun Root(library: Library) {
                 }
                 }
             }
+            // Rendered outside `hazeSource` / `layerBackdrop` so the live Caption WebView composites cleanly.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = captionSettingsOpen,
+                enter = app.yuyue.design.YYMotion.push(true, app.yuyue.design.YYMotion.isReduceMotion()).targetContentEnter,
+                exit = app.yuyue.design.YYMotion.push(false, app.yuyue.design.YYMotion.isReduceMotion()).initialContentExit,
+            ) {
+                app.yuyue.me.SubPage(t("悬浮书词"), { captionSettingsOpen = false }) {
+                    app.yuyue.caption.CaptionSettingsPage(library)
+                }
+            }
         }
         val onPodcastShelf = pages.isEmpty() && ((tab == BottomTab.Shelf && chrome.place == app.yuyue.shelf.ShelfPlace.Podcasts) || tab == BottomTab.Podcasts)
+        val capsuleHaze = if (!useLiquid && !eink && !captionSettingsOpen) haze else null
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
-            TabBar(navTabs, tab, chrome, haze, pageBackdrop, useLiquid, eink, { NowPlayingBar(library, onPodcastShelf) }) {
+            TabBar(navTabs, tab, chrome, haze, pageBackdrop, useLiquid, eink, { NowPlayingBar(library, onPodcastShelf, capsuleHaze) }) {
                 // 书架 tapped while already there: the shelf's folded places stand up over it (only when switcher is active).
                 chrome.switching = it == BottomTab.Shelf && tab == BottomTab.Shelf && pages.isEmpty() && chrome.hasSwitcher && !chrome.switching
                 if (it == BottomTab.Notes && tab == BottomTab.Notes && pages.isEmpty()) notesPop++
                 if (it == BottomTab.Me && tab == BottomTab.Me && pages.isEmpty()) mePop++
+                captionSettingsOpen = false
                 tab = it; pages.clear()
             }
         }
         library.toast?.let {
             app.yuyue.shelf.UndoToast(it, { library.undo() }, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 6.dp))
         }
-        BackHandler(enabled = pages.isNotEmpty()) { pages.removeAt(pages.lastIndex) }
+        BackHandler(enabled = captionSettingsOpen) { captionSettingsOpen = false }
+        BackHandler(enabled = !captionSettingsOpen && pages.isNotEmpty()) { pages.removeAt(pages.lastIndex) }
 
         // A book opens with a quick fade up from a touch smaller (or slides up like a sheet for
         // 有声书 matching its 收起 chevron), and closes the same way back; the last one stays drawn while it goes.
@@ -609,31 +624,34 @@ private fun TabBar(
         }
     }
     val barBg = if (eink) Modifier.background(paper) else Modifier.hazeBlur(HazeInput.Sources(haze), style)
-    Column(Modifier.fillMaxWidth().then(barBg)) {
-        Box(Modifier.fillMaxWidth().height(YY.s(0.5f)).background(YY.c.line))
+    Column(Modifier.fillMaxWidth()) {
+        // Floating 播放条 hovers in transparent space above the bottom navigation bar — never fused into it.
         playing()
-        // Clear the system navigation bar (0 on hardware-key phones or hidden gesture bars) plus 7dp of breathing room.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = YY.s(4), end = YY.s(4), top = YY.s(5), bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val placeIcon = chrome.icon
-            val showMeBadge = app.yuyue.update.Updates.showsBadge
-            for (item in navTabs) {
-                val icon = if (item == BottomTab.Shelf) (placeIcon ?: TabIcons.shelf) else item.icon
-                val iconOn = if (item == BottomTab.Shelf) (placeIcon?.let(app.yuyue.shelf.PlaceIcons::filled) ?: TabIcons.shelfOn) else item.iconOn
-                val label = if (item == BottomTab.Shelf) (chrome.name ?: item.title) else item.title
-                TabItem(
-                    icon = icon,
-                    iconOn = iconOn,
-                    title = label,
-                    on = tab == item,
-                    switch = item == BottomTab.Shelf && chrome.hasSwitcher,
-                    badge = item == BottomTab.Me && showMeBadge,
-                ) { select(item) }
+        Column(Modifier.fillMaxWidth().then(barBg)) {
+            Box(Modifier.fillMaxWidth().height(YY.s(0.5f)).background(YY.c.line))
+            // Clear the system navigation bar (0 on hardware-key phones or hidden gesture bars) plus 7dp of breathing room.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = YY.s(4), end = YY.s(4), top = YY.s(5), bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val placeIcon = chrome.icon
+                val showMeBadge = app.yuyue.update.Updates.showsBadge
+                for (item in navTabs) {
+                    val icon = if (item == BottomTab.Shelf) (placeIcon ?: TabIcons.shelf) else item.icon
+                    val iconOn = if (item == BottomTab.Shelf) (placeIcon?.let(app.yuyue.shelf.PlaceIcons::filled) ?: TabIcons.shelfOn) else item.iconOn
+                    val label = if (item == BottomTab.Shelf) (chrome.name ?: item.title) else item.title
+                    TabItem(
+                        icon = icon,
+                        iconOn = iconOn,
+                        title = label,
+                        on = tab == item,
+                        switch = item == BottomTab.Shelf && chrome.hasSwitcher,
+                        badge = item == BottomTab.Me && showMeBadge,
+                    ) { select(item) }
+                }
             }
         }
     }
@@ -668,12 +686,14 @@ private fun LiquidTabBar(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = maxOf(12.dp, inset + 8.dp)),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(bottom = maxOf(12.dp, inset + 8.dp)),
     ) {
         playing()
         Row(
-            Modifier.fillMaxWidth().zIndex(1f),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .zIndex(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -784,12 +804,27 @@ fun Placeholder(title: String) {
     }
 }
 
-/** The 播放条 while a book is read aloud with its pages closed: a small card
- *  over the tab bar with the cover, `背影 · 第一章` and `第 4 / 24 句 · 本章还剩 7 分钟`, ‹ ▶ ›,
- *  and a thin line for the chapter along its bottom. A tap anywhere else goes back to the page. */
+/** The 播放条 while a book or podcast plays in the background (44dp slim frosted milk-glass capsule
+ *  with trailing fold pill, paused `×` close, and `appearance.nowPlayingBar` visibility toggle). */
 @Composable
-private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false) {
-    (library.nowPlaying as? app.yuyue.speech.AudiobookPlayer)?.let { return AudioPlayingBar(library, it) }
+private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false, haze: HazeState? = null) {
+    val showBar by rememberPref(app.yuyue.design.NowPlayingBarPrefs.KEY, true)
+    if (!showBar) return
+
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    val activeBookID = when (val held = library.nowPlaying) {
+        is app.yuyue.speech.AudiobookPlayer -> held.bookID
+        is app.yuyue.reader.ReaderModel -> held.bookID
+        else -> null
+    }
+    LaunchedEffect(activeBookID) {
+        if (activeBookID != null) collapsed = false
+    }
+
+    (library.nowPlaying as? app.yuyue.speech.AudiobookPlayer)?.let {
+        AudioPlayingBar(library, it, collapsed, haze) { collapsed = it }
+        return
+    }
     val model = library.nowPlaying as? app.yuyue.reader.ReaderModel
     if (model == null) {
         if (!onPodcastShelf && library.hasPodcastHub) {
@@ -799,7 +834,10 @@ private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false) {
                 app.yuyue.podcast.PodcastMiniPlayerBar(
                     library = library,
                     issue = issue,
-                    modifier = Modifier.padding(start = YY.s(8), end = YY.s(8), top = YY.s(8), bottom = YY.s(6)),
+                    collapsed = collapsed,
+                    onCollapsedChange = { collapsed = it },
+                    onDismiss = { hub.stopPlayback() },
+                    haze = haze,
                 ) {
                     hub.requestedOpenIssueID = issue.id
                 }
@@ -813,119 +851,85 @@ private fun NowPlayingBar(library: Library, onPodcastShelf: Boolean = false) {
         LaunchedEffect(Unit) { model.close(); library.nowPlaying = null }
         return
     }
-    val tint = YY.tint
     val spot = player.spot
     val chapter = spot?.let { s -> model.detail?.let { app.yuyue.reader.ReaderModel.chapterTitle(it, s.section) } }
-    val n = player.sentenceCount
-    val note = if (spot != null && n > 0) {
-        val left = maxOf(1, (model.minutes(spot.section).toDouble() * (n - spot.sentence) / n).roundToInt())
-        t("第 %lld / %lld 句 · 本章还剩 %lld 分钟", minOf(spot.sentence + 1, n), n, left)
-    } else null
-    val shape = RoundedCornerShape(YY.s(14))
-    val reduce = app.yuyue.design.YYMotion.isReduceMotion()
-    Box(
-        Modifier.fillMaxWidth().padding(start = YY.s(8), end = YY.s(8), top = YY.s(8), bottom = YY.s(6)).heightIn(min = YY.s(54))
-            .shadow(if (YY.dark) 0.dp else 6.dp, shape, ambientColor = Color(0x14000000), spotColor = Color(0x14000000))
-            .clip(shape).background(YY.c.card.copy(alpha = 0.92f)).border(0.5.dp, YY.c.line, shape)
-            .clickable(onClickLabel = t("回到正在读的页"), role = androidx.compose.ui.semantics.Role.Button) { library.presented = book.id },
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = YY.s(54)).padding(start = YY.s(9), end = YY.s(6), top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(2)),
+    val primaryLine = player.line?.takeIf { it.isNotBlank() } ?: chapter ?: book.title
+    val playing = player.state == app.yuyue.speech.Player.State.Playing || player.state == app.yuyue.speech.Player.State.Loading
+
+    app.yuyue.design.SlimNowPlayingCapsule(
+        title = primaryLine,
+        sourceName = book.title,
+        clock = null,
+        isPlaying = playing,
+        progress = player.sectionProgress.toFloat().coerceIn(0f, 1f),
+        collapsed = collapsed,
+        onCollapsedChange = { collapsed = it },
+        onOpen = { library.presented = book.id },
+        onTogglePlay = { player.toggle() },
+        onDismiss = {
+            library.nowPlaying = null
+            model.close()
+        },
+        haze = haze,
+    ) { mini ->
+        val shape = RoundedCornerShape(if (mini) 3.dp else 4.dp)
+        val borderColor = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f)
+        Box(
+            Modifier
+                .clip(shape)
+                .border(0.5.dp, borderColor, shape),
         ) {
-            Box(Modifier.padding(end = YY.s(6)).size(YY.s(36)), contentAlignment = Alignment.Center) {
-                app.yuyue.shelf.BookCover(book, Modifier.size(width = YY.s(24), height = YY.s(36)))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(if (chapter != null) t("%@ · %@", book.title, chapter) else book.title, style = YY.font(11.5f, FontWeight.SemiBold), color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // The line rolls up as the voice moves to the next sentence.
-                androidx.compose.animation.AnimatedContent(note ?: player.line ?: "", transitionSpec = {
-                    if (reduce) {
-                        androidx.compose.animation.fadeIn(app.yuyue.design.YYMotion.quick()) togetherWith
-                            androidx.compose.animation.fadeOut(app.yuyue.design.YYMotion.exit())
-                    } else {
-                        (androidx.compose.animation.fadeIn(app.yuyue.design.YYMotion.standard()) + androidx.compose.animation.slideInVertically(app.yuyue.design.YYMotion.standard()) { it / 2 }) togetherWith
-                            (androidx.compose.animation.fadeOut(app.yuyue.design.YYMotion.exit()) + androidx.compose.animation.slideOutVertically(app.yuyue.design.YYMotion.exit()) { -it / 2 })
-                    }
-                }, label = "line") { text ->
-                    Text(text, style = YY.font(10f, tnum = true), color = YY.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = t("上一句")) { player.skip(false) }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.previous, t("上一句"), tint = YY.c.t1, modifier = Modifier.size(YY.s(18)))
-                }
-                val playing = player.state == app.yuyue.speech.Player.State.Playing || player.state == app.yuyue.speech.Player.State.Loading
-                val label = if (playing) t("暂停") else t("接着听")
-                Box(Modifier.size(44.dp).clip(CircleShape).pressable(label = label, scale = 0.9f) { player.toggle() }, contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(YY.s(36)).clip(CircleShape).background(tint.black), contentAlignment = Alignment.Center) {
-                        Icon(if (playing) Icons.pause else Icons.play, label, tint = tint.onBlack, modifier = Modifier.size(YY.s(17)))
-                    }
-                }
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = t("下一句")) { player.skip(true) }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.next, t("下一句"), tint = YY.c.t1, modifier = Modifier.size(YY.s(18)))
-                }
+            if (mini) {
+                app.yuyue.shelf.BookCover(book, Modifier.size(width = 14.dp, height = 18.dp))
+            } else {
+                app.yuyue.shelf.BookCover(book, Modifier.size(width = 20.dp, height = 26.dp))
             }
         }
-        // How far into this chapter.
-        val trackColor = YY.c.line
-        val fillColor = tint.fill
-        val progress = player.sectionProgress.toFloat().coerceIn(0f, 1f)
-        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = YY.s(12)).fillMaxWidth().height(2.dp).drawBehind {
-            val r = CornerRadius(size.height / 2f)
-            drawRoundRect(trackColor, cornerRadius = r)
-            if (progress > 0f) drawRoundRect(fillColor, size = Size(size.width * progress, size.height), cornerRadius = r)
-        })
     }
 }
 
-/** The 播放条 for an 有声书: −15 s, ▶, +30 s, and the time. */
+/** The 播放条 for an 有声书: 44dp slim frosted milk-glass capsule with fold & close. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun AudioPlayingBar(library: Library, player: app.yuyue.speech.AudiobookPlayer) {
+private fun AudioPlayingBar(
+    library: Library,
+    player: app.yuyue.speech.AudiobookPlayer,
+    collapsed: Boolean,
+    haze: HazeState?,
+    onCollapsedChange: (Boolean) -> Unit,
+) {
     val book = library.books.firstOrNull { it.id == player.bookID } ?: return
-    val tint = YY.tint
     val (at, of) = player.inChapter
-    val shape = RoundedCornerShape(YY.s(14))
-    Box(
-        Modifier.fillMaxWidth().padding(start = YY.s(8), end = YY.s(8), top = YY.s(8), bottom = YY.s(6)).heightIn(min = YY.s(54))
-            .shadow(if (YY.dark) 0.dp else 6.dp, shape, ambientColor = Color(0x14000000), spotColor = Color(0x14000000))
-            .clip(shape).background(YY.c.card.copy(alpha = 0.92f)).border(0.5.dp, YY.c.line, shape)
-            .clickable(onClickLabel = t("回到播放页"), role = androidx.compose.ui.semantics.Role.Button) { library.presented = book.id },
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = YY.s(54)).padding(start = YY.s(9), end = YY.s(6), top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(2)),
+    val progress = if (of > 0) (at / of).toFloat().coerceIn(0f, 1f) else 0f
+
+    app.yuyue.design.SlimNowPlayingCapsule(
+        title = player.title(player.chapter),
+        sourceName = book.title,
+        clock = app.yuyue.speech.AudiobookPlayer.clock(at),
+        isPlaying = player.isPlaying,
+        progress = progress,
+        collapsed = collapsed,
+        onCollapsedChange = onCollapsedChange,
+        onOpen = { library.presented = book.id },
+        onTogglePlay = { player.toggle() },
+        onDismiss = {
+            library.nowPlaying = null
+            player.close()
+        },
+        haze = haze,
+    ) { mini ->
+        val shape = RoundedCornerShape(if (mini) 4.dp else 5.dp)
+        val borderColor = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.09f)
+        Box(
+            Modifier
+                .clip(shape)
+                .border(0.5.dp, borderColor, shape),
         ) {
-            Box(Modifier.padding(end = YY.s(6)).size(YY.s(36)), contentAlignment = Alignment.Center) {
-                app.yuyue.shelf.SquareCover(book, Modifier.size(YY.s(36)), radius = 5.dp, shadow = 0.dp)
-            }
-            Column(Modifier.weight(1f)) {
-                Text(t("%@ · %@", book.title, player.title(player.chapter)), style = YY.font(11.5f, FontWeight.SemiBold), color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${app.yuyue.speech.AudiobookPlayer.clock(at)} / ${app.yuyue.speech.AudiobookPlayer.clock(of)}", style = YY.font(10f, tnum = true), color = YY.c.t2, maxLines = 1)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = t("后退 15 秒")) { player.skip(-app.yuyue.speech.AudiobookPlayer.BACK) }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.back15, t("后退 15 秒"), tint = YY.c.t1, modifier = Modifier.size(YY.s(20)))
-                }
-                val label = if (player.isPlaying) t("暂停") else t("接着听")
-                Box(Modifier.size(44.dp).clip(CircleShape).pressable(label = label, scale = 0.9f) { player.toggle() }, contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(YY.s(36)).clip(CircleShape).background(tint.black), contentAlignment = Alignment.Center) {
-                        Icon(if (player.isPlaying) Icons.pause else Icons.play, label, tint = tint.onBlack, modifier = Modifier.size(YY.s(17)))
-                    }
-                }
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = t("前进 30 秒")) { player.skip(app.yuyue.speech.AudiobookPlayer.AHEAD) }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.ahead30, t("前进 30 秒"), tint = YY.c.t1, modifier = Modifier.size(YY.s(20)))
-                }
+            if (mini) {
+                app.yuyue.shelf.SquareCover(book, Modifier.size(16.dp), radius = 4.dp, shadow = 0.dp)
+            } else {
+                app.yuyue.shelf.SquareCover(book, Modifier.size(24.dp), radius = 5.dp, shadow = 0.dp)
             }
         }
-        val trackColor = YY.c.line
-        val fillColor = tint.fill
-        val progress = if (of > 0) (at / of).toFloat().coerceIn(0f, 1f) else 0f
-        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = YY.s(12)).fillMaxWidth().height(2.dp).drawBehind {
-            val r = CornerRadius(size.height / 2f)
-            drawRoundRect(trackColor, cornerRadius = r)
-            if (progress > 0f) drawRoundRect(fillColor, size = Size(size.width * progress, size.height), cornerRadius = r)
-        })
     }
 }

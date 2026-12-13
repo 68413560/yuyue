@@ -16,6 +16,7 @@ struct PhoneAppearance: View {
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @AppStorage(YYTint.customTintLastKey) private var lastCustomTint = YYTint.defaultCustomHex
     @AppStorage(LiquidGlass.key) private var liquid = false
+    @AppStorage(NowPlayingBarPrefs.key) private var showNowPlayingBar = true
     @AppStorage(BottomNavPrefs.key) private var bottomTabsRaw = BottomNavPrefs.defaultRaw
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var scheme
@@ -192,6 +193,16 @@ struct PhoneAppearance: View {
                     }
                     .padding(.vertical, YYUI.s(10))
                 }
+                HStack(spacing: YYUI.s(10)) {
+                    VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                        Text("悬浮播放条").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                        Text("后台听书时在底部显示细胶囊播放条，关闭不影响后台播放").font(YYUI.font(10)).foregroundStyle(YYColor.t2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: YYUI.s(8))
+                    YYSwitch(isOn: $showNowPlayingBar, label: String(localized: "悬浮播放条"))
+                }
+                .padding(.vertical, YYUI.s(10))
             }
             .padding(.top, YYUI.s(12))
         }

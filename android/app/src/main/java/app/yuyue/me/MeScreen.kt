@@ -102,7 +102,7 @@ import java.time.temporal.TemporalAdjusters
 /** A page under 我的: the Mac's settings pages, then what only the phone has. */
 enum class MePage {
     General, Appearance, BottomNav, Reading, ReaderToolbar, Foreign, Listening, VoiceSource, VoiceSourceSettings, Companion, CompanionService, CompanionModels,
-    Tools, ToolsTranslate, ToolsSearch,
+    Tools, ToolsTranslate, ToolsSearch, ToolsCaption,
     Sync, NoteExport, NoteTarget, Storage, Snapshot, History,
     Feedback, Update, EInk, Sources, Stats, About, Privacy, Licences, Wifi,
 }
@@ -113,7 +113,7 @@ data class MeRoute(val page: MePage, val arg: String? = null)
 /** 我的, as on iPhone: this week's reading and listening on top, the year's
  *  totals under it, then the Mac's settings sidebar, in its order and its groups. */
 @Composable
-fun MeScreen(library: Library, pop: Int = 0, isForeground: Boolean = true) {
+fun MeScreen(library: Library, pop: Int = 0, isForeground: Boolean = true, onOpenCaption: (() -> Unit)? = null) {
     val stack = remember {
         mutableStateListOf<MeRoute>().apply {
             // Made again for a new language: back on 通用, where it was chosen.
@@ -130,7 +130,10 @@ fun MeScreen(library: Library, pop: Int = 0, isForeground: Boolean = true) {
     LaunchedEffect(isForeground, meScreenName) {
         if (isForeground) app.yuyue.analytics.AirTraffic.screen(meScreenName)
     }
-    val push: (MePage) -> Unit = { stack += MeRoute(it) }
+    val push: (MePage) -> Unit = { page ->
+        if (page == MePage.ToolsCaption && onOpenCaption != null) onOpenCaption()
+        else stack += MeRoute(page)
+    }
     val open: (MePage, String) -> Unit = { page, arg -> stack += MeRoute(page, arg) }
     val back: () -> Unit = { stack.removeAt(stack.lastIndex) }
     BackHandler(enabled = stack.isNotEmpty()) { back() }
@@ -160,6 +163,7 @@ fun MeScreen(library: Library, pop: Int = 0, isForeground: Boolean = true) {
                 MePage.Tools -> ToolsPage(library, push)
                 MePage.ToolsTranslate -> ToolsTranslatePage(library.core) { push(MePage.Companion) }
                 MePage.ToolsSearch -> ToolsSearchPage(library.core)
+                MePage.ToolsCaption -> app.yuyue.caption.CaptionSettingsPage(library)
                 MePage.Sync -> SyncPage(library.sync)
                 MePage.NoteExport -> app.yuyue.notes.NoteExportPage { open(MePage.NoteTarget, it.key) }
                 MePage.NoteTarget -> app.yuyue.notes.NoteExport.Target.entries.firstOrNull { it.key == route.arg }?.let { app.yuyue.notes.NoteTargetPage(it) }
@@ -268,6 +272,7 @@ internal val MePage.title: String
         MePage.Tools -> t("工具")
         MePage.ToolsTranslate -> t("多引擎翻译")
         MePage.ToolsSearch -> t("搜索引擎")
+        MePage.ToolsCaption -> t("悬浮书词")
         MePage.Sync -> t("同步")
         MePage.NoteExport, MePage.NoteTarget -> t("笔记导出")
         MePage.Storage -> t("存储")
@@ -299,6 +304,7 @@ internal val MePage.icon: ImageVector
         MePage.Tools -> Icons.grid
         MePage.ToolsTranslate -> Icons.translate
         MePage.ToolsSearch -> Icons.search
+        MePage.ToolsCaption -> Icons.headphones
         MePage.Sync -> Icons.icloud
         MePage.NoteExport, MePage.NoteTarget -> Icons.share
         MePage.Storage -> Icons.storage
@@ -583,6 +589,7 @@ internal fun AppearancePage(push: (MePage) -> Unit = {}) {
     var viewStyleRaw by rememberPref(app.yuyue.shelf.ShelfStylePrefs.VIEW_KEY, app.yuyue.shelf.ShelfViewStyle.GRID.key)
     var woodLedge by rememberPref(app.yuyue.shelf.ShelfStylePrefs.WOOD_KEY, false)
     var liquidGlass by rememberPref(app.yuyue.design.LiquidGlass.KEY, false)
+    var showNowPlayingBar by rememberPref(app.yuyue.design.NowPlayingBarPrefs.KEY, true)
     val bottomTabsRaw by rememberPref(app.yuyue.design.BottomNav.KEY, app.yuyue.design.BottomNav.DEFAULT_RAW)
     val eink by rememberPref(app.yuyue.reader.EInk.KEY, false)
     val hostFontScale = app.yuyue.design.LocalBaseDensity.current?.fontScale ?: 1f
@@ -794,6 +801,13 @@ internal fun AppearancePage(push: (MePage) -> Unit = {}) {
                         enabled = !eink,
                     ) { liquidGlass = it }
                 }
+            }
+            row {
+                DetailSwitch(
+                    t("悬浮播放条"),
+                    t("后台听书时在底部显示细胶囊播放条，关闭不影响后台播放"),
+                    showNowPlayingBar,
+                ) { showNowPlayingBar = it }
             }
         }
     }

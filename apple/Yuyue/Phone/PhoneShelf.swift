@@ -14,6 +14,7 @@ struct PhoneShelf: View {
     /// without the shelf place switcher or mutating `chrome`'s 书架 tab title/icon.
     let fixedPlace: ShelfPlace?
     @Environment(PhoneChrome.self) private var chrome
+    @AppStorage(NowPlayingBarPrefs.key) private var showNowPlayingBar = true
     @State private var filter: ShelfFilter
     @AppStorage("shelf.sort") private var sortName = "recent"
     @State private var importerShown = false
@@ -182,17 +183,25 @@ struct PhoneShelf: View {
                     .safeAreaInset(edge: .bottom) {
                         if selecting {
                             selectionBar
-                        } else if ((kind == .podcasts && podcastScrolled) || (kind != .podcasts && library.podcastHub.isPlaying && library.nowPlaying == nil)),
+                        } else if showNowPlayingBar,
+                                  ((kind == .podcasts && podcastScrolled) || (kind != .podcasts && library.podcastHub.isPlaying && library.nowPlaying == nil)),
                                   let activeEp = library.podcastHub.activeIssue ?? library.podcastHub.deskIssues.first ?? library.podcastHub.allIssues.first {
-                            PhonePodcastMiniPlayerBar(library: library, issue: activeEp) {
+                            PhonePodcastMiniPlayerBar(
+                                library: library,
+                                issue: activeEp,
+                                collapsed: Binding(
+                                    get: { chrome.nowPlayingCollapsed },
+                                    set: { chrome.nowPlayingCollapsed = $0 }
+                                ),
+                                onDismiss: { library.podcastHub.stop() }
+                            ) {
                                 if kind == .podcasts {
                                     openedPodcastIssueID = activeEp.id
                                 } else {
                                     library.podcastHub.requestedOpenIssueID = activeEp.id
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
+                            .padding(.bottom, 10)
                             .transition(YYMotion.reduce ? .opacity : .move(edge: .bottom).combined(with: .scale(scale: 0.97)).combined(with: .opacity))
                         }
                     }

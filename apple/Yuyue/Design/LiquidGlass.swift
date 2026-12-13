@@ -17,6 +17,116 @@ enum LiquidGlass {
     }
 }
 
+/// Shared visibility preference for the floating bottom 播放条 (`appearance.nowPlayingBar`, default on).
+enum NowPlayingBarPrefs {
+    static let key = "appearance.nowPlayingBar"
+}
+
+/// Pure frosted milk-white capsule glass: top-to-bottom 94% -> 80% milk-glass lighting gradient
+/// over ultraThinMaterial, 0.75pt hairline border, 1pt top specular inner rim, and soft diffuse shadow.
+struct NowPlayingCapsuleGlass: ViewModifier {
+    let eink: Bool
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(LiquidGlass.key) private var liquidChosen = false
+
+    private var usesLiquid: Bool {
+        if #available(macOS 26, iOS 26, *) { return !eink && liquidChosen }
+        return false
+    }
+
+    func body(content: Content) -> some View {
+        let hairline: Color = scheme == .dark
+            ? Color.white.opacity(0.12)
+            : Color.black.opacity(0.075)
+        let tintWash: Color = scheme == .dark
+            ? Color(red: 34 / 255, green: 35 / 255, blue: 39 / 255).opacity(0.45)
+            : Color.white.opacity(0.55)
+        let topGlass = scheme == .dark
+            ? Color(red: 48 / 255, green: 49 / 255, blue: 55 / 255).opacity(0.74)
+            : Color.white.opacity(0.94)
+        let bottomGlass = scheme == .dark
+            ? Color(red: 34 / 255, green: 35 / 255, blue: 39 / 255).opacity(0.78)
+            : Color.white.opacity(0.80)
+
+        content
+            .background {
+                if !eink && !usesLiquid {
+                    Capsule().fill(
+                        LinearGradient(
+                            colors: [topGlass, bottomGlass],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+            }
+            .clipShape(Capsule())
+            .yyGlass(
+                Capsule(),
+                fill: eink ? YYColor.card : .clear,
+                line: eink ? YYColor.line : hairline,
+                material: .ultraThinMaterial,
+                shadow: scheme == .dark ? 0.42 : 0.058,
+                radius: scheme == .dark ? 22 : 18,
+                y: scheme == .dark ? 8 : 4,
+                tint: tintWash,
+                interactive: true,
+                liquid: !eink
+            )
+            .overlay {
+                if !eink {
+                    Capsule()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(scheme == .dark ? 0.16 : 0.96),
+                                    Color.clear,
+                                ],
+                                startPoint: .top,
+                                endPoint: .center
+                            ),
+                            lineWidth: 1.0
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+/// Subtle 3-bar accent micro-waveform (static on 墨水屏 / Reduce Motion / paused).
+struct NowPlayingMicroWave: View {
+    let playing: Bool
+    let accent: Color
+    let eink: Bool
+    @State private var phase = false
+
+    private var animateWave: Bool { playing && !eink && !YYMotion.reduce }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 1.8) {
+            bar(height: animateWave ? (phase ? 8.0 : 3.0) : (playing ? 5.2 : 2.8), duration: 0.72)
+            bar(height: animateWave ? (phase ? 3.2 : 8.5) : (playing ? 7.8 : 4.2), duration: 0.58)
+            bar(height: animateWave ? (phase ? 7.5 : 3.2) : (playing ? 4.4 : 2.8), duration: 0.84)
+        }
+        .frame(height: 9)
+        .onAppear { if animateWave { phase = true } }
+        .onChange(of: animateWave) { _, on in phase = on }
+        .accessibilityHidden(true)
+    }
+
+    private func bar(height: CGFloat, duration: Double) -> some View {
+        Capsule()
+            .fill(eink ? YYColor.t1 : accent)
+            .frame(width: 1.6, height: height)
+            .animation(
+                animateWave
+                    ? .easeInOut(duration: duration).repeatForever(autoreverses: true)
+                    : .easeOut(duration: 0.18),
+                value: phase
+            )
+    }
+}
+
 extension YYPaper {
     /// 墨水屏: no glass, no shadow, no animation.
     var isEink: Bool { id == YYPaper.eink.id }

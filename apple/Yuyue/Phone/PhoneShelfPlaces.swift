@@ -164,6 +164,8 @@ final class PhoneChrome {
     /// Whether the shelf tab is currently showing 播客 / 笔记 (for semantic `$screen` tracking).
     var onPodcasts = false
     var onNotes = false
+    /// Whether the bottom floating 播放条 is folded into its trailing corner mini-pill.
+    var nowPlayingCollapsed = false
 
     static var motion: Animation? { YYMotion.reduce ? nil : .spring(duration: 0.26, bounce: 0) }
     static var dismissMotion: Animation? { YYMotion.reduce ? nil : YYMotion.exit }

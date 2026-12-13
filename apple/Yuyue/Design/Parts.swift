@@ -320,7 +320,7 @@ struct YYPage<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { content }
                 .padding(.horizontal, YYUI.s(16))
-                .padding(.bottom, YYUI.s(20))
+                .padding(.bottom, YYUI.s(28))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(alignment: .top) { YYScrollOffsetAnchor() }
         }

@@ -27901,6 +27901,22 @@
         }
       }
     },
+    "切句时播放原声" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play on sentence change"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切句時播放原聲"
+          }
+        }
+      }
+    },
     "切回不剧透模式" : {
       "localizations" : {
         "en" : {
@@ -31371,6 +31387,22 @@
         }
       }
     },
+    "单练" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Practice"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "單練"
+          }
+        }
+      }
+    },
     "单行" : {
       "localizations" : {
         "en" : {
@@ -32067,6 +32099,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "原聲播放中 · 文字稿尚未就緒"
+          }
+        }
+      }
+    },
+    "原声播放失败" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t play the original audio"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原聲播放失敗"
           }
         }
       }
@@ -33629,6 +33677,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消生成字幕"
+          }
+        }
+      }
+    },
+    "取消跟读" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消跟讀"
           }
         }
       }
@@ -36379,6 +36443,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聽發音"
+          }
+        }
+      }
+    },
+    "听后跟读" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listen & repeat"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聽後跟讀"
           }
         }
       }
@@ -44126,6 +44206,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "對應的 API 金鑰也將從本機刪除。"
+          }
+        }
+      }
+    },
+    "对比回听" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對比回聽"
           }
         }
       }
@@ -57277,6 +57373,22 @@
         }
       }
     },
+    "我的录音" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mine"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我的錄音"
+          }
+        }
+      }
+    },
     "我的纸" : {
       "localizations" : {
         "en" : {
@@ -57693,6 +57805,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手動添加自訂音色 ID"
+          }
+        }
+      }
+    },
+    "手动结束录音" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop recording manually"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手動結束錄音"
           }
         }
       }
@@ -68029,6 +68157,22 @@
         }
       }
     },
+    "显示译文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show translation"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示譯文"
+          }
+        }
+      }
+    },
     "晚上好" : {
       "localizations" : {
         "en" : {
@@ -69043,6 +69187,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暖橙"
+          }
+        }
+      }
+    },
+    "关闭播放条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss playback bar"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉播放條"
+          }
+        }
+      }
+    },
+    "后台听书时在底部显示细胶囊播放条，关闭不影响后台播放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show a slim floating playback capsule at the bottom while listening; background playback continues when off"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景聽書時在底部顯示細膠囊播放條，關閉不影響背景播放"
+          }
+        }
+      }
+    },
+    "悬浮播放条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floating Playback Bar"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "懸浮播放條"
+          }
+        }
+      }
+    },
+    "未听到" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not heard"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未聽到"
+          }
+        }
+      }
+    },
+    "本轮待练" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Practice later this session"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本輪待練"
+          }
+        }
+      }
+    },
+    "直接跟读" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record now"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接跟讀"
           }
         }
       }
@@ -107891,6 +108131,22 @@
         }
       }
     },
+    "跟读设置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Practice settings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟讀設定"
+          }
+        }
+      }
+    },
     "跟读这个词" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -114540,6 +114796,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "管理"
+          }
+        }
+      }
+    },
+    "隐藏译文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide translation"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏譯文"
           }
         }
       }

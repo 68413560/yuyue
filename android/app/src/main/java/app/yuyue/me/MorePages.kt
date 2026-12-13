@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.yuyue.caption.CaptionSettingsRow
-import app.yuyue.caption.CaptionSettingsSheet
 import app.yuyue.companion.CompanionConfig
 import app.yuyue.companion.CompanionProvider
 import app.yuyue.design.ButtonKind
@@ -167,8 +166,7 @@ fun ToolsPage(library: Library, push: (MePage) -> Unit) {
     var translateCount by remember { mutableIntStateOf(0) }
     var searchCount by remember { mutableIntStateOf(0) }
     val searchPlacement by app.yuyue.design.rememberPref(app.yuyue.reader.WebSearchPrefs.PLACEMENT, app.yuyue.reader.WebSearchPrefs.DEFAULT_PLACEMENT)
-    var captionOpen by remember { mutableStateOf(false) }
-    var captionTick by remember { mutableIntStateOf(0) }
+    val captionTick = app.yuyue.caption.CaptionManager.revision
     LaunchedEffect(core) {
         withContext(Dispatchers.IO) {
             translateCount = runCatching { core.translateProviders().count { it.enabled } }.getOrDefault(0)
@@ -198,15 +196,9 @@ fun ToolsPage(library: Library, push: (MePage) -> Unit) {
         }
         YYLabel(t("悬浮伴听"))
         YYGroup {
-            row { CaptionSettingsRow(library, captionTick) { captionOpen = true } }
+            row { CaptionSettingsRow(library, captionTick) { push(MePage.ToolsCaption) } }
         }
         YYNote(t("工具引擎列表与顺序会跨设备同步；API 密钥仅保存在本机加密存储，不会同步到云端。"))
-    }
-    if (captionOpen) {
-        CaptionSettingsSheet(library) {
-            captionOpen = false
-            captionTick++
-        }
     }
 }
 

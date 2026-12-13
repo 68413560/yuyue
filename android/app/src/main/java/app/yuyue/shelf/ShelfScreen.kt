@@ -585,14 +585,19 @@ fun ShelfScreen(
                     },
                 )
             }
+            val showNowPlayingBar by rememberPref(app.yuyue.design.NowPlayingBarPrefs.KEY, true)
             val podIssue = if (place == ShelfPlace.Podcasts && library.hasPodcastHub) library.podcastHub.activeIssue else null
             AnimatedVisibility(
-                visible = !selecting && place == ShelfPlace.Podcasts && scrolled && podIssue != null && library.nowPlaying == null,
+                visible = showNowPlayingBar && !selecting && place == ShelfPlace.Podcasts && scrolled && podIssue != null && library.nowPlaying == null,
                 enter = YYMotion.barIn(false, YYMotion.isReduceMotion()),
                 exit = YYMotion.barOut(false, YYMotion.isReduceMotion()),
             ) {
                 podIssue?.let { ep ->
-                    app.yuyue.podcast.PodcastMiniPlayerBar(library, ep) {
+                    app.yuyue.podcast.PodcastMiniPlayerBar(
+                        library = library,
+                        issue = ep,
+                        onDismiss = { library.podcastHub.stopPlayback() },
+                    ) {
                         library.podcastHub.requestedOpenIssueID = ep.id
                     }
                 }

@@ -1101,6 +1101,7 @@ object SettingsLog {
         },
         Shelf.COVER_SIZE to Watched({ t("封面大小") }, MePage.Appearance, 100f, look = "mono") { "${(it as? Float ?: 100f).roundToInt()}" },
         Shelf.SHOW_PROGRESS to Watched({ t("封面下显示进度") }, MePage.Appearance, true),
+        app.yuyue.design.NowPlayingBarPrefs.KEY to Watched({ t("悬浮播放条") }, MePage.Appearance, true),
         app.yuyue.reader.PaperAppearance.FOLLOW_KEY to Watched({ t("纸色跟随外观") }, MePage.Reading, true),
         app.yuyue.reader.ReaderColumns.KEY to Watched({ t("宽屏双栏阅读") }, MePage.Reading, app.yuyue.reader.ReaderColumns.DEFAULT),
         ImmersivePrefs.ALWAYS to Watched({ t("打开书籍时自动进入") }, MePage.Reading, false),

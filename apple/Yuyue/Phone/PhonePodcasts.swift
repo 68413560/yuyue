@@ -756,15 +756,18 @@ struct PhonePodcasts: View {
     }
 }
 
-/// iPhone Floating Mini Podcast Player Bar — modeled directly on macOS `macSlimPlayerBar`
-/// and adapted for mobile touch ergonomics (`14pt` crisp stationery card, thin accent progress
-/// line across the top, show mark + title/clock, `-15s · 30pt ▶ · +15s`, and quick clip button).
+/// iPhone Floating Mini Podcast Player Bar — aligned with `NowPlayingBar` (44pt frosted milk-glass capsule):
+/// 44pt centered frosted milk-glass slim capsule, 1.5pt inset bottom progress hairline, hairline Play/Pause,
+/// quick bookmark clip, and Fold `⌄` (or Dismiss `×` when paused) collapsing into a 38pt corner mini-pill.
 struct PhonePodcastMiniPlayerBar: View {
     let library: Library
     let issue: PodcastIssue
+    @Binding var collapsed: Bool
+    var onDismiss: (() -> Void)? = nil
     let onOpenReader: () -> Void
 
     @State private var clipFlash = false
+    @State private var swipeX: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @AppStorage(EInk.key) private var eink = false
@@ -778,125 +781,227 @@ struct PhonePodcastMiniPlayerBar: View {
     private var frac: Double { dur > 0 ? min(1, max(0, pos / dur)) : 0 }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Thin accent progress rail along the top edge
+        if collapsed {
+            collapsedPill
+                .transition(YYMotion.reduce ? .opacity : .scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
+        } else {
+            expandedCapsule
+                .transition(YYMotion.reduce ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+        }
+    }
+
+    private var expandedCapsule: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 9) {
+                PodcastShowMark(
+                    title: issue.studioKind != nil ? String(localized: "书房电台") : issue.showTitle,
+                    artworkURL: issue.artworkUrl,
+                    isStudio: issue.studioKind != nil,
+                    size: 24
+                )
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(issue.title)
+                        .font(.yy(size: 12, weight: .medium))
+                        .foregroundStyle(YYColor.t1)
+                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(PodcastFormat.clock(pos))
+                            .font(.yy(size: 10))
+                            .monospacedDigit()
+                            .foregroundStyle(YYColor.t3)
+                        Text("·")
+                            .font(.yy(size: 10))
+                            .foregroundStyle(YYColor.t3.opacity(0.7))
+                        NowPlayingMicroWave(playing: isPlaying, accent: tint.accent, eink: eink)
+                        Text(issue.studioKind != nil ? String(localized: "书房电台") : issue.showTitle)
+                            .font(.yy(size: 10))
+                            .foregroundStyle(YYColor.t3)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(.rect)
+            .onTapGesture(perform: onOpenReader)
+
+            HStack(spacing: 2) {
+                Button { hub.selectAndPlay(issue) } label: {
+                    Image(systemName: isPlaying ? "pause" : "play")
+                        .contentTransition(.symbolEffect(.replace))
+                        .animation(YYMotion.quick, value: isPlaying)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(YYColor.t1)
+                        .offset(x: isPlaying ? 0 : 0.8)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel(isPlaying ? String(localized: "暂停") : String(localized: "播放"))
+
+                Button {
+                    Task {
+                        if !isCurrent {
+                            hub.start(issue, from: pos)
+                            hub.pause()
+                        }
+                        if await hub.markCurrentMoment() != nil {
+                            withAnimation(YYMotion.quick) { clipFlash = true }
+                            try? await Task.sleep(for: .seconds(1.4))
+                            withAnimation(YYMotion.quick) { clipFlash = false }
+                        }
+                    }
+                } label: {
+                    PodcastGlyphView(
+                        glyph: clipFlash ? .bookmarkFilled : .bookmark,
+                        size: 13,
+                        lineWidth: 1.45
+                    )
+                    .foregroundStyle(clipFlash ? tint.accent : YYColor.t2)
+                    .frame(width: 28, height: 32)
+                    .contentShape(Circle())
+                }
+                .accessibilityLabel(String(localized: "原声划线"))
+
+                if isPlaying || onDismiss == nil {
+                    Button {
+                        withAnimation(YYMotion.standard) { collapsed = true }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(YYColor.t3)
+                            .frame(width: 28, height: 32)
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel(String(localized: "收起播放条"))
+                } else {
+                    Button {
+                        withAnimation(YYMotion.standard) { onDismiss?() }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(YYColor.t3)
+                            .frame(width: 28, height: 32)
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel(String(localized: "关闭播放条"))
+                }
+            }
+            .buttonStyle(YYPressStyle(scale: 0.90))
+            .fixedSize()
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .padding(.bottom, 1.5)
+        .frame(height: 44)
+        .overlay(alignment: .bottom) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Rectangle().fill(eink ? YYColor.line.opacity(0.6) : YYColor.inset.opacity(0.8))
+                    Capsule().fill(eink ? YYColor.line.opacity(0.6) : (scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.068)))
                     if frac > 0 {
-                        Rectangle()
+                        Capsule()
                             .fill(eink ? YYColor.t1 : tint.accent)
                             .frame(width: max(3, g.size.width * frac))
                     }
                 }
             }
-            .frame(height: 2.5)
-
-            HStack(spacing: 8) {
-                HStack(spacing: 9) {
-                    PodcastShowMark(
-                        title: issue.studioKind != nil ? String(localized: "书房电台") : issue.showTitle,
-                        artworkURL: issue.artworkUrl,
-                        isStudio: issue.studioKind != nil,
-                        size: 28
-                    )
-
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        Text(issue.title)
-                            .font(.yy(size: 12.5, weight: .medium))
-                            .foregroundStyle(YYColor.t1)
-                            .lineLimit(1)
-                        Text("\(PodcastFormat.clock(pos)) / \(PodcastFormat.clock(dur))")
-                            .font(.yy(size: 10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(YYColor.t3)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .contentShape(.rect)
-                .onTapGesture(perform: onOpenReader)
-
-                // macOS-matched transport (`-15s · 30pt ▶ · +15s · 划线`)
-                HStack(spacing: 4) {
-                    Button { hub.skip(by: -15) } label: {
-                        Text("-15s")
-                            .font(.yy(size: 10.5, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(YYColor.t2)
-                            .frame(minWidth: 38, minHeight: 44)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(YYPressStyle(scale: 0.92))
-                    .accessibilityLabel(String(localized: "后退 15 秒"))
-
-                    Button { hub.selectAndPlay(issue) } label: {
-                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                            .contentTransition(.symbolEffect(.replace))
-                            .animation(YYMotion.quick, value: isPlaying)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(YYColor.card)
-                            .offset(x: isPlaying ? 0 : 1)
-                            .frame(width: 30, height: 30)
-                            .background(YYColor.t1, in: Circle())
-                            .frame(minWidth: 38, minHeight: 44)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(YYPressStyle(scale: 0.92))
-                    .accessibilityLabel(isPlaying ? String(localized: "暂停") : String(localized: "播放"))
-
-                    Button { hub.skip(by: 15) } label: {
-                        Text("+15s")
-                            .font(.yy(size: 10.5, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(YYColor.t2)
-                            .frame(minWidth: 38, minHeight: 44)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(YYPressStyle(scale: 0.92))
-                    .accessibilityLabel(String(localized: "前进 15 秒"))
-
-                    Button {
-                        Task {
-                            if !isCurrent {
-                                hub.start(issue, from: pos)
-                                hub.pause()
-                            }
-                            if await hub.markCurrentMoment() != nil {
-                                withAnimation(YYMotion.quick) { clipFlash = true }
-                                try? await Task.sleep(for: .seconds(1.4))
-                                withAnimation(YYMotion.quick) { clipFlash = false }
-                            }
-                        }
-                    } label: {
-                        PodcastGlyphView(
-                            glyph: clipFlash ? .bookmarkFilled : .bookmark,
-                            size: 13.5,
-                            lineWidth: 1.45
-                        )
-                        .foregroundStyle(clipFlash ? tint.accent : YYColor.t2)
-                        .frame(minWidth: 38, minHeight: 44)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(YYPressStyle(scale: 0.92))
-                    .accessibilityLabel(String(localized: "原声划线"))
-                }
-                .fixedSize()
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 50)
+            .frame(height: 1.5)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 2)
+            .allowsHitTesting(false)
         }
-        .background(YYColor.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(eink ? YYColor.line : PodcastStyle.hairline(scheme), lineWidth: eink ? 0.75 : 0.5)
+        .modifier(NowPlayingCapsuleGlass(eink: eink))
+        .offset(x: swipeX)
+        .opacity(max(0.45, 1.0 - Double(swipeX) / 220.0))
+        .gesture(
+            DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                .onChanged { value in
+                    guard value.translation.width > 0,
+                          abs(value.translation.width) > abs(value.translation.height) else { return }
+                    swipeX = value.translation.width * 0.72
+                }
+                .onEnded { value in
+                    if value.translation.width > 56 {
+                        withAnimation(YYMotion.standard) {
+                            swipeX = 0
+                            collapsed = true
+                        }
+                    } else {
+                        withAnimation(YYMotion.quick) { swipeX = 0 }
+                    }
+                }
         )
-        .shadow(
-            color: eink ? .clear : (scheme == .dark ? Color.black.opacity(0.45) : Color(yy: YYRGBA(25, 22, 18, 0.14))),
-            radius: 16,
-            y: 6
-        )
+        .padding(.horizontal, 20)
+    }
+
+    private var collapsedPill: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                Button {
+                    withAnimation(YYMotion.standard) { collapsed = false }
+                } label: {
+                    HStack(spacing: 5) {
+                        ZStack {
+                            Circle().stroke(scheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.068), lineWidth: 1.8)
+                            Circle()
+                                .trim(from: 0, to: max(0.02, frac))
+                                .stroke(eink ? YYColor.t1 : tint.accent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            PodcastShowMark(
+                                title: issue.studioKind != nil ? String(localized: "书房电台") : issue.showTitle,
+                                artworkURL: issue.artworkUrl,
+                                isStudio: issue.studioKind != nil,
+                                size: 16
+                            )
+                        }
+                        .frame(width: 28, height: 28)
+
+                        Text(PodcastFormat.clock(pos))
+                            .font(.yy(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(YYColor.t2)
+
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(YYColor.t3)
+                    }
+                    .padding(.leading, 6)
+                    .padding(.trailing, 3)
+                    .frame(height: 40)
+                    .contentShape(.rect)
+                }
+                .accessibilityLabel(String(localized: "展开播放条"))
+
+                Button { hub.selectAndPlay(issue) } label: {
+                    Image(systemName: isPlaying ? "pause" : "play")
+                        .contentTransition(.symbolEffect(.replace))
+                        .animation(YYMotion.quick, value: isPlaying)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(YYColor.t1)
+                        .offset(x: isPlaying ? 0 : 0.6)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel(isPlaying ? String(localized: "暂停") : String(localized: "播放"))
+
+                if !isPlaying, let onDismiss {
+                    Button {
+                        withAnimation(YYMotion.standard) { onDismiss() }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(YYColor.t3)
+                            .frame(width: 26, height: 30)
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel(String(localized: "关闭播放条"))
+                }
+            }
+            .padding(.trailing, 4)
+            .buttonStyle(YYPressStyle(scale: 0.90))
+            .modifier(NowPlayingCapsuleGlass(eink: eink))
+            .padding(.trailing, 16)
+        }
     }
 }
 
