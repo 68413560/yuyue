@@ -77,7 +77,7 @@ struct MacReaderView: View {
     @State private var fullScreened: NSWindow?
     @FocusState private var searchFocused: Bool
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @AppStorage(LiquidGlass.key) private var liquidChosen = false
     @AppStorage("listen.stepGuideSeen") private var stepGuideSeen = false
     @State private var stepGuideOpen = false

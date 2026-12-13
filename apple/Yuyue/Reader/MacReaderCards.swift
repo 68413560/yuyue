@@ -1570,7 +1570,7 @@ struct CompanionPanel: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.yyButtonOnPaper) private var onPaper
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var companion: BookCompanion { model.companion }
     private var focus: CompanionFocus { .shared }
 

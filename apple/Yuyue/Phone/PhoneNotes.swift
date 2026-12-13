@@ -134,7 +134,7 @@ struct PhoneNotes: View {
     @Environment(PhoneChrome.self) private var chrome
     /// The book on the right; nil until one is picked, which shows the first.
     @State private var chosen: String?
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var filter: NoteFilter {
         switch kind {
@@ -725,7 +725,7 @@ struct PhoneBookNotes: View {
     @State private var openDrawerID: String?
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var visibleMarks: [Mark] {
         guard let noted else { return [] }
@@ -1086,7 +1086,7 @@ struct NoteRow<Footer: View>: View {
     @State private var offset: CGFloat = 0
     @State private var dragStartOffset: CGFloat?
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var drawerWidth: CGFloat { min(124, max(104, 108 * TextScale.shared.factor)) }
     private var drawerGap: CGFloat { 8 }
     private var revealDistance: CGFloat { drawerWidth + drawerGap }
@@ -1510,7 +1510,7 @@ struct PhoneDeckCard: View {
     let start: () -> Void
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1666,7 +1666,7 @@ struct PhoneWords: View {
     @State private var showKnown = false
     @State private var speaker = AVSpeechSynthesizer()
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     /// Anki or CSV, of the words shown.
     private var exportMenu: some View {

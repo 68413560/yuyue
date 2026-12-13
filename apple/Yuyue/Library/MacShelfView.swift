@@ -104,7 +104,7 @@ struct MacShelfView: View {
     @AppStorage("general.reopenLast") private var reopenLast = true
     @AppStorage(OneWindowPerBook.lastBookKey) private var lastBook = ""
     @State private var reopened = false
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var shelfScreenName: String {
         switch filter {

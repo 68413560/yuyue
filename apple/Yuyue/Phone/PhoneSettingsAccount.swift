@@ -1146,7 +1146,7 @@ struct PhoneSettingsHistory: View {
     @State private var destinationPage: SettingsPage?
     @State private var confirming: YYConfirm?
     private var log: SettingsLog { .shared }
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private struct FeedbackNote: Equatable {
         let id = UUID()

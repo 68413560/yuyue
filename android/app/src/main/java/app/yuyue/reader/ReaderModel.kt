@@ -2454,7 +2454,10 @@ fun ReaderSettings.script(g: uniffi.yuyue_core.PageGeometry, vertical: Boolean =
     put("bgImage", bgURL ?: JSONObject.NULL)
     put("bgImageMode", if (bgURL != null) (mine?.bgImageMode ?: uniffi.yuyue_core.PaperImageMode.COVER).css else JSONObject.NULL)
     put("bgImageOpacity", if (bgURL != null) (mine?.bgImageOpacity ?: 1.0) else JSONObject.NULL)
-    put("tint", if (Prefs.isReady) Prefs.string("appearance.tint", app.yuyue.design.YYTints.Default.id) else app.yuyue.design.YYTints.Default.id)
+    val rawTint = if (Prefs.isReady) Prefs.string("appearance.tint", app.yuyue.design.YYTints.Default.id) else app.yuyue.design.YYTints.Default.id
+    val (tintAttr, tintStyle) = app.yuyue.design.readerTintArgs(rawTint)
+    put("tint", tintAttr)
+    put("tintStyle", tintStyle ?: JSONObject.NULL)
     put("mode", if (!vertical && mode == LayoutMode.SCROLLED) "scrolled" else "paginated")
     put("writing", if (vertical) "vertical" else JSONObject.NULL)
     put("fontSize", fontSize)

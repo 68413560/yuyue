@@ -18,7 +18,7 @@ struct MacPdfView: View {
     @AppStorage("reader.panelWidth") private var panelWidth = 320.0
     @FocusState private var searchFocused: Bool
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @AppStorage(LiquidGlass.key) private var liquidChosen = false
     private var liquid: Bool { liquidChosen && LiquidGlass.supported }
 
@@ -368,7 +368,7 @@ private struct PdfToc: View {
 private struct PdfNotes: View {
     let model: PdfModel
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

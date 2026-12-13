@@ -416,6 +416,7 @@ private struct ReaderContent: View {
     @AppStorage(ImmersivePrefs.statusKey) private var hidesStatusBar = true
     @AppStorage(PageTurnPrefs.key) private var pageTurnRaw = PageTurn.slide.rawValue
     @AppStorage("reader.twoColumns") private var twoColumns = true
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @Bindable var model: ReaderModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -452,6 +453,9 @@ private struct ReaderContent: View {
             }
             .onChange(of: twoColumns, initial: true) { _, on in
                 model.pager.prefersTwoColumns = on
+            }
+            .onChange(of: tintID) { _, _ in
+                model.applyCurrentTint()
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { model.flush() }

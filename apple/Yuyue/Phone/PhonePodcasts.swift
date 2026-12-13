@@ -36,7 +36,7 @@ struct PhonePodcasts: View {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var hub: PodcastHub { library.podcastHub }
 
@@ -768,7 +768,7 @@ struct PhonePodcastMiniPlayerBar: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @AppStorage(EInk.key) private var eink = false
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var hub: PodcastHub { library.podcastHub }
     private var isCurrent: Bool { hub.activeIssueID == issue.id }

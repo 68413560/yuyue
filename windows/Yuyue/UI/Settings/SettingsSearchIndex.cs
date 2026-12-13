@@ -28,7 +28,7 @@ public static class SettingsSearchIndex
         // 外观
         new("appearance", "外观", "界面", "浅色、深色或跟随 Windows 系统外观", "theme light dark system 主题 浅色 深色 外观"),
         new("appearance", "外观", "窗口云母质感", "开启或关闭 Windows 11 暖调云母半透明窗口效果", "mica acrylic backdrop 窗口云母质感 云母 材质 透明 半透明"),
-        new("appearance", "外观", "主题色", "暖纸、草木、烟雨、海棠", "tint accent color camel sage mist blush 暖纸 草木 烟雨 海棠 主题色 强调色"),
+        new("appearance", "外观", "主题色", "暖纸、草木、烟雨、海棠与自选颜色", "tint accent color custom hex camel sage mist blush 暖纸 草木 烟雨 海棠 自定义 自选 自定义主题色 主题色 强调色"),
         new("appearance", "外观", "界面字体", "调整书架、设置与控制栏所使用的字体，支持字样册与本机字体", "ui font interface font fontbook hanrounded rounded 界面字体 应用字体 字體 字体 字样册 资源圆体 圆体 宋体 楷体 文楷"),
         new("appearance", "外观", "文字大小", "调整书架、设置、弹窗与控制栏的文字大小（偏小 · 标准 · 偏大 · 大号 · 特大）", "text size font size ui scale zoom 文字大小 界面字号 界面文字 字号 放大 缩小 大字 标准"),
         new("appearance", "外观", "应用图标", "切换任务栏图标", "icon appicon fish 蓝鱼 宣纸 图标"),

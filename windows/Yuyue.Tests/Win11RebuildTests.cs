@@ -85,10 +85,41 @@ public sealed class Win11RebuildTests : IDisposable
         Assert.Equal("camel", ThemeHelper.ResolveTint("winblue").Id);
         Assert.Equal("camel", ThemeHelper.ResolveTint("unknown-id").Id);
 
-        using var lib = new LibraryService(_tempDir);
-        lib.Prefs.TintId = "winblue";
-        Assert.Equal("camel", lib.Prefs.TintId);
-        Assert.Equal("camel", lib.Prefs.Tint.Id);
+        using (var lib = new LibraryService(_tempDir))
+        {
+            lib.Prefs.TintId = "winblue";
+            Assert.Equal("camel", lib.Prefs.TintId);
+            Assert.Equal("camel", lib.Prefs.Tint.Id);
+
+            Assert.True(ThemeHelper.IsCustomTint("#2563eb"));
+            Assert.False(ThemeHelper.IsCustomTint("camel"));
+            Assert.False(ThemeHelper.IsCustomTint("2563EB"));
+
+            var custom = ThemeHelper.ResolveTint("#2563eb");
+            Assert.Equal("#2563EB", custom.Id);
+            Assert.Equal(Windows.UI.Color.FromArgb(255, 0x25, 0x63, 0xEB), custom.Light.Accent);
+
+            var readerTint = ThemeHelper.TintReaderArgs("#2563eb");
+            Assert.Equal("custom", readerTint.TintAttr);
+            Assert.NotNull(readerTint.TintStyle);
+            Assert.Contains("--yy-tc-accent-l:#2563EB", readerTint.TintStyle);
+
+            var bpLight = ThemeHelper.ButtonPalette("#2563EB", dark: false);
+            var bpDark = ThemeHelper.ButtonPalette("#2563EB", dark: true);
+            Assert.NotEqual(ThemeHelper.ButtonPalette("camel", dark: false).Ink, bpLight.Ink);
+            Assert.NotEqual(ThemeHelper.ButtonPalette("camel", dark: true).Ink, bpDark.Ink);
+
+            lib.Prefs.TintId = "#2563eb";
+            lib.Prefs.LastCustomTintHex = "#2563EB";
+            lib.SavePrefs();
+            Assert.Equal("#2563EB", lib.Prefs.TintId);
+            Assert.Equal("#2563EB", lib.Prefs.Tint.Id);
+        }
+
+        using var reloaded = new LibraryService(_tempDir);
+        Assert.Equal("#2563EB", reloaded.Prefs.TintId);
+        Assert.Equal("#2563EB", reloaded.Prefs.LastCustomTintHex);
+        Assert.Equal("#2563EB", reloaded.Prefs.Tint.Id);
     }
 
     [Fact]

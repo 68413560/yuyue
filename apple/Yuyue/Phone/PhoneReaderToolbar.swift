@@ -292,7 +292,7 @@ struct PhoneReaderToolbarSettings: View {
     @State private var toastMsg: String?
     @State private var toastTask: Task<Void, Never>?
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var config: ReaderToolbarConfig {
         ReaderToolbarPrefs.config(topRaw: topRaw, thumbRaw: thumbRaw, thumbSideRaw: thumbSideRaw)
     }

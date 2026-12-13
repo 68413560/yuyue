@@ -76,7 +76,7 @@ struct PhoneShelf: View {
     @AppStorage(BottomNavPrefs.key) private var rawTabs = BottomNavPrefs.defaultRaw
     @AppStorage(BottomNavPrefs.shelfHiddenKey) private var rawHiddenShelfSubs = BottomNavPrefs.defaultHiddenShelfRaw
     @State private var noteCounts: (marks: Int, books: Int) = (0, 0)
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var navConfig: BottomNavConfig { BottomNavPrefs.config(tabsRaw: rawTabs, hiddenShelfRaw: rawHiddenShelfSubs) }
     private var foldedKinds: [ShelfPlace] { BottomNavPrefs.foldedShelfPlaces(navConfig) }
     private var hasSwitcher: Bool { fixedPlace == nil && (foldedKinds.count > 1 || !library.collections.isEmpty) }

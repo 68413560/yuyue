@@ -889,6 +889,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         return propName switch
         {
             nameof(DevicePrefs.ThemeMode) => s switch { "light" => L10n.T("浅色"), "dark" => L10n.T("深色"), _ => L10n.T("跟随系统") },
+            nameof(DevicePrefs.TintId) => ThemeHelper.FormatTintName(s),
             nameof(DevicePrefs.UiFont) => _library.Fonts.GetDisplayName(s),
             nameof(DevicePrefs.AppIconId) => L10n.T(ThemeHelper.GetAppIconTitle(s)),
             nameof(DevicePrefs.ForeignAccent) => s == "us" ? L10n.T("美音 (US)") : L10n.T("英音 (UK)"),

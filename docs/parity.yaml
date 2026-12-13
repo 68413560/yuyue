@@ -1339,3 +1339,33 @@ features:
         tests:
           - rust:yuyue-core/src/listening.rs::made_on_one_device_used_on_another
           - windows:Yuyue.Tests/AlignerTests.cs::SyncedListening_ReadsBackAcrossDevices_AndNudgeUpdatesMapAndPropagatesBack
+
+  - id: appearance.custom_tint
+    title: 自定义主题色（4 套默认配色与自选 #RRGGBB、日夜自动对比度派生、细笔清框按钮与书页同步）
+    owner_layer: core+reader+native
+    testing_ref: 八.1
+    platforms:
+      mac:
+        status: done
+        tests:
+          - rust:yuyue-core/src/tint.rs::custom_hex_normalizes_and_meets_contrast_bounds_across_extremes
+          - reader:settings.spec.ts
+          - apple:YuyueSnapshotTests/CustomTintTests.swift::CustomTintTests
+      ios:
+        status: done
+        tests:
+          - rust:yuyue-core/src/tint.rs::custom_hex_normalizes_and_meets_contrast_bounds_across_extremes
+          - reader:settings.spec.ts
+          - apple:YuyueSnapshotTests/CustomTintTests.swift::CustomTintTests
+      android:
+        status: done
+        tests:
+          - rust:yuyue-core/src/tint.rs::custom_hex_normalizes_and_meets_contrast_bounds_across_extremes
+          - reader:settings.spec.ts
+          - android:app/src/test/java/app/yuyue/design/CustomTintTest.kt::CustomTintTest
+      windows:
+        status: done
+        tests:
+          - rust:yuyue-core/src/tint.rs::custom_hex_normalizes_and_meets_contrast_bounds_across_extremes
+          - reader:settings.spec.ts
+          - windows:Yuyue.Tests/Win11RebuildTests.cs::ThemeHelper_ResolvesAll4OrientalTints_AndMigratesLegacyWinBlue

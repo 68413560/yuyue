@@ -24,7 +24,7 @@ struct MacSettings: View {
     @State private var windowBox = SettingsWindowBox()
 
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     /// Default height for Settings, while allowing the user to resize freely.
     private var height: CGFloat {
@@ -1119,12 +1119,14 @@ struct AppearanceSettings: View {
     @AppStorage(LiquidGlass.key) private var liquid = false
 
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
+    @AppStorage(YYTint.customTintLastKey) private var lastCustomTint = YYTint.defaultCustomHex
     @AppStorage(AppIconChoice.storageKey) private var iconID = AppIconChoice.fish.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var activeIcon: AppIconChoice { AppIconChoice(rawValue: iconID) ?? .fish }
     @Environment(\.colorScheme) private var scheme
     @State private var hoverMode: AppAppearance?
     @State private var hoverIcon: AppIconChoice?
+    @State private var customTintColor: Color = Color(hex: YYTint.defaultCustomHex)
     @State private var fontRow = UIFontRow.ids()
     @State private var fontBook = false
     private var typography: UITypography { UITypography.shared }
@@ -1153,15 +1155,40 @@ struct AppearanceSettings: View {
             SettingsCard {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("主题色").font(.yy(size: 13, weight: .medium)).foregroundStyle(YYColor.t1)
+                        HStack(spacing: 6) {
+                            Text("主题色").font(.yy(size: 13, weight: .medium)).foregroundStyle(YYColor.t1)
+                            if tint.isCustom {
+                                Text(verbatim: tint.id)
+                                    .font(.yy(size: 10.5, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(tint.accent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(tint.accentSoft, in: .capsule)
+                                    .overlay(Capsule().strokeBorder(tint.edge.opacity(0.6), lineWidth: 0.5))
+                            }
+                        }
                         Text("用于按钮、开关与进度标记").font(.yy(size: 11.5)).foregroundStyle(YYColor.t2)
                     }
                     Spacer()
-                    HStack(spacing: 14) { ForEach(YYTint.all) { t in tintChoice(t) } }
+                    HStack(spacing: 14) {
+                        ForEach(YYTint.all) { t in tintChoice(t) }
+                        customTintChoice()
+                    }
                 }
                 .padding(16)
             }
             .settingsAnchor(.appearanceTint, card: true)
+            .onAppear {
+                let hex = tint.isCustom ? tint.id : lastCustomTint
+                customTintColor = Color(hex: hex)
+            }
+            .onChange(of: tintID) { _, next in
+                let resolved = YYTint.resolve(next)
+                if resolved.isCustom {
+                    customTintColor = Color(hex: resolved.id)
+                    if lastCustomTint != resolved.id { lastCustomTint = resolved.id }
+                }
+            }
             SettingsCard {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -1367,6 +1394,61 @@ struct AppearanceSettings: View {
                     .foregroundStyle(on ? YYColor.t1 : YYColor.t2)
             }
         }.buttonStyle(.plain)
+    }
+
+    private func customTintChoice() -> some View {
+        let on = tint.isCustom
+        let activeSwatch = Color(tint.accent.resolve(in: Self.lightEnv))
+        return VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .fill(
+                        AngularGradient(
+                            colors: [
+                                Color(hex: "#E86A5E"), Color(hex: "#E8B05C"), Color(hex: "#5DBB88"),
+                                Color(hex: "#4B9CE2"), Color(hex: "#9B72CF"), Color(hex: "#E86A5E"),
+                            ],
+                            center: .center
+                        )
+                    )
+                    .frame(width: 26, height: 26)
+                    .overlay {
+                        if on {
+                            Circle()
+                                .fill(activeSwatch)
+                                .frame(width: 15, height: 15)
+                                .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                        } else {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .padding(3)
+                    .overlay(Circle().strokeBorder(on ? tint.accent : .clear, lineWidth: 2))
+                    .animation(YYMotion.quick, value: on)
+                    .allowsHitTesting(false)
+
+                ColorPicker("", selection: Binding(
+                    get: { customTintColor },
+                    set: { next in
+                        customTintColor = next
+                        let hex = YYHexColor.hexString(from: next)
+                        if lastCustomTint != hex { lastCustomTint = hex }
+                        if tintID != hex { tintID = hex }
+                    }
+                ), supportsOpacity: false)
+                .labelsHidden()
+                .opacity(0.02)
+                .frame(width: 32, height: 32)
+            }
+            Text("自选")
+                .font(.yy(size: 11.5, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? YYColor.t1 : YYColor.t2)
+        }
+        .help(on ? "\(String(localized: "自定义主题色")) \(tint.id)" : String(localized: "自定义主题色"))
+        .accessibilityLabel(Text("自定义主题色"))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

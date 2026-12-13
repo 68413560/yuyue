@@ -279,7 +279,7 @@ struct MacLanguageCard: View {
     var onTriggerBottomChange: (CGFloat) -> Void = { _ in }
     @State private var triggerHover = false
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -402,7 +402,7 @@ struct LanguagePaperDropdownMenu: View {
     let selected: AppLanguage
     let pick: (AppLanguage) -> Void
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @Environment(\.colorScheme) private var scheme
 
     static var menuWidth: CGFloat { max(228, ceil(228 * TextScale.shared.factor)) }

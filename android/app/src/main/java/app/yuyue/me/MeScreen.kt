@@ -26,12 +26,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -62,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -76,7 +83,12 @@ import app.yuyue.design.YYNote
 import app.yuyue.design.YYPage
 import app.yuyue.design.YYRow
 import app.yuyue.design.YYTints
+import app.yuyue.design.isCustomTint
 import app.yuyue.design.rememberPref
+import app.yuyue.design.resolveTintPalette
+import app.yuyue.design.resolveYYTint
+import app.yuyue.design.tintHexColor
+import app.yuyue.design.tintShortLabel
 import app.yuyue.library.Library
 import app.yuyue.t
 import uniffi.yuyue_core.ReadingStatus
@@ -345,7 +357,7 @@ private fun Main(library: Library, push: (MePage) -> Unit) {
             Box(Modifier.padding(top = YY.s(14), bottom = YY.s(10)).clickable { push(MePage.Stats) }) { WeekCard(library) }
             Group(null) {
                 link(MePage.General, null, push)
-                link(MePage.Appearance, "${modeTitle(mode)} · ${YYTints.All.firstOrNull { it.id == tintID }?.name?.let { t(it) } ?: ""}", push)
+                link(MePage.Appearance, "${modeTitle(mode)} · ${tintShortLabel(tintID)}", push)
             }
             Group(t("阅读与朗读")) {
                 link(MePage.Reading, null, push)
@@ -561,6 +573,8 @@ private fun Bars(days: List<DaySums>, modifier: Modifier) {
 internal fun AppearancePage(push: (MePage) -> Unit = {}) {
     var mode by rememberPref(Appearance.KEY, Appearance.SYSTEM)
     var tintID by rememberPref("appearance.tint", YYTints.Default.id)
+    var lastCustomTint by rememberPref(Appearance.CUSTOM_TINT_LAST_KEY, Appearance.DEFAULT_CUSTOM_TINT_HEX)
+    var customTintOpen by remember { mutableStateOf(false) }
     var uiFont by rememberPref(Appearance.FONT_KEY, Appearance.DEFAULT_FONT)
     var uiTextScale by rememberPref(Appearance.TEXT_SCALE_KEY, Appearance.DEFAULT_TEXT_SCALE)
     var followSystemScale by rememberPref(Appearance.FOLLOW_SYSTEM_TEXT_SCALE_KEY, true)
@@ -595,16 +609,35 @@ internal fun AppearancePage(push: (MePage) -> Unit = {}) {
         Spacer(Modifier.height(YY.s(12)))
         YYGroup {
             row {
-                Row(Modifier.padding(vertical = YY.s(12)), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YY.s(2))) {
-                        Text(t("主题色"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.t1)
-                        Text(t("用于按钮、开关与进度标记"), style = YY.font(10f), color = YY.c.t2)
+                val customActive = isCustomTint(tintID)
+                val activeTint = resolveYYTint(tintID)
+                Column(Modifier.padding(vertical = YY.s(12)), verticalArrangement = Arrangement.spacedBy(YY.s(12))) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YY.s(2))) {
+                            Text(t("主题色"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.t1)
+                            Text(t("用于按钮、开关与进度标记"), style = YY.font(10f), color = YY.c.t2)
+                        }
+                        if (customActive) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(YY.tint.accentSoft)
+                                    .border(0.5.dp, YY.tint.edge.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = YY.s(7), vertical = YY.s(2)),
+                            ) {
+                                Text(activeTint.id, style = YY.font(9.5f, FontWeight.Medium, FontFamily.Monospace), color = YY.tint.accent)
+                            }
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(YY.s(8))) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(YY.s(4))) {
                         for (tint in YYTints.All) {
-                            val on = tint.id == tintID
+                            val on = tint.id.equals(tintID, ignoreCase = true)
                             val swatchColor = tint.light.accent
-                            Column(Modifier.clickable { tintID = tint.id }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(YY.s(5))) {
+                            Column(
+                                Modifier.weight(1f).clickable { tintID = tint.id },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(YY.s(5)),
+                            ) {
                                 Box(
                                     Modifier
                                         .size(YY.s(26))
@@ -615,9 +648,56 @@ internal fun AppearancePage(push: (MePage) -> Unit = {}) {
                                 Text(t(tint.name), style = YY.font(10f, if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) YY.c.t1 else YY.c.t2, maxLines = 1)
                             }
                         }
+                        Column(
+                            Modifier.weight(1f).clickable { customTintOpen = true },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(YY.s(5)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(YY.s(26))
+                                    .border(2.dp, if (customActive) YY.tint.accent else Color.Transparent, CircleShape)
+                                    .padding(YY.s(2.5f))
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.sweepGradient(
+                                            listOf(
+                                                Color(0xFFE86A5E), Color(0xFFE8B05C), Color(0xFF5DBB88),
+                                                Color(0xFF4B9CE2), Color(0xFF9B72CF), Color(0xFFE86A5E),
+                                            ),
+                                        ),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (customActive) {
+                                    Box(
+                                        Modifier
+                                            .size(YY.s(13))
+                                            .clip(CircleShape)
+                                            .background(activeTint.light.accent)
+                                            .border(1.5.dp, Color.White, CircleShape),
+                                    )
+                                } else {
+                                    Icon(Icons.add, t("自定义主题色"), tint = Color.White, modifier = Modifier.size(YY.s(11)))
+                                }
+                            }
+                            Text(t("自选"), style = YY.font(10f, if (customActive) FontWeight.SemiBold else FontWeight.Normal), color = if (customActive) YY.c.t1 else YY.c.t2, maxLines = 1)
+                        }
                     }
                 }
             }
+        }
+        if (customTintOpen) {
+            CustomTintColorDialog(
+                initialHex = if (isCustomTint(tintID)) tintID.uppercase() else lastCustomTint,
+                onDismiss = { customTintOpen = false },
+                onPick = { hex ->
+                    val normalized = hex.uppercase()
+                    lastCustomTint = normalized
+                    tintID = normalized
+                    customTintOpen = false
+                },
+            )
         }
         Spacer(Modifier.height(YY.s(12)))
         YYGroup {
@@ -973,6 +1053,239 @@ private suspend fun PointerInputScope.detectTapOrDragStop(
                 drag.consume()
             }
             onStop(xToStop(drag.position.x))
+        }
+    }
+}
+
+private val CURATED_CUSTOM_TINTS = listOf(
+    "#3B6EA5",
+    "#7A46AD",
+    "#B8600E",
+    "#C2473A",
+    "#157980",
+    "#2A2B2E",
+)
+
+@Composable
+private fun CustomTintColorDialog(
+    initialHex: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    fun hexToHsv(hex: String): FloatArray {
+        val h = hex.trim().removePrefix("#")
+        val v = h.toLongOrNull(16) ?: 0x3B6EA5L
+        val arr = FloatArray(3)
+        android.graphics.Color.RGBToHSV(
+            ((v shr 16) and 0xFF).toInt(),
+            ((v shr 8) and 0xFF).toInt(),
+            (v and 0xFF).toInt(),
+            arr,
+        )
+        return arr
+    }
+
+    val startHex = remember(initialHex) {
+        if (isCustomTint(initialHex)) initialHex.trim().uppercase() else Appearance.DEFAULT_CUSTOM_TINT_HEX
+    }
+    val hsvInit = remember(startHex) { hexToHsv(startHex) }
+    var hue by remember { mutableFloatStateOf(hsvInit[0]) }
+    var sat by remember { mutableFloatStateOf(hsvInit[1].coerceIn(0f, 1f)) }
+    var bri by remember { mutableFloatStateOf(hsvInit[2].coerceIn(0.12f, 1f)) }
+    var hexText by remember { mutableStateOf(startHex) }
+
+    fun currentHex(): String {
+        val c = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, bri))
+        return "#%06X".format(c and 0xFFFFFF)
+    }
+
+    fun applyHex(hex: String) {
+        val norm = hex.trim().let { if (it.startsWith("#")) it else "#$it" }.uppercase()
+        hexText = norm
+        if (isCustomTint(norm)) {
+            val hsv = hexToHsv(norm)
+            hue = hsv[0]
+            sat = hsv[1]
+            bri = hsv[2].coerceIn(0.12f, 1f)
+        }
+    }
+
+    val activeHex = remember(hexText) {
+        val norm = hexText.trim().let { if (it.startsWith("#")) it else "#$it" }.uppercase()
+        if (isCustomTint(norm)) norm else currentHex()
+    }
+    val preview = remember(activeHex) { resolveTintPalette(activeHex) }
+    val sliderAccent = tintHexColor(if (YY.dark) preview.dark.fill else preview.light.fill)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = YY.c.card,
+        title = { Text(t("自定义主题色"), style = YY.font(14f, FontWeight.Bold), color = YY.c.t1) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    TintPreviewTile(
+                        label = t("浅色"),
+                        bg = Color(0xFFF8F5F0),
+                        card = Color.White,
+                        textColor = Color(0xFF2A2B2E),
+                        accent = tintHexColor(preview.light.accent),
+                        fill = tintHexColor(preview.light.fill),
+                        soft = tintHexColor(preview.light.soft),
+                        buttonInk = tintHexColor(preview.light.buttonInk),
+                        buttonStroke = tintHexColor(preview.light.buttonStroke),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TintPreviewTile(
+                        label = t("深色"),
+                        bg = Color(0xFF1A1613),
+                        card = Color(0xFF1B1C1E),
+                        textColor = Color(0xFFEDEDEE),
+                        accent = tintHexColor(preview.dark.accent),
+                        fill = tintHexColor(preview.dark.fill),
+                        soft = tintHexColor(preview.dark.soft),
+                        buttonInk = tintHexColor(preview.dark.buttonInk),
+                        buttonStroke = tintHexColor(preview.dark.buttonStroke).copy(alpha = 0.44f),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (hex in CURATED_CUSTOM_TINTS) {
+                        val on = activeHex.equals(hex, ignoreCase = true)
+                        val dot = tintHexColor(hex)
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .border(2.dp, if (on) dot else Color.Transparent, CircleShape)
+                                .padding(3.dp)
+                                .clip(CircleShape)
+                                .background(dot)
+                                .clickable { applyHex(hex) },
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(t("色相"), style = YY.font(10.5f), color = YY.c.t2)
+                    Slider(
+                        value = hue,
+                        onValueChange = { hue = it; hexText = currentHex() },
+                        valueRange = 0f..360f,
+                        colors = SliderDefaults.colors(thumbColor = sliderAccent, activeTrackColor = sliderAccent),
+                    )
+                    Text(t("饱和度"), style = YY.font(10.5f), color = YY.c.t2)
+                    Slider(
+                        value = sat,
+                        onValueChange = { sat = it; hexText = currentHex() },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(thumbColor = sliderAccent, activeTrackColor = sliderAccent),
+                    )
+                    Text(t("明度"), style = YY.font(10.5f), color = YY.c.t2)
+                    Slider(
+                        value = bri,
+                        onValueChange = { bri = it; hexText = currentHex() },
+                        valueRange = 0.12f..1f,
+                        colors = SliderDefaults.colors(thumbColor = sliderAccent, activeTrackColor = sliderAccent),
+                    )
+                }
+
+                OutlinedTextField(
+                    value = hexText,
+                    onValueChange = { raw ->
+                        val cleaned = raw.trim().take(7).uppercase()
+                        hexText = cleaned
+                        val normalized = if (cleaned.startsWith("#")) cleaned else "#$cleaned"
+                        if (isCustomTint(normalized)) {
+                            val hsv = hexToHsv(normalized)
+                            hue = hsv[0]
+                            sat = hsv[1]
+                            bri = hsv[2].coerceIn(0.12f, 1f)
+                        }
+                    },
+                    label = { Text("HEX") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(activeHex) }) {
+                Text(t("确定"), color = sliderAccent, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(t("取消"), color = YY.c.t2) }
+        },
+    )
+}
+
+@Composable
+private fun TintPreviewTile(
+    label: String,
+    bg: Color,
+    card: Color,
+    textColor: Color,
+    accent: Color,
+    fill: Color,
+    soft: Color,
+    buttonInk: Color,
+    buttonStroke: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(0.5.dp, buttonStroke.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = YY.font(9.5f, FontWeight.Medium), color = textColor.copy(alpha = 0.72f))
+            Box(
+                Modifier
+                    .width(24.dp)
+                    .height(14.dp)
+                    .clip(CircleShape)
+                    .background(fill)
+                    .padding(2.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(Color.White))
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(card)
+                    .border(1.dp, buttonStroke, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            ) {
+                Text(t("预览"), style = YY.font(9.5f, FontWeight.SemiBold), color = buttonInk)
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(soft),
+            ) {
+                Box(Modifier.fillMaxWidth(0.68f).fillMaxHeight().clip(CircleShape).background(accent))
+            }
         }
     }
 }

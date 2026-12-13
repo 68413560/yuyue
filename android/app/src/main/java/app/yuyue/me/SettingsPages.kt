@@ -1088,7 +1088,7 @@ object SettingsLog {
         Appearance.KEY to Watched({ t("界面") }, MePage.Appearance, Appearance.SYSTEM) {
             when (it) { Appearance.LIGHT -> t("浅色"); Appearance.DARK -> t("深色"); else -> t("跟随系统") }
         },
-        "appearance.tint" to Watched({ t("主题色") }, MePage.Appearance, YYTints.Default.id) { v -> YYTints.All.firstOrNull { it.id == v }?.name?.let { t(it) } ?: "$v" },
+        "appearance.tint" to Watched({ t("主题色") }, MePage.Appearance, YYTints.Default.id) { v -> app.yuyue.design.tintDetailLabel(v as? String) },
         Appearance.FONT_KEY to Watched({ t("界面字体") }, MePage.Appearance, Appearance.DEFAULT_FONT, look = "font") { v ->
             val id = (v as? String)?.takeIf { it.isNotEmpty() } ?: Appearance.DEFAULT_FONT
             runCatching { app.yuyue.reader.FontShelf.name(id) }.getOrDefault(id)

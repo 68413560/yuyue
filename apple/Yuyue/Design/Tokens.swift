@@ -251,8 +251,7 @@ public struct YYTint: Sendable, Hashable, Identifiable {
     public static let byDefault: YYTint = .camel
     /// The tint chosen in 设置 · 外观 (`appearance.tint`), or the default.
     public static var standard: YYTint {
-        let chosen = UserDefaults.standard.string(forKey: "appearance.tint")
-        return all.first { $0.id == chosen } ?? byDefault
+        YYTint.resolve(UserDefaults.standard.string(forKey: "appearance.tint"))
     }
 }
 

@@ -14,6 +14,7 @@ struct PhoneAppearance: View {
     @AppStorage(ShelfStylePrefs.viewKey) private var viewStyleRaw = ShelfViewStyle.grid.rawValue
     @AppStorage(ShelfStylePrefs.woodKey) private var woodLedge = false
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
+    @AppStorage(YYTint.customTintLastKey) private var lastCustomTint = YYTint.defaultCustomHex
     @AppStorage(LiquidGlass.key) private var liquid = false
     @AppStorage(BottomNavPrefs.key) private var bottomTabsRaw = BottomNavPrefs.defaultRaw
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -23,7 +24,8 @@ struct PhoneAppearance: View {
     @State private var switchingTo: AppIconChoice?
     @State private var iconError = false
     @State private var iconErrorDismissTask: Task<Void, Never>?
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    @State private var customTintColor: Color = Color(hex: YYTint.defaultCustomHex)
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var typography: UITypography { UITypography.shared }
 
     var body: some View {
@@ -41,15 +43,42 @@ struct PhoneAppearance: View {
             }
             .padding(.bottom, YYUI.s(12))
             YYGroup {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: YYUI.s(2)) {
-                        Text("主题色").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
-                        Text("用于按钮、开关与进度标记").font(YYUI.font(10)).foregroundStyle(YYColor.t2)
+                VStack(alignment: .leading, spacing: YYUI.s(12)) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                            Text("主题色").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                            Text("用于按钮、开关与进度标记").font(YYUI.font(10)).foregroundStyle(YYColor.t2)
+                        }
+                        Spacer(minLength: YYUI.s(8))
+                        if tint.isCustom {
+                            Text(verbatim: tint.id)
+                                .font(YYUI.font(10, .medium, design: .monospaced))
+                                .foregroundStyle(tint.accent)
+                                .padding(.horizontal, YYUI.s(6))
+                                .padding(.vertical, YYUI.s(2))
+                                .background(tint.accentSoft, in: .capsule)
+                                .overlay(Capsule().strokeBorder(tint.edge.opacity(0.6), lineWidth: 0.5))
+                        }
                     }
-                    Spacer(minLength: YYUI.s(6))
-                    HStack(spacing: YYUI.s(6)) { ForEach(YYTint.all) { t in tintChoice(t) } }
+                    HStack(spacing: 0) {
+                        ForEach(YYTint.all) { t in
+                            tintChoice(t).frame(maxWidth: .infinity)
+                        }
+                        customTintChoice().frame(maxWidth: .infinity)
+                    }
                 }
                 .padding(.vertical, YYUI.s(12))
+            }
+            .onAppear {
+                let hex = tint.isCustom ? tint.id : lastCustomTint
+                customTintColor = Color(hex: hex)
+            }
+            .onChange(of: tintID) { _, next in
+                let resolved = YYTint.resolve(next)
+                if resolved.isCustom {
+                    customTintColor = Color(hex: resolved.id)
+                    if lastCustomTint != resolved.id { lastCustomTint = resolved.id }
+                }
             }
             YYGroup {
                 PhoneFontTiles(
@@ -404,6 +433,62 @@ struct PhoneAppearance: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func customTintChoice() -> some View {
+        let on = tint.isCustom
+        let dotSize = YYUI.s(21)
+        let padSize = YYUI.s(2.5)
+        let frameSize = dotSize + padSize * 2
+        return VStack(spacing: YYUI.s(5)) {
+            ZStack {
+                Circle()
+                    .fill(
+                        AngularGradient(
+                            colors: [
+                                Color(hex: "#E86A5E"), Color(hex: "#E8B05C"), Color(hex: "#5DBB88"),
+                                Color(hex: "#4B9CE2"), Color(hex: "#9B72CF"), Color(hex: "#E86A5E"),
+                            ],
+                            center: .center
+                        )
+                    )
+                    .frame(width: dotSize, height: dotSize)
+                    .overlay {
+                        if on {
+                            Circle()
+                                .fill(tint.accent)
+                                .frame(width: YYUI.s(12.5), height: YYUI.s(12.5))
+                                .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                        } else {
+                            Image(systemName: "plus")
+                                .font(.system(size: YYUI.s(9.5), weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .padding(padSize)
+                    .overlay(Circle().strokeBorder(on ? tint.accent : .clear, lineWidth: 2))
+                    .allowsHitTesting(false)
+
+                ColorPicker("", selection: Binding(
+                    get: { customTintColor },
+                    set: { next in
+                        customTintColor = next
+                        let hex = YYHexColor.hexString(from: next)
+                        if lastCustomTint != hex { lastCustomTint = hex }
+                        if tintID != hex { tintID = hex }
+                    }
+                ), supportsOpacity: false)
+                .labelsHidden()
+                .opacity(0.02)
+                .frame(width: frameSize, height: frameSize)
+            }
+            Text("自选")
+                .font(YYUI.font(10, on ? .semibold : .regular))
+                .foregroundStyle(on ? YYColor.t1 : YYColor.t2)
+                .lineLimit(1).fixedSize()
+        }
+        .accessibilityLabel(Text("自定义主题色"))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -1127,7 +1212,7 @@ struct PhoneGeneral: View {
     @State private var langTriggerRect: CGRect = .zero
     @State private var pendingLanguage: AppLanguage?
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var pendingRestart: Bool { language.effective != AppLanguage.running }
 
     var body: some View {

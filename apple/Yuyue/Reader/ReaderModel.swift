@@ -1593,6 +1593,15 @@ final class ReaderModel {
         applyImmersive()
     }
 
+    /// Pushes the active 主题色 (including custom `#RRGGBB` overrides) to open reader pages without relayout.
+    func applyCurrentTint() {
+        let active = YYTint.standard
+        pager.apply(settings: [
+            "tint": active.readerTintID,
+            "tintStyle": active.readerStyle ?? NSNull(),
+        ])
+    }
+
     /// 调纸 being set: the page and the controls on `draft` until it is done or cancelled (nil).
     func previewPaper(_ draft: CustomPaper?) {
         guard let draft else {
@@ -2088,6 +2097,7 @@ extension ReaderSettings {
         func js(_ value: Any?) -> Any { value ?? NSNull() }
         let r = resolved ?? PaperAppearance.shared.resolve(self)
         let bgURL = Papers.shared.imageURL(for: r.custom)
+        let activeTint = YYTint.standard
         return [
             "paper": r.preset.tokens.id,
             "paperStyle": js(r.custom.map { paperStyle(paper: $0) }),
@@ -2095,7 +2105,8 @@ extension ReaderSettings {
             "bgImage": js(bgURL),
             "bgImageMode": js(bgURL != nil ? (r.custom?.bgImageMode ?? .cover).css : nil),
             "bgImageOpacity": js(bgURL != nil ? (r.custom?.bgImageOpacity ?? 1.0) : nil),
-            "tint": YYTint.standard.id,
+            "tint": activeTint.readerTintID,
+            "tintStyle": js(activeTint.readerStyle),
             "mode": (vertical || mode == .paginated) ? "paginated" : "scrolled",
             "writing": vertical ? "vertical" : NSNull(),
             "font": js(cssFont),

@@ -310,6 +310,7 @@ public sealed partial class ReaderPaneView
         }
 
         var g = BuildGeometry();
+        var readerTint = ThemeHelper.TintReaderArgs(_library.Prefs.TintId);
         return _pager.ApplySettingsAllAsync(new
         {
             paper = PaperAppearance.PaperCssId(effectivePreset),
@@ -318,7 +319,8 @@ public sealed partial class ReaderPaneView
             bgImage,
             bgImageMode,
             bgImageOpacity,
-            tint = _library.Prefs.Tint.Id,
+            tint = readerTint.TintAttr,
+            tintStyle = readerTint.TintStyle,
             eink = _library.Prefs.GlobalEinkMode,
             einkGray = _library.Prefs.GlobalEinkMode && _library.Prefs.GlobalEinkGray,
             mode = EffectiveLayoutMode == LayoutMode.Scrolled ? "scrolled" : "paginated",

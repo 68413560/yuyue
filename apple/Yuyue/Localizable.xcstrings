@@ -98701,6 +98701,22 @@
         }
       }
     },
+    "自定义主题色" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom accent color"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定義主題色"
+          }
+        }
+      }
+    },
     "自定义书伴 / 快捷指令、短名称与提问内容" : {
       "localizations" : {
         "en" : {

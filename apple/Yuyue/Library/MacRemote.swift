@@ -261,7 +261,7 @@ struct MacRemoteCanvasView: View {
     @Namespace private var chipSelection
     @Namespace private var viewModeSelection
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var viewMode: ViewMode { ViewMode(rawValue: viewModeRaw) ?? .grid }
 
     init(
@@ -1491,7 +1491,7 @@ struct MacRemoteSourceSheet: View {
     private static let sheetWidth: CGFloat = 496
     private static let sheetHeight: CGFloat = 428
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     init(
         library: Library,

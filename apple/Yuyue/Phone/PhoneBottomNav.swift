@@ -400,7 +400,7 @@ struct PhoneBottomNavSettings: View {
     @State private var toastMsg: String?
     @State private var toastTask: Task<Void, Never>?
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var config: BottomNavConfig { BottomNavPrefs.config(tabsRaw: rawTabs, hiddenShelfRaw: rawHiddenSubs) }
     private var folded: [PhoneTab] { BottomNavPrefs.foldedInShelf(config) }
     private var hidden: [PhoneTab] { BottomNavPrefs.hiddenEntries(config) }

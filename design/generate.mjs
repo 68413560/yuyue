@@ -285,8 +285,7 @@ ${FONTS.map((f) => `        case .${f}: return .${{ sans: 'default', serif: 'ser
   L.push(`    public static let byDefault: YYTint = .${T.tint.default}`);
   L.push(`    /// The tint chosen in 设置 · 外观 (\`appearance.tint\`), or the default.`);
   L.push(`    public static var standard: YYTint {`);
-  L.push(`        let chosen = UserDefaults.standard.string(forKey: "appearance.tint")`);
-  L.push(`        return all.first { $0.id == chosen } ?? byDefault`);
+  L.push(`        YYTint.resolve(UserDefaults.standard.string(forKey: "appearance.tint"))`);
   L.push(`    }`);
   L.push('}');
   L.push('');

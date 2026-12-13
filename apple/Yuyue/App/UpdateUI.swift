@@ -32,7 +32,7 @@ struct UpdateButton: View {
     var enabled = true
     var action: () -> Void
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         let tall = wide && kind == .main
@@ -73,7 +73,7 @@ struct UpdateButton: View {
 struct UpdateNotesCard: View {
     let offer: UpdateOffer
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -133,7 +133,7 @@ struct UpdateNotesCard: View {
 struct UpdateReleaseLink: View {
     let url: URL
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         Link(destination: url) {

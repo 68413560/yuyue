@@ -181,7 +181,7 @@ private struct SettingsAnchorModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var isHighlighted: Bool { highlighted == anchor }
 
     func body(content: Content) -> some View {
@@ -319,7 +319,7 @@ enum SettingsSearchIndex {
                 title: String(localized: "主题色"),
                 detail: String(localized: "用于按钮、开关与进度标记"),
                 section: nil,
-                keywords: ["tint", "accent", "color", "camel", "sage", "mist", "blush", "配色", "强调色", "颜色", "暖纸", "草木", "烟雨", "海棠"],
+                keywords: ["tint", "accent", "color", "custom", "hex", "camel", "sage", "mist", "blush", "配色", "强调色", "颜色", "自定义", "自选", "自定义主题色", "暖纸", "草木", "烟雨", "海棠"],
                 isPopular: false
             ),
             SettingsSearchItem(
@@ -1213,7 +1213,7 @@ struct SettingsSearchOverlay: View {
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @AppStorage(EInk.key) private var eink = false
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     init(
         initialQuery: String = "",

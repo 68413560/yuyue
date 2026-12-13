@@ -158,7 +158,7 @@ struct SettingsHistoryButton: View {
     @State private var open = false
     @State private var hovering = false
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var log: SettingsLog { .shared }
 
     var body: some View {
@@ -208,7 +208,7 @@ private struct SettingsHistoryCard: View {
     @State private var hoveringCmdZ = false
     @State private var hoveringClear = false
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private struct FeedbackNote: Equatable {
         let id = UUID()

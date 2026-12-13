@@ -1983,7 +1983,7 @@ struct PhoneThoughtSheet: View {
     @State private var detent: PresentationDetent = .medium
     @FocusState private var focused: Bool
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var isDirty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines)

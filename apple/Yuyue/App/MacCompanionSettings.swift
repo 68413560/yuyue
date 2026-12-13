@@ -2845,7 +2845,7 @@ private struct CompanionModelPicker: View {
     @State private var starTick = 0
     @FocusState private var searchFocused: Bool
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var focus: CompanionFocus { .shared }
 
     private var allProviders: [CompanionProvider] {

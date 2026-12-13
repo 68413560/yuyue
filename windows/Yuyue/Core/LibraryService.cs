@@ -32,9 +32,19 @@ public sealed class DevicePrefs
     public string TintId
     {
         get => _tintId;
-        // 旧版「系统蓝」已移除：读到存过的 winblue 时改回默认主题色，设置页选中态和按钮配色都跟着走默认。
-        set => _tintId = string.Equals(value, "winblue", StringComparison.OrdinalIgnoreCase) ? YYTints.Default.Id : value;
+        // 旧版「系统蓝」已移除：读到存过的 winblue 时改回默认主题色；自定义十六进制颜色统一规范为大写 #RRGGBB。
+        set
+        {
+            string trimmed = (value ?? "").Trim();
+            if (string.Equals(trimmed, "winblue", StringComparison.OrdinalIgnoreCase))
+                _tintId = YYTints.Default.Id;
+            else if (ThemeHelper.IsCustomTint(trimmed))
+                _tintId = trimmed.ToUpperInvariant();
+            else
+                _tintId = string.IsNullOrEmpty(trimmed) ? YYTints.Default.Id : trimmed;
+        }
     }
+    public string LastCustomTintHex { get; set; } = "#3B6EA5";
     public string AppIconId { get; set; } = ThemeHelper.DefaultAppIconId;
     public string UiFont { get; set; } = "system"; // system | serif | kai | wenkai | notoserif | notosans | hanrounded | file:<name> | local:<family>
     public double UiTextScale { get; set; } = 1.0; // 0.85 .. 1.30 (step 0.05)

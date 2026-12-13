@@ -1554,7 +1554,7 @@ struct CaptionStyleCard: View {
     let selected: Bool
     let action: () -> Void
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var accent: Color { (YYTint.all.first { $0.id == tintID } ?? .byDefault).accent }
+    private var accent: Color { (YYTint.resolve(tintID)).accent }
 
     var body: some View {
         Button(action: action) {

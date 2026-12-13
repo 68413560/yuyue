@@ -35,7 +35,7 @@ struct MacNotesView: View {
         let mark: Mark
     }
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     enum Only: Hashable {
         case all, plain, thoughts

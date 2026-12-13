@@ -37,7 +37,7 @@ struct CollectionWall: View {
     @Namespace private var scopeNamespace
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @AppStorage(EInk.key) private var eink = false
 
     enum Scope: Hashable {
@@ -898,7 +898,7 @@ struct CollectionDropList: View {
     @State private var query = ""
     @State private var target: String?
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var shown: [BookCollection] {
         let all = library.collections.sorted { $0.usedAt > $1.usedAt }

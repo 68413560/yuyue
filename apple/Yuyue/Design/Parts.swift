@@ -838,56 +838,37 @@ struct YYButtonPalette {
         let mainBorderWidth: CGFloat = 1.0
 
         if dark {
+            let inkColor: Color
+            let inkSoftColor: Color
             switch tint.id {
             case "sage":
-                ink = Color(yy: YYRGBA(164, 207, 175))
-                inkSoft = Color(yy: YYRGBA(137, 178, 148))
-                stroke = Color(yy: YYRGBA(164, 207, 175, 0.44))
-                strokeHi = Color(yy: YYRGBA(164, 207, 175, 0.78))
-                strokeSoft = Color(yy: YYRGBA(164, 207, 175, 0.28))
-                strokeFaint = Color(yy: YYRGBA(164, 207, 175, 0.22))
-                washFaint = Color(yy: YYRGBA(164, 207, 175, 0.06))
-                washSoft = Color(yy: YYRGBA(164, 207, 175, 0.11))
-                washHover = Color(yy: YYRGBA(164, 207, 175, 0.115))
-                washHoverStrong = Color(yy: YYRGBA(164, 207, 175, 0.17))
-                washPress = Color(yy: YYRGBA(164, 207, 175, 0.18))
+                inkColor = Color(yy: YYRGBA(164, 207, 175))
+                inkSoftColor = Color(yy: YYRGBA(137, 178, 148))
             case "mist":
-                ink = Color(yy: YYRGBA(168, 198, 220))
-                inkSoft = Color(yy: YYRGBA(142, 170, 192))
-                stroke = Color(yy: YYRGBA(168, 198, 220, 0.44))
-                strokeHi = Color(yy: YYRGBA(168, 198, 220, 0.78))
-                strokeSoft = Color(yy: YYRGBA(168, 198, 220, 0.28))
-                strokeFaint = Color(yy: YYRGBA(168, 198, 220, 0.22))
-                washFaint = Color(yy: YYRGBA(168, 198, 220, 0.06))
-                washSoft = Color(yy: YYRGBA(168, 198, 220, 0.11))
-                washHover = Color(yy: YYRGBA(168, 198, 220, 0.115))
-                washHoverStrong = Color(yy: YYRGBA(168, 198, 220, 0.17))
-                washPress = Color(yy: YYRGBA(168, 198, 220, 0.18))
+                inkColor = Color(yy: YYRGBA(168, 198, 220))
+                inkSoftColor = Color(yy: YYRGBA(142, 170, 192))
             case "blush":
-                ink = Color(yy: YYRGBA(226, 180, 187))
-                inkSoft = Color(yy: YYRGBA(198, 153, 160))
-                stroke = Color(yy: YYRGBA(226, 180, 187, 0.44))
-                strokeHi = Color(yy: YYRGBA(226, 180, 187, 0.78))
-                strokeSoft = Color(yy: YYRGBA(226, 180, 187, 0.28))
-                strokeFaint = Color(yy: YYRGBA(226, 180, 187, 0.22))
-                washFaint = Color(yy: YYRGBA(226, 180, 187, 0.06))
-                washSoft = Color(yy: YYRGBA(226, 180, 187, 0.11))
-                washHover = Color(yy: YYRGBA(226, 180, 187, 0.115))
-                washHoverStrong = Color(yy: YYRGBA(226, 180, 187, 0.17))
-                washPress = Color(yy: YYRGBA(226, 180, 187, 0.18))
+                inkColor = Color(yy: YYRGBA(226, 180, 187))
+                inkSoftColor = Color(yy: YYRGBA(198, 153, 160))
+            case "camel":
+                inkColor = Color(yy: YYRGBA(219, 183, 144))
+                inkSoftColor = Color(yy: YYRGBA(190, 160, 126))
             default:
-                ink = Color(yy: YYRGBA(219, 183, 144))
-                inkSoft = Color(yy: YYRGBA(190, 160, 126))
-                stroke = Color(yy: YYRGBA(219, 183, 144, 0.44))
-                strokeHi = Color(yy: YYRGBA(219, 183, 144, 0.78))
-                strokeSoft = Color(yy: YYRGBA(219, 183, 144, 0.28))
-                strokeFaint = Color(yy: YYRGBA(219, 183, 144, 0.22))
-                washFaint = Color(yy: YYRGBA(219, 183, 144, 0.06))
-                washSoft = Color(yy: YYRGBA(219, 183, 144, 0.11))
-                washHover = Color(yy: YYRGBA(219, 183, 144, 0.115))
-                washHoverStrong = Color(yy: YYRGBA(219, 183, 144, 0.17))
-                washPress = Color(yy: YYRGBA(219, 183, 144, 0.18))
+                let p = YYTint.palette(for: tint.id).dark
+                inkColor = Color(yy: YYRGBA(hex: p.buttonInk))
+                inkSoftColor = Color(yy: YYRGBA(hex: p.buttonInkSoft))
             }
+            ink = inkColor
+            inkSoft = inkSoftColor
+            stroke = inkColor.opacity(0.44)
+            strokeHi = inkColor.opacity(0.78)
+            strokeSoft = inkColor.opacity(0.28)
+            strokeFaint = inkColor.opacity(0.22)
+            washFaint = inkColor.opacity(0.06)
+            washSoft = inkColor.opacity(0.11)
+            washHover = inkColor.opacity(0.115)
+            washHoverStrong = inkColor.opacity(0.17)
+            washPress = inkColor.opacity(0.18)
         } else {
             switch tint.id {
             case "sage":
@@ -926,7 +907,7 @@ struct YYButtonPalette {
                 washHover = Color(yy: YYRGBA(165, 101, 111, 0.085))
                 washHoverStrong = Color(yy: YYRGBA(165, 101, 111, 0.135))
                 washPress = Color(yy: YYRGBA(165, 101, 111, 0.145))
-            default:
+            case "camel":
                 ink = Color(yy: YYRGBA(123, 89, 55))
                 inkSoft = Color(yy: YYRGBA(142, 111, 78))
                 stroke = Color(yy: YYRGBA(191, 160, 126))
@@ -938,6 +919,21 @@ struct YYButtonPalette {
                 washHover = Color(yy: YYRGBA(138, 101, 63, 0.09))
                 washHoverStrong = Color(yy: YYRGBA(138, 101, 63, 0.14))
                 washPress = Color(yy: YYRGBA(138, 101, 63, 0.15))
+            default:
+                let p = YYTint.palette(for: tint.id).light
+                let hi = Color(yy: YYRGBA(hex: p.buttonStrokeHi))
+                let wash = Color(yy: YYRGBA(hex: p.buttonWashBase))
+                ink = Color(yy: YYRGBA(hex: p.buttonInk))
+                inkSoft = Color(yy: YYRGBA(hex: p.buttonInkSoft))
+                stroke = Color(yy: YYRGBA(hex: p.buttonStroke))
+                strokeHi = hi
+                strokeSoft = hi.opacity(0.36)
+                strokeFaint = hi.opacity(0.22)
+                washFaint = wash.opacity(0.05)
+                washSoft = wash.opacity(0.08)
+                washHover = wash.opacity(0.09)
+                washHoverStrong = wash.opacity(0.14)
+                washPress = wash.opacity(0.15)
             }
         }
 
@@ -953,7 +949,7 @@ struct YYButtonPalette {
     }
 
     static func tint(for id: String) -> YYTint {
-        YYTint.all.first { $0.id == id } ?? .byDefault
+        YYTint.resolve(id)
     }
 }
 
@@ -2442,7 +2438,7 @@ struct YYResizeHandle: View {
     @State private var hovering = false
     @State private var dragging = false
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var active: Bool { hovering || dragging }
 

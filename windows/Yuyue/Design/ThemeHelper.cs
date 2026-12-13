@@ -68,6 +68,8 @@ public static class ThemeHelper
                 "sage" => (Color.FromArgb(255, 164, 207, 175), Color.FromArgb(255, 137, 178, 148)),
                 "mist" => (Color.FromArgb(255, 168, 198, 220), Color.FromArgb(255, 142, 170, 192)),
                 "blush" => (Color.FromArgb(255, 226, 180, 187), Color.FromArgb(255, 198, 153, 160)),
+                "camel" => (Color.FromArgb(255, 219, 183, 144), Color.FromArgb(255, 190, 160, 126)),
+                _ when IsCustomTint(id) => ResolveCustomDarkButton(id),
                 _ => (Color.FromArgb(255, 219, 183, 144), Color.FromArgb(255, 190, 160, 126)),
             };
             return new YYButtonPalette(
@@ -90,6 +92,8 @@ public static class ThemeHelper
             "sage" => (Color.FromArgb(255, 68, 106, 77), Color.FromArgb(255, 93, 128, 101), Color.FromArgb(255, 143, 176, 151), Color.FromArgb(255, 79, 118, 87), Color.FromArgb(255, 79, 118, 87), 0.08, 0.09, 0.15),
             "mist" => (Color.FromArgb(255, 68, 98, 124), Color.FromArgb(255, 95, 122, 146), Color.FromArgb(255, 143, 169, 191), Color.FromArgb(255, 79, 109, 136), Color.FromArgb(255, 79, 109, 136), 0.08, 0.09, 0.15),
             "blush" => (Color.FromArgb(255, 140, 78, 89), Color.FromArgb(255, 155, 101, 111), Color.FromArgb(255, 190, 137, 146), Color.FromArgb(255, 149, 86, 97), Color.FromArgb(255, 165, 101, 111), 0.078, 0.085, 0.145),
+            "camel" => (Color.FromArgb(255, 123, 89, 55), Color.FromArgb(255, 142, 111, 78), Color.FromArgb(255, 191, 160, 126), Color.FromArgb(255, 138, 101, 63), Color.FromArgb(255, 138, 101, 63), 0.08, 0.09, 0.15),
+            _ when IsCustomTint(id) => ResolveCustomLightButton(id),
             _ => (Color.FromArgb(255, 123, 89, 55), Color.FromArgb(255, 142, 111, 78), Color.FromArgb(255, 191, 160, 126), Color.FromArgb(255, 138, 101, 63), Color.FromArgb(255, 138, 101, 63), 0.08, 0.09, 0.15),
         };
         return new YYButtonPalette(
@@ -101,10 +105,149 @@ public static class ThemeHelper
             mainBw);
     }
 
+    private static readonly object s_customTintLock = new();
+    private static readonly Dictionary<string, (YYTint Tint, TintPalette Palette)> s_customTintCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsCustomTint(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return false;
+        string s = id.Trim();
+        if (s.Length != 7 || s[0] != '#') return false;
+        for (int i = 1; i < 7; i++)
+        {
+            char c = s[i];
+            bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex) return false;
+        }
+        return true;
+    }
+
+    public static Color ParseTintHex(string? hex, Color fallback)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return fallback;
+        string s = hex.Trim();
+        if (s.StartsWith('#')) s = s[1..];
+        if (s.Length != 6) return fallback;
+        if (byte.TryParse(s[..2], System.Globalization.NumberStyles.HexNumber, null, out byte r)
+            && byte.TryParse(s.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out byte g)
+            && byte.TryParse(s.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, null, out byte b))
+        {
+            return Color.FromArgb(255, r, g, b);
+        }
+        return fallback;
+    }
+
+    private static (YYTint Tint, TintPalette Palette) GetOrResolveTintEntry(string spec)
+    {
+        string trimmed = spec.Trim();
+        string key = trimmed.ToUpperInvariant();
+        lock (s_customTintLock)
+        {
+            if (s_customTintCache.TryGetValue(key, out var hit))
+                return hit;
+        }
+
+        var pal = YuyueCoreMethods.ResolveTint(trimmed);
+        YYTint tint;
+        if (!pal.IsCustom)
+        {
+            tint = YYTints.All.FirstOrDefault(t => string.Equals(t.Id, pal.Id, StringComparison.OrdinalIgnoreCase)) ?? YYTints.Default;
+        }
+        else
+        {
+            var light = new YYTintColors(
+                Black: ParseTintHex(pal.Light.Black, YYTints.Default.Light.Black),
+                OnBlack: ParseTintHex(pal.Light.OnBlack, YYTints.Default.Light.OnBlack),
+                Accent: ParseTintHex(pal.Light.Accent, YYTints.Default.Light.Accent),
+                AccentSoft: ParseTintHex(pal.Light.AccentSoft, YYTints.Default.Light.AccentSoft),
+                Edge: ParseTintHex(pal.Light.Edge, YYTints.Default.Light.Edge),
+                Fill: ParseTintHex(pal.Light.Fill, YYTints.Default.Light.Fill),
+                Soft: ParseTintHex(pal.Light.Soft, YYTints.Default.Light.Soft),
+                OnSoft: ParseTintHex(pal.Light.OnSoft, YYTints.Default.Light.OnSoft));
+            var dark = new YYTintColors(
+                Black: ParseTintHex(pal.Dark.Black, YYTints.Default.Dark.Black),
+                OnBlack: ParseTintHex(pal.Dark.OnBlack, YYTints.Default.Dark.OnBlack),
+                Accent: ParseTintHex(pal.Dark.Accent, YYTints.Default.Dark.Accent),
+                AccentSoft: ParseTintHex(pal.Dark.AccentSoft, YYTints.Default.Dark.AccentSoft),
+                Edge: ParseTintHex(pal.Dark.Edge, YYTints.Default.Dark.Edge),
+                Fill: ParseTintHex(pal.Dark.Fill, YYTints.Default.Dark.Fill),
+                Soft: ParseTintHex(pal.Dark.Soft, YYTints.Default.Dark.Soft),
+                OnSoft: ParseTintHex(pal.Dark.OnSoft, YYTints.Default.Dark.OnSoft));
+            Color playLight = ParseTintHex(pal.PlayLight, light.Accent);
+            Color playDark = ParseTintHex(pal.PlayDark, dark.Fill);
+            tint = new YYTint(
+                Id: pal.Id,
+                Name: "自选",
+                Light: light,
+                Dark: dark,
+                PaperAccentLight: ParseTintHex(pal.PaperAccentLight, light.Accent),
+                PaperAccentDark: ParseTintHex(pal.PaperAccentDark, dark.Fill),
+                PlayPlain: playLight,
+                PlayKami: playLight,
+                PlayDark: playDark,
+                PlayKaminight: playDark,
+                PlaySage: playLight);
+        }
+
+        var entry = (tint, pal);
+        lock (s_customTintLock)
+        {
+            if (s_customTintCache.Count > 64) s_customTintCache.Clear();
+            s_customTintCache[key] = entry;
+        }
+        return entry;
+    }
+
+    private static (Color B, Color Soft) ResolveCustomDarkButton(string id)
+    {
+        var p = GetOrResolveTintEntry(id).Palette.Dark;
+        return (
+            ParseTintHex(p.ButtonInk, Color.FromArgb(255, 219, 183, 144)),
+            ParseTintHex(p.ButtonInkSoft, Color.FromArgb(255, 190, 160, 126)));
+    }
+
+    private static (Color Ink, Color InkSoft, Color Stroke, Color StrokeHi, Color WashBase, double Ws, double Wh, double Wp) ResolveCustomLightButton(string id)
+    {
+        var p = GetOrResolveTintEntry(id).Palette.Light;
+        return (
+            ParseTintHex(p.ButtonInk, Color.FromArgb(255, 123, 89, 55)),
+            ParseTintHex(p.ButtonInkSoft, Color.FromArgb(255, 142, 111, 78)),
+            ParseTintHex(p.ButtonStroke, Color.FromArgb(255, 191, 160, 126)),
+            ParseTintHex(p.ButtonStrokeHi, Color.FromArgb(255, 138, 101, 63)),
+            ParseTintHex(p.ButtonWashBase, Color.FromArgb(255, 138, 101, 63)),
+            0.08, 0.09, 0.15);
+    }
+
+    public static TintPalette ResolveTintPalette(string? id) =>
+        GetOrResolveTintEntry(id ?? "").Palette;
+
+    public static (string TintAttr, string? TintStyle) TintReaderArgs(string? id)
+    {
+        string trimmed = (id ?? "").Trim();
+        var preset = YYTints.All.FirstOrDefault(t => string.Equals(t.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (preset is not null) return (preset.Id, null);
+        if (!IsCustomTint(trimmed)) return (YYTints.Default.Id, null);
+        var pal = GetOrResolveTintEntry(trimmed).Palette;
+        return pal.IsCustom ? ("custom", pal.ReaderStyle) : (pal.Id, null);
+    }
+
+    public static string FormatTintName(string? id)
+    {
+        string trimmed = (id ?? "").Trim();
+        var preset = YYTints.All.FirstOrDefault(t => string.Equals(t.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (preset is not null) return L10n.T(preset.Name);
+        if (IsCustomTint(trimmed)) return $"{L10n.T("自选")} {trimmed.ToUpperInvariant()}";
+        return L10n.T(YYTints.Default.Name);
+    }
+
     public static YYTint ResolveTint(string? id)
     {
         // 旧版「系统蓝」(winblue) 已移除，存过它的设置在这里和其他未知值一样回到默认主题色。
-        return YYTints.All.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)) ?? YYTints.Default;
+        string trimmed = (id ?? "").Trim();
+        var preset = YYTints.All.FirstOrDefault(t => string.Equals(t.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (preset is not null) return preset;
+        if (IsCustomTint(trimmed)) return GetOrResolveTintEntry(trimmed).Tint;
+        return YYTints.Default;
     }
 
     public static void ConfigureWindowBackdrop(Window window, bool useWarmMica)

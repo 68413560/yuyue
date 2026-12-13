@@ -137,7 +137,7 @@ struct SyncSettings: View {
 
     private var sync: Sync { library.sync }
     private var focus: SyncFocus { .shared }
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -451,7 +451,7 @@ private struct SyncMethodTile: View {
     let active: Bool
     var size: CGFloat = 30
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         let r = size * 0.25
@@ -479,7 +479,7 @@ private struct WebDAVInspector: View {
     @State private var loaded = false
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var activePin: PinnedCert? {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1049,7 +1049,7 @@ private struct S3Inspector: View {
     @State private var loaded = false
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
 
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var account: Sync.S3Account? {
         let draft = Sync.S3Account(

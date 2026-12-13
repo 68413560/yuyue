@@ -13,7 +13,7 @@ struct MacPodcastView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     enum ShowFilter: Hashable {
         case all

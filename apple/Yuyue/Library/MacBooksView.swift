@@ -269,7 +269,7 @@ struct MacStatsSheet: View {
     @State private var anchor = Date()
     @State private var times: [DayTime] = []
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     enum Period: String, CaseIterable, Identifiable {
         case week, month, year

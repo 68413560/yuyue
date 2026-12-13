@@ -22,7 +22,7 @@ struct PodcastAddSheet: View {
     private var hub: PodcastHub { library.podcastHub }
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var looksLikeURL: Bool {
         let t = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

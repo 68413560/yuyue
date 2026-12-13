@@ -15,7 +15,7 @@ struct PhoneSearch: View {
     /// Regular width (iPhone Duo open, iPad): the results at most 720 wide, in the middle.
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var scheme
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     enum Scope: Hashable { case all, books, chapters, lines, notes, words }
 

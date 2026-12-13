@@ -44,7 +44,7 @@ struct PodcastStudioSheet: View {
     @Namespace private var spoilerSelection
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private let kinds: [StudioKind] = [.weeklyDigest, .bookGuide, .roundtable, .vocabRadio]
 
@@ -978,7 +978,7 @@ private struct StudioDurationPickerRow: View {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var computedStops: [UInt32] {
         var list: [UInt32] = [minutes < 5 ? 3 : 5, 10, 15, 30, 45, 60]

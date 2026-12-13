@@ -136,7 +136,7 @@ struct MacUpdateSettings: View {
 
     private var center: UpdateCenter { UpdateCenter.shared }
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @State private var activeSheet: SheetKind?
     @State private var hoverAuthor = false
     @State private var hoverSig = false

@@ -34,7 +34,7 @@ struct PhoneCompanion: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @AppStorage("companion.provider") private var activeProviderID = ""
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var companion: BookCompanion { model.companion }
     private var focus: CompanionFocus { .shared }
 
@@ -1919,7 +1919,7 @@ private struct PhoneCompanionModelPicker: View {
     @State private var loadingProvider: String?
     @State private var starTick = 0
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var focus: CompanionFocus { .shared }
 
     private var allProviders: [CompanionProvider] {

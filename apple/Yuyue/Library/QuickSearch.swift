@@ -248,7 +248,7 @@ struct QuickSearchPanel: View {
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     /// 墨水屏 has no glass.
     @AppStorage(EInk.key) private var eink = false
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     init(library: Library, query: String = "", close: @escaping () -> Void, ask: @escaping (String) -> Void) {
         self.library = library

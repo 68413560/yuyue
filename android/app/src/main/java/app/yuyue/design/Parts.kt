@@ -466,7 +466,8 @@ fun yyButtonPalette(tintId: String, dark: Boolean, eink: Boolean = false): YYBut
             "sage" -> Color(0xFFA4CFAF)
             "mist" -> Color(0xFFA8C6DC)
             "blush" -> Color(0xFFE2B4BB)
-            else -> Color(0xFFDBB790)
+            "camel" -> Color(0xFFDBB790)
+            else -> if (isCustomTint(tintId)) tintHexColor(resolveTintPalette(tintId).dark.buttonInk, Color(0xFFDBB790)) else Color(0xFFDBB790)
         }
         return YYButtonPalette(
             ink = base,
@@ -526,7 +527,7 @@ fun yyButtonPalette(tintId: String, dark: Boolean, eink: Boolean = false): YYBut
                 mainBorderDp = mainBw,
             )
         }
-        else -> {
+        "camel" -> {
             val w = Color(0xFF8A653F)
             YYButtonPalette(
                 ink = Color(0xFF7B5937),
@@ -538,6 +539,35 @@ fun yyButtonPalette(tintId: String, dark: Boolean, eink: Boolean = false): YYBut
                 okInk = okInk, okStroke = okStroke, okWash = okWash,
                 mainBorderDp = mainBw,
             )
+        }
+        else -> {
+            if (isCustomTint(tintId)) {
+                val p = resolveTintPalette(tintId).light
+                val w = tintHexColor(p.buttonWashBase)
+                val s = tintHexColor(p.buttonStrokeHi)
+                YYButtonPalette(
+                    ink = tintHexColor(p.buttonInk),
+                    stroke = tintHexColor(p.buttonStroke), strokeHi = s, strokeFaint = s.copy(alpha = 0.22f),
+                    washSoft = w.copy(alpha = 0.08f), washHover = w.copy(alpha = 0.09f), washHoverStrong = w.copy(alpha = 0.14f), washPress = w.copy(alpha = 0.15f),
+                    dryFill = dryFill, stone = stone,
+                    neutralStroke = neutralStroke, neutralStrokeSoft = neutralStrokeSoft, neutralStrokeHi = neutralStrokeHi, neutralWash = neutralWash,
+                    dangerInk = dangerInk, dangerStroke = dangerStroke, dangerWash = dangerWash, dangerWashPress = dangerWashPress,
+                    okInk = okInk, okStroke = okStroke, okWash = okWash,
+                    mainBorderDp = mainBw,
+                )
+            } else {
+                val w = Color(0xFF8A653F)
+                YYButtonPalette(
+                    ink = Color(0xFF7B5937),
+                    stroke = Color(0xFFBFA07E), strokeHi = w, strokeFaint = w.copy(alpha = 0.22f),
+                    washSoft = w.copy(alpha = 0.08f), washHover = w.copy(alpha = 0.09f), washHoverStrong = w.copy(alpha = 0.14f), washPress = w.copy(alpha = 0.15f),
+                    dryFill = dryFill, stone = stone,
+                    neutralStroke = neutralStroke, neutralStrokeSoft = neutralStrokeSoft, neutralStrokeHi = neutralStrokeHi, neutralWash = neutralWash,
+                    dangerInk = dangerInk, dangerStroke = dangerStroke, dangerWash = dangerWash, dangerWashPress = dangerWashPress,
+                    okInk = okInk, okStroke = okStroke, okWash = okWash,
+                    mainBorderDp = mainBw,
+                )
+            }
         }
     }
 }

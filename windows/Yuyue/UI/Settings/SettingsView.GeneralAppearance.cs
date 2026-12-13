@@ -310,7 +310,7 @@ public sealed partial class SettingsView
         foreach (var tint in ThemeHelper.AllTints)
         {
             var c = ThemeHelper.TintColors(tint, dark);
-            bool sel = string.Equals(_library.Prefs.TintId, tint.Id, StringComparison.OrdinalIgnoreCase);
+            bool sel = string.Equals(_library.Prefs.Tint.Id, tint.Id, StringComparison.OrdinalIgnoreCase);
             string capId = tint.Id;
 
             var swatchInner = new Border
@@ -363,11 +363,284 @@ public sealed partial class SettingsView
             };
             tintRow.Children.Add(swatchBtn);
         }
+
+        // Custom theme color circular swatch + native ColorPicker Flyout with live Light/Dark preview
+        bool customTintSel = ThemeHelper.IsCustomTint(_library.Prefs.TintId);
+        string initialCustomHex = customTintSel
+            ? _library.Prefs.TintId.ToUpperInvariant()
+            : (ThemeHelper.IsCustomTint(_library.Prefs.LastCustomTintHex) ? _library.Prefs.LastCustomTintHex.ToUpperInvariant() : "#3B6EA5");
+        var customTintInner = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new CornerRadius(11),
+            Background = customTintSel
+                ? ThemeHelper.Brush(tc.Fill)
+                : new LinearGradientBrush
+                {
+                    StartPoint = new Windows.Foundation.Point(0, 0),
+                    EndPoint = new Windows.Foundation.Point(1, 1),
+                    GradientStops =
+                    {
+                        new GradientStop { Color = Windows.UI.Color.FromArgb(255, 232, 106, 94), Offset = 0.0 },
+                        new GradientStop { Color = Windows.UI.Color.FromArgb(255, 232, 176, 92), Offset = 0.25 },
+                        new GradientStop { Color = Windows.UI.Color.FromArgb(255, 93, 187, 136), Offset = 0.5 },
+                        new GradientStop { Color = Windows.UI.Color.FromArgb(255, 75, 156, 226), Offset = 0.75 },
+                        new GradientStop { Color = Windows.UI.Color.FromArgb(255, 155, 114, 207), Offset = 1.0 },
+                    },
+                },
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = customTintSel
+                ? YYIcons.Make("checkmark", 11, ThemeHelper.Brush(Microsoft.UI.Colors.White))
+                : YYIcons.Make("plus", 11, ThemeHelper.Brush(Microsoft.UI.Colors.White)),
+        };
+        var customTintRing = new Border
+        {
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(14),
+            BorderBrush = customTintSel ? ThemeHelper.Brush(tc.Accent) : ThemeHelper.Brush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(2),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = customTintInner,
+        };
+        var customTintCol = new StackPanel { Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center };
+        customTintCol.Children.Add(customTintRing);
+        customTintCol.Children.Add(new TextBlock
+        {
+            Text = L10n.T("自选"),
+            FontSize = 10.5,
+            FontWeight = customTintSel ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = ThemeHelper.Brush(customTintSel ? tc.Accent : p.T2),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        });
+        var customTintBtn = new Button
+        {
+            Padding = new Thickness(4, 2, 4, 2),
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            UseSystemFocusVisuals = false,
+            Content = customTintCol,
+        };
+        ToolTipService.SetToolTip(
+            customTintBtn,
+            customTintSel ? $"{L10n.T("自定义主题色")} {initialCustomHex}" : L10n.T("自定义主题色"));
+        customTintBtn.Click += (_, _) =>
+        {
+            Flyout? fly = null;
+            var startColor = ThemeHelper.ParseTintHex(initialCustomHex, Windows.UI.Color.FromArgb(255, 59, 110, 165));
+            var picker = new ColorPicker
+            {
+                Color = startColor,
+                ColorSpectrumShape = ColorSpectrumShape.Ring,
+                IsAlphaEnabled = false,
+                IsColorSliderVisible = true,
+                IsColorChannelTextInputVisible = false,
+                IsHexInputVisible = true,
+                IsMoreButtonVisible = false,
+                MinWidth = 240,
+            };
+
+            // Live Light + Dark mini preview strip backed by Core resolve_tint
+            var lightBtnPreview = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(7, 2, 7, 2),
+                Background = ThemeHelper.Brush(Microsoft.UI.Colors.White),
+            };
+            var lightBtnText = new TextBlock { Text = L10n.T("预览"), FontSize = 10.5, FontWeight = FontWeights.SemiBold };
+            lightBtnPreview.Child = lightBtnText;
+            var lightSwitchPreview = new Border
+            {
+                Width = 24,
+                Height = 14,
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(2),
+                Child = new Border
+                {
+                    Width = 10,
+                    Height = 10,
+                    CornerRadius = new CornerRadius(5),
+                    Background = ThemeHelper.Brush(Microsoft.UI.Colors.White),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                },
+            };
+            var lightTile = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 6, 8, 6),
+                Background = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 248, 245, 240)),
+                Child = new StackPanel
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        new Grid
+                        {
+                            ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } },
+                            Children =
+                            {
+                                new TextBlock { Text = L10n.T("浅色"), FontSize = 10, Foreground = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 110, 107, 104)), VerticalAlignment = VerticalAlignment.Center },
+                            },
+                        },
+                        lightBtnPreview,
+                    },
+                },
+            };
+            if (lightTile.Child is StackPanel lsp && lsp.Children[0] is Grid lg)
+            {
+                Grid.SetColumn(lightSwitchPreview, 1);
+                lg.Children.Add(lightSwitchPreview);
+            }
+
+            var darkBtnPreview = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(7, 2, 7, 2),
+                Background = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 27, 28, 30)),
+            };
+            var darkBtnText = new TextBlock { Text = L10n.T("预览"), FontSize = 10.5, FontWeight = FontWeights.SemiBold };
+            darkBtnPreview.Child = darkBtnText;
+            var darkSwitchPreview = new Border
+            {
+                Width = 24,
+                Height = 14,
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(2),
+                Child = new Border
+                {
+                    Width = 10,
+                    Height = 10,
+                    CornerRadius = new CornerRadius(5),
+                    Background = ThemeHelper.Brush(Microsoft.UI.Colors.White),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                },
+            };
+            var darkTile = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 6, 8, 6),
+                Background = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 26, 22, 19)),
+                Child = new StackPanel
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        new Grid
+                        {
+                            ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } },
+                            Children =
+                            {
+                                new TextBlock { Text = L10n.T("深色"), FontSize = 10, Foreground = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 154, 152, 149)), VerticalAlignment = VerticalAlignment.Center },
+                            },
+                        },
+                        darkBtnPreview,
+                    },
+                },
+            };
+            if (darkTile.Child is StackPanel dsp && dsp.Children[0] is Grid dg)
+            {
+                Grid.SetColumn(darkSwitchPreview, 1);
+                dg.Children.Add(darkSwitchPreview);
+            }
+
+            void RefreshPreview(Windows.UI.Color col)
+            {
+                string hex = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
+                var pal = ThemeHelper.ResolveTintPalette(hex);
+                var lInk = ThemeHelper.ParseTintHex(pal.Light.ButtonInk, tc.Accent);
+                var lStroke = ThemeHelper.ParseTintHex(pal.Light.ButtonStroke, tc.Edge);
+                var lFill = ThemeHelper.ParseTintHex(pal.Light.Fill, tc.Fill);
+                lightBtnText.Foreground = ThemeHelper.Brush(lInk);
+                lightBtnPreview.BorderBrush = ThemeHelper.Brush(lStroke);
+                lightTile.BorderBrush = ThemeHelper.Brush(Windows.UI.Color.FromArgb(120, lStroke.R, lStroke.G, lStroke.B));
+                lightSwitchPreview.Background = ThemeHelper.Brush(lFill);
+
+                var dInk = ThemeHelper.ParseTintHex(pal.Dark.ButtonInk, tc.Accent);
+                var dStroke = Windows.UI.Color.FromArgb(112, dInk.R, dInk.G, dInk.B);
+                var dFill = ThemeHelper.ParseTintHex(pal.Dark.Fill, tc.Fill);
+                darkBtnText.Foreground = ThemeHelper.Brush(dInk);
+                darkBtnPreview.BorderBrush = ThemeHelper.Brush(dStroke);
+                darkTile.BorderBrush = ThemeHelper.Brush(dStroke);
+                darkSwitchPreview.Background = ThemeHelper.Brush(dFill);
+            }
+
+            RefreshPreview(startColor);
+            picker.ColorChanged += (_, args) => RefreshPreview(args.NewColor);
+
+            var previewGrid = new Grid { ColumnSpacing = 8 };
+            previewGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            previewGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(lightTile, 0);
+            Grid.SetColumn(darkTile, 1);
+            previewGrid.Children.Add(lightTile);
+            previewGrid.Children.Add(darkTile);
+
+            var applyBtn = YYChrome.MakeDialogButton(L10n.T("应用颜色"), () =>
+            {
+                var c = picker.Color;
+                string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+                fly?.Hide();
+                _library.Prefs.LastCustomTintHex = hex;
+                _library.Prefs.TintId = hex;
+                _library.SavePrefs();
+                App.CurrentApp.BroadcastAppearanceChanged();
+            }, dark, _library.Prefs.Tint, "primary", height: 32, horizontalPadding: 14, stretch: true);
+
+            var panel = new StackPanel
+            {
+                Spacing = 10,
+                Padding = new Thickness(12),
+                Background = ThemeHelper.Brush(p.Card),
+                RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
+                Children = { previewGrid, picker, applyBtn },
+            };
+            fly = new Flyout
+            {
+                ShouldConstrainToRootBounds = true,
+                FlyoutPresenterStyle = (Style)Application.Current.Resources["YYFloatFlyoutPresenterStyle"],
+                Content = panel,
+            };
+            fly.ShowAt(customTintBtn);
+        };
+        tintRow.Children.Add(customTintBtn);
+
+        FrameworkElement tintControl = tintRow;
+        if (customTintSel)
+        {
+            var hexPill = new Border
+            {
+                CornerRadius = new CornerRadius(999),
+                Padding = new Thickness(7, 2, 7, 2),
+                Background = ThemeHelper.Brush(tc.AccentSoft),
+                BorderBrush = ThemeHelper.Brush(Windows.UI.Color.FromArgb(150, tc.Edge.R, tc.Edge.G, tc.Edge.B)),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = initialCustomHex,
+                    FontSize = 10.5,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+                    FontWeight = FontWeights.Medium,
+                    Foreground = ThemeHelper.Brush(tc.Accent),
+                },
+            };
+            var wrap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            wrap.Children.Add(hexPill);
+            wrap.Children.Add(tintRow);
+            tintControl = wrap;
+        }
         PageBodyStack.Children.Add(new FluentSettingsCard(
             "主题色",
             "用于按钮、开关与进度标记",
             "sparkle",
-            tintRow,
+            tintControl,
             dark: dark));
 
         PageBodyStack.Children.Add(MakeSectionHeader("界面字体与文字大小", dark));

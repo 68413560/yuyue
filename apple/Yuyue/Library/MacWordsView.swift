@@ -21,7 +21,7 @@ struct MacWordsView: View {
     @State private var export: ExportFile?
     @State private var voice = WordVoice()
     @Namespace private var filterChosen
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var learning: [VocabWord] { words.filter { !$0.known } }
     private var known: [VocabWord] { words.filter(\.known) }

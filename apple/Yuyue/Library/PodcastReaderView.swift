@@ -110,7 +110,7 @@ struct PodcastReaderView: View {
     @Environment(\.shelfHeaderInset) private var headerInset
     #endif
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private static let subtitleContentTypes: [UTType] = {
         var types: [UTType] = [.json, .plainText]

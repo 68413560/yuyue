@@ -250,7 +250,7 @@ struct PodcastPaperPill: View {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         let role: YYPillChrome.Role = selected ? .selected : (accent ? .primary : .secondary)
@@ -292,7 +292,7 @@ struct PodcastCircleIconButton: View {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     var body: some View {
         let tinted = active || accent
@@ -349,7 +349,7 @@ struct PodcastShowMark: View {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private var cornerRadius: CGFloat {
         size >= 30 ? 8 : (size <= 20 ? 5 : 6)
@@ -429,7 +429,7 @@ struct PodcastTrackSegmentedControl: View {
     @Namespace private var trackNS
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
 
     private let options: [(PodcastTrack, String)] = [
         (.original, String(localized: "原声")),
@@ -476,7 +476,7 @@ struct PodcastTrackSegmentedControl: View {
 struct PodcastEqualizerBars: View {
     var active = true
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @State private var pulse = false
 
     var body: some View {
@@ -510,7 +510,7 @@ struct PodcastDrawerContentView: View {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     @Namespace private var tabNS
 
     @State private var clipNotes: [String: String] = [:]

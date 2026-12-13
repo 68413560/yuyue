@@ -127,6 +127,8 @@ object Appearance {
     const val DARK = "dark"
     const val FONT_KEY = "appearance.font"
     const val DEFAULT_FONT = "system"
+    const val CUSTOM_TINT_LAST_KEY = "appearance.tint.custom"
+    const val DEFAULT_CUSTOM_TINT_HEX = "#3B6EA5"
     const val TEXT_SCALE_KEY = "appearance.textScale"
     const val FOLLOW_SYSTEM_TEXT_SCALE_KEY = "appearance.followSystemTextScale"
     val TEXT_SCALE_STOPS = floatArrayOf(0.92f, 1.00f, 1.08f, 1.16f, 1.24f)
@@ -223,7 +225,7 @@ fun YuyueTheme(content: @Composable () -> Unit) {
         LocalDark provides dark,
         LocalStatusBarDark provides dark,
         LocalSystemBarOverride provides override,
-        LocalTint provides (YYTints.All.firstOrNull { it.id == tintID.value } ?: YYTints.Default),
+        LocalTint provides resolveYYTint(tintID.value),
         LocalUiFontFamily provides resolvedUiFont,
         LocalBaseDensity provides baseDensity,
         LocalDensity provides scaledDensity,
@@ -348,4 +350,100 @@ fun <T> rememberPref(key: String, default: T): MutableState<T> {
 }
 
 fun Color.alpha(a: Float) = copy(alpha = a)
+
+internal fun tintHexColor(hex: String, fallback: Color = YYTints.Default.light.accent): Color {
+    val clean = hex.trim().removePrefix("#")
+    if (clean.length != 6) return fallback
+    val rgb = clean.toLongOrNull(16) ?: return fallback
+    return Color(0xFF000000L or rgb)
+}
+
+private val customTintCacheLock = Any()
+private val customTintCache = LinkedHashMap<String, Pair<YYTint, uniffi.yuyue_core.TintPalette>>()
+
+fun isCustomTint(raw: String?): Boolean {
+    val s = raw?.trim().orEmpty()
+    if (!s.startsWith("#") || s.length != 7) return false
+    return s.substring(1).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+}
+
+private fun tintCacheEntry(raw: String?): Pair<YYTint, uniffi.yuyue_core.TintPalette> {
+    val trimmed = raw?.trim().orEmpty()
+    val key = trimmed.uppercase()
+    synchronized(customTintCacheLock) {
+        customTintCache[key]?.let { return it }
+    }
+    val p = uniffi.yuyue_core.resolveTint(trimmed)
+    val tint = if (!p.isCustom) {
+        YYTints.All.firstOrNull { it.id == p.id } ?: YYTints.Default
+    } else {
+        YYTint(
+            id = p.id,
+            name = "自选",
+            light = YYTintColors(
+                black = tintHexColor(p.light.black),
+                onBlack = tintHexColor(p.light.onBlack),
+                accent = tintHexColor(p.light.accent),
+                accentSoft = tintHexColor(p.light.accentSoft),
+                edge = tintHexColor(p.light.edge),
+                fill = tintHexColor(p.light.fill),
+                soft = tintHexColor(p.light.soft),
+                onSoft = tintHexColor(p.light.onSoft),
+            ),
+            dark = YYTintColors(
+                black = tintHexColor(p.dark.black),
+                onBlack = tintHexColor(p.dark.onBlack),
+                accent = tintHexColor(p.dark.accent),
+                accentSoft = tintHexColor(p.dark.accentSoft),
+                edge = tintHexColor(p.dark.edge),
+                fill = tintHexColor(p.dark.fill),
+                soft = tintHexColor(p.dark.soft),
+                onSoft = tintHexColor(p.dark.onSoft),
+            ),
+            paperAccentLight = tintHexColor(p.paperAccentLight),
+            paperAccentDark = tintHexColor(p.paperAccentDark),
+            playPlain = tintHexColor(p.playLight),
+            playKami = tintHexColor(p.playLight),
+            playDark = tintHexColor(p.playDark),
+            playKaminight = tintHexColor(p.playDark),
+            playSage = tintHexColor(p.playLight),
+        )
+    }
+    val entry = tint to p
+    synchronized(customTintCacheLock) {
+        if (customTintCache.size > 64) customTintCache.clear()
+        customTintCache[key] = entry
+    }
+    return entry
+}
+
+fun resolveYYTint(raw: String?): YYTint {
+    val trimmed = raw?.trim().orEmpty()
+    YYTints.All.firstOrNull { it.id.equals(trimmed, ignoreCase = true) }?.let { return it }
+    if (!isCustomTint(trimmed)) return YYTints.Default
+    return tintCacheEntry(trimmed).first
+}
+
+fun resolveTintPalette(raw: String?): uniffi.yuyue_core.TintPalette = tintCacheEntry(raw).second
+
+fun readerTintArgs(raw: String?): Pair<String, String?> {
+    val trimmed = raw?.trim().orEmpty()
+    YYTints.All.firstOrNull { it.id.equals(trimmed, ignoreCase = true) }?.let { return it.id to null }
+    if (!isCustomTint(trimmed)) return YYTints.Default.id to null
+    val p = resolveTintPalette(trimmed)
+    return if (p.isCustom) "custom" to p.readerStyle else p.id to null
+}
+
+fun tintShortLabel(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    YYTints.All.firstOrNull { it.id.equals(trimmed, ignoreCase = true) }?.let { return app.yuyue.t(it.name) }
+    return if (isCustomTint(trimmed)) app.yuyue.t("自选") else app.yuyue.t(YYTints.Default.name)
+}
+
+fun tintDetailLabel(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    YYTints.All.firstOrNull { it.id.equals(trimmed, ignoreCase = true) }?.let { return app.yuyue.t(it.name) }
+    if (isCustomTint(trimmed)) return "${app.yuyue.t("自选")} ${trimmed.uppercase()}"
+    return app.yuyue.t(YYTints.Default.name)
+}
 

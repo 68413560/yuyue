@@ -863,7 +863,7 @@ struct MacReaderTranslateMenuContent: View {
     @AppStorage(EInk.key) private var einkOn = false
 
     private var dark: Bool { scheme == .dark }
-    private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var accent: Color { einkOn ? YYColor.t1 : (dark ? tint.paperAccentDark : tint.paperAccentLight) }
     private var rowHover: Color { einkOn ? YYColor.inset : YYColor.t1.opacity(dark ? 0.075 : 0.05) }
 
