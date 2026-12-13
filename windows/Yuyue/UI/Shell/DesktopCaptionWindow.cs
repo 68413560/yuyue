@@ -68,6 +68,9 @@ public sealed class DesktopCaptionWindow : Window
     private readonly DesktopCaptionService _service = DesktopCaptionService.Shared;
     private readonly Grid _root = new();
     private readonly Border _cardBorder = new();
+    private readonly Grid _cardLayers = new();
+    private readonly Grid _cardBgImageHost = new() { IsHitTestVisible = false };
+    private readonly Border _cardBgVeil = new() { IsHitTestVisible = false };
     private readonly Grid _cardBody = new();
     private readonly Border _quickSheetHost = new();
     private Flyout? _popoverFlyout;
@@ -104,7 +107,8 @@ public sealed class DesktopCaptionWindow : Window
     private bool? _builtVertical;
     private bool? _builtShowCover;
     private bool? _builtIdle;
-    private CaptionBackdropPreset? _builtBackdrop;
+    private string? _builtBackdropSignature;
+    private string? _loadedBgImageKey;
     private bool _coverFlipped;
     private bool _hovered;
     private bool _quickSheetOpen;
@@ -181,6 +185,12 @@ public sealed class DesktopCaptionWindow : Window
         Color Hairline,
         Color Accent);
 
+    private string CurrentBackdropSignature()
+    {
+        bool darkSurf = _service.IsEffectiveBackdropDark(IsDarkTheme);
+        return $"{_service.Backdrop}|{_service.CustomBgColorHex}|{_service.BgTextTheme}|{darkSurf}|{_service.HasBgImage}";
+    }
+
     private BackdropPalette ResolveBackdrop(bool hovered)
     {
         double baseOp = Math.Clamp(_service.BackdropOpacity, 0.45, 0.96);
@@ -188,7 +198,7 @@ public sealed class DesktopCaptionWindow : Window
         byte a = (byte)Math.Round(op * 255.0);
         bool sysDark = IsDarkTheme;
 
-        return _service.Backdrop switch
+        var basePal = _service.Backdrop switch
         {
             CaptionBackdropPreset.Obsidian => new BackdropPalette(
                 DarkSurface: true,
@@ -226,8 +236,62 @@ public sealed class DesktopCaptionWindow : Window
                 Pill: Color.FromArgb(34, 186, 216, 255),
                 Hairline: Color.FromArgb(40, 186, 216, 255),
                 Accent: Color.FromArgb(255, 125, 211, 252)),
+            CaptionBackdropPreset.Custom => ResolveCustomBackdrop(a, hovered),
             _ => ResolveWarmFluentBackdrop(sysDark, a, hovered),
         };
+
+        string theme = _service.BgTextTheme;
+        if (theme == "light" && !basePal.DarkSurface)
+        {
+            return basePal with
+            {
+                DarkSurface = true,
+                Border = Color.FromArgb((byte)(hovered ? 52 : 34), 255, 255, 255),
+                Ink = Color.FromArgb(255, 248, 250, 252),
+                Muted = Color.FromArgb(182, 244, 244, 245),
+                Pill = Color.FromArgb(42, 255, 255, 255),
+                Hairline = Color.FromArgb(46, 255, 255, 255),
+            };
+        }
+        if (theme == "dark" && basePal.DarkSurface)
+        {
+            return basePal with
+            {
+                DarkSurface = false,
+                Border = Color.FromArgb((byte)(hovered ? 52 : 32), 24, 24, 27),
+                Ink = Color.FromArgb(255, 26, 27, 30),
+                Muted = Color.FromArgb(168, 42, 43, 46),
+                Pill = Color.FromArgb(26, 24, 24, 27),
+                Hairline = Color.FromArgb(32, 24, 24, 27),
+            };
+        }
+        return basePal;
+    }
+
+    private BackdropPalette ResolveCustomBackdrop(byte a, bool hovered)
+    {
+        var c = DesktopCaptionService.ParseHexColor(_service.CustomBgColorHex, Color.FromArgb(255, 36, 50, 66));
+        bool darkSurf = DesktopCaptionService.IsDarkColor(c);
+        var tc = ThemeHelper.TintColors(_library.Prefs.Tint, darkSurf);
+        return darkSurf
+            ? new BackdropPalette(
+                DarkSurface: true,
+                Fill: Color.FromArgb(a, c.R, c.G, c.B),
+                Border: Color.FromArgb((byte)(hovered ? 52 : 32), 255, 255, 255),
+                Ink: Color.FromArgb(255, 248, 250, 252),
+                Muted: Color.FromArgb(176, 240, 242, 245),
+                Pill: Color.FromArgb(36, 255, 255, 255),
+                Hairline: Color.FromArgb(42, 255, 255, 255),
+                Accent: tc.Accent)
+            : new BackdropPalette(
+                DarkSurface: false,
+                Fill: Color.FromArgb(a, c.R, c.G, c.B),
+                Border: Color.FromArgb((byte)(hovered ? 50 : 30), 24, 24, 27),
+                Ink: Color.FromArgb(255, 26, 27, 30),
+                Muted: Color.FromArgb(165, 42, 43, 46),
+                Pill: Color.FromArgb(24, 24, 24, 27),
+                Hairline: Color.FromArgb(30, 24, 24, 27),
+                Accent: tc.Accent);
     }
 
     private BackdropPalette ResolveWarmFluentBackdrop(bool sysDark, byte a, bool hovered)
@@ -256,14 +320,8 @@ public sealed class DesktopCaptionWindow : Window
                 Accent: tc.Accent);
     }
 
-    private static Color SwatchColor(CaptionBackdropPreset preset) => preset switch
-    {
-        CaptionBackdropPreset.Obsidian => Color.FromArgb(255, 24, 27, 36),
-        CaptionBackdropPreset.Paper => Color.FromArgb(255, 244, 237, 224),
-        CaptionBackdropPreset.Pine => Color.FromArgb(255, 26, 44, 36),
-        CaptionBackdropPreset.Indigo => Color.FromArgb(255, 26, 36, 54),
-        _ => Color.FromArgb(255, 236, 240, 246),
-    };
+    private Color SwatchColor(CaptionBackdropPreset preset) =>
+        DesktopCaptionService.BackdropSwatchColor(preset, _service.CustomBgColorHex);
 
     private static (Color Surface, Color Ink, Color Frame) ClothToneForKey(string key)
     {
@@ -311,7 +369,11 @@ public sealed class DesktopCaptionWindow : Window
         _cardBorder.VerticalAlignment = VerticalAlignment.Stretch;
         _cardBorder.CornerRadius = new CornerRadius(0);
         _cardBorder.BorderThickness = new Thickness(0);
-        _cardBorder.Child = _cardBody;
+        _cardBorder.Padding = new Thickness(0);
+        _cardLayers.Children.Add(_cardBgImageHost);
+        _cardLayers.Children.Add(_cardBgVeil);
+        _cardLayers.Children.Add(_cardBody);
+        _cardBorder.Child = _cardLayers;
         AttachDragHandlers(_cardBorder);
 
         _root.Children.Add(_cardBorder);
@@ -332,7 +394,7 @@ public sealed class DesktopCaptionWindow : Window
         _builtIdle = isIdle;
         bool showCover = _service.EffectiveShowCover;
         _builtShowCover = showCover;
-        _builtBackdrop = _service.Backdrop;
+        _builtBackdropSignature = CurrentBackdropSignature();
         _coverFlipped = false;
         _markTileBtn = null;
         _jumpTileBtn = null;
@@ -375,7 +437,7 @@ public sealed class DesktopCaptionWindow : Window
 
         if (vertical)
         {
-            _cardBorder.Padding = new Thickness(showCover ? 14 : 10, 12, showCover ? 14 : 10, 10);
+            _cardBody.Padding = new Thickness(showCover ? 14 : 10, 12, showCover ? 14 : 10, 10);
             _cardBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
             _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -517,7 +579,7 @@ public sealed class DesktopCaptionWindow : Window
         }
 
         // Horizontal frosted glass desktop lyrics + optional spotless standing hardcover
-        _cardBorder.Padding = new Thickness(showCover ? 22 : 24, showCover ? 14 : 12, 24, showCover ? 12 : 10);
+        _cardBody.Padding = new Thickness(showCover ? 22 : 24, showCover ? 14 : 12, 24, showCover ? 12 : 10);
         _cardBody.ColumnSpacing = showCover ? 26 : 0;
         if (showCover)
         {
@@ -675,12 +737,62 @@ public sealed class DesktopCaptionWindow : Window
 
     private void SyncSurfaceBackground(BackdropPalette pal, bool forceWebScript = false)
     {
-        // Match card, host grid, and WebView2 to the exact same opaque RGB surface so WebView2
-        // never punches through to inactive Acrylic (#F2F2F2) and shows a grey box seam.
         var solidSurface = SolidSurface(pal);
         var brush = new SolidColorBrush(solidSurface);
         _cardBorder.Background = brush;
         _cardBorder.BorderBrush = new SolidColorBrush(pal.Border);
+
+        bool hasImage = _service.HasBgImage;
+        if (hasImage)
+        {
+            string imgKey = $"{_service.BgImage}|{_service.BgImageMode}|{_service.BgImageOpacity:0.00}";
+            if (!string.Equals(_loadedBgImageKey, imgKey, StringComparison.Ordinal))
+            {
+                _loadedBgImageKey = imgKey;
+                _cardBgImageHost.Children.Clear();
+                var imgEl = global::Yuyue.Reader.CustomPaperDialog.BuildPaperImageBackdrop(
+                    _library,
+                    _service.BgImage,
+                    _service.BgImageMode,
+                    _service.BgImageOpacity,
+                    decodeWidth: 960);
+                if (imgEl is not null) _cardBgImageHost.Children.Add(imgEl);
+            }
+            _cardBgImageHost.Visibility = Visibility.Visible;
+            _cardBgVeil.Background = new SolidColorBrush(pal.DarkSurface
+                ? Color.FromArgb(68, 12, 14, 18)
+                : Color.FromArgb(68, 252, 250, 246));
+            _cardBgVeil.Visibility = Visibility.Visible;
+
+            _webHost.Background = new SolidColorBrush(Colors.Transparent);
+            if (_webView.DefaultBackgroundColor != Colors.Transparent)
+                _webView.DefaultBackgroundColor = Colors.Transparent;
+            if (_webReady && !_closed)
+            {
+                if (forceWebScript || !string.Equals(_lastWebBgHex, "transparent", StringComparison.Ordinal))
+                {
+                    _lastWebBgHex = "transparent";
+                    try
+                    {
+                        _ = _webView.CoreWebView2?.ExecuteScriptAsync(
+                            "document.documentElement.style.backgroundColor='transparent';if(document.body)document.body.style.backgroundColor='transparent';");
+                    }
+                    catch { }
+                }
+            }
+            return;
+        }
+
+        if (_loadedBgImageKey is not null)
+        {
+            _loadedBgImageKey = null;
+            _cardBgImageHost.Children.Clear();
+        }
+        _cardBgImageHost.Visibility = Visibility.Collapsed;
+        _cardBgVeil.Visibility = Visibility.Collapsed;
+
+        // Match card, host grid, and WebView2 to the exact same opaque RGB surface so WebView2
+        // never punches through to inactive Acrylic (#F2F2F2) and shows a grey box seam.
         _webHost.Background = brush;
         if (_webView.DefaultBackgroundColor != solidSurface)
             _webView.DefaultBackgroundColor = solidSurface;
@@ -732,7 +844,7 @@ public sealed class DesktopCaptionWindow : Window
         bool hasBooks = _service.HasPlayableBooks;
         if (vertical)
         {
-            _cardBorder.Padding = new Thickness(12);
+            _cardBody.Padding = new Thickness(12);
             var col = new StackPanel
             {
                 Orientation = Orientation.Vertical,
@@ -769,7 +881,7 @@ public sealed class DesktopCaptionWindow : Window
             return;
         }
 
-        _cardBorder.Padding = new Thickness(18, 12, 18, 12);
+        _cardBody.Padding = new Thickness(18, 12, 18, 12);
         _cardBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -1280,7 +1392,7 @@ public sealed class DesktopCaptionWindow : Window
         bgHeader.Children.Add(opLabel);
         body.Children.Add(bgHeader);
 
-        var swatchGrid = new Grid { ColumnSpacing = 6 };
+        var swatchGrid = new Grid { ColumnSpacing = 5 };
         CaptionBackdropPreset[] presets =
         [
             CaptionBackdropPreset.Frost,
@@ -1288,6 +1400,7 @@ public sealed class DesktopCaptionWindow : Window
             CaptionBackdropPreset.Paper,
             CaptionBackdropPreset.Pine,
             CaptionBackdropPreset.Indigo,
+            CaptionBackdropPreset.Custom,
         ];
         for (int i = 0; i < presets.Length; i++)
         {
@@ -2073,7 +2186,8 @@ public sealed class DesktopCaptionWindow : Window
             if (_closed) return;
             bool isVert = DesktopCaptionService.GetStyleMeta(_service.Settings.Style).IsVertical;
             bool isIdle = !_service.IsSessionActive;
-            if (_builtVertical != isVert || _builtShowCover != _service.EffectiveShowCover || _builtBackdrop != _service.Backdrop || _builtIdle != isIdle)
+            string bgSig = CurrentBackdropSignature();
+            if (_builtVertical != isVert || _builtShowCover != _service.EffectiveShowCover || !string.Equals(_builtBackdropSignature, bgSig, StringComparison.Ordinal) || _builtIdle != isIdle)
             {
                 RebuildCardLayout(isVert);
                 if (_quickSheetOpen) RebuildQuickSheet();

@@ -216,6 +216,16 @@ fn normalize_accent_hex(raw: &str) -> String {
     }
 }
 
+fn normalize_optional_hex(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(format!("#{}", hex.to_ascii_uppercase()))
+    } else {
+        None
+    }
+}
+
 fn normalize_style_params(raw: &str) -> String {
     match serde_json::from_str::<Value>(raw) {
         Ok(Value::Object(mut map)) => {
@@ -232,10 +242,81 @@ fn normalize_style_params(raw: &str) -> String {
                     }
                 }
             }
+            if let Some(val) = map.get("bgColor").cloned() {
+                match val.as_str().and_then(normalize_optional_hex) {
+                    Some(clean) => {
+                        map.insert("bgColor".to_string(), Value::String(clean));
+                    }
+                    None => {
+                        map.remove("bgColor");
+                    }
+                }
+            }
+            let valid_bg_image = map
+                .get("bgImage")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| crate::paper::safe_image_file(s))
+                .map(str::to_string);
+            if let Some(file) = valid_bg_image {
+                map.insert("bgImage".to_string(), Value::String(file));
+                let mode = map
+                    .get("bgImageMode")
+                    .and_then(Value::as_str)
+                    .map(|m| m.trim().to_ascii_lowercase());
+                let clean_mode = match mode.as_deref() {
+                    Some("stretch") => "stretch",
+                    Some("tile") => "tile",
+                    _ => "cover",
+                };
+                map.insert("bgImageMode".to_string(), Value::String(clean_mode.to_string()));
+                let opacity = map
+                    .get("bgImageOpacity")
+                    .and_then(Value::as_f64)
+                    .filter(|v| v.is_finite())
+                    .map(|v| (v.clamp(0.10, 1.0) * 100.0).round() / 100.0)
+                    .unwrap_or(0.85);
+                map.insert("bgImageOpacity".to_string(), json!(opacity));
+            } else {
+                map.remove("bgImage");
+                map.remove("bgImageMode");
+                map.remove("bgImageOpacity");
+            }
+            if let Some(val) = map.get("bgTextTheme").cloned() {
+                match val.as_str().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+                    Some("light") => {
+                        map.insert("bgTextTheme".to_string(), Value::String("light".to_string()));
+                    }
+                    Some("dark") => {
+                        map.insert("bgTextTheme".to_string(), Value::String("dark".to_string()));
+                    }
+                    _ => {
+                        map.remove("bgTextTheme");
+                    }
+                }
+            }
             serde_json::to_string(&Value::Object(map)).unwrap_or_else(|_| "{}".to_string())
         }
         _ => "{}".to_string(),
     }
+}
+
+/// Returns the synced caption custom background image filename, if any, so sync and
+/// snapshot backups retain it alongside custom paper images.
+pub(crate) fn referenced_bg_image(store: &crate::store::Store) -> Result<Option<String>> {
+    let fields = store.fields(CAPTION_ENTITY)?;
+    let Some(raw) = fields.get("styleParams").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
+        return Ok(None);
+    };
+    Ok(map
+        .get("bgImage")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| crate::paper::safe_image_file(s))
+        .map(str::to_string))
 }
 
 fn sanitize_settings(mut s: CaptionSettings) -> CaptionSettings {
@@ -762,5 +843,36 @@ mod tests {
         let c2 = caption_speaker_color_hex(" 旁白 ".into());
         assert_eq!(c1, c2);
         assert!(c1.starts_with('#') && c1.len() == 7);
+    }
+
+    #[test]
+    fn caption_custom_backdrop_sanitizes_and_tracks_image_reference() {
+        let dir = TempDir::new();
+        let core = YuyueCore::open(dir.path().to_string_lossy().into_owned(), "win-1".into(), "Windows".into()).unwrap();
+        let png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+        let file = core.import_paper_image(png).unwrap();
+
+        // Reject unsafe traversal path and invalid hex; strip orphan image params.
+        let mut bad = core.caption_settings().unwrap();
+        bad.style_params_json = r#"{"bgColor":"not-a-hex","bgImage":"../evil.png","bgImageMode":"tile","bgImageOpacity":0.5,"bgTextTheme":"auto"}"#.into();
+        core.set_caption_settings(bad).unwrap();
+        assert_eq!(core.caption_settings().unwrap().style_params_json, "{}");
+
+        // Save valid custom color + imported image + mode/opacity/polarity.
+        let mut ok = core.caption_settings().unwrap();
+        ok.style_params_json = format!(
+            r##"{{"bgColor":"#243242","bgImage":"{file}","bgImageMode":"tile","bgImageOpacity":0.627,"bgTextTheme":"light"}}"##
+        );
+        core.set_caption_settings(ok).unwrap();
+        let got = core.caption_settings().unwrap();
+        let parsed: Value = serde_json::from_str(&got.style_params_json).unwrap();
+        assert_eq!(parsed["bgColor"], "#243242");
+        assert_eq!(parsed["bgImage"], file);
+        assert_eq!(parsed["bgImageMode"], "tile");
+        assert_eq!(parsed["bgImageOpacity"], 0.63);
+        assert_eq!(parsed["bgTextTheme"], "light");
+
+        let refs = crate::paper::referenced_paper_images(&lock(&core.store)).unwrap();
+        assert!(refs.contains(&file), "caption bgImage must be retained by sync & snapshots");
     }
 }

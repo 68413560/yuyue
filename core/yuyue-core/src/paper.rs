@@ -507,6 +507,9 @@ pub(crate) fn referenced_paper_images(store: &Store) -> Result<Vec<String>> {
             set.insert(file);
         }
     }
+    if let Some(file) = crate::caption::referenced_bg_image(store)? {
+        set.insert(file);
+    }
     Ok(set.into_iter().collect())
 }
 

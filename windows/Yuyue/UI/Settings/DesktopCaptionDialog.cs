@@ -81,7 +81,7 @@ internal static class DesktopCaptionDialog
         {
             bool sysDark = !lightPreview;
             var scene = PreviewSceneBg(lightPreview);
-            var surface = BlendOver(DesktopCaptionService.BackdropSurfaceColor(service.Backdrop, sysDark, service.BackdropOpacity), scene);
+            var surface = BlendOver(DesktopCaptionService.BackdropSurfaceColor(service.Backdrop, sysDark, service.BackdropOpacity, service.CustomBgColorHex), scene);
             previewFrame.Background = new SolidColorBrush(scene);
             previewCard.Background = new SolidColorBrush(surface);
             previewCard.BorderBrush = new SolidColorBrush(PreviewCardBorder(service.Backdrop, sysDark));
@@ -94,7 +94,7 @@ internal static class DesktopCaptionDialog
         {
             var surface = SyncPreviewSurface();
             if (!previewReady || dialogClosed) return;
-            bool backdropDark = DesktopCaptionService.IsBackdropDark(service.Backdrop, systemDark: !lightPreview);
+            bool backdropDark = service.IsEffectiveBackdropDark(systemDark: !lightPreview);
             string json = service.BuildBridgeJson(
                 lightBg: !backdropDark,
                 lit: false,
@@ -568,7 +568,7 @@ internal static class DesktopCaptionDialog
             (CaptionSubMode.NextLine, "始终预告下一句"),
             (CaptionSubMode.Meta, "显示书名与章节"),
         ];
-        var subModeCombo = new ComboBox { Header = L10n.T("副行内容"), MinWidth = 220 };
+        var subModeCombo = new ComboBox { MinWidth = 220 };
         foreach (var (_, lbl) in subModeOptions) subModeCombo.Items.Add(L10n.T(lbl));
         subModeCombo.SelectionChanged += (_, _) =>
         {
@@ -577,8 +577,11 @@ internal static class DesktopCaptionDialog
             service.UpdateSettings(s => s with { SubMode = picked });
             _ = RefreshPreviewAsync();
         };
+        var subModeCol = new StackPanel { Spacing = 4 };
+        subModeCol.Children.Add(new TextBlock { Text = L10n.T("副行内容"), FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T2) });
+        subModeCol.Children.Add(subModeCombo);
         subRow.Children.Add(dualRowCb);
-        subRow.Children.Add(subModeCombo);
+        subRow.Children.Add(subModeCol);
         root.Children.Add(subRow);
 
         // Section 3: Companion, Trigger & Pass-Through
@@ -591,7 +594,7 @@ internal static class DesktopCaptionDialog
             (CaptionTriggerMode.AlwaysWhilePlaying, "播放时始终显示"),
             (CaptionTriggerMode.ManualOnly, "仅手动开关显示"),
         ];
-        var triggerCombo = new ComboBox { Header = L10n.T("触发时机"), MinWidth = 220 };
+        var triggerCombo = new ComboBox { MinWidth = 220 };
         foreach (var (_, lbl) in triggerOptions) triggerCombo.Items.Add(L10n.T(lbl));
         triggerCombo.SelectionChanged += (_, _) =>
         {
@@ -606,7 +609,7 @@ internal static class DesktopCaptionDialog
             (CaptionDoubleClickAction.MarkHeard, "金句划线收藏"),
             (CaptionDoubleClickAction.PlayPause, "播放 / 暂停"),
         ];
-        var dblClickCombo = new ComboBox { Header = L10n.T("双击书词动作"), MinWidth = 200 };
+        var dblClickCombo = new ComboBox { MinWidth = 200 };
         foreach (var (_, lbl) in dblClickOptions) dblClickCombo.Items.Add(L10n.T(lbl));
         dblClickCombo.SelectionChanged += (_, _) =>
         {
@@ -615,8 +618,14 @@ internal static class DesktopCaptionDialog
             service.UpdateSettings(s => s with { DoubleClick = picked });
         };
 
-        triggerAndClickRow.Children.Add(triggerCombo);
-        triggerAndClickRow.Children.Add(dblClickCombo);
+        var triggerCol = new StackPanel { Spacing = 4 };
+        triggerCol.Children.Add(new TextBlock { Text = L10n.T("触发时机"), FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T2) });
+        triggerCol.Children.Add(triggerCombo);
+        var dblClickCol = new StackPanel { Spacing = 4 };
+        dblClickCol.Children.Add(new TextBlock { Text = L10n.T("双击书词动作"), FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T2) });
+        dblClickCol.Children.Add(dblClickCombo);
+        triggerAndClickRow.Children.Add(triggerCol);
+        triggerAndClickRow.Children.Add(dblClickCol);
         root.Children.Add(triggerAndClickRow);
 
         var behRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
@@ -704,20 +713,7 @@ internal static class DesktopCaptionDialog
 
         resetBtn.Click += (_, _) =>
         {
-            var def = YuyueCoreMethods.CaptionDefaultSettings();
-            service.UpdateSettings(s => s with
-            {
-                FontId = def.FontId,
-                FontSize = def.FontSize,
-                WeightMode = def.WeightMode,
-                Tracking = def.Tracking,
-                WidthPx = def.WidthPx,
-                Rows = def.Rows,
-                SubMode = def.SubMode,
-                UnreadOpacity = def.UnreadOpacity,
-                AccentHex = def.AccentHex,
-                StyleParamsJson = def.StyleParamsJson,
-            });
+            service.ResetCurrentStyleDefaults();
             RebuildStyleGrid();
             syncControls();
             _ = RefreshPreviewAsync();

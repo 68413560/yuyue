@@ -24,6 +24,7 @@ public enum CaptionBackdropPreset
     Paper,
     Pine,
     Indigo,
+    Custom,
 }
 
 public sealed record CaptionStyleMeta(
@@ -688,6 +689,7 @@ public sealed class DesktopCaptionService
         "paper" => CaptionBackdropPreset.Paper,
         "pine" => CaptionBackdropPreset.Pine,
         "indigo" => CaptionBackdropPreset.Indigo,
+        "custom" => CaptionBackdropPreset.Custom,
         _ => CaptionBackdropPreset.Frost,
     };
 
@@ -697,6 +699,7 @@ public sealed class DesktopCaptionService
         CaptionBackdropPreset.Paper => "paper",
         CaptionBackdropPreset.Pine => "pine",
         CaptionBackdropPreset.Indigo => "indigo",
+        CaptionBackdropPreset.Custom => "custom",
         _ => "frost",
     };
 
@@ -706,28 +709,250 @@ public sealed class DesktopCaptionService
         CaptionBackdropPreset.Paper => L10n.T("素笺"),
         CaptionBackdropPreset.Pine => L10n.T("松烟"),
         CaptionBackdropPreset.Indigo => L10n.T("暮靛"),
+        CaptionBackdropPreset.Custom => L10n.T("自选"),
         _ => L10n.T("冰雾"),
     };
 
-    public static bool IsBackdropDark(CaptionBackdropPreset preset, bool systemDark) => preset switch
+    private static readonly string[] CustomBackdropParamKeys = ["bgColor", "bgImage", "bgImageMode", "bgImageOpacity", "bgTextTheme"];
+
+    private JsonObject ParseStyleParams()
     {
-        CaptionBackdropPreset.Frost => systemDark,
-        CaptionBackdropPreset.Paper => false,
-        _ => true,
+        try { return JsonNode.Parse(_settings.StyleParamsJson) as JsonObject ?? new JsonObject(); }
+        catch { return new JsonObject(); }
+    }
+
+    public bool GetStyleParamBool(string key, bool defaultValue)
+    {
+        var obj = ParseStyleParams();
+        if (obj[key] is JsonValue v && v.TryGetValue<bool>(out var b)) return b;
+        return defaultValue;
+    }
+
+    public string GetStyleParamString(string key, string defaultValue)
+    {
+        var obj = ParseStyleParams();
+        if (obj[key] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrEmpty(s)) return s;
+        return defaultValue;
+    }
+
+    public void SetStyleParam(string key, JsonNode? value)
+    {
+        UpdateSettings(s =>
+        {
+            JsonObject obj;
+            try { obj = JsonNode.Parse(s.StyleParamsJson) as JsonObject ?? new JsonObject(); }
+            catch { obj = new JsonObject(); }
+            if (value is null) obj.Remove(key);
+            else obj[key] = value;
+            return s with { StyleParamsJson = obj.ToJsonString() };
+        });
+    }
+
+    public string CustomBgColorHex
+    {
+        get
+        {
+            var raw = GetStyleParamString("bgColor", "#243242").Trim();
+            return IsValidHexColor(raw) ? NormalizeHexColor(raw) : "#243242";
+        }
+    }
+
+    public string? BgImage
+    {
+        get
+        {
+            var obj = ParseStyleParams();
+            if (obj["bgImage"] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s))
+                return s.Trim();
+            return null;
+        }
+    }
+
+    public bool HasBgImage => !string.IsNullOrEmpty(BgImage) && !string.IsNullOrEmpty(ResolveBgImagePath());
+
+    public PaperImageMode BgImageMode => GetStyleParamString("bgImageMode", "cover").ToLowerInvariant() switch
+    {
+        "stretch" => PaperImageMode.Stretch,
+        "tile" => PaperImageMode.Tile,
+        _ => PaperImageMode.Cover,
     };
 
-    public static Color BackdropSwatchColor(CaptionBackdropPreset preset) => preset switch
+    public double BgImageOpacity
+    {
+        get
+        {
+            var obj = ParseStyleParams();
+            if (obj["bgImageOpacity"] is JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d))
+                return Math.Clamp(d, 0.10, 1.0);
+            return 0.85;
+        }
+    }
+
+    /// <summary>"auto" | "light" (light text on dark surface) | "dark" (dark text on light surface).</summary>
+    public string BgTextTheme
+    {
+        get
+        {
+            var t = GetStyleParamString("bgTextTheme", "auto").ToLowerInvariant();
+            return t is "light" or "dark" ? t : "auto";
+        }
+    }
+
+    public string? ResolveBgImagePath() => _library?.PaperImagePath(BgImage);
+
+    public static bool IsValidHexColor(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        string s = raw.Trim().TrimStart('#');
+        if (s.Length != 6) return false;
+        foreach (char ch in s)
+        {
+            if (!Uri.IsHexDigit(ch)) return false;
+        }
+        return true;
+    }
+
+    public static string NormalizeHexColor(string raw, string fallback = "#243242")
+    {
+        if (!IsValidHexColor(raw)) return fallback;
+        return "#" + raw.Trim().TrimStart('#').ToUpperInvariant();
+    }
+
+    public static Color ParseHexColor(string? raw, Color fallback)
+    {
+        if (!IsValidHexColor(raw)) return fallback;
+        string s = raw!.Trim().TrimStart('#');
+        byte r = Convert.ToByte(s[..2], 16);
+        byte g = Convert.ToByte(s.Substring(2, 2), 16);
+        byte b = Convert.ToByte(s.Substring(4, 2), 16);
+        return Color.FromArgb(255, r, g, b);
+    }
+
+    public static bool IsDarkColor(Color c) => (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) < 140.0;
+
+    public void SetCustomBgColor(string hex)
+    {
+        string clean = NormalizeHexColor(hex);
+        bool switchedPreset = Backdrop != CaptionBackdropPreset.Custom;
+        if (switchedPreset)
+        {
+            Backdrop = CaptionBackdropPreset.Custom;
+            if (_library is not null)
+            {
+                _library.Prefs.CaptionBackdrop = "custom";
+                _library.SavePrefs();
+            }
+        }
+        SetStyleParam("bgColor", JsonValue.Create(clean));
+    }
+
+    public void SetBgImage(string? file, PaperImageMode? mode = null, double? opacity = null)
+    {
+        UpdateSettings(s =>
+        {
+            JsonObject obj;
+            try { obj = JsonNode.Parse(s.StyleParamsJson) as JsonObject ?? new JsonObject(); }
+            catch { obj = new JsonObject(); }
+            if (string.IsNullOrWhiteSpace(file))
+            {
+                obj.Remove("bgImage");
+                obj.Remove("bgImageMode");
+                obj.Remove("bgImageOpacity");
+            }
+            else
+            {
+                obj["bgImage"] = file.Trim();
+                var m = mode ?? BgImageMode;
+                obj["bgImageMode"] = m switch
+                {
+                    PaperImageMode.Stretch => "stretch",
+                    PaperImageMode.Tile => "tile",
+                    _ => "cover",
+                };
+                double op = Math.Round(Math.Clamp(opacity ?? BgImageOpacity, 0.10, 1.0), 2);
+                obj["bgImageOpacity"] = op;
+            }
+            return s with { StyleParamsJson = obj.ToJsonString() };
+        });
+    }
+
+    public void SetBgImageMode(PaperImageMode mode)
+    {
+        if (string.IsNullOrEmpty(BgImage)) return;
+        SetBgImage(BgImage, mode: mode, opacity: BgImageOpacity);
+    }
+
+    public void SetBgImageOpacity(double opacity)
+    {
+        if (string.IsNullOrEmpty(BgImage)) return;
+        SetBgImage(BgImage, mode: BgImageMode, opacity: opacity);
+    }
+
+    public void SetBgTextTheme(string theme)
+    {
+        string clean = (theme ?? "auto").Trim().ToLowerInvariant();
+        if (clean is "light" or "dark") SetStyleParam("bgTextTheme", JsonValue.Create(clean));
+        else SetStyleParam("bgTextTheme", null);
+    }
+
+    public void ResetCurrentStyleDefaults()
+    {
+        var def = YuyueCoreMethods.CaptionDefaultSettings();
+        var preserved = new JsonObject();
+        var curObj = ParseStyleParams();
+        foreach (var k in CustomBackdropParamKeys)
+        {
+            if (curObj[k] is { } node) preserved[k] = node.DeepClone();
+        }
+        UpdateSettings(s => s with
+        {
+            FontId = def.FontId,
+            FontSize = def.FontSize,
+            WeightMode = def.WeightMode,
+            Tracking = def.Tracking,
+            WidthPx = def.WidthPx,
+            Rows = def.Rows,
+            SubMode = def.SubMode,
+            UnreadOpacity = def.UnreadOpacity,
+            AccentHex = def.AccentHex,
+            StyleParamsJson = preserved.ToJsonString(),
+        });
+    }
+
+    public static bool IsBackdropDark(CaptionBackdropPreset preset, bool systemDark, string? customHex = null, string? textTheme = null)
+    {
+        if (string.Equals(textTheme, "light", StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(textTheme, "dark", StringComparison.OrdinalIgnoreCase)) return false;
+        return preset switch
+        {
+            CaptionBackdropPreset.Frost => systemDark,
+            CaptionBackdropPreset.Paper => false,
+            CaptionBackdropPreset.Custom => IsDarkColor(ParseHexColor(customHex, Color.FromArgb(255, 36, 50, 66))),
+            _ => true,
+        };
+    }
+
+    public bool IsEffectiveBackdropDark(bool systemDark) =>
+        IsBackdropDark(Backdrop, systemDark, CustomBgColorHex, BgTextTheme);
+
+    public static Color BackdropSwatchColor(CaptionBackdropPreset preset, string? customHex = null) => preset switch
     {
         CaptionBackdropPreset.Obsidian => Color.FromArgb(255, 24, 27, 36),
         CaptionBackdropPreset.Paper => Color.FromArgb(255, 244, 237, 224),
         CaptionBackdropPreset.Pine => Color.FromArgb(255, 26, 44, 36),
         CaptionBackdropPreset.Indigo => Color.FromArgb(255, 26, 36, 54),
+        CaptionBackdropPreset.Custom => ParseHexColor(customHex, Color.FromArgb(255, 36, 50, 66)),
         _ => Color.FromArgb(255, 236, 240, 246),
     };
 
-    public static Color BackdropSurfaceColor(CaptionBackdropPreset preset, bool systemDark, double opacity)
+    public static Color BackdropSurfaceColor(CaptionBackdropPreset preset, bool systemDark, double opacity, string? customHex = null)
     {
         byte a = (byte)Math.Round(Math.Clamp(opacity, 0.45, 0.96) * 255.0);
+        if (preset == CaptionBackdropPreset.Custom)
+        {
+            var c = ParseHexColor(customHex, Color.FromArgb(255, 36, 50, 66));
+            return Color.FromArgb(a, c.R, c.G, c.B);
+        }
         return preset switch
         {
             CaptionBackdropPreset.Obsidian => Color.FromArgb(a, 18, 20, 26),

@@ -92,9 +92,14 @@ class FloatingCaptionService : Service() {
     private var webLoaded = false
     private var builtVertical: Boolean? = null
     private var builtShowCover: Boolean? = null
-    private var builtBackdrop: CaptionBackdropPreset? = null
+    private var builtBackdropSignature: String? = null
     private var builtIdle: Boolean? = null
     private var builtPickerOpen: Boolean? = null
+    private var bgImageView: ImageView? = null
+    private var bgVeilView: View? = null
+    private var loadedBgImagePath: String? = null
+    private var loadedBgBitmap: Bitmap? = null
+    private var bgDecodeGen = 0
     private var bookPickerOpen = false
     private var pickerQuery = ""
     private var pickerFilter: CaptionBookFilter = CaptionBookFilter.All
@@ -217,10 +222,11 @@ class FloatingCaptionService : Service() {
             mainHandler.post {
                 val isVert = CaptionManager.styleInfo(CaptionManager.settings.style).isVertical
                 val isIdle = !CaptionManager.isSessionActive
+                val bgSig = currentBackdropSignature()
                 if (
                     builtVertical != isVert ||
                     builtShowCover != CaptionManager.effectiveShowCover ||
-                    builtBackdrop != CaptionManager.backdrop ||
+                    builtBackdropSignature != bgSig ||
                     builtIdle != isIdle ||
                     builtPickerOpen != bookPickerOpen
                 ) {
@@ -314,12 +320,17 @@ class FloatingCaptionService : Service() {
         val accent: Int,
     )
 
+    private fun currentBackdropSignature(): String {
+        val darkSurf = CaptionManager.isEffectiveBackdropDark(isDarkUi())
+        return "${CaptionManager.backdrop}|${CaptionManager.customBgColorHex}|${CaptionManager.bgTextTheme}|$darkSurf"
+    }
+
     private fun resolveBackdrop(active: Boolean): BackdropPalette {
         val base = CaptionManager.backdropOpacity.coerceIn(0.45, 0.96)
         val op = (if (active) base + 0.12 else base).coerceIn(0.45, 0.96)
         val a = (op * 255.0).roundToInt().coerceIn(0, 255)
         val sysDark = isDarkUi()
-        return when (CaptionManager.backdrop) {
+        val basePal = when (CaptionManager.backdrop) {
             CaptionBackdropPreset.OBSIDIAN -> BackdropPalette(
                 darkSurface = true,
                 fill = Color.argb(a, 18, 20, 26),
@@ -360,6 +371,33 @@ class FloatingCaptionService : Service() {
                 hairline = Color.argb(40, 186, 216, 255),
                 accent = Color.rgb(125, 211, 252),
             )
+            CaptionBackdropPreset.CUSTOM -> {
+                val (r, g, b) = CaptionManager.parseHexRgb(CaptionManager.customBgColorHex) ?: Triple(36, 50, 66)
+                val darkSurf = (0.299 * r + 0.587 * g + 0.114 * b) < 140.0
+                if (darkSurf) {
+                    BackdropPalette(
+                        darkSurface = true,
+                        fill = Color.argb(a, r, g, b),
+                        border = Color.argb(if (active) 52 else 32, 255, 255, 255),
+                        ink = Color.rgb(248, 250, 252),
+                        muted = Color.argb(176, 240, 242, 245),
+                        pillBg = Color.argb(36, 255, 255, 255),
+                        hairline = Color.argb(42, 255, 255, 255),
+                        accent = Color.rgb(143, 169, 194),
+                    )
+                } else {
+                    BackdropPalette(
+                        darkSurface = false,
+                        fill = Color.argb(a, r, g, b),
+                        border = Color.argb(if (active) 48 else 28, 24, 24, 27),
+                        ink = Color.rgb(26, 27, 30),
+                        muted = Color.argb(165, 42, 43, 46),
+                        pillBg = Color.argb(24, 24, 24, 27),
+                        hairline = Color.argb(30, 24, 24, 27),
+                        accent = Color.rgb(61, 86, 110),
+                    )
+                }
+            }
             CaptionBackdropPreset.FROST -> if (sysDark) {
                 BackdropPalette(
                     darkSurface = true,
@@ -383,6 +421,25 @@ class FloatingCaptionService : Service() {
                     accent = Color.rgb(5, 150, 105),
                 )
             }
+        }
+        return when (CaptionManager.bgTextTheme) {
+            "light" -> if (basePal.darkSurface) basePal else basePal.copy(
+                darkSurface = true,
+                border = Color.argb(if (active) 52 else 34, 255, 255, 255),
+                ink = Color.rgb(248, 250, 252),
+                muted = Color.argb(182, 244, 244, 245),
+                pillBg = Color.argb(42, 255, 255, 255),
+                hairline = Color.argb(46, 255, 255, 255),
+            )
+            "dark" -> if (!basePal.darkSurface) basePal else basePal.copy(
+                darkSurface = false,
+                border = Color.argb(if (active) 50 else 30, 24, 24, 27),
+                ink = Color.rgb(26, 27, 30),
+                muted = Color.argb(168, 42, 43, 46),
+                pillBg = Color.argb(26, 24, 24, 27),
+                hairline = Color.argb(32, 24, 24, 27),
+            )
+            else -> basePal
         }
     }
 
@@ -469,7 +526,21 @@ class FloatingCaptionService : Service() {
         builtPickerOpen = bookPickerOpen
         val showCover = CaptionManager.effectiveShowCover
         builtShowCover = showCover
-        builtBackdrop = CaptionManager.backdrop
+        builtBackdropSignature = currentBackdropSignature()
+        val bgImg = ImageView(this).apply {
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+        }
+        val bgVeil = View(this).apply {
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+        }
+        card.addView(bgImg, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        card.addView(bgVeil, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        bgImageView = bgImg
+        bgVeilView = bgVeil
         coverFlipped = false
         markTileView = null
         jumpTileView = null
@@ -886,6 +957,69 @@ class FloatingCaptionService : Service() {
         }
     }
 
+    private fun syncCustomBackdropImageLayer(pal: BackdropPalette) {
+        val iv = bgImageView ?: return
+        val veil = bgVeilView ?: return
+        val path = CaptionManager.bgImagePath()
+        if (path.isNullOrBlank()) {
+            loadedBgImagePath = null
+            iv.setImageDrawable(null)
+            iv.visibility = View.GONE
+            veil.visibility = View.GONE
+            return
+        }
+        fun renderBitmap(bmp: Bitmap) {
+            val mode = CaptionManager.bgImageMode
+            val op = CaptionManager.bgImageOpacity.toFloat().coerceIn(0.10f, 1.0f)
+            if (mode == uniffi.yuyue_core.PaperImageMode.TILE) {
+                val tile = android.graphics.drawable.BitmapDrawable(resources, bmp).apply {
+                    setTileModeXY(android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+                }
+                iv.scaleType = ImageView.ScaleType.FIT_XY
+                iv.setImageDrawable(tile)
+            } else {
+                iv.scaleType = if (mode == uniffi.yuyue_core.PaperImageMode.STRETCH) {
+                    ImageView.ScaleType.FIT_XY
+                } else {
+                    ImageView.ScaleType.CENTER_CROP
+                }
+                iv.setImageBitmap(bmp)
+            }
+            iv.alpha = op
+            iv.visibility = View.VISIBLE
+            veil.setBackgroundColor(if (pal.darkSurface) 0x440C0E12 else 0x44FCFAF6)
+            veil.visibility = View.VISIBLE
+        }
+        if (path == loadedBgImagePath) {
+            val cached = loadedBgBitmap
+            if (cached != null && !cached.isRecycled) {
+                renderBitmap(cached)
+                return
+            }
+        }
+        loadedBgImagePath = path
+        val gen = ++bgDecodeGen
+        val maxDim = dp(520f)
+        ioScope.launch {
+            val decoded = decodeThumbnail(path, maxDim = maxDim)
+            mainHandler.post {
+                if (gen != bgDecodeGen || rootFrame == null) {
+                    decoded?.recycle()
+                    return@post
+                }
+                loadedBgBitmap?.let { old -> if (old !== decoded && !old.isRecycled) old.recycle() }
+                loadedBgBitmap = decoded
+                if (decoded != null) {
+                    renderBitmap(decoded)
+                } else {
+                    iv.setImageDrawable(null)
+                    iv.visibility = View.GONE
+                    veil.visibility = View.GONE
+                }
+            }
+        }
+    }
+
     private fun applyChromeVisibility() {
         val card = cardContainer ?: return
         val alwaysShow = bookPickerOpen || !CaptionManager.isSessionActive
@@ -896,6 +1030,7 @@ class FloatingCaptionService : Service() {
             setColor(pal.fill)
             setStroke(dp(0.8f), pal.border)
         }
+        syncCustomBackdropImageLayer(pal)
         for (v in chromeViews) {
             v.visibility = if (show) View.VISIBLE else View.INVISIBLE
             v.alpha = if (show) 1f else 0f
@@ -2126,9 +2261,14 @@ class FloatingCaptionService : Service() {
         pauseFaded = false
         builtVertical = null
         builtShowCover = null
-        builtBackdrop = null
+        builtBackdropSignature = null
         builtIdle = null
         builtPickerOpen = null
+        bgImageView = null
+        bgVeilView = null
+        loadedBgBitmap?.let { bmp -> if (!bmp.isRecycled) bmp.recycle() }
+        loadedBgBitmap = null
+        loadedBgImagePath = null
         bookPickerOpen = false
         pickerListHost = null
         pickerChipsHost = null

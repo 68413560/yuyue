@@ -669,10 +669,9 @@
             <!-- 默认单行输入框垂直内边距微调（改善中文行高垂直居中） -->
             <Thickness x:Key="TextControlThemePadding">10,6,10,5</Thickness>
 
-            <!-- 原生 WinUI 3 Fluent 2 ComboBox 统一高度与垂直居中 -->
+            <!-- 原生 WinUI 3 Fluent 2 ComboBox 统一最小高度与垂直居中（不写死 Height，避免带 Header 时被压扁） -->
             <Style TargetType="ComboBox">
                 <Setter Property="MinHeight" Value="32" />
-                <Setter Property="Height" Value="32" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="CornerRadius" Value="6" />

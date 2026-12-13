@@ -691,7 +691,9 @@ private struct MacCaptionOverlayRoot: View {
             preset: engine.backdrop,
             systemDark: scheme == .dark,
             opacity: engine.backdropOpacity,
-            hovered: showQuietActions
+            hovered: showQuietActions,
+            customHex: engine.customBgColorHex,
+            textTheme: engine.bgTextTheme
         )
     }
 
@@ -786,6 +788,18 @@ private struct MacCaptionOverlayRoot: View {
                         ZStack {
                             CaptionFrostedBackdrop(dark: p.darkSurface)
                             p.fillColor
+                            if let file = engine.bgImage {
+                                PaperBackgroundImageView(
+                                    file: file,
+                                    mode: engine.bgImageMode,
+                                    opacity: engine.bgImageOpacity,
+                                    maxPixel: 960
+                                )
+                                (p.darkSurface
+                                    ? Color(red: 12 / 255, green: 14 / 255, blue: 18 / 255)
+                                    : Color(red: 252 / 255, green: 250 / 255, blue: 246 / 255))
+                                .opacity(0.26)
+                            }
                         }
                         .clipShape(cardShape)
                         .shadow(color: p.shadowColor, radius: showQuietActions ? 15 : 11, y: showQuietActions ? 7 : 5)
@@ -2365,7 +2379,7 @@ private struct MacCaptionQuickSheet: View {
         } label: {
             VStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(CaptionBackdropPalette.swatchGradient(for: preset))
+                    .fill(CaptionBackdropPalette.swatchGradient(for: preset, customHex: engine.customBgColorHex))
                     .frame(width: 28, height: 17)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)

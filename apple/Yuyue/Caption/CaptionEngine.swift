@@ -185,6 +185,7 @@ enum CaptionBackdropPreset: String, CaseIterable, Identifiable {
     case paper
     case pine
     case indigo
+    case custom
 
     var id: String { rawValue }
 
@@ -195,14 +196,22 @@ enum CaptionBackdropPreset: String, CaseIterable, Identifiable {
         case .paper: String(localized: "素笺")
         case .pine: String(localized: "松烟")
         case .indigo: String(localized: "暮靛")
+        case .custom: String(localized: "自选")
         }
     }
 
-    func isDarkSurface(systemDark: Bool) -> Bool {
+    func isDarkSurface(systemDark: Bool, customHex: String? = nil, textTheme: String? = nil) -> Bool {
+        if let t = textTheme?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            if t == "light" { return true }
+            if t == "dark" { return false }
+        }
         switch self {
-        case .frost: systemDark
-        case .paper: false
-        case .obsidian, .pine, .indigo: true
+        case .frost: return systemDark
+        case .paper: return false
+        case .custom:
+            let rgb = CaptionBackdropPalette.parseHexRGB(customHex) ?? (36.0 / 255.0, 50.0 / 255.0, 66.0 / 255.0)
+            return CaptionBackdropPalette.isDarkRGB(rgb)
+        case .obsidian, .pine, .indigo: return true
         }
     }
 }
@@ -222,22 +231,40 @@ struct CaptionBackdropPalette {
     let defaultAccentRGB: (Double, Double, Double)
     let shadowColor: Color
 
+    static func parseHexRGB(_ raw: String?) -> (Double, Double, Double)? {
+        guard let raw else { return nil }
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard clean.count == 6, let val = UInt32(clean, radix: 16) else { return nil }
+        let r = Double((val >> 16) & 0xFF) / 255.0
+        let g = Double((val >> 8) & 0xFF) / 255.0
+        let b = Double(val & 0xFF) / 255.0
+        return (r, g, b)
+    }
+
+    static func isDarkRGB(_ rgb: (Double, Double, Double)) -> Bool {
+        (0.299 * rgb.0 + 0.587 * rgb.1 + 0.114 * rgb.2) < (140.0 / 255.0)
+    }
+
     static func resolve(
         preset: CaptionBackdropPreset,
         systemDark: Bool,
         opacity: Double,
-        hovered: Bool
+        hovered: Bool,
+        customHex: String? = nil,
+        textTheme: String? = nil
     ) -> CaptionBackdropPalette {
         let base = min(0.96, max(0.45, opacity))
         let alpha = min(0.96, hovered ? base + 0.12 : base)
 
+        let basePal: CaptionBackdropPalette
         switch preset {
         case .frost:
             if systemDark {
                 let rgb = (26.0 / 255.0, 28.0 / 255.0, 35.0 / 255.0)
                 let ink = (244.0 / 255.0, 244.0 / 255.0, 245.0 / 255.0)
                 let acc = (92.0 / 255.0, 232.0 / 255.0, 167.0 / 255.0)
-                return CaptionBackdropPalette(
+                basePal = CaptionBackdropPalette(
                     darkSurface: true,
                     fillRGB: rgb,
                     fillAlpha: alpha,
@@ -251,29 +278,30 @@ struct CaptionBackdropPalette {
                     defaultAccentRGB: acc,
                     shadowColor: .black.opacity(hovered ? 0.34 : 0.24)
                 )
+            } else {
+                let rgb = (246.0 / 255.0, 246.0 / 255.0, 249.0 / 255.0)
+                let ink = (20.0 / 255.0, 23.0 / 255.0, 31.0 / 255.0)
+                let acc = (5.0 / 255.0, 150.0 / 255.0, 105.0 / 255.0)
+                basePal = CaptionBackdropPalette(
+                    darkSurface: false,
+                    fillRGB: rgb,
+                    fillAlpha: alpha,
+                    fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                    borderColor: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(hovered ? 0.13 : 0.08),
+                    specularColor: Color.white.opacity(hovered ? 0.88 : 0.78),
+                    primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                    primaryInkRGB: ink,
+                    mutedInk: Color(red: 30 / 255, green: 31 / 255, blue: 34 / 255).opacity(0.62),
+                    defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                    defaultAccentRGB: acc,
+                    shadowColor: .black.opacity(hovered ? 0.11 : 0.07)
+                )
             }
-            let rgb = (246.0 / 255.0, 246.0 / 255.0, 249.0 / 255.0)
-            let ink = (20.0 / 255.0, 23.0 / 255.0, 31.0 / 255.0)
-            let acc = (5.0 / 255.0, 150.0 / 255.0, 105.0 / 255.0)
-            return CaptionBackdropPalette(
-                darkSurface: false,
-                fillRGB: rgb,
-                fillAlpha: alpha,
-                fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
-                borderColor: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(hovered ? 0.13 : 0.08),
-                specularColor: Color.white.opacity(hovered ? 0.88 : 0.78),
-                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
-                primaryInkRGB: ink,
-                mutedInk: Color(red: 30 / 255, green: 31 / 255, blue: 34 / 255).opacity(0.62),
-                defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
-                defaultAccentRGB: acc,
-                shadowColor: .black.opacity(hovered ? 0.11 : 0.07)
-            )
         case .obsidian:
             let rgb = (18.0 / 255.0, 20.0 / 255.0, 26.0 / 255.0)
             let ink = (248.0 / 255.0, 250.0 / 255.0, 252.0 / 255.0)
             let acc = (243.0 / 255.0, 201.0 / 255.0, 105.0 / 255.0)
-            return CaptionBackdropPalette(
+            basePal = CaptionBackdropPalette(
                 darkSurface: true,
                 fillRGB: rgb,
                 fillAlpha: alpha,
@@ -291,7 +319,7 @@ struct CaptionBackdropPalette {
             let rgb = (248.0 / 255.0, 243.0 / 255.0, 233.0 / 255.0)
             let ink = (38.0 / 255.0, 32.0 / 255.0, 25.0 / 255.0)
             let acc = (140.0 / 255.0, 94.0 / 255.0, 52.0 / 255.0)
-            return CaptionBackdropPalette(
+            basePal = CaptionBackdropPalette(
                 darkSurface: false,
                 fillRGB: rgb,
                 fillAlpha: alpha,
@@ -309,7 +337,7 @@ struct CaptionBackdropPalette {
             let rgb = (21.0 / 255.0, 35.0 / 255.0, 29.0 / 255.0)
             let ink = (241.0 / 255.0, 240.0 / 255.0, 232.0 / 255.0)
             let acc = (110.0 / 255.0, 231.0 / 255.0, 183.0 / 255.0)
-            return CaptionBackdropPalette(
+            basePal = CaptionBackdropPalette(
                 darkSurface: true,
                 fillRGB: rgb,
                 fillAlpha: alpha,
@@ -327,7 +355,7 @@ struct CaptionBackdropPalette {
             let rgb = (22.0 / 255.0, 31.0 / 255.0, 47.0 / 255.0)
             let ink = (238.0 / 255.0, 245.0 / 255.0, 255.0 / 255.0)
             let acc = (125.0 / 255.0, 211.0 / 255.0, 252.0 / 255.0)
-            return CaptionBackdropPalette(
+            basePal = CaptionBackdropPalette(
                 darkSurface: true,
                 fillRGB: rgb,
                 fillAlpha: alpha,
@@ -341,36 +369,121 @@ struct CaptionBackdropPalette {
                 defaultAccentRGB: acc,
                 shadowColor: Color(red: 8 / 255, green: 14 / 255, blue: 28 / 255).opacity(hovered ? 0.38 : 0.26)
             )
+        case .custom:
+            let rgb = parseHexRGB(customHex) ?? (36.0 / 255.0, 50.0 / 255.0, 66.0 / 255.0)
+            let darkSurf = isDarkRGB(rgb)
+            if darkSurf {
+                let ink = (248.0 / 255.0, 250.0 / 255.0, 252.0 / 255.0)
+                let acc = (143.0 / 255.0, 169.0 / 255.0, 194.0 / 255.0)
+                basePal = CaptionBackdropPalette(
+                    darkSurface: true,
+                    fillRGB: rgb,
+                    fillAlpha: alpha,
+                    fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                    borderColor: Color.white.opacity(hovered ? 0.20 : 0.12),
+                    specularColor: Color.white.opacity(hovered ? 0.11 : 0.07),
+                    primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                    primaryInkRGB: ink,
+                    mutedInk: Color(red: ink.0, green: ink.1, blue: ink.2).opacity(0.68),
+                    defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                    defaultAccentRGB: acc,
+                    shadowColor: .black.opacity(hovered ? 0.36 : 0.24)
+                )
+            } else {
+                let ink = (26.0 / 255.0, 27.0 / 255.0, 30.0 / 255.0)
+                let acc = (61.0 / 255.0, 86.0 / 255.0, 110.0 / 255.0)
+                basePal = CaptionBackdropPalette(
+                    darkSurface: false,
+                    fillRGB: rgb,
+                    fillAlpha: alpha,
+                    fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                    borderColor: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(hovered ? 0.18 : 0.10),
+                    specularColor: Color.white.opacity(hovered ? 0.86 : 0.74),
+                    primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                    primaryInkRGB: ink,
+                    mutedInk: Color(red: 42 / 255, green: 43 / 255, blue: 46 / 255).opacity(0.64),
+                    defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                    defaultAccentRGB: acc,
+                    shadowColor: .black.opacity(hovered ? 0.13 : 0.08)
+                )
+            }
         }
+
+        let normTheme = textTheme?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "auto"
+        if normTheme == "light", !basePal.darkSurface {
+            let ink = (248.0 / 255.0, 250.0 / 255.0, 252.0 / 255.0)
+            return CaptionBackdropPalette(
+                darkSurface: true,
+                fillRGB: basePal.fillRGB,
+                fillAlpha: basePal.fillAlpha,
+                fillColor: basePal.fillColor,
+                borderColor: Color.white.opacity(hovered ? 0.20 : 0.13),
+                specularColor: Color.white.opacity(hovered ? 0.12 : 0.08),
+                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                primaryInkRGB: ink,
+                mutedInk: Color(red: ink.0, green: ink.1, blue: ink.2).opacity(0.72),
+                defaultAccent: basePal.defaultAccent,
+                defaultAccentRGB: basePal.defaultAccentRGB,
+                shadowColor: basePal.shadowColor
+            )
+        }
+        if normTheme == "dark", basePal.darkSurface {
+            let ink = (26.0 / 255.0, 27.0 / 255.0, 30.0 / 255.0)
+            return CaptionBackdropPalette(
+                darkSurface: false,
+                fillRGB: basePal.fillRGB,
+                fillAlpha: basePal.fillAlpha,
+                fillColor: basePal.fillColor,
+                borderColor: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(hovered ? 0.20 : 0.12),
+                specularColor: Color.white.opacity(hovered ? 0.80 : 0.68),
+                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                primaryInkRGB: ink,
+                mutedInk: Color(red: 42 / 255, green: 43 / 255, blue: 46 / 255).opacity(0.68),
+                defaultAccent: basePal.defaultAccent,
+                defaultAccentRGB: basePal.defaultAccentRGB,
+                shadowColor: basePal.shadowColor
+            )
+        }
+        return basePal
     }
 
-    static func swatchGradient(for preset: CaptionBackdropPreset) -> LinearGradient {
+    static func swatchGradient(for preset: CaptionBackdropPreset, customHex: String? = nil) -> LinearGradient {
         switch preset {
         case .frost:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 246 / 255, green: 247 / 255, blue: 250 / 255), Color(red: 223 / 255, green: 228 / 255, blue: 236 / 255)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
         case .obsidian:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 34 / 255, green: 37 / 255, blue: 48 / 255), Color(red: 17 / 255, green: 19 / 255, blue: 26 / 255)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
         case .paper:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 249 / 255, green: 244 / 255, blue: 235 / 255), Color(red: 237 / 255, green: 228 / 255, blue: 210 / 255)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
         case .pine:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 33 / 255, green: 54 / 255, blue: 44 / 255), Color(red: 19 / 255, green: 33 / 255, blue: 26 / 255)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
         case .indigo:
-            LinearGradient(
+            return LinearGradient(
                 colors: [Color(red: 32 / 255, green: 45 / 255, blue: 66 / 255), Color(red: 20 / 255, green: 28 / 255, blue: 44 / 255)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
+        case .custom:
+            if let rgb = parseHexRGB(customHex) {
+                let c = Color(red: rgb.0, green: rgb.1, blue: rgb.2)
+                return LinearGradient(colors: [c, c.opacity(0.84)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            } else {
+                return LinearGradient(
+                    colors: [Color(red: 46 / 255, green: 66 / 255, blue: 88 / 255), Color(red: 28 / 255, green: 40 / 255, blue: 54 / 255)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+            }
         }
     }
 }
@@ -1117,12 +1230,140 @@ final class CaptionEngine {
         pulseSaved()
     }
 
+    private static let customBackdropParamKeys: [String] = [
+        "bgColor", "bgImage", "bgImageMode", "bgImageOpacity", "bgTextTheme"
+    ]
+
+    private func preservedBackdropParams() -> [String: Any] {
+        let cur = styleParamsDict()
+        var kept: [String: Any] = [:]
+        for k in Self.customBackdropParamKeys {
+            if let v = cur[k] { kept[k] = v }
+        }
+        return kept
+    }
+
+    var customBgColorHex: String {
+        let raw = (styleParamsDict()["bgColor"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if CaptionBackdropPalette.parseHexRGB(raw) != nil {
+            return "#" + raw.trimmingCharacters(in: CharacterSet(charactersIn: "#")).uppercased()
+        }
+        return "#243242"
+    }
+
+    var bgImage: String? {
+        guard let raw = (styleParamsDict()["bgImage"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        return raw
+    }
+
+    var bgImageMode: PaperImageMode {
+        let raw = (styleParamsDict()["bgImageMode"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch raw {
+        case "stretch": return .stretch
+        case "tile": return .tile
+        default: return .cover
+        }
+    }
+
+    var bgImageOpacity: Double {
+        if let n = styleParamsDict()["bgImageOpacity"] as? Double, n.isFinite {
+            return min(1.0, max(0.10, n))
+        }
+        if let n = styleParamsDict()["bgImageOpacity"] as? NSNumber {
+            let d = n.doubleValue
+            if d.isFinite { return min(1.0, max(0.10, d)) }
+        }
+        return 0.85
+    }
+
+    var bgTextTheme: String {
+        let raw = (styleParamsDict()["bgTextTheme"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return (raw == "light" || raw == "dark") ? raw! : "auto"
+    }
+
+    func setCustomBgColor(_ hex: String) {
+        let clean = "#" + hex.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .uppercased()
+        guard CaptionBackdropPalette.parseHexRGB(clean) != nil else { return }
+        if backdrop != .custom { backdrop = .custom }
+        updateStyleParam("bgColor", value: clean)
+    }
+
+    func setBgImage(_ file: String?, mode: PaperImageMode? = nil, opacity: Double? = nil) {
+        var dict = styleParamsDict()
+        if let file, !file.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            dict["bgImage"] = file.trimmingCharacters(in: .whitespacesAndNewlines)
+            let m = mode ?? bgImageMode
+            dict["bgImageMode"] = switch m {
+            case .stretch: "stretch"
+            case .tile: "tile"
+            case .cover: "cover"
+            }
+            let op = ((min(1.0, max(0.10, opacity ?? bgImageOpacity))) * 100.0).rounded() / 100.0
+            dict["bgImageOpacity"] = op
+        } else {
+            dict.removeValue(forKey: "bgImage")
+            dict.removeValue(forKey: "bgImageMode")
+            dict.removeValue(forKey: "bgImageOpacity")
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        updateSettings { $0.styleParamsJson = json }
+    }
+
+    func setBgImageMode(_ mode: PaperImageMode) {
+        guard let file = bgImage else { return }
+        setBgImage(file, mode: mode, opacity: bgImageOpacity)
+    }
+
+    func setBgImageOpacity(_ opacity: Double) {
+        guard let file = bgImage else { return }
+        setBgImage(file, mode: bgImageMode, opacity: opacity)
+    }
+
+    func setBgTextTheme(_ theme: String) {
+        var dict = styleParamsDict()
+        let clean = theme.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if clean == "light" || clean == "dark" {
+            dict["bgTextTheme"] = clean
+        } else {
+            dict.removeValue(forKey: "bgTextTheme")
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        updateSettings { $0.styleParamsJson = json }
+    }
+
     func applyPreset(_ preset: CaptionPreset) {
-        updateSettings { preset.apply(&$0) }
+        let kept = preservedBackdropParams()
+        updateSettings { s in
+            preset.apply(&s)
+            if !kept.isEmpty {
+                var merged: [String: Any] = [:]
+                if let data = s.styleParamsJson.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    merged = obj
+                }
+                for (k, v) in kept { merged[k] = v }
+                if let out = try? JSONSerialization.data(withJSONObject: merged, options: [.sortedKeys]),
+                   let json = String(data: out, encoding: .utf8) {
+                    s.styleParamsJson = json
+                }
+            }
+        }
     }
 
     func resetCurrentStyleDefaults() {
         let style = settings.style
+        let kept = preservedBackdropParams()
+        let keptJson: String = {
+            guard !kept.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys]),
+                  let str = String(data: data, encoding: .utf8) else { return "{}" }
+            return str
+        }()
         updateSettings { s in
             s.fontId = style.defaultFontId
             s.fontSize = style.defaultFontSize
@@ -1133,7 +1374,7 @@ final class CaptionEngine {
             s.unreadOpacity = 55
             s.accentHex = ""
             s.autoContrast = true
-            s.styleParamsJson = "{}"
+            s.styleParamsJson = keptJson
         }
         showToast(String(localized: "已恢复「\(style.displayName)」默认参数"))
     }

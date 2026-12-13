@@ -277,6 +277,51 @@ struct CaptionTests {
         #expect(engine.backdropOpacity == 0.96)
     }
 
+    @MainActor @Test func customBackdropColorImageAndTextPolarityWork() {
+        let engine = CaptionEngine.shared
+        let origBackdrop = engine.backdrop
+        let origSettings = engine.settings
+        defer {
+            engine.backdrop = origBackdrop
+            engine.updateSettings { $0 = origSettings }
+        }
+
+        engine.setCustomBgColor("#f4ead5")
+        #expect(engine.backdrop == .custom)
+        #expect(engine.customBgColorHex == "#F4EAD5")
+        #expect(!CaptionBackdropPalette.resolve(preset: .custom, systemDark: true, opacity: 0.85, hovered: false, customHex: engine.customBgColorHex, textTheme: engine.bgTextTheme).darkSurface)
+
+        engine.setCustomBgColor("#1E293B")
+        #expect(CaptionBackdropPalette.resolve(preset: .custom, systemDark: false, opacity: 0.85, hovered: false, customHex: engine.customBgColorHex, textTheme: engine.bgTextTheme).darkSurface)
+
+        engine.setBgImage("aabbccdd11223344.jpg", mode: .tile, opacity: 0.72)
+        engine.setBgTextTheme("dark")
+        #expect(engine.bgImage == "aabbccdd11223344.jpg")
+        #expect(engine.bgImageMode == .tile)
+        #expect(abs(engine.bgImageOpacity - 0.72) < 0.001)
+        #expect(engine.bgTextTheme == "dark")
+        #expect(!CaptionBackdropPalette.resolve(preset: .custom, systemDark: true, opacity: 0.85, hovered: false, customHex: engine.customBgColorHex, textTheme: engine.bgTextTheme).darkSurface)
+
+        // Resetting style typography defaults and applying literary presets must preserve custom backdrop keys
+        engine.resetCurrentStyleDefaults()
+        #expect(engine.customBgColorHex == "#1E293B")
+        #expect(engine.bgImage == "aabbccdd11223344.jpg")
+        #expect(engine.bgImageMode == .tile)
+        #expect(engine.bgTextTheme == "dark")
+
+        if let firstPreset = CaptionPreset.all.first {
+            engine.applyPreset(firstPreset)
+            #expect(engine.customBgColorHex == "#1E293B")
+            #expect(engine.bgImage == "aabbccdd11223344.jpg")
+            #expect(engine.bgTextTheme == "dark")
+        }
+
+        engine.setBgImage(nil)
+        engine.setBgTextTheme("auto")
+        #expect(engine.bgImage == nil)
+        #expect(engine.bgTextTheme == "auto")
+    }
+
     #if os(macOS)
     @MainActor @Test func captionMacSettingsViewRendersWithoutLayoutOverflow() async throws {
         let composite = HStack(spacing: 0) {

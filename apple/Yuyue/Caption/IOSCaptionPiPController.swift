@@ -287,12 +287,45 @@ final class IOSCaptionPiPController: NSObject, AVPictureInPictureControllerDeleg
             preset: engine.backdrop,
             systemDark: systemDark,
             opacity: 1.0,
-            hovered: false
+            hovered: false,
+            customHex: engine.customBgColorHex,
+            textTheme: engine.bgTextTheme
         )
         let darkSurface = pal.darkSurface
         let fullRect = CGRect(x: 0, y: 0, width: width, height: height)
         UIColor(red: pal.fillRGB.0, green: pal.fillRGB.1, blue: pal.fillRGB.2, alpha: 1).setFill()
         UIRectFill(fullRect)
+        if let file = engine.bgImage,
+           let path = Papers.shared.imagePath(for: file),
+           let uiImg = UIImage(contentsOfFile: path) {
+            ctx.saveGState()
+            let alpha = CGFloat(min(1.0, max(0.10, engine.bgImageOpacity)))
+            switch engine.bgImageMode {
+            case .stretch:
+                uiImg.draw(in: fullRect, blendMode: .normal, alpha: alpha)
+            case .tile:
+                ctx.setAlpha(alpha)
+                uiImg.drawAsPattern(in: fullRect)
+            case .cover:
+                let imgSize = uiImg.size
+                if imgSize.width > 0, imgSize.height > 0 {
+                    let scale = max(fullRect.width / imgSize.width, fullRect.height / imgSize.height)
+                    let dw = imgSize.width * scale
+                    let dh = imgSize.height * scale
+                    let drawRect = CGRect(
+                        x: (fullRect.width - dw) * 0.5,
+                        y: (fullRect.height - dh) * 0.5,
+                        width: dw,
+                        height: dh
+                    )
+                    uiImg.draw(in: drawRect, blendMode: .normal, alpha: alpha)
+                }
+            }
+            ctx.restoreGState()
+            (darkSurface ? UIColor(red: 12 / 255, green: 14 / 255, blue: 18 / 255, alpha: 0.28)
+                         : UIColor(red: 252 / 255, green: 250 / 255, blue: 246 / 255, alpha: 0.28)).setFill()
+            UIRectFillUsingBlendMode(fullRect, .normal)
+        }
         let signature = uiColor(hex: engine.settings.style.signatureHex)
         // Use `.normal` blend mode — `UIRectFill` defaults to `.copy`, which would replace the
         // opaque backdrop with a 5–8% alpha wash over black.

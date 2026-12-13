@@ -405,7 +405,7 @@ public partial class App : Application
         });
         Library.SystemIntegration.PlayPodcastIssueCallback = id => uiQueue.TryEnqueue(() => OpenPodcastIssue(id));
         DesktopCaptionService.Shared.Attach(Library, uiQueue);
-        DesktopCaptionService.Shared.OnOpenSettings = () => uiQueue.TryEnqueue(() => OpenSettings("tools"));
+        DesktopCaptionService.Shared.OnOpenSettings = () => uiQueue.TryEnqueue(() => OpenSettings("tools/caption"));
         DesktopCaptionService.Shared.OnPlaybackBecameActive = () => uiQueue.TryEnqueue(TryAutoShowDesktopCaption);
         DesktopCaptionService.Shared.OnPlayBook = (bookId, ensurePlaying) =>
         {
@@ -427,7 +427,7 @@ public partial class App : Application
             DesktopCaptionService.Shared.TriggerMarkHeard());
         Library.SystemIntegration.JumpToCaptionSourceCallback = () => uiQueue.TryEnqueue(() =>
             DesktopCaptionService.Shared.TriggerJumpToSource());
-        Library.SystemIntegration.OpenCaptionSettingsCallback = () => uiQueue.TryEnqueue(() => OpenSettings("tools"));
+        Library.SystemIntegration.OpenCaptionSettingsCallback = () => uiQueue.TryEnqueue(() => OpenSettings("tools/caption"));
         Library.SystemIntegration.OpenCaptionBookPickerCallback = () => uiQueue.TryEnqueue(() =>
         {
             if (DesktopCaptionService.Shared.Locked)

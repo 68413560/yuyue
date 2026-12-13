@@ -218,4 +218,15 @@ public sealed class DesktopCaptionTests
             svc.OnPlayBook = prevPlayBook;
         }
     }
+
+    [Fact]
+    public void CustomBackdropColorImageAndTextPolarityWork()
+    {
+        Assert.Equal(CaptionBackdropPreset.Custom, DesktopCaptionService.ParseBackdrop("custom"));
+        Assert.Equal("custom", DesktopCaptionService.BackdropKey(CaptionBackdropPreset.Custom));
+        Assert.True(DesktopCaptionService.IsBackdropDark(CaptionBackdropPreset.Custom, systemDark: false, customHex: "#181B24"));
+        Assert.False(DesktopCaptionService.IsBackdropDark(CaptionBackdropPreset.Custom, systemDark: true, customHex: "#F6EFE2"));
+        Assert.True(DesktopCaptionService.IsBackdropDark(CaptionBackdropPreset.Paper, systemDark: false, textTheme: "light"));
+        Assert.False(DesktopCaptionService.IsBackdropDark(CaptionBackdropPreset.Obsidian, systemDark: true, textTheme: "dark"));
+    }
 }

@@ -394,6 +394,16 @@ object Icons {
         )
     }
 
+    /** play (hairline outline for slim playback capsule) */
+    val playOutline = sf("play") {
+        line("M7.5 5.2L19 12L7.5 18.8Z")
+    }
+
+    /** pause (hairline outline for slim playback capsule) */
+    val pauseOutline = sf("pause") {
+        line("M8.5 5.5V18.5M15.5 5.5V18.5")
+    }
+
     /** pause.circle (暂停状态) */
     val pauseCircle = sf("pause.circle") {
         line("M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM10 9.25V14.75M14 9.25V14.75")

@@ -48,7 +48,7 @@ public static class CustomPaperDialog
     /// Reads a user-picked image, samples its average colour, and converts/downscales only when
     /// needed (non-web format or oversized photo &gt; 2400px).
     /// </summary>
-    private static async Task<(byte[] Data, string? AverageHex)?> PreparePaperImageAsync(string filePath)
+    internal static async Task<(byte[] Data, string? AverageHex)?> PreparePaperImageAsync(string filePath)
     {
         try
         {

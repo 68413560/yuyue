@@ -131,6 +131,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _gdriveAuthCts = null;
         try { _openRouterAuthCts?.Cancel(); _openRouterAuthCts?.Dispose(); } catch { }
         _openRouterAuthCts = null;
+        DisposeCaptionPreview();
         try { Speech.AudioPlayer.StopActivePreview(); } catch { }
     }
 
@@ -347,6 +348,11 @@ public sealed partial class SettingsView : UserControl, ITabContent
             _activePage = "tools";
             _toolsSubpage = "search";
         }
+        else if (string.Equals(pageId, "tools/caption", StringComparison.OrdinalIgnoreCase))
+        {
+            _activePage = "tools";
+            _toolsSubpage = "caption";
+        }
         else
         {
             _activePage = string.IsNullOrWhiteSpace(pageId) ? "general" : pageId;
@@ -494,6 +500,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _fontTilesCard = null;
         _readingPreviewFontId = null;
         _readingPreviewFontReady = false;
+        DisposeCaptionPreview();
         _storageLoadGen++;
         PageBodyStack.Children.Clear();
 
@@ -518,6 +525,11 @@ public sealed partial class SettingsView : UserControl, ITabContent
             PageTitleText.Text = L10n.T("搜索引擎");
             PageSubtitleText.Text = L10n.T("选词栏品牌圆点快捷搜索，中英文书通用");
         }
+        else if (_activePage == "tools" && _toolsSubpage == "caption")
+        {
+            PageTitleText.Text = L10n.T("桌面书词");
+            PageSubtitleText.Text = L10n.T("17 款悬浮书词样式、自定义背景图片与颜色、锁定穿透与金句划线");
+        }
         else
         {
             PageTitleText.Text = L10n.T(meta.Title ?? "设置");
@@ -538,6 +550,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
             case "tools":
                 if (_toolsSubpage == "translate") BuildToolsTranslatePage(dark);
                 else if (_toolsSubpage == "search") BuildToolsSearchPage(dark);
+                else if (_toolsSubpage == "caption") BuildToolsCaptionPage(dark);
                 else BuildToolsPage(dark);
                 break;
             case "sync": BuildSyncPage(dark); break;

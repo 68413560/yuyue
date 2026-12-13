@@ -1,5 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import YuyueCore
+#if os(iOS)
+import PhotosUI
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - Compact Entry Row inside 设置 → 工具 (macOS & iOS)
 
@@ -123,7 +130,9 @@ struct CaptionLivePreviewCard: View {
             preset: engine.backdrop,
             systemDark: !lightScene,
             opacity: engine.backdropOpacity,
-            hovered: false
+            hovered: false,
+            customHex: engine.customBgColorHex,
+            textTheme: engine.bgTextTheme
         )
         let json = engine.buildBridgeJSON(
             lightBg: !backdropPal.darkSurface,
@@ -151,7 +160,23 @@ struct CaptionLivePreviewCard: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .frame(maxWidth: s.style.isVertical ? 148 : .infinity, maxHeight: .infinity)
-                    .background(backdropPal.fillColor, in: cardShape)
+                    .background {
+                        ZStack {
+                            backdropPal.fillColor
+                            if let file = engine.bgImage {
+                                PaperBackgroundImageView(
+                                    file: file,
+                                    mode: engine.bgImageMode,
+                                    opacity: engine.bgImageOpacity,
+                                    maxPixel: 720
+                                )
+                                (backdropPal.darkSurface
+                                    ? Color(red: 12 / 255, green: 14 / 255, blue: 18 / 255)
+                                    : Color(red: 252 / 255, green: 250 / 255, blue: 246 / 255))
+                                .opacity(0.26)
+                            }
+                        }
+                    }
                     .clipShape(cardShape)
                     .overlay(cardShape.strokeBorder(backdropPal.borderColor, lineWidth: 1))
                     .overlay(
@@ -520,7 +545,24 @@ struct CaptionSettingsSections: View {
     #if os(macOS)
     @State private var fontRow = FontRow.ids()
     @State private var fontBookOpen = false
+    #else
+    @State private var showingCaptionPhotoPicker = false
+    @State private var pickedCaptionPhoto: PhotosPickerItem?
     #endif
+    @State private var importingCaptionImage = false
+    @State private var loadingCaptionImage = false
+    @State private var captionImageError: String?
+
+    private static let customBackdropSwatches: [(name: String, hex: String)] = [
+        ("夜墨", "#181B24"),
+        ("深黛", "#243242"),
+        ("松青", "#1D3127"),
+        ("暮紫", "#2C2338"),
+        ("陶褐", "#3A2B24"),
+        ("暖笺", "#F6EFE2"),
+        ("月白", "#EEF2F7"),
+        ("竹素", "#E7EFE8"),
+    ]
 
     private var accent: Color { CaptionChromePalette.accent(scheme) }
 
@@ -594,7 +636,24 @@ struct CaptionSettingsSections: View {
         .onReceive(NotificationCenter.default.publisher(for: FontRow.changed)) { _ in
             fontRow = FontRow.ids()
         }
+        #else
+        .photosPicker(isPresented: $showingCaptionPhotoPicker, selection: $pickedCaptionPhoto, matching: .images)
+        .onChange(of: pickedCaptionPhoto) { _, item in
+            guard let item else { return }
+            pickedCaptionPhoto = nil
+            importCaptionPhotoItem(item)
+        }
         #endif
+        .yyFilePicker(
+            isPresented: $importingCaptionImage,
+            contentTypes: [.image],
+            onPick: { url in
+                importCaptionImage(from: url)
+            },
+            onFailure: { error in
+                captionImageError = Library.message(for: error)
+            }
+        )
     }
 
     // MARK: - Tab 1: 样式 (17) + 当前样式专属微调
@@ -627,7 +686,11 @@ struct CaptionSettingsSections: View {
                             .font(.yy(size: 12.5, weight: .medium))
                             .foregroundStyle(YYColor.t1)
                         Spacer(minLength: 8)
-                        Text(engine.backdrop == .frost ? String(localized: "冰雾随系统深浅自适应") : engine.backdrop.displayName)
+                        Text(
+                            engine.backdrop == .custom
+                                ? "\(String(localized: "自选")) \(engine.customBgColorHex)"
+                                : (engine.backdrop == .frost ? String(localized: "冰雾随系统深浅自适应") : engine.backdrop.displayName)
+                        )
                             .font(.yy(size: 10.5))
                             .foregroundStyle(YYColor.t3)
                     }
@@ -637,9 +700,87 @@ struct CaptionSettingsSections: View {
                             backdropSwatchTile(preset)
                         }
                     }
+
+                    if engine.backdrop == .custom {
+                        customBgColorPickerRow
+                            .padding(.top, 4)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 11)
+
+                captionRow(
+                    String(localized: "背景图片"),
+                    detail: engine.bgImage != nil
+                        ? String(localized: "已叠加自定义图片，可调节铺满方式、浓度与文字明暗")
+                        : String(localized: "支持本地 PNG / JPG / WebP / GIF 作为书词卡片背景")
+                ) {
+                    captionBgImageControls
+                }
+
+                if engine.bgImage != nil {
+                    captionRow(String(localized: "显示方式"), stackWhenNarrow: true) {
+                        YYSegments(
+                            items: [
+                                (PaperImageMode.cover, PaperImageMode.cover.title),
+                                (.stretch, PaperImageMode.stretch.title),
+                                (.tile, PaperImageMode.tile.title),
+                            ],
+                            selection: Binding(
+                                get: { engine.bgImageMode },
+                                set: { engine.setBgImageMode($0) }
+                            ),
+                            small: true
+                        )
+                        .frame(width: isMac ? 174 : 186)
+                    }
+
+                    captionRow(
+                        String(localized: "图片浓度"),
+                        detail: String(localized: "降低浓度可与底色自然融合，提高读词对比度"),
+                        stackWhenNarrow: true
+                    ) {
+                        sliderControl(
+                            value: Binding(
+                                get: { engine.bgImageOpacity * 100.0 },
+                                set: { v in engine.setBgImageOpacity(v / 100.0) }
+                            ),
+                            range: 10 ... 100,
+                            step: 1,
+                            valueText: "\(Int((engine.bgImageOpacity * 100).rounded()))%"
+                        )
+                    }
+                }
+
+                if engine.bgImage != nil || engine.backdrop == .custom {
+                    captionRow(
+                        String(localized: "文字明暗"),
+                        detail: String(localized: "自动按底色亮度判断；叠加亮图或暗图时可手动指定"),
+                        stackWhenNarrow: true
+                    ) {
+                        YYSegments(
+                            items: [
+                                ("auto", String(localized: "自动")),
+                                ("light", String(localized: "浅色字")),
+                                ("dark", String(localized: "深色字")),
+                            ],
+                            selection: Binding(
+                                get: { engine.bgTextTheme },
+                                set: { engine.setBgTextTheme($0) }
+                            ),
+                            small: true
+                        )
+                        .frame(width: isMac ? 186 : 198)
+                    }
+                }
+
+                if let err = captionImageError {
+                    Text(err)
+                        .font(.yy(size: 11))
+                        .foregroundStyle(YYColor.danger)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                }
 
                 captionRow(
                     String(localized: "背景透明度"),
@@ -679,7 +820,7 @@ struct CaptionSettingsSections: View {
         } label: {
             VStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(CaptionBackdropPalette.swatchGradient(for: preset))
+                    .fill(CaptionBackdropPalette.swatchGradient(for: preset, customHex: engine.customBgColorHex))
                     .frame(maxWidth: .infinity)
                     .frame(height: 22)
                     .overlay(
@@ -704,6 +845,199 @@ struct CaptionSettingsSections: View {
             .contentShape(.rect(cornerRadius: 9))
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var customBgColorPickerRow: some View {
+        let currentHex = engine.customBgColorHex
+        let colorBinding = Binding<Color>(
+            get: {
+                if let rgb = CaptionBackdropPalette.parseHexRGB(currentHex) {
+                    return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
+                }
+                return Color(red: 36 / 255, green: 50 / 255, blue: 66 / 255)
+            },
+            set: { newColor in
+                if let hex = Self.hexString(from: newColor) {
+                    engine.setCustomBgColor(hex)
+                }
+            }
+        )
+        HStack(spacing: 7) {
+            ForEach(Self.customBackdropSwatches, id: \.hex) { item in
+                let sel = currentHex.caseInsensitiveCompare(item.hex) == .orderedSame
+                let rgb = CaptionBackdropPalette.parseHexRGB(item.hex) ?? (0.15, 0.2, 0.26)
+                Button {
+                    engine.setCustomBgColor(item.hex)
+                } label: {
+                    Circle()
+                        .fill(Color(red: rgb.0, green: rgb.1, blue: rgb.2))
+                        .frame(width: 19, height: 19)
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
+                        .padding(2)
+                        .overlay(Circle().strokeBorder(sel ? accent : .clear, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+                .help(Text("\(item.name) \(item.hex)"))
+            }
+            Spacer(minLength: 4)
+            ColorPicker(selection: colorBinding, supportsOpacity: false) {
+                Text("自选色")
+                    .font(.yy(size: 11, weight: .medium))
+                    .foregroundStyle(YYColor.t2)
+            }
+            .labelsHidden()
+        }
+    }
+
+    @ViewBuilder
+    private var captionBgImageControls: some View {
+        if loadingCaptionImage {
+            ProgressView()
+                .controlSize(.small)
+        } else if let file = engine.bgImage {
+            HStack(spacing: 6) {
+                ZStack {
+                    CaptionBackdropPalette.swatchGradient(for: engine.backdrop, customHex: engine.customBgColorHex)
+                    PaperBackgroundImageView(
+                        file: file,
+                        mode: engine.bgImageMode,
+                        opacity: engine.bgImageOpacity,
+                        maxPixel: 120
+                    )
+                }
+                .frame(width: 36, height: 24)
+                .clipShape(.rect(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(YYColor.line, lineWidth: 0.6))
+
+                captionPickImageTrigger(title: String(localized: "更换"), icon: nil)
+
+                Button {
+                    withAnimation(YYMotion.quick) {
+                        engine.setBgImage(nil)
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.yy(size: 13))
+                        .foregroundStyle(YYColor.t3)
+                        .frame(width: 22, height: 22)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(Text("移除背景图片"))
+            }
+        } else {
+            captionPickImageTrigger(title: String(localized: "选择图片"), icon: "photo")
+        }
+    }
+
+    @ViewBuilder
+    private func captionPickImageTrigger(title: String, icon: String?) -> some View {
+        let pill = HStack(spacing: 4) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .medium))
+            }
+            Text(title)
+                .font(.yy(size: 11, weight: .medium))
+        }
+        .foregroundStyle(YYColor.t1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(YYColor.inset, in: .capsule)
+        .overlay(Capsule().strokeBorder(YYColor.line, lineWidth: 0.5))
+
+        #if os(iOS)
+        Menu {
+            Button {
+                showingCaptionPhotoPicker = true
+            } label: {
+                Label(String(localized: "从相册选择"), systemImage: "photo.on.rectangle")
+            }
+            Button {
+                importingCaptionImage = true
+            } label: {
+                Label(String(localized: "从文件选择"), systemImage: "folder")
+            }
+        } label: {
+            pill
+        }
+        #else
+        Button {
+            importingCaptionImage = true
+        } label: {
+            pill
+        }
+        .buttonStyle(.plain)
+        #endif
+    }
+
+    private func importCaptionImage(from url: URL) {
+        captionImageError = nil
+        loadingCaptionImage = true
+        Task {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let raw = try Data(contentsOf: url)
+                await applyImportedCaptionImageData(raw)
+            } catch {
+                loadingCaptionImage = false
+                captionImageError = Library.message(for: error)
+            }
+        }
+    }
+
+    #if os(iOS)
+    private func importCaptionPhotoItem(_ item: PhotosPickerItem) {
+        captionImageError = nil
+        loadingCaptionImage = true
+        Task {
+            do {
+                guard let raw = try await item.loadTransferable(type: Data.self) else {
+                    loadingCaptionImage = false
+                    return
+                }
+                await applyImportedCaptionImageData(raw)
+            } catch {
+                loadingCaptionImage = false
+                captionImageError = Library.message(for: error)
+            }
+        }
+    }
+    #endif
+
+    private func applyImportedCaptionImageData(_ raw: Data) async {
+        let prepared = await PaperImageProcessor.prepare(raw)
+        do {
+            let file = try Papers.shared.importImage(data: prepared.data)
+            loadingCaptionImage = false
+            withAnimation(YYMotion.quick) {
+                engine.setBgImage(file, mode: engine.bgImageMode, opacity: engine.bgImageOpacity)
+            }
+        } catch {
+            loadingCaptionImage = false
+            captionImageError = Library.message(for: error)
+        }
+    }
+
+    private static func hexString(from color: Color) -> String? {
+        #if os(macOS)
+        guard let srgb = NSColor(color).usingColorSpace(.sRGB) else { return nil }
+        let r = Int(round(min(1, max(0, srgb.redComponent)) * 255))
+        let g = Int(round(min(1, max(0, srgb.greenComponent)) * 255))
+        let b = Int(round(min(1, max(0, srgb.blueComponent)) * 255))
+        return String(format: "#%02X%02X%02X", r, g, b)
+        #else
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        return String(
+            format: "#%02X%02X%02X",
+            Int(round(min(1, max(0, r)) * 255)),
+            Int(round(min(1, max(0, g)) * 255)),
+            Int(round(min(1, max(0, b)) * 255))
+        )
+        #endif
     }
 
     // MARK: - Tab 2: 字形与光学

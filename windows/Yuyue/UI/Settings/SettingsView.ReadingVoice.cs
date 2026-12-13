@@ -768,14 +768,14 @@ public sealed partial class SettingsView
 
         PageBodyStack.Children.Add(MakeSectionHeader("桌面与悬浮", dark));
 
-        // 桌面书词（单行紧凑入口，含快捷开关 + 完整 17 款样式与字样工作台）
+        // 桌面书词（导航子页入口 + 快捷开关，与多引擎翻译/搜索引擎及 macOS 工具页保持一致）
         var capSvc = global::Yuyue.UI.Shell.DesktopCaptionService.Shared;
         var capCfg = capSvc.Settings;
         var capMeta = global::Yuyue.UI.Shell.DesktopCaptionService.GetStyleMeta(capCfg.Style);
         string capSummary = capCfg.Enabled
             ? $"{L10n.T(capMeta.Name)} · {L10n.T(capMeta.Tag)}"
-            : L10n.T("17 款悬浮书词样式、锁定穿透与一键金句划线");
-        var capRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            : L10n.T("17 款悬浮书词样式、自定义背景、锁定穿透与一键金句划线");
+        var capRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
         var capSw = new ToggleSwitch { IsOn = capCfg.Enabled, MinWidth = 0, OnContent = null, OffContent = null };
         capSw.Toggled += (_, _) =>
         {
@@ -789,24 +789,29 @@ public sealed partial class SettingsView
                 App.CurrentApp.CloseDesktopCaption();
             }
         };
-        var capOpenBtn = new Button
+        var capBadge = new TextBlock
         {
-            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Height = 30,
-            MinHeight = 30,
-            Padding = new Thickness(12, 0, 12, 0),
-            CornerRadius = new CornerRadius(6),
-            Content = L10n.T("外观与样式"),
+            Text = L10n.T(capMeta.Name),
+            FontSize = 12,
+            Foreground = ThemeHelper.Brush(p.T3),
+            VerticalAlignment = VerticalAlignment.Center,
         };
-        capOpenBtn.Click += async (_, _) =>
+        var capSwWrap = new Border
         {
-            if (RootGrid.XamlRoot is not { } xr) return;
-            await DesktopCaptionDialog.ShowAsync(xr, _library, dark);
-            RenderActivePage();
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Padding = new Thickness(4, 2, 0, 2),
+            Child = capSw,
         };
-        capRight.Children.Add(capSw);
-        capRight.Children.Add(capOpenBtn);
-        PageBodyStack.Children.Add(new FluentSettingsCard("桌面书词", capSummary, "text-quote", capRight, dark: dark));
+        capSwWrap.PointerPressed += (_, e) => e.Handled = true;
+        capRight.Children.Add(capBadge);
+        capRight.Children.Add(capSwWrap);
+        PageBodyStack.Children.Add(new FluentSettingsCard(
+            "桌面书词",
+            capSummary,
+            "text-quote",
+            action: capRight,
+            onClick: () => NavigateTo("tools/caption"),
+            dark: dark));
 
         PageBodyStack.Children.Add(new TextBlock
         {

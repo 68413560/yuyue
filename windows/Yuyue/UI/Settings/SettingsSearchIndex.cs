@@ -52,7 +52,7 @@ public static class SettingsSearchIndex
         // 工具
         new("tools/search", "工具", "搜索引擎", "自定义选词品牌圆点搜索引擎，支持 {q}、%s 与 @ 查询占位符", "tools web search engine bing google wiki zhihu cambridge eudic 工具 搜索引擎 查词 选词 必应 谷歌 维基 知乎 剑桥 欧路"),
         new("tools/translate", "工具", "多引擎翻译", "源/目标语言偏好与免费多引擎（微软 / Google / bilibili 翻译 / MyMemory / 智谱 / 硅基流动 / 小米 MiMo / 腾讯云 / 火山 / 百度 / DeepL / 自定义 HTTP / 书伴 AI）", "tools translate bing edge google bilibili index-translate mymemory lingva zhipu glm siliconflow mimo xiaomi tencent volcengine baidu deepl deeplx libretranslate custom http 工具 翻译 多引擎 免费翻译 限时免费 首选语言 目标语言 双语对照 b站 哔哩哔哩 智谱 硅基流动 小米 腾讯云 火山 百度"),
-        new("tools", "工具", "桌面书词", "17 款悬浮书词样式、锁定鼠标穿透、光标避让与一键金句划线", "tools caption lyrics desktop lyrics floating subtitle 工具 桌面书词 书词 桌面歌词 悬浮歌词 悬浮字幕 双语镜 竖笺 锁定穿透 鼠标避让 金句划线"),
+        new("tools/caption", "工具", "桌面书词", "17 款悬浮书词样式、自定义背景图片与颜色、锁定鼠标穿透与一键金句划线", "tools caption lyrics desktop lyrics floating subtitle background image color 工具 桌面书词 书词 桌面歌词 悬浮歌词 悬浮字幕 双语镜 竖笺 锁定穿透 鼠标避让 金句划线 自定义背景 背景图片 背景颜色"),
 
         // 朗读
         new("listening", "朗读", "中文书与英文书声音、语速", "选择离线语音、克隆声音、云端声音或系统自带声音", "voice tts kokoro edge speech rate 朗读 音色 语速 倍速 听书"),

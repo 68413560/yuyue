@@ -90,12 +90,20 @@ enum class CaptionBackdropPreset(val key: String, val label: String) {
     PAPER("paper", "素笺"),
     PINE("pine", "松烟"),
     INDIGO("indigo", "暮靛"),
+    CUSTOM("custom", "自选"),
     ;
 
-    fun isDarkSurface(systemDark: Boolean): Boolean = when (this) {
-        FROST -> systemDark
-        PAPER -> false
-        OBSIDIAN, PINE, INDIGO -> true
+    fun isDarkSurface(systemDark: Boolean, customHex: String? = null, textTheme: String? = null): Boolean {
+        when (textTheme?.trim()?.lowercase()) {
+            "light" -> return true
+            "dark" -> return false
+        }
+        return when (this) {
+            FROST -> systemDark
+            PAPER -> false
+            CUSTOM -> CaptionManager.isDarkHexColor(customHex ?: CaptionManager.customBgColorHex)
+            OBSIDIAN, PINE, INDIGO -> true
+        }
     }
 
     companion object {
@@ -190,7 +198,7 @@ object CaptionManager {
                 rows = 1u,
                 subMode = CaptionSubMode.AUTO,
                 accentHex = "",
-                styleParamsJson = """{"mistReveal":true,"eyebrow":true}""",
+                styleParamsJson = mergePreservedBackdropJson(s.styleParamsJson, """{"mistReveal":true,"eyebrow":true}"""),
             )
         },
         CaptionPreset("bilingual-ear", "外语磨耳", "双语镜 · 译文柔焦") { s ->
@@ -202,7 +210,7 @@ object CaptionManager {
                 rows = 2u,
                 subMode = CaptionSubMode.TRANSLATION,
                 accentHex = "",
-                styleParamsJson = """{"blurPeek":true,"slantSub":true,"langBadge":true}""",
+                styleParamsJson = mergePreservedBackdropJson(s.styleParamsJson, """{"blurPeek":true,"slantSub":true,"langBadge":true}"""),
             )
         },
         CaptionPreset("night-drama", "深夜声剧", "声剧 · 角色头像") { s ->
@@ -214,7 +222,7 @@ object CaptionManager {
                 rows = 2u,
                 subMode = CaptionSubMode.AUTO,
                 accentHex = "",
-                styleParamsJson = """{"waveform":true,"shimmer":true}""",
+                styleParamsJson = mergePreservedBackdropJson(s.styleParamsJson, """{"waveform":true,"shimmer":true}"""),
             )
         },
         CaptionPreset("vertical-margin", "屏边竖笺", "竖笺 · 宋体竖排") { s ->
@@ -226,7 +234,7 @@ object CaptionManager {
                 rows = 2u,
                 subMode = CaptionSubMode.META,
                 accentHex = "",
-                styleParamsJson = """{"dockSide":"right","metaTag":true,"progressThread":true}""",
+                styleParamsJson = mergePreservedBackdropJson(s.styleParamsJson, """{"dockSide":"right","metaTag":true,"progressThread":true}"""),
             )
         },
     )
@@ -558,8 +566,240 @@ object CaptionManager {
         syncOverlayVisibility()
     }
 
+    private val customBackdropParamKeys = listOf("bgColor", "bgImage", "bgImageMode", "bgImageOpacity", "bgTextTheme")
+
+    private fun parseStyleParamsMap(raw: String): LinkedHashMap<String, Any> {
+        val out = LinkedHashMap<String, Any>()
+        val s = raw.trim()
+        if (s.length < 2 || s[0] != '{' || s[s.length - 1] != '}') return out
+        var i = 1
+        val end = s.length - 1
+        fun skipWs() {
+            while (i < end && s[i].isWhitespace()) i++
+        }
+        fun readString(): String? {
+            if (i >= end || s[i] != '"') return null
+            i++
+            val sb = StringBuilder()
+            while (i < end) {
+                val c = s[i++]
+                if (c == '"') return sb.toString()
+                if (c == '\\' && i < end) {
+                    when (val esc = s[i++]) {
+                        '"', '\\', '/' -> sb.append(esc)
+                        'b' -> sb.append('\b')
+                        'f' -> sb.append('\u000C')
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> if (i + 4 <= end) {
+                            s.substring(i, i + 4).toIntOrNull(16)?.let { sb.append(it.toChar()) }
+                            i += 4
+                        }
+                        else -> sb.append(esc)
+                    }
+                } else {
+                    sb.append(c)
+                }
+            }
+            return null
+        }
+        while (i < end) {
+            skipWs()
+            if (i >= end) break
+            if (s[i] == ',') {
+                i++
+                continue
+            }
+            val key = readString() ?: break
+            skipWs()
+            if (i >= end || s[i] != ':') break
+            i++
+            skipWs()
+            if (i >= end) break
+            when {
+                s[i] == '"' -> {
+                    val v = readString() ?: break
+                    out[key] = v
+                }
+                s.startsWith("true", i) -> {
+                    out[key] = true
+                    i += 4
+                }
+                s.startsWith("false", i) -> {
+                    out[key] = false
+                    i += 5
+                }
+                s.startsWith("null", i) -> {
+                    i += 4
+                }
+                else -> {
+                    val start = i
+                    while (i < end && s[i] != ',' && !s[i].isWhitespace()) i++
+                    val token = s.substring(start, i)
+                    val num: Number? = token.toLongOrNull() ?: token.toDoubleOrNull()
+                    if (num != null) out[key] = num
+                }
+            }
+        }
+        return out
+    }
+
+    private fun encodeStyleParamsMap(map: Map<String, Any>): String {
+        if (map.isEmpty()) return "{}"
+        fun quote(str: String): String {
+            val sb = StringBuilder(str.length + 2)
+            sb.append('"')
+            for (c in str) {
+                when (c) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> sb.append(c)
+                }
+            }
+            sb.append('"')
+            return sb.toString()
+        }
+        return buildString {
+            append('{')
+            var first = true
+            for ((k, v) in map) {
+                if (!first) append(',')
+                first = false
+                append(quote(k))
+                append(':')
+                when (v) {
+                    is Boolean -> append(if (v) "true" else "false")
+                    is Number -> append(v.toString())
+                    else -> append(quote(v.toString()))
+                }
+            }
+            append('}')
+        }
+    }
+
+    private fun styleParamsMap(): LinkedHashMap<String, Any> =
+        parseStyleParamsMap(settings.styleParamsJson)
+
+    private fun preservedBackdropJson(): String =
+        mergePreservedBackdropJson(settings.styleParamsJson, "{}")
+
+    private fun mergePreservedBackdropJson(currentJson: String, targetJson: String): String {
+        val cur = parseStyleParamsMap(currentJson)
+        val dst = parseStyleParamsMap(targetJson)
+        for (k in customBackdropParamKeys) {
+            cur[k]?.let { dst[k] = it }
+        }
+        return encodeStyleParamsMap(dst)
+    }
+
+    fun normalizeHexColor(raw: String?, fallback: String = "#243242"): String {
+        val clean = raw?.trim()?.removePrefix("#").orEmpty()
+        return if (clean.length == 6 && clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            "#${clean.uppercase()}"
+        } else {
+            fallback
+        }
+    }
+
+    fun parseHexRgb(raw: String?): Triple<Int, Int, Int>? {
+        val clean = raw?.trim()?.removePrefix("#").orEmpty()
+        if (clean.length != 6) return null
+        val v = clean.toIntOrNull(16) ?: return null
+        return Triple((v shr 16) and 0xFF, (v shr 8) and 0xFF, v and 0xFF)
+    }
+
+    fun isDarkHexColor(raw: String?): Boolean {
+        val (r, g, b) = parseHexRgb(raw) ?: Triple(36, 50, 66)
+        return (0.299 * r + 0.587 * g + 0.114 * b) < 140.0
+    }
+
+    val customBgColorHex: String
+        get() = normalizeHexColor(styleParamsMap()["bgColor"] as? String, "#243242")
+
+    val bgImage: String?
+        get() = (styleParamsMap()["bgImage"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    val bgImageMode: uniffi.yuyue_core.PaperImageMode
+        get() = when (((styleParamsMap()["bgImageMode"] as? String) ?: "cover").trim().lowercase()) {
+            "stretch" -> uniffi.yuyue_core.PaperImageMode.STRETCH
+            "tile" -> uniffi.yuyue_core.PaperImageMode.TILE
+            else -> uniffi.yuyue_core.PaperImageMode.COVER
+        }
+
+    val bgImageOpacity: Double
+        get() {
+            val raw = (styleParamsMap()["bgImageOpacity"] as? Number)?.toDouble() ?: 0.85
+            return if (raw.isFinite()) raw.coerceIn(0.10, 1.0) else 0.85
+        }
+
+    val bgTextTheme: String
+        get() = when (val t = ((styleParamsMap()["bgTextTheme"] as? String) ?: "auto").trim().lowercase()) {
+            "light", "dark" -> t
+            else -> "auto"
+        }
+
+    fun bgImagePath(): String? = app.yuyue.reader.Papers.imagePath(bgImage)
+
+    fun isEffectiveBackdropDark(systemDark: Boolean): Boolean =
+        backdrop.isDarkSurface(systemDark = systemDark, customHex = customBgColorHex, textTheme = bgTextTheme)
+
+    fun setCustomBgColor(hex: String) {
+        val clean = normalizeHexColor(hex)
+        if (backdrop != CaptionBackdropPreset.CUSTOM) {
+            backdrop = CaptionBackdropPreset.CUSTOM
+            if (Prefs.isReady) Prefs.set(KEY_BACKDROP, CaptionBackdropPreset.CUSTOM.key)
+        }
+        updateStyleParam("bgColor", clean)
+    }
+
+    fun setBgImage(file: String?, mode: uniffi.yuyue_core.PaperImageMode? = null, opacity: Double? = null) {
+        val map = styleParamsMap()
+        val cleanFile = file?.trim().orEmpty()
+        if (cleanFile.isEmpty()) {
+            map.remove("bgImage")
+            map.remove("bgImageMode")
+            map.remove("bgImageOpacity")
+        } else {
+            map["bgImage"] = cleanFile
+            val m = mode ?: bgImageMode
+            map["bgImageMode"] = when (m) {
+                uniffi.yuyue_core.PaperImageMode.STRETCH -> "stretch"
+                uniffi.yuyue_core.PaperImageMode.TILE -> "tile"
+                uniffi.yuyue_core.PaperImageMode.COVER -> "cover"
+            }
+            val op = kotlin.math.round((opacity ?: bgImageOpacity).coerceIn(0.10, 1.0) * 100.0) / 100.0
+            map["bgImageOpacity"] = op
+        }
+        updateSettings { it.copy(styleParamsJson = encodeStyleParamsMap(map)) }
+    }
+
+    fun setBgImageMode(mode: uniffi.yuyue_core.PaperImageMode) {
+        val file = bgImage ?: return
+        setBgImage(file, mode = mode, opacity = bgImageOpacity)
+    }
+
+    fun setBgImageOpacity(opacity: Double) {
+        val file = bgImage ?: return
+        setBgImage(file, mode = bgImageMode, opacity = opacity)
+    }
+
+    fun setBgTextTheme(theme: String) {
+        val map = styleParamsMap()
+        when (theme.trim().lowercase()) {
+            "light" -> map["bgTextTheme"] = "light"
+            "dark" -> map["bgTextTheme"] = "dark"
+            else -> map.remove("bgTextTheme")
+        }
+        updateSettings { it.copy(styleParamsJson = encodeStyleParamsMap(map)) }
+    }
+
     fun resetCurrentStyleDefaults() {
         val info = styleInfo(settings.style)
+        val kept = preservedBackdropJson()
         updateSettings {
             it.copy(
                 fontId = info.defaultFontId,
@@ -570,15 +810,15 @@ object CaptionManager {
                 subMode = if (info.id == CaptionStyleId.PRISM) CaptionSubMode.TRANSLATION else CaptionSubMode.AUTO,
                 unreadOpacity = 55u,
                 accentHex = "",
-                styleParamsJson = "{}",
+                styleParamsJson = kept,
             )
         }
     }
 
     fun updateStyleParam(key: String, value: Any) {
-        val obj = runCatching { JSONObject(settings.styleParamsJson) }.getOrElse { JSONObject() }
-        obj.put(key, value)
-        updateSettings { it.copy(styleParamsJson = obj.toString()) }
+        val map = styleParamsMap()
+        map[key] = value
+        updateSettings { it.copy(styleParamsJson = encodeStyleParamsMap(map)) }
     }
 
     /** Sets the read-aloud rate from the caption's speed menu ([ratePresets]). */
@@ -736,14 +976,14 @@ object CaptionManager {
     fun updateLocked(value: Boolean) {
         if (locked == value) return
         locked = value
-        Prefs.set(KEY_LOCKED, value)
+        if (Prefs.isReady) Prefs.set(KEY_LOCKED, value)
         onLockChanged?.invoke(value)
     }
 
     fun updateShowCover(value: Boolean) {
         if (showCover == value) return
         showCover = value
-        Prefs.set(KEY_SHOW_COVER, value)
+        if (Prefs.isReady) Prefs.set(KEY_SHOW_COVER, value)
         revision++
         onStateChanged?.invoke(false)
     }
@@ -751,7 +991,7 @@ object CaptionManager {
     fun updateBackdrop(preset: CaptionBackdropPreset) {
         if (backdrop == preset) return
         backdrop = preset
-        Prefs.set(KEY_BACKDROP, preset.key)
+        if (Prefs.isReady) Prefs.set(KEY_BACKDROP, preset.key)
         revision++
         onStateChanged?.invoke(false)
     }
@@ -760,7 +1000,7 @@ object CaptionManager {
         val clamped = opacity.coerceIn(0.45, 0.96)
         if (kotlin.math.abs(backdropOpacity - clamped) < 0.005) return
         backdropOpacity = clamped
-        Prefs.set(KEY_BACKDROP_OPACITY, clamped.toFloat())
+        if (Prefs.isReady) Prefs.set(KEY_BACKDROP_OPACITY, clamped.toFloat())
         revision++
         onStateChanged?.invoke(false)
     }
@@ -768,8 +1008,10 @@ object CaptionManager {
     fun savePosition(xRatio: Double, yRatio: Double) {
         this.xRatio = xRatio.coerceIn(0.0, 1.0)
         this.yRatio = yRatio.coerceIn(0.0, 1.0)
-        Prefs.set(KEY_X_RATIO, this.xRatio.toFloat())
-        Prefs.set(KEY_Y_RATIO, this.yRatio.toFloat())
+        if (Prefs.isReady) {
+            Prefs.set(KEY_X_RATIO, this.xRatio.toFloat())
+            Prefs.set(KEY_Y_RATIO, this.yRatio.toFloat())
+        }
     }
 
     fun clampedFrame(

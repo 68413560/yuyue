@@ -276,4 +276,47 @@ class CaptionManagerTest {
             CaptionManager.onPlayBook = prevPlayBook
         }
     }
+
+    @Test
+    fun customBackdropColorImageAndTextPolarityWork() {
+        val prevBackdrop = CaptionManager.backdrop
+        val prevParams = CaptionManager.settings.styleParamsJson
+        try {
+            CaptionManager.setCustomBgColor("#f4ead5")
+            assertEquals(CaptionBackdropPreset.CUSTOM, CaptionManager.backdrop)
+            assertEquals("#F4EAD5", CaptionManager.customBgColorHex)
+            assertFalse(CaptionManager.isEffectiveBackdropDark(systemDark = true))
+
+            CaptionManager.setCustomBgColor("#1E293B")
+            assertTrue(CaptionManager.isEffectiveBackdropDark(systemDark = false))
+
+            CaptionManager.setBgImage("aabbccdd11223344.jpg", uniffi.yuyue_core.PaperImageMode.TILE, 0.72)
+            CaptionManager.setBgTextTheme("dark")
+            assertEquals("aabbccdd11223344.jpg", CaptionManager.bgImage)
+            assertEquals(uniffi.yuyue_core.PaperImageMode.TILE, CaptionManager.bgImageMode)
+            assertEquals(0.72, CaptionManager.bgImageOpacity, 0.001)
+            assertEquals("dark", CaptionManager.bgTextTheme)
+            assertFalse(CaptionManager.isEffectiveBackdropDark(systemDark = true))
+
+            // Resetting style defaults and applying literary presets must preserve custom backdrop keys
+            CaptionManager.resetCurrentStyleDefaults()
+            assertEquals("#1E293B", CaptionManager.customBgColorHex)
+            assertEquals("aabbccdd11223344.jpg", CaptionManager.bgImage)
+            assertEquals(uniffi.yuyue_core.PaperImageMode.TILE, CaptionManager.bgImageMode)
+            assertEquals("dark", CaptionManager.bgTextTheme)
+
+            CaptionManager.updateSettings(CaptionManager.presets.first().apply)
+            assertEquals("#1E293B", CaptionManager.customBgColorHex)
+            assertEquals("aabbccdd11223344.jpg", CaptionManager.bgImage)
+            assertEquals("dark", CaptionManager.bgTextTheme)
+
+            CaptionManager.setBgImage(null)
+            CaptionManager.setBgTextTheme("auto")
+            assertNull(CaptionManager.bgImage)
+            assertEquals("auto", CaptionManager.bgTextTheme)
+        } finally {
+            CaptionManager.updateBackdrop(prevBackdrop)
+            CaptionManager.updateSettings { it.copy(styleParamsJson = prevParams) }
+        }
+    }
 }
