@@ -140,7 +140,7 @@ public sealed class Win11RebuildTests : IDisposable
         Assert.Contains(SettingsSearchIndex.Search("deepseek"), e => e.PageId == "companion");
         Assert.Contains(SettingsSearchIndex.Search("bilibili"), e => e.PageId == "tools/translate");
         Assert.Contains(SettingsSearchIndex.Search("搜索引擎"), e => e.PageId == "tools/search");
-        Assert.Contains(SettingsSearchIndex.Search("桌面书词"), e => e.PageId == "tools");
+        Assert.Contains(SettingsSearchIndex.Search("桌面书词"), e => e.PageId == "tools/caption");
         Assert.Empty(SettingsSearchIndex.Search("   "));
     }
 
