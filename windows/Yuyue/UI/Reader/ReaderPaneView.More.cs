@@ -499,7 +499,7 @@ public sealed partial class ReaderPaneView
             await File.WriteAllTextAsync(path, NoteExporter.BuildBookMarkdown(_library, book));
             ShowReaderAlert($"已导出：{Path.GetFileName(path)}");
         }
-        catch (Exception ex) { ShowReaderAlert($"导出失败：{ex.Message}"); }
+        catch (Exception ex) { ShowReaderAlert(UserErrorFormatter.Format(ex, "导出失败，请检查保存路径后重试")); }
     }
 
     private async Task ExportAnnotatedEpubAsync()
@@ -511,7 +511,7 @@ public sealed partial class ReaderPaneView
             await _library.NoteExports.ExportAnnotatedEpubAsync(_bookId, path);
             ShowReaderAlert("导出成功");
         }
-        catch (Exception ex) { ShowReaderAlert($"导出失败：{ex.Message}"); }
+        catch (Exception ex) { ShowReaderAlert(UserErrorFormatter.Format(ex, "导出失败，请检查保存路径后重试")); }
     }
 
     // ---------- 译 mode popover ----------
@@ -558,15 +558,15 @@ public sealed partial class ReaderPaneView
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var ic = YYIcons.Make(icon, 13.5, ThemeHelper.Brush(on ? tc.Accent : p.T2));
+            var ic = YYIcons.Make(icon, 13.5, ThemeHelper.Brush(on ? p.T1 : p.T2));
             ic.VerticalAlignment = VerticalAlignment.Center;
             g.Children.Add(ic);
-            var tb = new TextBlock { Text = L10n.T(label), FontSize = 12.5, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = ThemeHelper.Brush(on ? tc.Accent : p.T1), VerticalAlignment = VerticalAlignment.Center };
+            var tb = new TextBlock { Text = L10n.T(label), FontSize = 12.5, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = ThemeHelper.Brush(p.T1), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(tb, 1);
             g.Children.Add(tb);
             if (on)
             {
-                var chk = new TextBlock { Text = "✓", FontSize = 12, FontWeight = FontWeights.Bold, Foreground = ThemeHelper.Brush(tc.Accent), VerticalAlignment = VerticalAlignment.Center };
+                var chk = new TextBlock { Text = "✓", FontSize = 12, FontWeight = FontWeights.Bold, Foreground = ThemeHelper.Brush(p.T1), VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(chk, 2);
                 g.Children.Add(chk);
             }
@@ -577,7 +577,7 @@ public sealed partial class ReaderPaneView
                 Padding = new Thickness(8, 7, 8, 7),
                 CornerRadius = new CornerRadius(6),
                 BorderThickness = new Thickness(0),
-                Background = on ? ThemeHelper.Brush(tc.Soft) : new SolidColorBrush(Colors.Transparent),
+                Background = on ? ThemeHelper.Brush(p.Inset) : new SolidColorBrush(Colors.Transparent),
                 UseSystemFocusVisuals = false,
                 Content = g,
             };
@@ -585,7 +585,15 @@ public sealed partial class ReaderPaneView
             b.Click += async (_, _) =>
             {
                 closeFlyout();
-                await SetTranslateModeAsync(modeCap, persist: true);
+                try
+                {
+                    await SetTranslateModeAsync(modeCap, persist: true);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    if (!_disposed) ShowReaderAlert(UserErrorFormatter.Format(ex, "翻译暂不可用，请稍后重试"));
+                }
             };
             root.Children.Add(b);
         }
@@ -620,14 +628,14 @@ public sealed partial class ReaderPaneView
                 eg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 UIElement badge = (ekind is not null || isAi)
                     ? TranslateUI.CreateProviderOrb(ekind, dark, size: 16, companionAi: isAi)
-                    : YYIcons.Make("translate", 12, ThemeHelper.Brush(on ? tc.Accent : p.T2));
+                    : YYIcons.Make("translate", 12, ThemeHelper.Brush(on ? p.T1 : p.T2));
                 eg.Children.Add(badge);
                 var etb = new TextBlock
                 {
                     Text = elbl,
                     FontSize = 12,
                     FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = ThemeHelper.Brush(on ? tc.Accent : p.T1),
+                    Foreground = ThemeHelper.Brush(p.T1),
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 };
@@ -635,7 +643,7 @@ public sealed partial class ReaderPaneView
                 eg.Children.Add(etb);
                 if (on)
                 {
-                    var echk = new TextBlock { Text = "✓", FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = ThemeHelper.Brush(tc.Accent), VerticalAlignment = VerticalAlignment.Center };
+                    var echk = new TextBlock { Text = "✓", FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = ThemeHelper.Brush(p.T1), VerticalAlignment = VerticalAlignment.Center };
                     Grid.SetColumn(echk, 2);
                     eg.Children.Add(echk);
                 }
@@ -646,7 +654,7 @@ public sealed partial class ReaderPaneView
                     Padding = new Thickness(8, 5, 8, 5),
                     CornerRadius = new CornerRadius(6),
                     BorderThickness = new Thickness(0),
-                    Background = on ? ThemeHelper.Brush(tc.Soft) : new SolidColorBrush(Colors.Transparent),
+                    Background = on ? ThemeHelper.Brush(p.Inset) : new SolidColorBrush(Colors.Transparent),
                     UseSystemFocusVisuals = false,
                     Content = eg,
                 };
@@ -657,7 +665,17 @@ public sealed partial class ReaderPaneView
                     _library.SavePrefs();
                     closeFlyout();
                     if (_translationsActive)
-                        await ApplyCurrentSectionTranslationsAsync();
+                    {
+                        try
+                        {
+                            await ApplyCurrentSectionTranslationsAsync();
+                        }
+                        catch (OperationCanceledException) { }
+                        catch (Exception ex)
+                        {
+                            if (!_disposed) ShowReaderAlert(UserErrorFormatter.Format(ex, "翻译暂不可用，请稍后重试"));
+                        }
+                    }
                 };
                 root.Children.Add(eb);
             }
@@ -674,12 +692,13 @@ public sealed partial class ReaderPaneView
         bool wantOnly = mode == "only";
 
         bool hasFreeProvider = _library.GetTranslateProviders().Any(x => x.Enabled);
-        if (wantActive && !_library.Companion.IsConfigured && (!IsForeignBook() || !hasFreeProvider))
+        bool needCompanionOnly = IsChineseBaihuaMode();
+        if (wantActive && !_library.Companion.IsConfigured && (needCompanionOnly || !hasFreeProvider))
         {
             ShowReaderAlert(
-                IsForeignBook() ? "请先在「设置 → 外文」启用免费翻译引擎或配置书伴" : "文言译白话需要先在「设置 → 书伴」配置模型服务",
+                needCompanionOnly ? "文言译白话需要先在「设置 · 书伴」配置模型服务" : "请先在「设置 · 工具」启用免费翻译引擎或配置书伴",
                 "去配置",
-                () => _ownerWindow.ShowSettings(IsForeignBook() ? "foreign" : "companion"),
+                () => _ownerWindow.ShowSettings(needCompanionOnly ? "companion" : "tools/translate"),
                 seconds: 6);
             return;
         }

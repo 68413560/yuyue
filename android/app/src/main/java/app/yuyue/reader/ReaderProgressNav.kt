@@ -967,7 +967,7 @@ private fun UnitChip(label: String, selected: Boolean, paper: YYPaper, onClick: 
 
 // MARK: - Scrolled-Mode Right-Edge Pure Native Interactive Scrollbar (Option 3)
 
-/** Pure native iOS/Telegram interactive right-edge hairline scrubber shown ONLY in scrolled reading mode.
+/** Pure native interactive right-edge hairline scrubber shown ONLY in scrolled reading mode.
  *  Idle: hidden; Scrolling: 3dp subtle bar; Dragging: 8dp warm accent bar +
  *  floating frosted chapter/page capsule beside the bar. Zero protruding handles or wires. */
 @Composable

@@ -18,6 +18,8 @@ object Keys {
         )
     }
 
+    internal val isReady: Boolean get() = ::appContext.isInitialized
+
     fun init(context: Context) {
         appContext = context.applicationContext
     }

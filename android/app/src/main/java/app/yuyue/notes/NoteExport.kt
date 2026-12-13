@@ -136,8 +136,8 @@ object NoteExport {
                 val out = runCatching { JSONObject(response.body?.string() ?: "") }.getOrDefault(JSONObject())
                 when (response.code) {
                     in 200..299 -> return out
-                    401 -> throw Failure(t("令牌不对：拷集成页上“内部集成令牌”那一串"))
-                    404 -> throw Failure(t("Notion 页面还没共享给语阅：在那个页面右上角 ⋯ › 连接，选你建的集成"))
+                    401 -> throw Failure(t("访问令牌无效，请复制集成页上的「内部集成令牌」"))
+                    404 -> throw Failure(t("Notion 页面尚未共享给语阅：请在页面右上角「··· › 连接」中选择你创建的集成"))
                     else -> throw Failure(out.optString("message").ifEmpty { null } ?: t("%@ 返回错误（%lld）", "Notion", response.code))
                 }
             }
@@ -180,8 +180,8 @@ object NoteExport {
 
     /** One Markdown file per book, `<title>.md`, with properties Obsidian reads. */
     private fun obsidian(context: Context, books: List<NotedBook>): Int {
-        val tree = Prefs.string(OBSIDIAN).ifEmpty { throw Failure(t("尚未配置 %@，请先在「设置 · 数据 · 笔记导出」中填写", "Obsidian")) }
-        val folder = DocumentFile.fromTreeUri(context, Uri.parse(tree)) ?: throw Failure(t("尚未配置 %@，请先在「设置 · 数据 · 笔记导出」中填写", "Obsidian"))
+        val tree = Prefs.string(OBSIDIAN).ifEmpty { throw Failure(t("尚未配置 %@，请先在「我的 › 笔记导出」中填写", "Obsidian")) }
+        val folder = DocumentFile.fromTreeUri(context, Uri.parse(tree)) ?: throw Failure(t("尚未配置 %@，请先在「我的 › 笔记导出」中填写", "Obsidian"))
         for (b in books) {
             val name = b.book.title.replace(Regex("""[/\\:*?"<>|#^\[\]]"""), "-") + ".md"
             val file = folder.findFile(name) ?: folder.createFile("text/markdown", name) ?: continue
@@ -209,7 +209,7 @@ object NoteExport {
 
     /** One memo per highlight, tagged #语阅 and the book. */
     private fun flomo(books: List<NotedBook>): Int {
-        val url = Keys.read(FLOMO)?.trim()?.takeIf { it.startsWith("https://") } ?: throw Failure(t("尚未配置 %@，请先在「设置 · 数据 · 笔记导出」中填写", "flomo"))
+        val url = Keys.read(FLOMO)?.trim()?.takeIf { it.startsWith("https://") } ?: throw Failure(t("尚未配置 %@，请先在「我的 › 笔记导出」中填写", "flomo"))
         val sent = Sent(Target.Flomo)
         var n = 0
         try {
@@ -227,7 +227,7 @@ object NoteExport {
                             val message = body?.optString("message")?.ifEmpty { null }
                             throw Failure(when {
                                 r.code == 401 || r.code == 403 ->
-                                    t("%@ 的令牌不对，去设置 · 数据 · 笔记导出里重新填", "flomo")
+                                    t("%@ 的访问令牌无效，请在「我的 › 笔记导出」中重新填写", "flomo")
                                 r.code == 429 ->
                                     t("%@ 今日发送已达上限，请明天再继续导出", "flomo")
                                 message != null -> t("%@ 返回错误（%lld）：%@", "flomo", r.code, message)
@@ -249,7 +249,7 @@ object NoteExport {
 
     /** One memo per highlight, tagged 语阅/书名. No container, so it lands in the account's default place. */
     private fun xinzhi(books: List<NotedBook>): Int {
-        val token = Keys.read(XINZHI)?.trim()?.takeIf { it.isNotEmpty() } ?: throw Failure(t("尚未配置 %@，请先在「设置 · 数据 · 笔记导出」中填写", "新枝"))
+        val token = Keys.read(XINZHI)?.trim()?.takeIf { it.isNotEmpty() } ?: throw Failure(t("尚未配置 %@，请先在「我的 › 笔记导出」中填写", "新枝"))
         val sent = Sent(Target.Xinzhi)
         var n = 0
         try {
@@ -297,7 +297,7 @@ object NoteExport {
             val message = parsed?.optString("msg")?.trim()?.ifEmpty { null }
             throw Failure(when {
                 r.code == 401 || r.code == 403 ->
-                    t("%@ 的令牌不对，去设置 · 数据 · 笔记导出里重新填", "新枝")
+                    t("%@ 的访问令牌无效，请在「我的 › 笔记导出」中重新填写", "新枝")
                 r.code == 429 ->
                     t("%@ 今日发送已达上限，请明天再继续导出", "新枝")
                 message != null -> t("%@ 返回错误（%lld）：%@", "新枝", r.code, message)
@@ -312,7 +312,7 @@ object NoteExport {
     private fun notion(books: List<NotedBook>): Int {
         val token = Keys.read(NOTION)?.ifEmpty { null }
         val parent = notionPage
-        if (token == null || parent == null) throw Failure(t("尚未配置 %@，请先在「设置 · 数据 · 笔记导出」中填写", "Notion"))
+        if (token == null || parent == null) throw Failure(t("尚未配置 %@，请先在「我的 › 笔记导出」中填写", "Notion"))
         val sent = Sent(Target.Notion)
         val pages = JSONObject(Prefs.string("export.notion.pages", "{}"))
         var n = 0
@@ -374,8 +374,8 @@ object NoteExport {
             val out = runCatching { JSONObject(response.body?.string() ?: "") }.getOrDefault(JSONObject())
             return when (response.code) {
                 in 200..299 -> out
-                401 -> throw Failure(t("%@ 的令牌不对，去设置 · 数据 · 笔记导出里重新填", "Notion"), httpCode = 401)
-                404 -> if (first) throw Failure(t("Notion 页面还没共享给语阅：在那个页面右上角 ⋯ › 连接，选你建的集成"), httpCode = 404) else throw Failure(t("%@ 返回错误（%lld）", "Notion", 404), httpCode = 404)
+                401 -> throw Failure(t("%@ 的访问令牌无效，请在「我的 › 笔记导出」中重新填写", "Notion"), httpCode = 401)
+                404 -> if (first) throw Failure(t("Notion 页面尚未共享给语阅：请在页面右上角「··· › 连接」中选择你创建的集成"), httpCode = 404) else throw Failure(t("%@ 返回错误（%lld）", "Notion", 404), httpCode = 404)
                 429 -> throw Failure(t("%@ 今日发送已达上限，请明天再继续导出", "Notion"), httpCode = 429)
                 else -> throw Failure(out.optString("message").ifEmpty { null }?.let { t("%@ 返回错误（%lld）：%@", "Notion", response.code, it) } ?: t("%@ 返回错误（%lld）", "Notion", response.code), httpCode = response.code)
             }
@@ -430,7 +430,7 @@ class NoteSender(private val context: Context, private val library: Library) {
 
     fun send(books: List<NotedBook>, target: NoteExport.Target) {
         if (!NoteExport.isSetUp(target)) {
-            library.note(Library.Toast.Icon.Error, t("尚未配置 %@", target.title), t("在设置 · 数据 · 笔记导出里填好"))
+            library.note(Library.Toast.Icon.Error, t("尚未配置 %@", target.title), t("请在「我的 › 笔记导出」中完成配置"))
             return
         }
         sending = target
@@ -440,7 +440,7 @@ class NoteSender(private val context: Context, private val library: Library) {
                 Prefs.set("export.${target.key}.last", System.currentTimeMillis())
                 library.note(Library.Toast.Icon.Check, t("已发送到 %@", target.title), if (n == 0) t("没有新的划线") else t("%lld 条划线", n))
             } catch (e: Exception) {
-                library.note(Library.Toast.Icon.Error, t("发送失败"), e.message ?: "")
+                library.note(Library.Toast.Icon.Error, t("发送失败"), (e as? NoteExport.Failure)?.message?.takeIf { it.isNotBlank() } ?: Library.message(e))
             }
             sending = null
         }
@@ -495,10 +495,10 @@ fun NoteExportMenu(library: Library, open: Boolean, dismiss: () -> Unit, markdow
 fun exportWhere(context: Context, t: NoteExport.Target): String {
     if (!NoteExport.isSetUp(t)) return t("未连接")
     return when (t) {
-        NoteExport.Target.Obsidian -> Prefs.string(NoteExport.OBSIDIAN).takeIf { it.isNotEmpty() }?.let { DocumentFile.fromTreeUri(context, Uri.parse(it))?.name } ?: t("选好的文件夹")
-        NoteExport.Target.Notion -> Prefs.string(NoteExport.NOTION_TITLE).let { if (it.isEmpty()) t("每本书一页") else t("放在“%@”下面，每本书一页", it) }
+        NoteExport.Target.Obsidian -> Prefs.string(NoteExport.OBSIDIAN).takeIf { it.isNotEmpty() }?.let { DocumentFile.fromTreeUri(context, Uri.parse(it))?.name } ?: t("已选文件夹")
+        NoteExport.Target.Notion -> Prefs.string(NoteExport.NOTION_TITLE).let { if (it.isEmpty()) t("每本书一页") else t("存放于「%@」下，每本书一页", it) }
         NoteExport.Target.Flomo -> t("每条划线一条笔记")
-        NoteExport.Target.Xinzhi -> Prefs.string(NoteExport.XINZHI_NAME).let { if (it.isEmpty()) t("每条划线一条笔记") else t("发到“%@”", it) }
+        NoteExport.Target.Xinzhi -> Prefs.string(NoteExport.XINZHI_NAME).let { if (it.isEmpty()) t("每条划线一条笔记") else t("发送至「%@」", it) }
     }
 }
 
@@ -581,36 +581,36 @@ private fun Connected(target: NoteExport.Target, changed: () -> Unit) {
     val context = LocalContext.current
     var leaving by remember { mutableStateOf(false) }
     val picker = obsidianPicker(changed)
-    app.yuyue.me.PanelHeader(target.title, t("已连上"), YY.c.ok) { ExportTile(target, 34f) }
+    app.yuyue.me.PanelHeader(target.title, t("已连接"), YY.c.ok) { ExportTile(target, 34f) }
     YYGroup {
         row {
             when (target) {
                 NoteExport.Target.Obsidian -> YYRow(t("写入目录"), value = exportWhere(context, target), chevron = true) { picker.launch(null) }
-                NoteExport.Target.Notion -> YYRow(t("目标页面"), value = Prefs.string(NoteExport.NOTION_TITLE).ifEmpty { t("选好的那一页") })
-                NoteExport.Target.Flomo -> YYRow(t("发到"), value = t("你的 flomo"))
-                NoteExport.Target.Xinzhi -> YYRow(t("发到"), value = Prefs.string(NoteExport.XINZHI_NAME).ifEmpty { t("你的新枝") })
+                NoteExport.Target.Notion -> YYRow(t("目标页面"), value = Prefs.string(NoteExport.NOTION_TITLE).ifEmpty { t("已选页面") })
+                NoteExport.Target.Flomo -> YYRow(t("发送到"), value = t("你的 flomo"))
+                NoteExport.Target.Xinzhi -> YYRow(t("发送到"), value = Prefs.string(NoteExport.XINZHI_NAME).ifEmpty { t("你的新枝") })
             }
         }
         row { YYRow(t("上次发送"), value = Prefs.long("export.${target.key}.last")?.let { app.yuyue.me.ago(it) } ?: t("尚未发送")) }
         when (target) {
-            NoteExport.Target.Notion -> NoteExport.notionPage?.let { id -> row { app.yuyue.me.LinkRow(t("在 Notion 里打开那一页")) { app.yuyue.me.openLink(context, "https://www.notion.so/$id") } } }
-            NoteExport.Target.Xinzhi -> row { app.yuyue.me.LinkRow(t("在新枝里打开")) { app.yuyue.me.openLink(context, "https://www.xinzhi.zone") } }
+            NoteExport.Target.Notion -> NoteExport.notionPage?.let { id -> row { app.yuyue.me.LinkRow(t("在 Notion 中打开该页面")) { app.yuyue.me.openLink(context, "https://www.notion.so/$id") } } }
+            NoteExport.Target.Xinzhi -> row { app.yuyue.me.LinkRow(t("在新枝中打开")) { app.yuyue.me.openLink(context, "https://www.xinzhi.zone") } }
             NoteExport.Target.Obsidian -> row { app.yuyue.me.LinkRow(t("打开 Obsidian")) { app.yuyue.me.openLink(context, "obsidian://") } }
             NoteExport.Target.Flomo -> {}
         }
     }
     YYNote(when (target) {
-        NoteExport.Target.Obsidian -> t("每本书一篇，文件名就是书名。再发一次整篇重写成最新的，所以自己的想法记在另一篇笔记里。")
-        NoteExport.Target.Notion -> t("每本书一页，放在这一页下面；再发一次只补上新的划线。")
-        NoteExport.Target.Flomo -> t("每条划线一条 memo，带 #语阅 和书名；再发一次只发新的。")
-        NoteExport.Target.Xinzhi -> t("每条划线一条笔记，带标签 语阅 和书名；再发一次只发新的。")
+        NoteExport.Target.Obsidian -> t("每本书生成一篇笔记，文件名为书名。重新发送会更新为最新内容，个人想法建议记在独立笔记中。")
+        NoteExport.Target.Notion -> t("每本书生成一页，位于所选页面下方；后续发送仅补充新增划线。")
+        NoteExport.Target.Flomo -> t("每条划线生成一条笔记，自动添加 #语阅 与书名标签；后续发送仅补充新增划线。")
+        NoteExport.Target.Xinzhi -> t("每条划线生成一条笔记，自动添加「语阅」与书名标签；后续发送仅补充新增划线。")
     })
     app.yuyue.me.DestructiveCard(t("断开 %@", target.title)) { leaving = true }
     if (leaving) androidx.compose.material3.AlertDialog(
         onDismissRequest = { leaving = false },
         containerColor = YY.c.card,
         title = { Text(t("断开 %@？", target.title), color = YY.c.t1) },
-        text = { Text(if (target == NoteExport.Target.Obsidian) t("已经写进去的笔记留着不动。") else t("令牌将一并移除，已导出的笔记不受影响。"), color = YY.c.t2) },
+        text = { Text(if (target == NoteExport.Target.Obsidian) t("已写入的笔记将保留在文件夹中。") else t("令牌将一并移除，已导出的笔记不受影响。"), color = YY.c.t2) },
         confirmButton = { androidx.compose.material3.TextButton({ NoteExport.disconnect(target); leaving = false; changed() }) { Text(t("断开"), color = YY.c.danger) } },
         dismissButton = { androidx.compose.material3.TextButton({ leaving = false }) { Text(t("取消"), color = YY.c.t2) } },
     )
@@ -634,7 +634,7 @@ private fun ObsidianSetup(changed: () -> Unit) {
     val picker = obsidianPicker(changed)
     app.yuyue.me.PanelHeader(t("连接 Obsidian"), t("选择笔记库中的文件夹")) { ExportTile(NoteExport.Target.Obsidian, 34f) }
     YYGroup { row { YYRow(t("选择文件夹…"), Icons.folder, chevron = true) { picker.launch(null) } } }
-    YYNote(t("选 Obsidian 库，或库里的一个文件夹。每本书写成一篇 Markdown，文件名就是书名，带作者和标签。"))
+    YYNote(t("选择 Obsidian 笔记库或库内文件夹。每本书将生成一篇 Markdown 笔记，文件名为书名，并包含作者与标签。"))
 }
 
 /** Notion: an integration's token and the page the books go under. Both look right → ask Notion. */
@@ -652,15 +652,15 @@ private fun NotionSetup(changed: () -> Unit) {
         items = emptyList(); next = null; failure = null; done = false
         val tok = token.trim()
         val id = NoteExport.pageID(page)
-        if (tok.length > 6 && !NoteExport.isNotionToken(tok)) { failure = t("令牌应该以 ntn_ 开头"); return@LaunchedEffect }
-        if (page.length > 8 && id == null) { failure = t("这不像一个 Notion 页面链接"); return@LaunchedEffect }
+        if (tok.length > 6 && !NoteExport.isNotionToken(tok)) { failure = t("令牌应以 ntn_ 开头"); return@LaunchedEffect }
+        if (page.length > 8 && id == null) { failure = t("请输入有效的 Notion 页面链接"); return@LaunchedEffect }
         if (!NoteExport.isNotionToken(tok) || id == null) return@LaunchedEffect
         delay(600)
         next = t("正在验证令牌…")
         try {
             val (bot, title) = NoteExport.checkNotion(tok, id)
             next = null
-            items = listOf(t("令牌有效 · 集成“%@”", bot), t("找到那一页：%@", title))
+            items = listOf(t("令牌有效 · 集成「%@」", bot), t("已找到页面：%@", title))
             done = true
             delay(900)
             Keys.write(NoteExport.NOTION, tok)
@@ -671,18 +671,18 @@ private fun NotionSetup(changed: () -> Unit) {
             throw e
         } catch (e: Exception) {
             next = null
-            failure = e.message ?: t("没有联网")
+            failure = (e as? NoteExport.Failure)?.message?.takeIf { it.isNotBlank() } ?: Library.message(e)
         }
     }
     app.yuyue.me.PanelHeader(t("连接 Notion"), t("填好后自动验证连接")) { ExportTile(NoteExport.Target.Notion, 34f) }
     YYGroup {
-        row { app.yuyue.me.StepRow(1, opened || token.isNotEmpty(), t("创建集成并复制令牌"), t("notion.so/my-integrations › 新建，名字叫“语阅”")) { opened = true; app.yuyue.me.openLink(context, "https://www.notion.so/my-integrations") } }
-        row { app.yuyue.me.StepRow(2, done, t("把放书的那一页连上它"), t("在页面右上角「··· › 连接」中选择「语阅」，再复制该页面链接")) }
+        row { app.yuyue.me.StepRow(1, opened || token.isNotEmpty(), t("创建集成并复制令牌"), t("notion.so/my-integrations › 新建，名称填写「语阅」")) { opened = true; app.yuyue.me.openLink(context, "https://www.notion.so/my-integrations") } }
+        row { app.yuyue.me.StepRow(2, done, t("将目标页面关联至此集成"), t("在页面右上角「··· › 连接」中选择「语阅」，再复制该页面链接")) }
     }
     Spacer(Modifier.height(YY.s(10)))
     YYGroup {
         row { YYField(t("令牌"), 58f) { Secret(token, "ntn_…") { token = it } } }
-        row { YYField(t("放书的页"), 58f) { Field(page, "notion.so/…") { page = it } } }
+        row { YYField(t("目标页面"), 58f) { Field(page, "notion.so/…") { page = it } } }
     }
     app.yuyue.me.ChecksCard(items, next, failure, done)
 }
@@ -698,7 +698,7 @@ private fun FlomoSetup(changed: () -> Unit) {
     LaunchedEffect(link) {
         done = false
         val l = link.trim()
-        failure = if (l.length > 12 && !NoteExport.isFlomoLink(l)) t("链接要以 https://flomoapp.com/iwh/ 开头") else null
+        failure = if (l.length > 12 && !NoteExport.isFlomoLink(l)) t("链接应以 https://flomoapp.com/iwh/ 开头") else null
         if (!NoteExport.isFlomoLink(l)) return@LaunchedEffect
         delay(500)
         done = true
@@ -706,13 +706,13 @@ private fun FlomoSetup(changed: () -> Unit) {
         delay(1100)
         changed()
     }
-    app.yuyue.me.PanelHeader(t("连接 flomo"), t("贴一条链接")) { ExportTile(NoteExport.Target.Flomo, 34f) }
+    app.yuyue.me.PanelHeader(t("连接 flomo"), t("粘贴专属写入链接")) { ExportTile(NoteExport.Target.Flomo, 34f) }
     YYGroup {
-        row { app.yuyue.me.StepRow(1, opened || link.isNotEmpty(), t("打开 flomo 的 API 页"), t("打开「flomo › 设置 › API」（需 PRO），复制 API 链接")) { opened = true; app.yuyue.me.openLink(context, "https://v.flomoapp.com/mine?source=incoming_webhook") } }
-        row { app.yuyue.me.StepRow(2, done, t("贴到下面"), t("只存在这台设备上，加密保存")) }
+        row { app.yuyue.me.StepRow(1, opened || link.isNotEmpty(), t("打开 flomo API 页面"), t("打开「flomo › 设置 › API」（需 PRO），复制专属写入链接")) { opened = true; app.yuyue.me.openLink(context, "https://v.flomoapp.com/mine?source=incoming_webhook") } }
+        row { app.yuyue.me.StepRow(2, done, t("粘贴至下方"), t("仅加密保存在本机")) }
     }
     Spacer(Modifier.height(YY.s(10)))
-    YYGroup { row { YYField(t("API 链接"), 58f) { Secret(link, "https://flomoapp.com/iwh/…") { link = it } } } }
+    YYGroup { row { YYField(t("写入链接"), 58f) { Secret(link, "https://flomoapp.com/iwh/…") { link = it } } } }
     app.yuyue.me.ChecksCard(if (done) listOf(t("链接格式正确")) else emptyList(), null, failure, done, t("已保存 · 首次发送时将自动验证"))
 }
 
@@ -729,7 +729,7 @@ private fun XinzhiSetup(changed: () -> Unit) {
     LaunchedEffect(token) {
         items = emptyList(); next = null; failure = null; done = false
         val tok = token.trim()
-        if (tok.length > 4 && !NoteExport.isXinzhiToken(tok)) { failure = t("这不像一个新枝令牌"); return@LaunchedEffect }
+        if (tok.length > 4 && !NoteExport.isXinzhiToken(tok)) { failure = t("请输入有效的新枝访问令牌"); return@LaunchedEffect }
         if (!NoteExport.isXinzhiToken(tok)) return@LaunchedEffect
         delay(600)
         next = t("正在验证令牌…")
@@ -746,16 +746,16 @@ private fun XinzhiSetup(changed: () -> Unit) {
             throw e
         } catch (e: Exception) {
             next = null
-            failure = e.message ?: t("没有联网")
+            failure = (e as? NoteExport.Failure)?.message?.takeIf { it.isNotBlank() } ?: Library.message(e)
         }
     }
-    app.yuyue.me.PanelHeader(t("连接新枝"), t("贴一条令牌")) { ExportTile(NoteExport.Target.Xinzhi, 34f) }
+    app.yuyue.me.PanelHeader(t("连接新枝"), t("粘贴访问令牌")) { ExportTile(NoteExport.Target.Xinzhi, 34f) }
     YYGroup {
-        row { app.yuyue.me.StepRow(1, opened || token.isNotEmpty(), t("复制 CLI AccessToken"), t("新枝网页 › 设置 › AI Agent › CLI AccessToken")) { opened = true; app.yuyue.me.openLink(context, "https://www.xinzhi.zone") } }
-        row { app.yuyue.me.StepRow(2, done, t("贴到下面"), t("只存在这台设备上，加密保存")) }
+        row { app.yuyue.me.StepRow(1, opened || token.isNotEmpty(), t("复制新枝访问令牌"), t("新枝网页 › 设置 › AI Agent › CLI AccessToken")) { opened = true; app.yuyue.me.openLink(context, "https://www.xinzhi.zone") } }
+        row { app.yuyue.me.StepRow(2, done, t("粘贴至下方"), t("仅加密保存在本机")) }
     }
     Spacer(Modifier.height(YY.s(10)))
-    YYGroup { row { YYField(t("令牌"), 58f) { Secret(token, "CLI AccessToken") { token = it } } } }
+    YYGroup { row { YYField(t("访问令牌"), 58f) { Secret(token, "CLI AccessToken") { token = it } } } }
     app.yuyue.me.ChecksCard(items, next, failure, done)
 }
 
@@ -796,5 +796,5 @@ private fun ExportSample(target: NoteExport.Target) {
             }
         }
     }
-    Text(t("用《故乡》的两条划线和一条想法排的"), style = YY.font(10.5f), color = YY.c.t3, modifier = Modifier.padding(start = YY.s(4), top = YY.s(6)))
+    Text(t("以《故乡》的两条划线与一条想法为示例"), style = YY.font(10.5f), color = YY.c.t3, modifier = Modifier.padding(start = YY.s(4), top = YY.s(6)))
 }

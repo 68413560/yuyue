@@ -134,7 +134,7 @@ class CloudVoice(
 
         val badge: String?
             get() = when (this) {
-                Edge, Free -> t("免 Key")
+                Edge, Free -> t("免密钥")
                 Volcengine -> t("豆包语音")
                 Fish -> "S3 Pro"
                 Xiaomi -> t("限时免费")
@@ -201,34 +201,34 @@ class CloudVoice(
 
         val keyHint: String
             get() = when (this) {
-                Edge, Free -> t("无需填写 Key")
+                Edge, Free -> t("无需填写密钥")
                 Volcengine -> "Access Token…"
-                Fish -> "API Key…"
+                Fish -> t("API 密钥…")
                 Xiaomi, SiliconFlow, DashScope, OpenAI -> "sk-…"
                 MiniMax -> "eyJ…"
                 Azure -> t("资源的密钥 1")
                 ElevenLabs -> "sk_…"
                 Deepgram -> "Token…"
-                VoiceStudio, Voicebox, MlxAudio, Speaches, Local -> t("一般不用填")
+                VoiceStudio, Voicebox, MlxAudio, Speaches, Local -> t("选填")
             }
 
         val help: String
             get() = when (this) {
-                Edge -> t("免注册免填 Key，直连微软 Edge 自然神经语音（晓晓、云希、Ava 等），已朗读句子自动缓存在本机。")
-                Free -> t("0 MB 免下载、免注册免填 Key，直连百度翻译公共语音接口，已朗读句子自动缓存在本机。")
+                Edge -> t("免注册免填密钥，直连微软 Edge 自然神经语音（晓晓、云希、Ava 等），已朗读句子自动缓存在本机。")
+                Free -> t("0 MB 免下载、免注册免填密钥，直连百度翻译公共语音接口，已朗读句子自动缓存在本机。")
                 Volcengine -> t("火山引擎控制台 › 豆包语音 › 语音合成大模型，获取 AppID 与 Access Token。")
                 Fish -> t("fish.audio › API Keys 新建密钥，默认使用最新 S3 Pro 引擎（可切 Drama 3 / S2.1 Pro 等），自动拉取自建音色、社区声音库与最新模型。")
-                Xiaomi -> t("platform.xiaomimimo.com 控制台新建 API Key，当前限时免费，支持自然语言语气控制。")
+                Xiaomi -> t("platform.xiaomimimo.com 控制台新建 API 密钥，当前限时免费，支持自然语言语气控制。")
                 SiliconFlow -> t("cloud.siliconflow.cn › API 密钥新建。内置 CosyVoice2 音色并支持你在控制台克隆的声音。")
-                DashScope -> t("阿里云百炼控制台获取 API-KEY，千问3-TTS 按字计费（约 0.1 元/千字），新开通含免费体验包。")
+                DashScope -> t("阿里云百炼控制台获取 API 密钥，千问3-TTS 按字计费（约 0.1 元/千字），新开通含免费体验包。")
                 MiniMax -> t("platform.minimaxi.com › 接口密钥新建。支持高拟真呼吸感与情绪朗读。")
-                OpenAI -> t("platform.openai.com › API keys 里建一个。费用按字数算，走你的账号。")
+                OpenAI -> t("platform.openai.com › API keys 中新建密钥。费用按字数计费，由你的账号直接结算。")
                 Azure -> t("在 Azure 门户创建「语音」资源，复制密钥和区域（如 eastasia），含免费额度。")
                 ElevenLabs -> t("elevenlabs.io › 个人资料 › API Keys。额度按字数算。")
-                Deepgram -> t("console.deepgram.com 新建 API Key，Aura-2 英文极速低延迟，注册含免费体验金。")
-                VoiceStudio -> t("在电脑上启动 VoiceStudio 并开启局域网访问（端口 3900），手机即可直接用电脑克隆的声音听书。")
-                Voicebox -> t("在电脑上启动 Voicebox（端口 17493），手机在同 Wi‑Fi 下即可调用。")
-                MlxAudio -> t("在局域网 Mac 上运行 mlx_audio.server（默认端口 8000），手机在同 Wi‑Fi 下即可调用。")
+                Deepgram -> t("console.deepgram.com 新建 API 密钥，Aura-2 英文低延迟，注册含免费体验金。")
+                VoiceStudio -> t("在电脑上启动 VoiceStudio 并开启局域网访问（端口 3900），当前设备即可直接使用电脑克隆的声音听书。")
+                Voicebox -> t("在电脑上启动 Voicebox（端口 17493），当前设备在同 Wi‑Fi 下即可调用。")
+                MlxAudio -> t("在局域网 Mac 上运行 mlx_audio.server（默认端口 8000），当前设备在同 Wi‑Fi 下即可调用。")
                 Speaches -> t("通过 Docker 部署 Speaches（默认端口 8000），适合电脑或家里 NAS 局域网共享。")
                 Local -> t("支持 GPT-SoVITS、Kokoro-FastAPI、LocalAI、unspeech 等兼容 OpenAI /v1/audio/speech 的服务，也支持 Fish Audio /v1/tts 接口。")
             }
@@ -362,8 +362,11 @@ class CloudVoice(
                 val json = JSONObject(String(resp))
                 val code = json.optInt("code", 3000)
                 if (code != 3000) {
-                    val msg = json.optString("message")
-                    throw Failure("${provider.title} ($code)" + (if (msg.isNotEmpty()) ": $msg" else ""))
+                    val msg = json.optString("message").trim()
+                    throw Failure(
+                        if (msg.isNotEmpty()) t("%@ 服务返回异常（%lld）：%@", provider.title, code.toLong(), msg)
+                        else t("%@ 服务返回异常（%lld），请稍后重试", provider.title, code.toLong()),
+                    )
                 }
                 val b64 = json.optString("data")
                 if (b64.isEmpty()) throw Failure(t("无法解析音频数据"))
@@ -447,10 +450,13 @@ class CloudVoice(
                 val baseResp = json.optJSONObject("base_resp")
                 val status = baseResp?.optInt("status_code", 0) ?: 0
                 if (status != 0) {
-                    val msg = baseResp?.optString("status_msg")
-                    if (status == 1004 || status == 2049) throw Failure(t("%@ 的 Key 不对", provider.title))
-                    if (status == 1008 || status == 1026) throw Failure(t("%@ 的额度用完了", provider.title))
-                    throw Failure("${provider.title} $status" + (msg?.let { ": $it" } ?: ""))
+                    val msg = baseResp?.optString("status_msg").orEmpty().trim()
+                    if (status == 1004 || status == 2049) throw Failure(t("%@ 密钥无效，请核对后重试", provider.title))
+                    if (status == 1008 || status == 1026) throw Failure(t("%@ 额度已用尽，请检查账户余额", provider.title))
+                    throw Failure(
+                        if (msg.isNotEmpty()) t("%@ 服务返回异常（%lld）：%@", provider.title, status.toLong(), msg)
+                        else t("%@ 服务返回异常（%lld），请稍后重试", provider.title, status.toLong()),
+                    )
                 }
                 val audioStr = json.optJSONObject("data")?.optString("audio").orEmpty()
                 if (audioStr.isEmpty()) throw Failure(t("无法解析音频数据"))
@@ -677,7 +683,7 @@ class CloudVoice(
                         }
                     }
                     cur is java.net.SocketTimeoutException -> {
-                        return Failure(t("连接「%@」超时了，请检查网络后重试", p.title))
+                        return Failure(t("连接「%@」超时，请检查网络后重试", p.title))
                     }
                     cur is java.net.ConnectException ||
                         cur is java.net.NoRouteToHostException ||
@@ -732,15 +738,16 @@ class CloudVoice(
 
         const val DEFAULT_FISH_MODEL = "s3-pro"
 
-        val fishBuiltInModels: List<Pair<String, String>> = listOf(
-            "s3-pro" to "S3 Pro · 推荐",
-            "s3-pro-free" to "S3 Pro Free · 免费额度",
-            "drama-3" to "Drama 3 · 表现力演绎",
-            "s2.1-pro" to "S2.1 Pro",
-            "s2.1-pro-free" to "S2.1 Pro Free",
-            "s2-pro" to "S2 Pro",
-            "s1" to "S1 · 旧版",
-        )
+        val fishBuiltInModels: List<Pair<String, String>>
+            get() = listOf(
+                "s3-pro" to t("S3 Pro · 推荐"),
+                "s3-pro-free" to t("S3 Pro Free · 免费额度"),
+                "drama-3" to t("Drama 3 · 表现力演绎"),
+                "s2.1-pro" to "S2.1 Pro",
+                "s2.1-pro-free" to "S2.1 Pro Free",
+                "s2-pro" to "S2 Pro",
+                "s1" to t("S1 · 旧版"),
+            )
 
         fun fishModelDisplayName(id: String): String {
             val norm = normalizeFishTtsModel(id)
@@ -974,7 +981,7 @@ class CloudVoice(
                 val type = (item["type"] as? String).orEmpty().lowercase()
                 if (type.isNotEmpty() && type != "tts") continue
                 if ((item["state"] as? String).orEmpty().equals("failed", ignoreCase = true)) continue
-                val title = if (owned && !rawTitle.contains("我的音色")) "$rawTitle · 我的音色" else rawTitle
+                val title = if (owned && !rawTitle.contains(t("我的音色"))) t("%@ · 我的音色", rawTitle) else rawTitle
                 out += listOf(id, title, "", "", "")
             }
             val hasMore = when {
@@ -1010,7 +1017,7 @@ class CloudVoice(
             val out = mutableListOf<List<String>>()
             val seen = HashSet<String>()
             if (includeDefault) {
-                out += listOf("default", "Fish Audio · 默认自然旁白", "", "female", "young")
+                out += listOf("default", t("Fish Audio · 默认自然旁白"), "", "female", "young")
                 seen.add("default")
             }
             for (row in custom) {
@@ -1146,7 +1153,7 @@ class CloudVoice(
             customName: String? = null,
         ): CustomFishVoice = withContext(Dispatchers.IO) {
             val extracted = extractFishReferenceID(rawInput)
-            if (extracted.isEmpty()) throw Failure(t("请输入有效的 reference_id 或 Fish Audio 音色链接"))
+            if (extracted.isEmpty()) throw Failure(t("请输入有效的音色 ID 或 Fish Audio 音色链接"))
             val cleanCustomName = customName?.trim().orEmpty()
             val origin = fishOrigin(p)
             val isOfficialFish = p == Provider.Fish ||
@@ -1167,19 +1174,23 @@ class CloudVoice(
                 if (code in 200..299) {
                     val parsed = parseFishSingleVoiceItem(String(bytes), extracted)
                     if (parsed != null) {
-                        if (parsed.rejectedNonTts) throw Failure(t("该 ID 不是 %@ 语音朗读（TTS）音色", p.title))
+                        if (parsed.rejectedNonTts) throw Failure(t("该 ID 不是有效的 %@ 朗读音色", p.title))
                         resolvedId = parsed.id
                         if (resolvedName.isEmpty() && parsed.title.isNotEmpty()) {
                             resolvedName = parsed.title
                         }
                     }
                 } else if (code == 404 && isOfficialFish && cleanCustomName.isEmpty()) {
-                    throw Failure(t("未在 %@ 音色库找到该 reference_id，请核对 ID；若为私有音色可填写名称后直接添加", p.title))
+                    throw Failure(t("未在 %@ 音色库找到该音色 ID，请核对后重试；若为私有音色可填写名称后直接添加", p.title))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Failure) {
                 throw e
             } catch (e: Exception) {
-                if (isOfficialFish && cleanCustomName.isEmpty()) throw e
+                if (isOfficialFish && cleanCustomName.isEmpty()) {
+                    throw friendlyNetworkFailure(p, e) ?: Failure(t("暂时无法验证该音色，请检查网络后重试"))
+                }
             }
 
             if (resolvedName.isEmpty()) {
@@ -1201,13 +1212,22 @@ class CloudVoice(
             val prev = fishCatalogMeta(p)
             val nextPage = prev.pageNumber + 1
             val url = fishModelQueryUrl(origin, nextPage, FISH_COMMUNITY_PAGE_SIZE, prev.sortBy)
-            val c = URL(url).openConnection() as HttpURLConnection
-            if (!key.isNullOrEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
-            c.connectTimeout = 15_000
-            c.readTimeout = 15_000
-            val code = c.responseCode
-            val bytes = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
-            if (code !in 200..299) throw failure(p, code, bytes)
+            val bytes = try {
+                val c = URL(url).openConnection() as HttpURLConnection
+                if (!key.isNullOrEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
+                c.connectTimeout = 15_000
+                c.readTimeout = 15_000
+                val code = c.responseCode
+                val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+                if (code !in 200..299) throw failure(p, code, raw)
+                raw
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Failure) {
+                throw e
+            } catch (e: Exception) {
+                throw friendlyNetworkFailure(p, e) ?: Failure(t("暂时无法连接「%@」，请检查网络后重试", p.title))
+            }
 
             val page = parseFishVoicePage(String(bytes), owned = false, pageNumber = nextPage, pageSize = FISH_COMMUNITY_PAGE_SIZE)
             val existing = readStoredRows(p.voicesName).toMutableList()
@@ -1248,13 +1268,22 @@ class CloudVoice(
             val origin = fishOrigin(p)
             val targetPage = pageNumber.coerceAtLeast(1)
             val url = fishModelQueryUrl(origin, targetPage, FISH_COMMUNITY_PAGE_SIZE, "score", title = trimmed)
-            val c = URL(url).openConnection() as HttpURLConnection
-            if (!key.isNullOrEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
-            c.connectTimeout = 15_000
-            c.readTimeout = 15_000
-            val code = c.responseCode
-            val bytes = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
-            if (code !in 200..299) throw failure(p, code, bytes)
+            val bytes = try {
+                val c = URL(url).openConnection() as HttpURLConnection
+                if (!key.isNullOrEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
+                c.connectTimeout = 15_000
+                c.readTimeout = 15_000
+                val code = c.responseCode
+                val raw = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+                if (code !in 200..299) throw failure(p, code, raw)
+                raw
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Failure) {
+                throw e
+            } catch (e: Exception) {
+                throw friendlyNetworkFailure(p, e) ?: Failure(t("暂时无法连接「%@」，请检查网络后重试", p.title))
+            }
 
             val page = parseFishVoicePage(String(bytes), owned = false, pageNumber = targetPage, pageSize = FISH_COMMUNITY_PAGE_SIZE)
             val voices = page.items.mapNotNull { row ->
@@ -1548,9 +1577,10 @@ class CloudVoice(
             PresetVoice("en_female_anna_mars_bigtts", "Anna · English Narrator", "en-US", "female", "young"),
         )
 
-        val fishPresets = listOf(
-            PresetVoice("default", "Fish Audio · 默认自然旁白", null, "", ""),
-        )
+        val fishPresets: List<PresetVoice>
+            get() = listOf(
+                PresetVoice("default", t("Fish Audio · 默认自然旁白"), null, "", ""),
+            )
 
         fun volcengineCredentials(): Pair<String, String> {
             val raw = Provider.Volcengine.apiKey?.trim().orEmpty()
@@ -1604,11 +1634,13 @@ class CloudVoice(
                 EdgeTTS.synthesize(text = text, voiceID = voiceID, language = language)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: EdgeTTS.EdgeTimeoutException) {
+                throw Failure(t("连接微软 Edge 语音超时，请检查网络后重试"))
             } catch (e: EdgeTTS.EdgeHttpException) {
-                throw Failure("${Provider.Edge.title} (${e.code})")
+                throw Failure(t("%@ 服务返回异常（%lld），请稍后重试", Provider.Edge.title, e.code.toLong()))
             } catch (e: Exception) {
                 friendlyNetworkFailure(Provider.Edge, e)?.let { throw it }
-                throw Failure(e.message?.let { "${Provider.Edge.title}: $it" } ?: t("微软 Edge 语音服务暂时不可用，请稍后重试"))
+                throw Failure(t("微软 Edge 语音服务暂时不可用，请稍后重试"))
             }
             if (!looksLikeAudio(audio)) throw Failure(t("无法解析音频数据"))
             return audio to sniffExt(audio, "mp3")
@@ -1668,7 +1700,7 @@ class CloudVoice(
                     return combined to sniffExt(combined, "mp3")
                 }
             }
-            throw Failure(t("百度在线语音当前连不上，可重试，或改用本机离线/系统声音"))
+            throw Failure(t("暂时无法连接百度在线语音，请重试或改用本机离线/系统语音"))
         }
 
         private fun splitFreeChunks(text: String, maxChars: Int): List<String> {
@@ -1748,12 +1780,13 @@ class CloudVoice(
             PresetVoice("aura-2-aries-en", "Aries · 明亮男声", "en-US", "male", "young"),
         )
 
-        val defaultLocalVoices = listOf(
-            PresetVoice("default", "默认音色", null, null, null),
-            PresetVoice("alloy", "Alloy", null, "female", null),
-            PresetVoice("nova", "Nova", null, "female", null),
-            PresetVoice("onyx", "Onyx", null, "male", null),
-        )
+        val defaultLocalVoices: List<PresetVoice>
+            get() = listOf(
+                PresetVoice("default", t("默认音色"), null, null, null),
+                PresetVoice("alloy", "Alloy", null, "female", null),
+                PresetVoice("nova", "Nova", null, "female", null),
+                PresetVoice("onyx", "Onyx", null, "male", null),
+            )
 
         fun sapi(pinyin: String): String {
             val marks = mapOf(
@@ -1777,10 +1810,10 @@ class CloudVoice(
             val errorCode = json?.optJSONObject("error")?.optString("code")?.lowercase()
             val detailStatus = json?.optJSONObject("detail")?.optString("status")?.lowercase()
             return Failure(when (code) {
-                401, 403 -> if (detailStatus == "quota_exceeded") t("%@ 的额度用完了", p.title) else t("%@ 的 Key 不对", p.title)
-                402 -> t("%@ 的额度用完了", p.title)
-                429 -> if (errorCode == "insufficient_quota") t("%@ 的额度用完了", p.title) else t("%@ 当前服务繁忙，请稍后重试", p.title)
-                else -> "${p.title} $code" + (message?.let { ": $it" } ?: "")
+                401, 403 -> if (detailStatus == "quota_exceeded") t("%@ 额度已用尽，请检查账户余额", p.title) else t("%@ 密钥无效，请核对后重试", p.title)
+                402 -> t("%@ 额度已用尽，请检查账户余额", p.title)
+                429 -> if (errorCode == "insufficient_quota") t("%@ 额度已用尽，请检查账户余额", p.title) else t("%@ 当前服务繁忙，请稍后重试", p.title)
+                else -> if (!message.isNullOrBlank()) t("%@ 服务返回异常（%lld）：%@", p.title, code.toLong(), message) else t("%@ 服务返回异常（%lld），请稍后重试", p.title, code.toLong())
             })
         }
 
@@ -1848,7 +1881,7 @@ class CloudVoice(
             var lastFailure: Exception? = null
             val seenIds = HashSet<String>()
             val keep = JSONArray()
-            keep.put(JSONArray().put("default").put("Fish Audio · 默认自然旁白").put("").put("female").put("young"))
+            keep.put(JSONArray().put("default").put(t("Fish Audio · 默认自然旁白")).put("").put("female").put("young"))
             seenIds.add("default")
 
             fun appendRows(rows: List<List<String>>) {
@@ -1934,20 +1967,29 @@ class CloudVoice(
             }
 
             if (!anyReachable) {
-                throw lastFailure ?: Failure(t("无法连接 %@，请确认语音服务已启动", p.title))
+                val err = lastFailure
+                if (err is Failure) throw err
+                if (err != null) friendlyNetworkFailure(p, err)?.let { throw it }
+                throw Failure(t("无法连接 %@，请确认语音服务已启动", p.title))
             }
             return FishCatalogResult(keep, mergedFishModels(discoveredModels), communityMeta)
         }
 
         suspend fun refresh(p: Provider): Int = withContext(Dispatchers.IO) {
             fun get(url: String, vararg headers: Pair<String, String>): String {
-                val c = URL(url).openConnection() as HttpURLConnection
-                headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
-                c.connectTimeout = 15_000
-                c.readTimeout = 15_000
-                val code = c.responseCode
-                if (code !in 200..299) throw failure(p, code, c.errorStream?.readBytes())
-                return c.inputStream.use { String(it.readBytes()) }
+                return try {
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+                    c.connectTimeout = 15_000
+                    c.readTimeout = 15_000
+                    val code = c.responseCode
+                    if (code !in 200..299) throw failure(p, code, c.errorStream?.readBytes())
+                    c.inputStream.use { String(it.readBytes()) }
+                } catch (e: Failure) {
+                    throw e
+                } catch (e: Exception) {
+                    throw friendlyNetworkFailure(p, e) ?: Failure(t("暂时无法连接「%@」，请检查网络后重试", p.title))
+                }
             }
             when (p) {
                 Provider.Edge -> {
@@ -1969,9 +2011,12 @@ class CloudVoice(
                     val json = JSONObject(String(resp))
                     val code = json.optInt("code", 0)
                     if (code != 3000) {
-                        val msg = json.optString("message")
-                        if (code == 3001 || code == 3003) throw Failure(t("%@ 的 AppID 或 Token 不对", p.title))
-                        throw Failure("${p.title} ($code)" + (if (msg.isNotEmpty()) ": $msg" else ""))
+                        val msg = json.optString("message").trim()
+                        if (code == 3001 || code == 3003) throw Failure(t("%@ 的 AppID 或访问令牌无效，请核对后重试", p.title))
+                        throw Failure(
+                            if (msg.isNotEmpty()) t("%@ 服务返回异常（%lld）：%@", p.title, code.toLong(), msg)
+                            else t("%@ 服务返回异常（%lld），请稍后重试", p.title, code.toLong()),
+                        )
                     }
                     volcengineVoices.size
                 }
@@ -2004,7 +2049,7 @@ class CloudVoice(
                         if (uri.isEmpty()) continue
                         val model = item.optString("model").ifEmpty { "FunAudioLLM/CosyVoice2-0.5B" }
                         val customName = item.optString("customName").ifEmpty { uri }
-                        keep.put(JSONArray().put("$model|$uri").put("$customName · 我的克隆").put("").put("").put(""))
+                        keep.put(JSONArray().put("$model|$uri").put(t("%@ · 我的克隆", customName)).put("").put("").put(""))
                     }
                     Prefs.set(p.voicesName, keep.toString())
                     siliconFlowPresets.size + keep.length()
@@ -2028,10 +2073,13 @@ class CloudVoice(
                     val baseResp = json.optJSONObject("base_resp")
                     val status = baseResp?.optInt("status_code", 0) ?: 0
                     if (status != 0) {
-                        val msg = baseResp?.optString("status_msg").orEmpty()
-                        if (status == 1004 || status == 2049) throw Failure(t("%@ 的 Key 不对", p.title))
-                        if (status == 1008 || status == 1026) throw Failure(t("%@ 的额度用完了", p.title))
-                        throw Failure("${p.title} ($status)" + (if (msg.isNotEmpty()) ": $msg" else ""))
+                        val msg = baseResp?.optString("status_msg").orEmpty().trim()
+                        if (status == 1004 || status == 2049) throw Failure(t("%@ 密钥无效，请核对后重试", p.title))
+                        if (status == 1008 || status == 1026) throw Failure(t("%@ 额度已用尽，请检查账户余额", p.title))
+                        throw Failure(
+                            if (msg.isNotEmpty()) t("%@ 服务返回异常（%lld）：%@", p.title, status.toLong(), msg)
+                            else t("%@ 服务返回异常（%lld），请稍后重试", p.title, status.toLong()),
+                        )
                     }
                     miniMaxPresets.size
                 }

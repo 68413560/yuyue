@@ -61,7 +61,7 @@ extension YYColor {
     static let swipeDanger = Color.yyDynamic(light: YYRGBA(194, 71, 58), dark: YYRGBA(205, 84, 72))
 }
 
-/// 界面字体与文字大小: device-local UI font face (`appearance.font`) and discrete Telegram-style
+/// 界面字体与文字大小: device-local UI font face (`appearance.font`) and discrete ticked slider
 /// UI text size stops (`appearance.textScale`: 偏小 / 标准 / 偏大 / 大号 / 特大). Views read it through
 /// `Font.yy` and `YYUI.font`, so every screen redraws live when changed or undone.
 @MainActor @Observable
@@ -210,7 +210,7 @@ extension Font {
     }
 }
 
-/// Telegram-style discrete ticked slider (`A ──┼──◉──┼──┼── A`) for 文字大小, with `标准` anchored
+/// Discrete ticked slider (`A ──┼──◉──┼──┼── A`) for 文字大小, with `标准` anchored
 /// beneath the default stop so users can see and snap back to default effortlessly.
 struct YYTextSizeSlider: View {
     let selectedIndex: Int
@@ -696,7 +696,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Three-stage choreography for in-place Save buttons (`方案 A · 温润纸笺`):
+/// Three-stage choreography for in-place Save buttons (`细笔清框`):
 /// `idle` (保存 ⌘↩) → `saving` (spinner + 保存中, 460ms) → `saved` (jade wash + drawn ✓ 已保存, 1650ms) → `idle`.
 enum YYSavePhase: Int, Equatable, Sendable {
     case idle = 0
@@ -739,186 +739,317 @@ final class YYSaveFeedback {
     }
 }
 
-/// The warm pill: a hairline, inner top porcelain highlight, and tucked dual shadows (`方案 A · 温润纸笺`).
-struct YYPillLift {
-    var fill: Color
-    var ring: Color
-    var near: Color
-    var far: Color
-    var lineWidth: CGFloat = 0.5
-    var highlight: Color = .clear
+/// Exact matte palette tokens for the 「细笔清框」 button system (4 tints: 暖纸/草木/烟雨/海棠 + E-Ink).
+/// Base roles use crisp 1pt (1.15pt for `eink` primary) tinted hairlines on dry paper with zero shadow or bevel;
+/// `.active` uses a recessed warm stone pad (`#F0ECE4` / `white 6%`) so open drawer toggles stay quieter than `.main`.
+struct YYButtonPalette {
+    let ink: Color
+    let inkSoft: Color
+    let stroke: Color
+    let strokeHi: Color
+    let strokeSoft: Color
+    let strokeFaint: Color
+    let washFaint: Color
+    let washSoft: Color
+    let washHover: Color
+    let washHoverStrong: Color
+    let washPress: Color
+    let dryFill: Color
+    let stone: Color
+    let stoneHover: Color
+    let stonePress: Color
+    let neutralStroke: Color
+    let neutralStrokeSoft: Color
+    let neutralStrokeHi: Color
+    let neutralWash: Color
+    let dangerInk: Color
+    let dangerStroke: Color
+    let dangerWash: Color
+    let dangerWashPress: Color
+    let okInk: Color
+    let okStroke: Color
+    let okWash: Color
+    let mainBorderWidth: CGFloat
 
-    static func secondary(scheme: ColorScheme, onPaper: Bool, hover: Bool) -> YYPillLift {
-        let paper = onPaper && scheme == .light
-        let fill: Color = {
-            if scheme == .dark { return hover ? Color(yy: YYRGBA(58, 59, 62)) : YYColor.pill }
-            if hover { return Color(yy: YYRGBA(238, 234, 227)) }
-            if paper { return Color(yy: YYRGBA(255, 255, 253, 0.72)) }
-            return YYColor.pill
-        }()
-        let ring: Color = paper ? Color(yy: YYRGBA(80, 75, 55, 0.14)) : (hover && scheme == .light ? Color(yy: YYRGBA(80, 65, 45, 0.24)) : YYColor.pillLine)
-        let near: Color
-        let far: Color
-        if scheme == .dark {
-            near = .black.opacity(0.18)
-            far = .black.opacity(0.14)
-        } else if paper {
-            near = Color(yy: YYRGBA(80, 75, 55, 0.06))
-            far = Color(yy: YYRGBA(80, 75, 55, 0.12))
-        } else {
-            near = Color(yy: YYRGBA(80, 65, 45, 0.07))
-            far = Color(yy: YYRGBA(80, 65, 45, 0.10))
+    static func resolve(tint: YYTint, scheme: ColorScheme, eink: Bool = EInk.on, onPaper: Bool = false) -> YYButtonPalette {
+        if eink {
+            let fg = Color(yy: YYRGBA(24, 24, 24))
+            return YYButtonPalette(
+                ink: fg,
+                inkSoft: Color(yy: YYRGBA(56, 56, 56)),
+                stroke: fg,
+                strokeHi: .black,
+                strokeSoft: Color(yy: YYRGBA(24, 24, 24, 0.48)),
+                strokeFaint: Color(yy: YYRGBA(24, 24, 24, 0.34)),
+                washFaint: Color(yy: YYRGBA(24, 24, 24, 0.04)),
+                washSoft: Color(yy: YYRGBA(24, 24, 24, 0.07)),
+                washHover: Color(yy: YYRGBA(24, 24, 24, 0.09)),
+                washHoverStrong: Color(yy: YYRGBA(24, 24, 24, 0.13)),
+                washPress: Color(yy: YYRGBA(24, 24, 24, 0.16)),
+                dryFill: Color(yy: YYRGBA(239, 239, 233)),
+                stone: Color(yy: YYRGBA(223, 222, 216)),
+                stoneHover: Color(yy: YYRGBA(213, 212, 205)),
+                stonePress: Color(yy: YYRGBA(203, 202, 194)),
+                neutralStroke: Color(yy: YYRGBA(24, 24, 24, 0.34)),
+                neutralStrokeSoft: Color(yy: YYRGBA(24, 24, 24, 0.24)),
+                neutralStrokeHi: fg,
+                neutralWash: Color(yy: YYRGBA(24, 24, 24, 0.06)),
+                dangerInk: fg,
+                dangerStroke: fg,
+                dangerWash: Color(yy: YYRGBA(24, 24, 24, 0.08)),
+                dangerWashPress: Color(yy: YYRGBA(24, 24, 24, 0.15)),
+                okInk: fg,
+                okStroke: fg,
+                okWash: Color(yy: YYRGBA(24, 24, 24, 0.07)),
+                mainBorderWidth: 1.15
+            )
         }
-        return YYPillLift(fill: fill, ring: ring, near: near, far: far)
-    }
 
-    static func primary(tint: YYTint, scheme: ColorScheme, hover: Bool) -> YYPillLift {
-        let spec = primaryPalette(tint: tint, scheme: scheme)
-        let fill = hover ? spec.hoverFill : spec.fill
-        let ring = hover ? spec.hoverEdge : spec.edge
-        let near: Color = scheme == .dark ? .black.opacity(0.28) : Color(yy: YYRGBA(80, 65, 45, 0.06))
-        let far: Color = scheme == .dark ? .clear : spec.shadow.opacity(hover ? 0.22 : 0.16)
-        let highlight: Color = EInk.on ? .clear : Color.white.opacity(scheme == .dark ? 0.06 : 0.55)
-        return YYPillLift(fill: fill, ring: ring, near: near, far: far, lineWidth: 0.75, highlight: highlight)
-    }
+        let dark = scheme == .dark
+        let dryFill: Color = dark
+            ? Color.white.opacity(0.02)
+            : (onPaper ? Color(yy: YYRGBA(255, 255, 253, 0.48)) : Color.white.opacity(0.68))
+        let stone = dark ? Color.white.opacity(0.06) : Color(yy: YYRGBA(240, 236, 228))
+        let stoneHover = dark ? Color.white.opacity(0.095) : Color(yy: YYRGBA(232, 226, 215))
+        let stonePress = dark ? Color.white.opacity(0.13) : Color(yy: YYRGBA(223, 216, 202))
+        let neutralStroke = dark ? Color.white.opacity(0.14) : Color(yy: YYRGBA(80, 68, 54, 0.17))
+        let neutralStrokeSoft = dark ? Color.white.opacity(0.10) : Color(yy: YYRGBA(80, 68, 54, 0.13))
+        let neutralStrokeHi = dark ? Color.white.opacity(0.28) : Color(yy: YYRGBA(80, 68, 54, 0.34))
+        let neutralWash = dark ? Color.white.opacity(0.05) : Color(yy: YYRGBA(80, 68, 54, 0.045))
+        let dangerInk = dark ? Color(yy: YYRGBA(228, 141, 126)) : Color(yy: YYRGBA(180, 75, 64))
+        let dangerStroke = dark ? Color(yy: YYRGBA(228, 141, 126, 0.38)) : Color(yy: YYRGBA(180, 75, 64, 0.35))
+        let dangerWash = dark ? Color(yy: YYRGBA(228, 141, 126, 0.12)) : Color(yy: YYRGBA(180, 75, 64, 0.075))
+        let dangerWashPress = dark ? Color(yy: YYRGBA(228, 141, 126, 0.20)) : Color(yy: YYRGBA(180, 75, 64, 0.14))
+        let okInk = dark ? Color(yy: YYRGBA(111, 199, 151)) : Color(yy: YYRGBA(50, 127, 86))
+        let okStroke = dark ? Color(yy: YYRGBA(111, 199, 151, 0.42)) : Color(yy: YYRGBA(50, 127, 86, 0.38))
+        let okWash = dark ? Color(yy: YYRGBA(111, 199, 151, 0.12)) : Color(yy: YYRGBA(50, 127, 86, 0.08))
 
-    static func primaryInk(tint: YYTint, scheme: ColorScheme) -> Color {
-        primaryPalette(tint: tint, scheme: scheme).ink
-    }
+        let ink: Color
+        let inkSoft: Color
+        let stroke: Color
+        let strokeHi: Color
+        let strokeSoft: Color
+        let strokeFaint: Color
+        let washFaint: Color
+        let washSoft: Color
+        let washHover: Color
+        let washHoverStrong: Color
+        let washPress: Color
+        let mainBorderWidth: CGFloat = 1.0
 
-    /// Quiet jade wash for an in-place action that just finished saving (`✓ 已保存`).
-    static func saved(scheme: ColorScheme) -> YYPillLift {
-        YYPillLift(
-            fill: YYColor.ok.opacity(scheme == .dark ? 0.14 : 0.12),
-            ring: YYColor.ok.opacity(scheme == .dark ? 0.32 : 0.28),
-            near: .clear,
-            far: .clear,
-            lineWidth: 0.75,
-            highlight: .clear
-        )
-    }
-
-    static func ghost(hover: Bool) -> YYPillLift {
-        YYPillLift(
-            fill: hover ? YYColor.inset : .clear,
-            ring: .clear,
-            near: .clear,
-            far: .clear,
-            lineWidth: 0,
-            highlight: .clear
-        )
-    }
-
-    /// The chosen tag: the soft wash, no shadow of its own. The track carries the shadow.
-    static func selected(tint: YYTint) -> YYPillLift {
-        YYPillLift(fill: tint.soft, ring: .clear, near: .clear, far: .clear)
-    }
-
-    private struct PrimaryPalette {
-        var fill: Color
-        var hoverFill: Color
-        var ink: Color
-        var edge: Color
-        var hoverEdge: Color
-        var shadow: Color
-    }
-
-    private static func primaryPalette(tint: YYTint, scheme: ColorScheme) -> PrimaryPalette {
-        if scheme == .dark {
+        if dark {
             switch tint.id {
             case "sage":
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(37, 45, 37)),
-                    hoverFill: Color(yy: YYRGBA(48, 60, 48)),
-                    ink: Color(yy: YYRGBA(130, 180, 146)),
-                    edge: Color(yy: YYRGBA(58, 74, 58)),
-                    hoverEdge: Color(yy: YYRGBA(76, 98, 76)),
-                    shadow: .black
-                )
+                ink = Color(yy: YYRGBA(164, 207, 175))
+                inkSoft = Color(yy: YYRGBA(137, 178, 148))
+                stroke = Color(yy: YYRGBA(164, 207, 175, 0.44))
+                strokeHi = Color(yy: YYRGBA(164, 207, 175, 0.78))
+                strokeSoft = Color(yy: YYRGBA(164, 207, 175, 0.28))
+                strokeFaint = Color(yy: YYRGBA(164, 207, 175, 0.22))
+                washFaint = Color(yy: YYRGBA(164, 207, 175, 0.06))
+                washSoft = Color(yy: YYRGBA(164, 207, 175, 0.11))
+                washHover = Color(yy: YYRGBA(164, 207, 175, 0.115))
+                washHoverStrong = Color(yy: YYRGBA(164, 207, 175, 0.17))
+                washPress = Color(yy: YYRGBA(164, 207, 175, 0.18))
             case "mist":
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(37, 45, 53)),
-                    hoverFill: Color(yy: YYRGBA(48, 59, 70)),
-                    ink: Color(yy: YYRGBA(140, 174, 194)),
-                    edge: Color(yy: YYRGBA(58, 74, 90)),
-                    hoverEdge: Color(yy: YYRGBA(76, 98, 118)),
-                    shadow: .black
-                )
+                ink = Color(yy: YYRGBA(168, 198, 220))
+                inkSoft = Color(yy: YYRGBA(142, 170, 192))
+                stroke = Color(yy: YYRGBA(168, 198, 220, 0.44))
+                strokeHi = Color(yy: YYRGBA(168, 198, 220, 0.78))
+                strokeSoft = Color(yy: YYRGBA(168, 198, 220, 0.28))
+                strokeFaint = Color(yy: YYRGBA(168, 198, 220, 0.22))
+                washFaint = Color(yy: YYRGBA(168, 198, 220, 0.06))
+                washSoft = Color(yy: YYRGBA(168, 198, 220, 0.11))
+                washHover = Color(yy: YYRGBA(168, 198, 220, 0.115))
+                washHoverStrong = Color(yy: YYRGBA(168, 198, 220, 0.17))
+                washPress = Color(yy: YYRGBA(168, 198, 220, 0.18))
             case "blush":
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(51, 42, 42)),
-                    hoverFill: Color(yy: YYRGBA(66, 53, 53)),
-                    ink: Color(yy: YYRGBA(204, 138, 148)),
-                    edge: Color(yy: YYRGBA(90, 74, 74)),
-                    hoverEdge: Color(yy: YYRGBA(114, 92, 92)),
-                    shadow: .black
-                )
+                ink = Color(yy: YYRGBA(226, 180, 187))
+                inkSoft = Color(yy: YYRGBA(198, 153, 160))
+                stroke = Color(yy: YYRGBA(226, 180, 187, 0.44))
+                strokeHi = Color(yy: YYRGBA(226, 180, 187, 0.78))
+                strokeSoft = Color(yy: YYRGBA(226, 180, 187, 0.28))
+                strokeFaint = Color(yy: YYRGBA(226, 180, 187, 0.22))
+                washFaint = Color(yy: YYRGBA(226, 180, 187, 0.06))
+                washSoft = Color(yy: YYRGBA(226, 180, 187, 0.11))
+                washHover = Color(yy: YYRGBA(226, 180, 187, 0.115))
+                washHoverStrong = Color(yy: YYRGBA(226, 180, 187, 0.17))
+                washPress = Color(yy: YYRGBA(226, 180, 187, 0.18))
             default:
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(45, 39, 34)),
-                    hoverFill: Color(yy: YYRGBA(60, 51, 44)),
-                    ink: Color(yy: YYRGBA(200, 155, 112)),
-                    edge: Color(yy: YYRGBA(90, 74, 58)),
-                    hoverEdge: Color(yy: YYRGBA(114, 93, 73)),
-                    shadow: .black
-                )
+                ink = Color(yy: YYRGBA(219, 183, 144))
+                inkSoft = Color(yy: YYRGBA(190, 160, 126))
+                stroke = Color(yy: YYRGBA(219, 183, 144, 0.44))
+                strokeHi = Color(yy: YYRGBA(219, 183, 144, 0.78))
+                strokeSoft = Color(yy: YYRGBA(219, 183, 144, 0.28))
+                strokeFaint = Color(yy: YYRGBA(219, 183, 144, 0.22))
+                washFaint = Color(yy: YYRGBA(219, 183, 144, 0.06))
+                washSoft = Color(yy: YYRGBA(219, 183, 144, 0.11))
+                washHover = Color(yy: YYRGBA(219, 183, 144, 0.115))
+                washHoverStrong = Color(yy: YYRGBA(219, 183, 144, 0.17))
+                washPress = Color(yy: YYRGBA(219, 183, 144, 0.18))
             }
         } else {
             switch tint.id {
             case "sage":
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(222, 235, 225)),
-                    hoverFill: Color(yy: YYRGBA(206, 224, 210)),
-                    ink: Color(yy: YYRGBA(79, 118, 87)),
-                    edge: Color(yy: YYRGBA(158, 189, 166)),
-                    hoverEdge: Color(yy: YYRGBA(136, 173, 146)),
-                    shadow: Color(yy: YYRGBA(79, 118, 87))
-                )
+                ink = Color(yy: YYRGBA(68, 106, 77))
+                inkSoft = Color(yy: YYRGBA(93, 128, 101))
+                stroke = Color(yy: YYRGBA(143, 176, 151))
+                strokeHi = Color(yy: YYRGBA(79, 118, 87))
+                strokeSoft = Color(yy: YYRGBA(79, 118, 87, 0.36))
+                strokeFaint = Color(yy: YYRGBA(79, 118, 87, 0.22))
+                washFaint = Color(yy: YYRGBA(79, 118, 87, 0.05))
+                washSoft = Color(yy: YYRGBA(79, 118, 87, 0.08))
+                washHover = Color(yy: YYRGBA(79, 118, 87, 0.09))
+                washHoverStrong = Color(yy: YYRGBA(79, 118, 87, 0.14))
+                washPress = Color(yy: YYRGBA(79, 118, 87, 0.15))
             case "mist":
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(221, 231, 240)),
-                    hoverFill: Color(yy: YYRGBA(205, 219, 232)),
-                    ink: Color(yy: YYRGBA(79, 109, 136)),
-                    edge: Color(yy: YYRGBA(159, 178, 197)),
-                    hoverEdge: Color(yy: YYRGBA(137, 161, 184)),
-                    shadow: Color(yy: YYRGBA(79, 109, 136))
-                )
+                ink = Color(yy: YYRGBA(68, 98, 124))
+                inkSoft = Color(yy: YYRGBA(95, 122, 146))
+                stroke = Color(yy: YYRGBA(143, 169, 191))
+                strokeHi = Color(yy: YYRGBA(79, 109, 136))
+                strokeSoft = Color(yy: YYRGBA(79, 109, 136, 0.36))
+                strokeFaint = Color(yy: YYRGBA(79, 109, 136, 0.22))
+                washFaint = Color(yy: YYRGBA(79, 109, 136, 0.05))
+                washSoft = Color(yy: YYRGBA(79, 109, 136, 0.08))
+                washHover = Color(yy: YYRGBA(79, 109, 136, 0.09))
+                washHoverStrong = Color(yy: YYRGBA(79, 109, 136, 0.14))
+                washPress = Color(yy: YYRGBA(79, 109, 136, 0.15))
             case "blush":
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(242, 223, 225)),
-                    hoverFill: Color(yy: YYRGBA(230, 205, 208)),
-                    ink: Color(yy: YYRGBA(165, 101, 111)),
-                    edge: Color(yy: YYRGBA(210, 161, 167)),
-                    hoverEdge: Color(yy: YYRGBA(194, 140, 147)),
-                    shadow: Color(yy: YYRGBA(165, 101, 111))
-                )
+                ink = Color(yy: YYRGBA(140, 78, 89))
+                inkSoft = Color(yy: YYRGBA(155, 101, 111))
+                stroke = Color(yy: YYRGBA(190, 137, 146))
+                strokeHi = Color(yy: YYRGBA(149, 86, 97))
+                strokeSoft = Color(yy: YYRGBA(149, 86, 97, 0.36))
+                strokeFaint = Color(yy: YYRGBA(149, 86, 97, 0.22))
+                washFaint = Color(yy: YYRGBA(165, 101, 111, 0.048))
+                washSoft = Color(yy: YYRGBA(165, 101, 111, 0.078))
+                washHover = Color(yy: YYRGBA(165, 101, 111, 0.085))
+                washHoverStrong = Color(yy: YYRGBA(165, 101, 111, 0.135))
+                washPress = Color(yy: YYRGBA(165, 101, 111, 0.145))
             default:
-                return PrimaryPalette(
-                    fill: Color(yy: YYRGBA(242, 231, 219)),
-                    hoverFill: Color(yy: YYRGBA(229, 213, 196)),
-                    ink: Color(yy: YYRGBA(138, 101, 63)),
-                    edge: Color(yy: YYRGBA(212, 179, 150)),
-                    hoverEdge: Color(yy: YYRGBA(195, 158, 125)),
-                    shadow: Color(yy: YYRGBA(138, 101, 63))
-                )
+                ink = Color(yy: YYRGBA(123, 89, 55))
+                inkSoft = Color(yy: YYRGBA(142, 111, 78))
+                stroke = Color(yy: YYRGBA(191, 160, 126))
+                strokeHi = Color(yy: YYRGBA(138, 101, 63))
+                strokeSoft = Color(yy: YYRGBA(138, 101, 63, 0.36))
+                strokeFaint = Color(yy: YYRGBA(138, 101, 63, 0.22))
+                washFaint = Color(yy: YYRGBA(138, 101, 63, 0.05))
+                washSoft = Color(yy: YYRGBA(138, 101, 63, 0.08))
+                washHover = Color(yy: YYRGBA(138, 101, 63, 0.09))
+                washHoverStrong = Color(yy: YYRGBA(138, 101, 63, 0.14))
+                washPress = Color(yy: YYRGBA(138, 101, 63, 0.15))
             }
         }
+
+        return YYButtonPalette(
+            ink: ink, inkSoft: inkSoft, stroke: stroke, strokeHi: strokeHi, strokeSoft: strokeSoft, strokeFaint: strokeFaint,
+            washFaint: washFaint, washSoft: washSoft, washHover: washHover, washHoverStrong: washHoverStrong, washPress: washPress,
+            dryFill: dryFill, stone: stone, stoneHover: stoneHover, stonePress: stonePress,
+            neutralStroke: neutralStroke, neutralStrokeSoft: neutralStrokeSoft, neutralStrokeHi: neutralStrokeHi, neutralWash: neutralWash,
+            dangerInk: dangerInk, dangerStroke: dangerStroke, dangerWash: dangerWash, dangerWashPress: dangerWashPress,
+            okInk: okInk, okStroke: okStroke, okWash: okWash,
+            mainBorderWidth: mainBorderWidth
+        )
+    }
+
+    static func tint(for id: String) -> YYTint {
+        YYTint.all.first { $0.id == id } ?? .byDefault
     }
 }
 
-/// Exact CSS `box-shadow: inset 0 1px 0` crescent inside the border.
-private nonisolated struct YYTopInnerRim<S: InsettableShape>: Shape {
-    var shape: S
-    var inset: CGFloat
-    var thickness: CGFloat = 1
+/// Matte surface & hairline recipe for Yuyue buttons (`细笔清框`). Zero shadow and zero glossy bevel.
+struct YYPillLift {
+    var fill: Color
+    var ring: Color
+    var lineWidth: CGFloat = 1
 
-    func path(in rect: CGRect) -> Path {
-        let inner = rect.insetBy(dx: inset, dy: inset)
-        guard inner.width > 0, inner.height > 0 else { return Path() }
-        var p = Path()
-        p.addPath(shape.path(in: inner))
-        p.addPath(shape.path(in: inner.offsetBy(dx: 0, dy: thickness)))
-        return p
+    static func secondary(scheme: ColorScheme, onPaper: Bool, hover: Bool, pressed: Bool = false) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: .byDefault, scheme: scheme, onPaper: onPaper)
+        return YYPillLift(
+            fill: pressed ? p.stone : (hover ? p.neutralWash : p.dryFill),
+            ring: (hover || pressed) ? p.neutralStrokeHi : p.neutralStroke,
+            lineWidth: 1
+        )
+    }
+
+    static func primary(tint: YYTint, scheme: ColorScheme, hover: Bool, pressed: Bool = false, onPaper: Bool = false) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: tint, scheme: scheme, onPaper: onPaper)
+        return YYPillLift(
+            fill: pressed ? p.washPress : (hover ? p.washHover : p.dryFill),
+            ring: (hover || pressed) ? p.strokeHi : p.stroke,
+            lineWidth: p.mainBorderWidth
+        )
+    }
+
+    /// Recessed matte warm stone pad for active panel toggles (e.g. expanded `常用规则`).
+    static func active(tint: YYTint, scheme: ColorScheme, hover: Bool, pressed: Bool = false) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: tint, scheme: scheme)
+        return YYPillLift(
+            fill: pressed ? p.stonePress : (hover ? p.stoneHover : p.stone),
+            ring: hover ? p.strokeSoft : p.neutralStroke,
+            lineWidth: 1
+        )
+    }
+
+    static func card(tint: YYTint, scheme: ColorScheme, hover: Bool, pressed: Bool = false) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: tint, scheme: scheme)
+        return YYPillLift(
+            fill: pressed ? p.washHover : (hover ? p.washFaint : .clear),
+            ring: pressed ? p.strokeHi : (hover ? p.stroke : p.neutralStrokeSoft),
+            lineWidth: 1
+        )
+    }
+
+    static func plain(scheme: ColorScheme, onPaper: Bool, hover: Bool, pressed: Bool = false) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: .byDefault, scheme: scheme, onPaper: onPaper)
+        return YYPillLift(
+            fill: pressed ? p.stone : (hover ? p.neutralWash : .clear),
+            ring: (hover || pressed) ? p.neutralStrokeHi : p.neutralStrokeSoft,
+            lineWidth: 1
+        )
+    }
+
+    static func soft(tint: YYTint, scheme: ColorScheme, hover: Bool, pressed: Bool = false) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: tint, scheme: scheme)
+        return YYPillLift(
+            fill: pressed ? p.washPress : (hover ? p.washHoverStrong : p.washSoft),
+            ring: (hover || pressed) ? p.stroke : p.strokeFaint,
+            lineWidth: 1
+        )
+    }
+
+    static func danger(scheme: ColorScheme, onPaper: Bool, hover: Bool, pressed: Bool = false) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: .byDefault, scheme: scheme, onPaper: onPaper)
+        return YYPillLift(
+            fill: pressed ? p.dangerWashPress : (hover ? p.dangerWash : p.dryFill),
+            ring: (hover || pressed) ? p.dangerInk : p.dangerStroke,
+            lineWidth: 1
+        )
+    }
+
+    static func primaryInk(tint: YYTint, scheme: ColorScheme) -> Color {
+        YYButtonPalette.resolve(tint: tint, scheme: scheme).ink
+    }
+
+    /// Quiet jade hairline frame for an in-place action that just finished saving (`✓ 已保存`).
+    static func saved(scheme: ColorScheme) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: .byDefault, scheme: scheme)
+        return YYPillLift(fill: p.okWash, ring: p.okStroke, lineWidth: 1)
+    }
+
+    static func ghost(hover: Bool, pressed: Bool = false, scheme: ColorScheme) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: .byDefault, scheme: scheme)
+        return YYPillLift(
+            fill: pressed ? p.stone : (hover ? p.neutralWash : .clear),
+            ring: .clear,
+            lineWidth: 0
+        )
+    }
+
+    /// The chosen tag: subtle tinted wash with whisper edge.
+    static func selected(tint: YYTint, scheme: ColorScheme) -> YYPillLift {
+        let p = YYButtonPalette.resolve(tint: tint, scheme: scheme)
+        return YYPillLift(fill: p.washSoft, ring: p.strokeFaint, lineWidth: 1)
     }
 }
 
@@ -927,43 +1058,16 @@ struct YYShapeLift<S: InsettableShape>: View {
     var lift: YYPillLift
 
     var body: some View {
-        ZStack {
-            if lift.far != .clear {
-                // `0 4px 10px -3px`: inset 3pt before blurring so the shadow tucks cleanly under the bottom edge.
-                shape.fill(lift.far)
-                    .padding(3)
-                    .offset(y: 4)
-                    .blur(radius: 5)
-            }
-            if lift.near != .clear {
-                // Light `0 1px 2px` / Dark `0 2px 6px`.
-                shape.fill(lift.near)
-                    .offset(y: 1)
-                    .blur(radius: 1.5)
-            }
-            shape.fill(lift.fill)
-                .overlay {
-                    if lift.highlight != .clear {
-                        YYTopInnerRim(shape: shape, inset: lift.lineWidth, thickness: 1)
-                            .fill(lift.highlight, style: FillStyle(eoFill: true))
-                            .clipShape(shape.inset(by: lift.lineWidth))
-                    }
+        shape.fill(lift.fill)
+            .overlay {
+                if lift.lineWidth > 0, lift.ring != .clear {
+                    shape.strokeBorder(lift.ring, lineWidth: lift.lineWidth)
                 }
-                .overlay {
-                    if lift.lineWidth > 0, lift.ring != .clear {
-                        shape.strokeBorder(lift.ring, lineWidth: lift.lineWidth)
-                    }
-                }
-        }
+            }
     }
 }
 
-struct YYCapsuleLift: View {
-    var lift: YYPillLift
-    var body: some View { YYShapeLift(shape: Capsule(), lift: lift) }
-}
-
-/// Chrome for a pill whose label already has its own padding. Hover, the light shadow, press 0.97.
+/// Chrome for a button whose label already has its own padding (`细笔清框`, 9pt continuous radius).
 struct YYPillChrome: ButtonStyle {
     enum Role { case secondary, primary, selected }
     var role = Role.secondary
@@ -979,30 +1083,34 @@ private struct YYPillChromeBody: View {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.yyButtonOnPaper) private var onPaper
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @State private var hover = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let activeHover = hover && enabled
+        let activePress = configuration.isPressed && enabled
         configuration.label
-            .background { YYCapsuleLift(lift: lift) }
+            .background { YYShapeLift(shape: shape, lift: lift(hover: activeHover, pressed: activePress)) }
             #if os(macOS)
             .background { YYHoverCursorBridge(isInteractive: enabled, hover: $hover) }
             #endif
-            .contentShape(.capsule)
-            .scaleEffect(enabled && configuration.isPressed && !YYMotion.reduce && !EInk.on ? 0.97 : 1)
-            .animation(EInk.on || YYMotion.reduce ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.14), value: configuration.isPressed)
-            .opacity(enabled ? 1 : 0.42)
+            .contentShape(shape)
+            .scaleEffect(activePress && !YYMotion.reduce && !EInk.on ? 0.975 : 1)
+            .animation(EInk.on || YYMotion.reduce ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: configuration.isPressed)
+            .opacity(enabled ? 1 : 0.38)
             #if os(macOS)
             .animation(EInk.on || YYMotion.reduce ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.18), value: hover)
             .onHover { hover = $0 && enabled }
             #endif
     }
 
-    private var lift: YYPillLift {
-        let tint = YYTint.standard
+    private func lift(hover: Bool, pressed: Bool) -> YYPillLift {
+        let tint = YYButtonPalette.tint(for: tintID)
         switch role {
-        case .primary: return .primary(tint: tint, scheme: scheme, hover: hover)
-        case .selected: return .selected(tint: tint)
-        case .secondary: return .secondary(scheme: scheme, onPaper: onPaper, hover: hover)
+        case .primary: return .primary(tint: tint, scheme: scheme, hover: hover, pressed: pressed, onPaper: onPaper)
+        case .selected: return .selected(tint: tint, scheme: scheme)
+        case .secondary: return .secondary(scheme: scheme, onPaper: onPaper, hover: hover, pressed: pressed)
         }
     }
 }
@@ -1036,10 +1144,10 @@ struct YYSegments<T: Hashable>: View {
                     .lineLimit(1)
                     .padding(.horizontal, small ? YYUI.s(8) : YYUI.s(5))
                     .frame(maxWidth: .infinity)
-                    .frame(height: YYUI.s(small ? 22 : 28))
+                    .frame(height: YYUI.s(small ? 22 : 24))
                     .background {
                         if on {
-                            RoundedRectangle(cornerRadius: YYUI.s(small ? 7 : 9)).fill(YYColor.card)
+                            RoundedRectangle(cornerRadius: YYUI.s(small ? 6 : 7), style: .continuous).fill(YYColor.card)
                                 .shadow(color: .black.opacity(0.07), radius: 1.5, y: 1)
                                 .matchedGeometryEffect(id: "chosen", in: chosen)
                         }
@@ -1051,8 +1159,8 @@ struct YYSegments<T: Hashable>: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(3)
-        .background(YYColor.inset, in: .rect(cornerRadius: YYUI.s(small ? 10 : 12)))
+        .padding(2)
+        .background(YYColor.inset, in: RoundedRectangle(cornerRadius: YYUI.s(small ? 8 : 9), style: .continuous))
         .animation(YYMotion.layout, value: selection)
     }
 }
@@ -1091,20 +1199,14 @@ struct YYSwitch: View {
     }
 }
 
-/// A pill button (`方案 A · 温润纸笺 · 语阅原味精修`).
-/// - `main`: warm paper wash (`--tint-wash`), `0.75pt` hairline (`--tint-edge`), `1pt` top inner porcelain highlight,
-///   tucked dual shadows, crisp hover shift + pointing-hand cursor, `0.97` press physics, and optional 3-stage
-///   `idle → saving (spinner + 保存中) → saved (jade wash + drawn ✓ 已保存)` choreography.
-/// - `ghost`: borderless quiet companion (`取消` / `关闭`) that reveals a warm `inset` capsule on hover.
-/// - `card`, `raised`, `plain`: warm white pill; `danger`: warm pill in red; `soft`: tinted chip.
 /// Action label with a trailing ↗ (`arrow.up.right`) glyph indicating it opens
 /// a picker, sheet, dialog, or external view — replacing the old `…` ellipsis suffix.
 struct YYOpenLabel: View {
     let title: String
-    var iconSize: CGFloat = 9
+    var iconSize: CGFloat = 7.5
     var spacing: CGFloat = 3
 
-    init(_ title: String, iconSize: CGFloat = 9, spacing: CGFloat = 3) {
+    init(_ title: String, iconSize: CGFloat = 7.5, spacing: CGFloat = 3) {
         self.title = title
         self.iconSize = iconSize
         self.spacing = spacing
@@ -1114,13 +1216,20 @@ struct YYOpenLabel: View {
         HStack(spacing: spacing) {
             Text(verbatim: title)
             Image(systemName: "arrow.up.right")
-                .font(.system(size: YYUI.s(iconSize), weight: .semibold))
+                .font(.system(size: YYUI.s(iconSize), weight: .medium))
+                .opacity(0.75)
         }
     }
 }
 
+/// Matte monoline-framed button (`细笔清框`: dry hairline frame + warm stone `.active` pad).
+/// - `main`: dry paper interior (`white 68%` / `white 2%`), `1pt` (`1.15pt` for `eink`) tinted hairline, subtle tint wash on hover/press,
+///   zero drop shadow or bevel highlight, and optional 3-stage `idle → saving → saved` choreography.
+/// - `active`: recessed warm stone pad (`#F0ECE4` / `white 6%`) for currently expanded entry toggles (e.g. `常用规则`).
+/// - `raised`: dry paper interior + soft neutral border; `card`: transparent row action tinted on hover;
+///   `plain`: transparent neutral button; `soft`: gentle tint mist tag button; `ghost`: borderless quiet action; `danger`: vermilion hairline.
 struct YYButtonStyle: ButtonStyle {
-    enum Kind { case main, saved, ghost, card, raised, soft, plain, danger }
+    enum Kind { case main, active, saved, ghost, card, raised, soft, plain, danger }
     enum Size { case small, regular, large }
     var kind = Kind.plain
     var size = Size.regular
@@ -1163,11 +1272,21 @@ private struct YYPillButton: View {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.yyButtonOnPaper) private var onPaper
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @State private var hover = false
 
-    private static let pressCurve = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.14)
+    private static let pressCurve = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.12)
     private static let surfaceCurve = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.18)
     private static let stageCurve = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.19)
+
+    private var cornerRadius: CGFloat {
+        if let height, height <= 26 { return 8 }
+        switch size {
+        case .small: return 8
+        case .regular: return 9
+        case .large: return 11
+        }
+    }
 
     private var resolvedStage: YYSavePhase? { savePhase }
 
@@ -1187,7 +1306,10 @@ private struct YYPillButton: View {
         case .regular: kind == .ghost ? 12 : 14
         case .large: 20
         }
-        let tint = YYTint.standard
+        let tint = YYButtonPalette.tint(for: tintID)
+        let palette = YYButtonPalette.resolve(tint: tint, scheme: scheme, onPaper: onPaper)
+        let radius = cornerRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let instant = EInk.on || YYMotion.reduce
         let canInteract = enabled && !isBusyOrSaved
         #if os(iOS)
@@ -1199,111 +1321,112 @@ private struct YYPillButton: View {
         Group {
             if let stage = resolvedStage {
                 ZStack {
-                    idleContent(font: font, tint: tint)
+                    idleContent(font: font, palette: palette)
                         .modifier(YYStageLayerModifier(index: 0, activeIndex: stage.rawValue, instant: instant))
 
                     HStack(spacing: 6) {
                         YYButtonSpinner(active: stage == .saving && !instant)
                         Text("保存中")
-                            .font(YYUI.font(font, .semibold))
+                            .font(YYUI.font(font, .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(YYPillLift.primaryInk(tint: tint, scheme: scheme))
+                    .foregroundStyle(palette.ink)
                     .modifier(YYStageLayerModifier(index: 1, activeIndex: stage.rawValue, instant: instant))
 
                     HStack(spacing: 6) {
                         YYButtonCheckmark(drawn: stage == .saved, instant: instant)
                         Text(savedTitle)
-                            .font(YYUI.font(font, .semibold))
+                            .font(YYUI.font(font, .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(YYColor.ok)
+                    .foregroundStyle(palette.okInk)
                     .modifier(YYStageLayerModifier(index: 2, activeIndex: stage.rawValue, instant: instant))
                 }
                 .animation(instant ? nil : Self.stageCurve, value: stage)
             } else {
-                idleContent(font: font, tint: tint)
+                idleContent(font: font, palette: palette)
             }
         }
         .padding(.horizontal, YYUI.s(pad))
         .frame(maxWidth: wide ? .infinity : nil)
         .frame(height: YYUI.s(box))
-        .background { YYCapsuleLift(lift: lift(tint)) }
+        .background { YYShapeLift(shape: shape, lift: lift(tint, pressed: configuration.isPressed && canInteract)) }
         #if os(macOS)
         .background { YYHoverCursorBridge(isInteractive: canInteract, hover: $hover) }
         #endif
         #if os(iOS)
-        .contentShape([.hoverEffect, .contextMenuPreview], .capsule)
+        .contentShape([.hoverEffect, .contextMenuPreview], shape)
         #else
-        .contentShape(.focusEffect, .capsule)
+        .contentShape(.focusEffect, shape)
         #endif
-        .contentShape(.interaction, ExpandedCapsuleHit(dx: min(hitDy, 3), dy: hitDy))
-        .scaleEffect(canInteract && configuration.isPressed && !instant ? 0.97 : 1)
+        .contentShape(.interaction, ExpandedRectHit(cornerRadius: radius, dx: min(hitDy, 3), dy: hitDy))
+        .scaleEffect(canInteract && configuration.isPressed && !instant ? 0.975 : 1)
         .animation(instant ? nil : Self.pressCurve, value: configuration.isPressed)
         .animation(instant ? nil : Self.surfaceCurve, value: isSavedSurface)
-        .opacity(enabled || isBusyOrSaved ? 1 : 0.42)
+        .opacity(enabled || isBusyOrSaved ? 1 : 0.38)
         #if os(macOS)
         .animation(instant ? nil : Self.surfaceCurve, value: hover)
         .onHover { hover = $0 && canInteract }
         #endif
     }
 
-    private func idleContent(font: CGFloat, tint: YYTint) -> some View {
+    private func idleContent(font: CGFloat, palette: YYButtonPalette) -> some View {
         let weight: Font.Weight = switch kind {
-        case .main, .saved: .semibold
-        case .ghost, .danger: .medium
-        default: .regular
+        case .main, .saved, .active, .raised, .card, .soft, .danger: .medium
+        case .ghost, .plain: .regular
         }
         return HStack(spacing: 6) {
             configuration.label
                 .font(YYUI.font(font, weight))
                 .lineLimit(1)
-                .foregroundStyle(foreground(tint))
+                .foregroundStyle(foreground(palette))
             if let hint {
                 Text(hint)
                     .font(YYUI.font(10.5))
-                    .foregroundStyle(kind == .main ? YYPillLift.primaryInk(tint: tint, scheme: scheme).opacity(0.6) : YYColor.t3)
+                    .foregroundStyle(kind == .main ? palette.ink.opacity(0.5) : YYColor.t3)
             }
         }
     }
 
-    private func foreground(_ tint: YYTint) -> Color {
-        if isSavedSurface { return YYColor.ok }
+    private func foreground(_ palette: YYButtonPalette) -> Color {
+        if isSavedSurface { return palette.okInk }
         if let ink { return ink }
+        let engaged = (hover || configuration.isPressed) && enabled && !isBusyOrSaved
         switch kind {
-        case .main: return YYPillLift.primaryInk(tint: tint, scheme: scheme)
-        case .saved: return YYColor.ok
-        case .ghost: return hover ? YYColor.t1 : YYColor.t2
-        case .card, .soft: return tint.accent
-        case .danger: return YYColor.danger
+        case .main, .soft: return palette.ink
+        case .active: return engaged ? palette.ink : palette.inkSoft
+        case .saved: return palette.okInk
+        case .ghost: return engaged ? YYColor.t1 : YYColor.t3
+        case .card: return engaged ? palette.ink : YYColor.t2
+        case .danger: return palette.dangerInk
         case .raised, .plain: return YYColor.t1
         }
     }
 
-    private func lift(_ tint: YYTint) -> YYPillLift {
+    private func lift(_ tint: YYTint, pressed: Bool) -> YYPillLift {
         if isSavedSurface {
             return .saved(scheme: scheme)
         }
         let activeHover = hover && enabled && !isBusyOrSaved
         switch kind {
         case .main:
-            return .primary(tint: tint, scheme: scheme, hover: activeHover)
+            return .primary(tint: tint, scheme: scheme, hover: activeHover, pressed: pressed, onPaper: onPaper)
+        case .active:
+            return .active(tint: tint, scheme: scheme, hover: activeHover, pressed: pressed)
         case .saved:
             return .saved(scheme: scheme)
         case .ghost:
-            return .ghost(hover: activeHover)
+            return .ghost(hover: activeHover, pressed: pressed, scheme: scheme)
+        case .card:
+            return .card(tint: tint, scheme: scheme, hover: activeHover, pressed: pressed)
         case .soft:
-            let base = YYPillLift.secondary(scheme: scheme, onPaper: onPaper, hover: false)
-            return YYPillLift(fill: activeHover ? YYPillLift.primary(tint: tint, scheme: scheme, hover: true).fill : tint.accentSoft, ring: tint.edge, near: base.near, far: base.far)
+            return .soft(tint: tint, scheme: scheme, hover: activeHover, pressed: pressed)
         case .danger:
-            var lift = YYPillLift.secondary(scheme: scheme, onPaper: onPaper, hover: false)
-            if activeHover {
-                lift.fill = scheme == .dark ? Color(yy: YYRGBA(74, 46, 44)) : Color(yy: YYRGBA(250, 233, 229))
-                lift.ring = YYColor.danger.opacity(0.28)
-            }
-            return lift
-        case .card, .raised, .plain:
-            return .secondary(scheme: scheme, onPaper: onPaper, hover: activeHover)
+            return .danger(scheme: scheme, onPaper: onPaper, hover: activeHover, pressed: pressed)
+        case .plain:
+            return .plain(scheme: scheme, onPaper: onPaper, hover: activeHover, pressed: pressed)
+        case .raised:
+            return .secondary(scheme: scheme, onPaper: onPaper, hover: activeHover, pressed: pressed)
         }
     }
 }
@@ -1469,11 +1592,12 @@ private struct YYHoverCursorBridge: NSViewRepresentable {
 }
 #endif
 
-private nonisolated struct ExpandedCapsuleHit: Shape {
+private nonisolated struct ExpandedRectHit: Shape {
+    var cornerRadius: CGFloat
     var dx: CGFloat
     var dy: CGFloat
     func path(in rect: CGRect) -> Path {
-        Capsule().path(in: rect.insetBy(dx: -dx, dy: -dy))
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: rect.insetBy(dx: -dx, dy: -dy))
     }
 }
 
@@ -2066,14 +2190,18 @@ extension View {
     @ViewBuilder func paperWindow() -> some View {
         #if os(macOS)
         toolbar(.hidden, for: .windowToolbar)
+            // Paper edge to edge: a sheet window can be taller than its content (it keeps the size
+            // of an earlier step), and then the system white would show above and below.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(YYColor.bg.ignoresSafeArea())
             .presentationBackground(YYColor.bg)
-            .presentationCornerRadius(YYUI.s(18))
+            .presentationCornerRadius(YYUI.sheetRadius)
             .yyPresentationSizingFitted()
             .background(DialogChrome())
             .environment(\.yyButtonOnPaper, false)
         #else
         presentationBackground(YYColor.bg)
-            .presentationCornerRadius(YYUI.s(18))
+            .presentationCornerRadius(YYUI.sheetRadius)
             .environment(\.yyButtonOnPaper, false)
         #endif
     }
@@ -2790,23 +2918,557 @@ struct YYInlineMenuOverlay<MenuContent: View>: View {
 }
 #endif
 
+// MARK: - Paper Dropdown Menu (macOS 纸瓷圆角下拉菜单)
+
+#if os(macOS)
+/// A single row or hairline separator inside `YYPaperDropdown`.
+struct YYPaperDropdownEntry: Identifiable {
+    enum Kind {
+        case option(
+            title: String,
+            detail: String?,
+            monospacedDigits: Bool,
+            selected: Bool,
+            disabled: Bool,
+            destructive: Bool,
+            action: @MainActor () -> Void
+        )
+        case divider
+    }
+
+    let id: String
+    let kind: Kind
+
+    static func option(
+        id: String,
+        title: String,
+        detail: String? = nil,
+        monospacedDigits: Bool = false,
+        selected: Bool = false,
+        disabled: Bool = false,
+        destructive: Bool = false,
+        action: @escaping @MainActor () -> Void
+    ) -> Self {
+        Self(
+            id: id,
+            kind: .option(
+                title: title,
+                detail: detail,
+                monospacedDigits: monospacedDigits,
+                selected: selected,
+                disabled: disabled,
+                destructive: destructive,
+                action: action
+            )
+        )
+    }
+
+    static func divider(id: String = "divider") -> Self {
+        Self(id: id, kind: .divider)
+    }
+}
+
+enum YYPaperDropdownAlign {
+    case leading
+    case trailing
+    case center
+}
+
+/// Pure paper-porcelain floating menu card (13pt radius, 0.5pt hairline, 4.5pt inset,
+/// 8pt rounded rows with soft stone highlight and optional trailing description).
+struct YYPaperDropdownCard: View {
+    let entries: [YYPaperDropdownEntry]
+    var minWidth: CGFloat = 156
+    var maxWidth: CGFloat = 268
+    var maxHeight: CGFloat = 320
+    let onDismiss: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+
+    private var borderColor: Color {
+        scheme == .dark ? Color.white.opacity(0.13) : Color(yy: YYRGBA(218, 215, 208))
+    }
+
+    private var needsScroll: Bool {
+        entries.count > 8
+    }
+
+    var body: some View {
+        let list = VStack(alignment: .leading, spacing: 2) {
+            ForEach(entries) { entry in
+                switch entry.kind {
+                case .divider:
+                    Rectangle()
+                        .fill(YYColor.line)
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                case let .option(title, detail, mono, selected, disabled, destructive, action):
+                    YYPaperDropdownRow(
+                        title: title,
+                        detail: detail,
+                        monospacedDigits: mono,
+                        selected: selected,
+                        disabled: disabled,
+                        destructive: destructive
+                    ) {
+                        onDismiss()
+                        action()
+                    }
+                }
+            }
+        }
+        .padding(5)
+
+        Group {
+            if needsScroll {
+                ScrollView(.vertical, showsIndicators: true) {
+                    list
+                }
+                .frame(maxHeight: maxHeight)
+            } else {
+                list
+            }
+        }
+        .frame(minWidth: minWidth, maxWidth: maxWidth, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: !needsScroll)
+        .background(YYColor.card, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .shadow(
+            color: scheme == .dark ? Color.black.opacity(0.48) : Color(yy: YYRGBA(42, 43, 46, 0.13)),
+            radius: 16,
+            y: 7
+        )
+        .shadow(
+            color: scheme == .dark ? Color.clear : Color(yy: YYRGBA(42, 43, 46, 0.05)),
+            radius: 3,
+            y: 1
+        )
+    }
+}
+
+private struct YYPaperDropdownRow: View {
+    let title: String
+    let detail: String?
+    let monospacedDigits: Bool
+    let selected: Bool
+    let disabled: Bool
+    let destructive: Bool
+    let action: () -> Void
+
+    @State private var hovered = false
+
+    private var rowFill: Color {
+        if selected { return YYColor.inset }
+        if hovered && !disabled { return YYColor.inset.opacity(0.58) }
+        return .clear
+    }
+
+    private var titleColor: Color {
+        if disabled { return YYColor.t3 }
+        if destructive { return YYColor.danger }
+        return YYColor.t1
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Text(title)
+                    .font(monospacedDigits
+                        ? .yy(size: rowTitleSize, weight: selected ? .semibold : .regular).monospacedDigit()
+                        : .yy(size: rowTitleSize, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(titleColor)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.yy(size: rowDetailSize))
+                        .foregroundStyle(disabled ? YYColor.t3.opacity(0.7) : YYColor.t3)
+                        .lineLimit(1)
+                } else if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(YYColor.t2)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, rowVerticalPad)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(rowFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        #if os(macOS)
+        .onHover { over in hovered = over }
+        #endif
+    }
+
+    private var rowTitleSize: CGFloat {
+        #if os(iOS)
+        return 13.5
+        #else
+        return 12.5
+        #endif
+    }
+
+    private var rowDetailSize: CGFloat {
+        #if os(iOS)
+        return 12
+        #else
+        return 11.5
+        #endif
+    }
+
+    private var rowVerticalPad: CGFloat {
+        #if os(iOS)
+        return 8.5
+        #else
+        return 7
+        #endif
+    }
+}
+
+/// Compact pill trigger matching the paper dropdown family (subtle neutral inset pill + chevrons).
+struct YYPaperPickerLabel: View {
+    let title: String
+    var compact: Bool = false
+    var monospacedDigits: Bool = false
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: compact ? 4 : 5) {
+            Text(title)
+                .font(monospacedDigits
+                    ? .yy(size: fontSize, weight: .medium).monospacedDigit()
+                    : .yy(size: fontSize, weight: .medium))
+                .foregroundStyle(YYColor.t1)
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: compact ? 8 : 8.5, weight: .semibold))
+                .foregroundStyle(YYColor.t3)
+        }
+        .padding(.horizontal, compact ? 9 : 10)
+        .frame(height: compact ? 26 : 28)
+        .background(
+            hovered ? YYColor.tint.opacity(0.28) : YYColor.inset,
+            in: RoundedRectangle(cornerRadius: compact ? 13 : 8, style: .continuous)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: compact ? 13 : 8, style: .continuous))
+        #if os(macOS)
+        .onHover { hovered = $0 }
+        #endif
+    }
+
+    private var fontSize: CGFloat {
+        compact ? 11.5 : 12
+    }
+}
+
+@MainActor
+private final class YYPaperDropdownPanelController {
+    private final class FloatingPanel: NSPanel {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    private var panel: FloatingPanel?
+    private weak var parentWindow: NSWindow?
+    private weak var anchorView: NSView?
+    private var localMonitor: Any?
+    private var globalMonitor: Any?
+    private var resignObserver: NSObjectProtocol?
+    private var closeObserver: NSObjectProtocol?
+    private var lastDismissedAt: TimeInterval = 0
+
+    var isOpen: Bool { panel != nil }
+
+    /// Prevents clicking the trigger while open from immediately re-opening on mouseUp.
+    func shouldIgnoreImmediateReopen() -> Bool {
+        ProcessInfo.processInfo.systemUptime - lastDismissedAt < 0.16
+    }
+
+    func toggle(
+        from anchor: NSView?,
+        entries: [YYPaperDropdownEntry],
+        align: YYPaperDropdownAlign,
+        minWidth: CGFloat,
+        maxWidth: CGFloat,
+        colorScheme: ColorScheme
+    ) {
+        if isOpen {
+            dismiss()
+            return
+        }
+        if shouldIgnoreImmediateReopen() { return }
+        guard let anchor, let win = anchor.window else { return }
+
+        let shadowPad: CGFloat = 24
+        let state = AnimatedState()
+        let content = YYPaperDropdownPanelHostView(
+            entries: entries,
+            minWidth: minWidth,
+            maxWidth: maxWidth,
+            shadowPad: shadowPad,
+            state: state,
+            preferredScheme: colorScheme
+        ) { [weak self] in
+            self?.dismiss()
+        }
+        let hosting = NSHostingView(rootView: content)
+        let cardSize = hosting.fittingSize
+        let contentW = max(minWidth + shadowPad * 2, cardSize.width)
+        let contentH = max(44 + shadowPad * 2, cardSize.height)
+
+        let triggerInWin = anchor.convert(anchor.bounds, to: nil)
+        let triggerScreen = win.convertToScreen(triggerInWin)
+        let screenFrame = (win.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let gap: CGFloat = 6
+        let margin: CGFloat = 10
+
+        let visibleCardW = contentW - shadowPad * 2
+        let visibleCardH = contentH - shadowPad * 2
+
+        let rawX: CGFloat = switch align {
+        case .leading: triggerScreen.minX
+        case .trailing: triggerScreen.maxX - visibleCardW
+        case .center: triggerScreen.midX - visibleCardW / 2
+        }
+        let clampedCardX = min(max(rawX, screenFrame.minX + margin), screenFrame.maxX - visibleCardW - margin)
+
+        let belowCardY = triggerScreen.minY - gap - visibleCardH
+        let flipAbove = belowCardY < screenFrame.minY + margin && (triggerScreen.maxY + gap + visibleCardH <= screenFrame.maxY - margin)
+        let cardY = flipAbove ? (triggerScreen.maxY + gap) : max(screenFrame.minY + margin, belowCardY)
+
+        state.anchor = switch (align, flipAbove) {
+        case (.leading, false): .topLeading
+        case (.trailing, false): .topTrailing
+        case (.center, false): .top
+        case (.leading, true): .bottomLeading
+        case (.trailing, true): .bottomTrailing
+        case (.center, true): .bottom
+        }
+
+        let panelRect = NSRect(
+            x: clampedCardX - shadowPad,
+            y: cardY - shadowPad,
+            width: contentW,
+            height: contentH
+        )
+        let p = FloatingPanel(
+            contentRect: panelRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.hidesOnDeactivate = true
+        p.level = NSWindow.Level(rawValue: max(win.level.rawValue + 1, NSWindow.Level.popUpMenu.rawValue))
+        p.collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
+        p.contentView = hosting
+
+        self.panel = p
+        self.parentWindow = win
+        self.anchorView = anchor
+
+        win.addChildWindow(p, ordered: .above)
+        p.orderFront(nil)
+
+        DispatchQueue.main.async {
+            withAnimation(YYMotion.quick) {
+                state.shown = true
+            }
+        }
+
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
+            let type = event.type
+            let keyCode = type == .keyDown ? event.keyCode : 0
+            let loc = event.locationInWindow
+            let evWin = event.window
+            let shouldConsume = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let panel = self.panel else { return false }
+                if type == .keyDown {
+                    if keyCode == 53 { // Escape
+                        self.dismiss()
+                        return true
+                    }
+                    return false
+                }
+                if type == .scrollWheel {
+                    // Allow scrolling inside the dropdown itself, dismiss if scrolling outside.
+                    if evWin === panel { return false }
+                    self.dismiss()
+                    return false
+                }
+                if evWin === panel {
+                    // Clicking inside the visible card passes through; clicking shadow padding dismisses.
+                    let cardRect = NSRect(
+                        x: shadowPad,
+                        y: shadowPad,
+                        width: panel.frame.width - shadowPad * 2,
+                        height: panel.frame.height - shadowPad * 2
+                    )
+                    if cardRect.contains(loc) { return false }
+                    self.dismiss()
+                    return true
+                }
+                if type == .leftMouseDown, let anchor = self.anchorView, evWin === anchor.window {
+                    let pt = anchor.convert(loc, from: nil)
+                    if anchor.bounds.contains(pt) {
+                        self.dismiss()
+                        return true
+                    }
+                }
+                self.dismiss()
+                return false
+            }
+            return shouldConsume ? nil : event
+        }
+
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.dismiss()
+            }
+        }
+
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: win,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss() }
+        }
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: win,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss() }
+        }
+    }
+
+    func dismiss() {
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        localMonitor = nil
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        globalMonitor = nil
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
+        if let panel {
+            parentWindow?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            lastDismissedAt = ProcessInfo.processInfo.systemUptime
+        }
+        panel = nil
+        parentWindow = nil
+        anchorView = nil
+    }
+
+    @MainActor @Observable
+    final class AnimatedState {
+        var shown = false
+        var anchor: UnitPoint = .topTrailing
+    }
+
+    private struct YYPaperDropdownPanelHostView: View {
+        let entries: [YYPaperDropdownEntry]
+        let minWidth: CGFloat
+        let maxWidth: CGFloat
+        let shadowPad: CGFloat
+        let state: AnimatedState
+        let preferredScheme: ColorScheme
+        let onDismiss: () -> Void
+
+        var body: some View {
+            YYPaperDropdownCard(
+                entries: entries,
+                minWidth: minWidth,
+                maxWidth: maxWidth,
+                onDismiss: onDismiss
+            )
+            .opacity(state.shown ? 1 : 0)
+            .scaleEffect(state.shown || YYMotion.reduce ? 1 : 0.95, anchor: state.anchor)
+            .padding(shadowPad)
+            .environment(\.colorScheme, preferredScheme)
+        }
+    }
+}
+
+/// Drop-in floating paper dropdown anchored to any trigger view on macOS.
+/// Works inside ScrollViews, Settings panels, sheets, and floating HUDs without clipping.
+struct YYPaperDropdown<Trigger: View>: View {
+    let entries: [YYPaperDropdownEntry]
+    var align: YYPaperDropdownAlign = .trailing
+    var minWidth: CGFloat = 156
+    var maxWidth: CGFloat = 268
+    @ViewBuilder let trigger: () -> Trigger
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var anchorBox = YYViewBox()
+    @State private var panelController = YYPaperDropdownPanelController()
+
+    var body: some View {
+        Button {
+            panelController.toggle(
+                from: anchorBox.view,
+                entries: entries,
+                align: align,
+                minWidth: minWidth,
+                maxWidth: maxWidth,
+                colorScheme: scheme
+            )
+        } label: {
+            trigger()
+        }
+        .buttonStyle(YYPressStyle(scale: 0.96))
+        .background(YYViewAnchor(box: anchorBox))
+        .onDisappear { panelController.dismiss() }
+    }
+}
+#endif
+
 // MARK: - Playback speed (one preset list, one menu)
 
 /// The speeds every player offers: 桌面书词, 播客 and the reader's voice all pick from `presets`.
 /// 跟读 slows a line down for practice, so it offers `practice` instead.
 enum YYPlaybackRate {
     static let presets: [Double] = [0.8, 1.0, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0]
-    static let practice: [Double] = [0.75, 0.9, 1.0]
+    static let practice: [Double] = [0.65, 0.75, 0.85, 1.0, 1.15]
 
     /// "1×", "1.2×", "0.75×".
     static func label(_ rate: Double) -> String {
         (rate == rate.rounded() ? String(format: "%.0f", rate) : String(format: "%g", rate)) + "×"
     }
 
-    static func matches(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.04 }
+    static func detail(_ rate: Double) -> String? {
+        if matches(rate, 0.65) { return String(localized: "超慢拆音") }
+        if matches(rate, 0.75) { return String(localized: "慢听推荐") }
+        if matches(rate, 0.8) { return String(localized: "稍慢") }
+        if matches(rate, 0.85) { return String(localized: "从容跟读") }
+        if matches(rate, 1.0) { return String(localized: "自然原速") }
+        if matches(rate, 1.1) { return String(localized: "微快") }
+        if matches(rate, 1.15) { return String(localized: "进阶流利") }
+        if matches(rate, 1.2) || matches(rate, 1.25) { return String(localized: "轻快") }
+        if matches(rate, 1.5) { return String(localized: "流畅") }
+        if matches(rate, 1.75) || matches(rate, 1.8) { return String(localized: "高效") }
+        if matches(rate, 2.0) { return String(localized: "二倍速") }
+        if matches(rate, 2.5) { return String(localized: "极速") }
+        if matches(rate, 3.0) { return String(localized: "三倍速") }
+        return nil
+    }
+
+    static func matches(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.03 }
 }
 
-/// Tap → the preset menu with the speed in use ticked. `label` keeps each player's own look.
+/// Tap → floating paper preset menu with the speed in use highlighted. `label` keeps each player's own look.
 struct YYSpeedMenu<Label: View>: View {
     let rate: Double
     var presets: [Double] = YYPlaybackRate.presets
@@ -2814,6 +3476,28 @@ struct YYSpeedMenu<Label: View>: View {
     @ViewBuilder let label: () -> Label
 
     var body: some View {
+        #if os(macOS)
+        YYPaperDropdown(
+            entries: presets.map { r in
+                .option(
+                    id: "rate-\(r)",
+                    title: YYPlaybackRate.label(r),
+                    detail: YYPlaybackRate.detail(r),
+                    monospacedDigits: true,
+                    selected: YYPlaybackRate.matches(r, rate)
+                ) {
+                    choose(r)
+                }
+            },
+            align: .trailing,
+            minWidth: 158,
+            maxWidth: 196
+        ) {
+            label()
+        }
+        .fixedSize()
+        .help(String(localized: "朗读倍速"))
+        #else
         Menu {
             ForEach(presets, id: \.self) { r in
                 Button { choose(r) } label: {
@@ -2827,10 +3511,9 @@ struct YYSpeedMenu<Label: View>: View {
         } label: {
             label()
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help(String(localized: "朗读倍速"))
+        #endif
     }
 }

@@ -66,6 +66,7 @@ import app.yuyue.speech.AudiobookPlayer
 import app.yuyue.speech.Player
 import app.yuyue.t
 import app.yuyue.design.BookVolumeControl
+import app.yuyue.design.ButtonKind
 import app.yuyue.design.ButtonSize
 import app.yuyue.design.YYButton
 import app.yuyue.design.pressable
@@ -178,7 +179,7 @@ fun AudiobookScreen(library: Library, bookID: String, close: () -> Unit) {
                 Text(listOfNotNull(player.summary.title, player.summary.authors.firstOrNull()).joinToString(" · "), style = YY.font(11f), color = YY.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Long press: the sentence just heard, highlighted in the e-book (the lock screen's 书签 on Apple).
-            Box(Modifier.offset(x = 4.dp).size(44.dp).clip(CircleShape).combinedClickable(onClickLabel = t("加书签"), onLongClickLabel = t("划下刚听到的这句"), onLongClick = { player.highlightHeard() }) { player.addBookmark() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.offset(x = 4.dp).size(44.dp).clip(CircleShape).combinedClickable(onClickLabel = t("加书签"), onLongClickLabel = t("标注刚听到的句子"), onLongClick = { player.highlightHeard() }) { player.addBookmark() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.bookmarkOutline, t("加书签"), tint = YY.c.t1, modifier = Modifier.size(YY.s(18)))
             }
         }
@@ -279,7 +280,7 @@ private fun RecordingSheet(player: AudiobookPlayer, dismiss: () -> Unit) {
                 val scope = rememberCoroutineScope()
                 SettingRow(t("导出带朗读时间的电子书"), exporting ?: t("一个 EPUB，别的阅读器也能跟读")) {
                     YYButton(t("导出"), size = ButtonSize.Small, trailingIcon = Icons.external, enabled = exporting == null) {
-                        exporting = t("正在打包，录音大的要一会儿")
+                        exporting = t("正在打包，录音较大时请稍候")
                         scope.launch {
                             val file = player.exportEpub()
                             exporting = if (file == null) t("导出失败，请重试") else null
@@ -329,7 +330,7 @@ private fun PairCard(library: Library, audio: uniffi.yuyue_core.BookSummary) {
         Column(Modifier.weight(1f)) {
             Text(t("书架上有《%@》电子书", ebook.title), style = YY.font(11f, FontWeight.SemiBold), color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = when {
-                making == null -> t("合成以后听到哪句，书页就走到哪句")
+                making == null -> t("对齐后，朗读进度将与电子书页同步高亮")
                 making.problem != null -> making.problem!!
                 making.downloaded != null -> t("下载对齐模型 %lld%%", ((making.downloaded ?: 0.0) * 100).toInt())
                 else -> t("合成中 %lld%%", (making.fraction * 100).toInt())
@@ -337,9 +338,11 @@ private fun PairCard(library: Library, audio: uniffi.yuyue_core.BookSummary) {
             Text(line, style = YY.font(10f, tnum = true), color = if (making?.problem != null) YY.c.danger else YY.c.t3, maxLines = 2)
         }
         if (making == null || making.problem != null) {
-            Box(Modifier.height(YY.s(26)).clip(CircleShape).background(YY.c.t1).clickable { r.make(audio, ebook) }.padding(horizontal = YY.s(12)), contentAlignment = Alignment.Center) {
-                Text(if (making?.problem != null) t("再试一次") else t("合成"), style = YY.font(11f, FontWeight.SemiBold), color = YY.c.bg)
-            }
+            YYButton(
+                title = if (making?.problem != null) t("重试") else t("合成"),
+                kind = ButtonKind.Main,
+                size = ButtonSize.Small,
+            ) { r.make(audio, ebook) }
         }
     }
 }
@@ -367,7 +370,7 @@ private fun TextVersionCard(library: Library, audio: uniffi.yuyue_core.BookSumma
             Row(Modifier.padding(vertical = YY.s(7)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(10))) {
                 Column(Modifier.weight(1f)) {
                     Text(t("配上书架上的电子书"), style = YY.font(12f), color = YY.c.t1)
-                    Text(t("合成以后听到哪句，书页就走到哪句"), style = YY.font(10f), color = YY.c.t3, maxLines = 2)
+                    Text(t("对齐后，朗读进度将与电子书页同步高亮"), style = YY.font(10f), color = YY.c.t3, maxLines = 2)
                 }
                 YYButton(t("选书"), size = ButtonSize.Small, trailingIcon = Icons.external) { pickingBook = true }
             }
@@ -377,7 +380,7 @@ private fun TextVersionCard(library: Library, audio: uniffi.yuyue_core.BookSumma
             Column(Modifier.weight(1f)) {
                 Text(if (job == null || job.problem != null) t("没有电子书") else t("正在转成文字"), style = YY.font(12f), color = YY.c.t1)
                 val detail = when {
-                    job == null -> t("把录音转成文字，能翻能搜能划线")
+                    job == null -> t("将录音转为文字版，支持翻页、搜索与划线")
                     job.problem != null -> job.problem!!
                     job.downloaded != null -> t("下载听写模型 %lld%%", ((job.downloaded ?: 0.0) * 100).toInt())
                     else -> t("第 %lld / %lld 集", (job.file + 1).toLong(), job.files.toLong()) + (job.left?.let { t(" · 还要约 %@", length(it)) } ?: "")
@@ -392,9 +395,11 @@ private fun TextVersionCard(library: Library, audio: uniffi.yuyue_core.BookSumma
                 }
             }
             if (job == null || job.problem != null) {
-                Box(Modifier.height(YY.s(26)).clip(CircleShape).background(YY.c.t1).clickable { library.recordings.makeTextVersion(audio) }.padding(horizontal = YY.s(12)), contentAlignment = Alignment.Center) {
-                    Text(if (job?.problem != null) t("再试一次") else t("转成文字"), style = YY.font(11f, FontWeight.SemiBold), color = YY.c.bg)
-                }
+                YYButton(
+                    title = if (job?.problem != null) t("重试") else t("转成文字"),
+                    kind = ButtonKind.Main,
+                    size = ButtonSize.Small,
+                ) { library.recordings.makeTextVersion(audio) }
             }
         }
     }
@@ -577,7 +582,7 @@ private fun Controls(player: AudiobookPlayer, modifier: Modifier) {
             DropdownMenu(rateOpen, { rateOpen = false }) {
                 for (r in rates) DropdownMenuItem(
                     text = { Text(rateName(r)) },
-                    trailingIcon = { if (kotlin.math.abs(player.rate - r) < 0.01f) Icon(Icons.check, null, tint = YY.tint.accent, modifier = Modifier.size(YY.s(14))) },
+                    trailingIcon = { if (kotlin.math.abs(player.rate - r) < 0.01f) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
                     onClick = { player.changeRate(r); rateOpen = false },
                 )
             }
@@ -629,20 +634,20 @@ private fun SleepButton(player: AudiobookPlayer, tile: Boolean = false) {
         }
         DropdownMenu(open, { open = false }) {
             if (player.hasMap) DropdownMenuItem(
-                text = { Text(t("念完这句")) },
-                trailingIcon = { if (player.sleep == Player.Sleep.Sentence) Icon(Icons.check, null, tint = YY.tint.accent, modifier = Modifier.size(YY.s(14))) },
+                text = { Text(t("本句读完")) },
+                trailingIcon = { if (player.sleep == Player.Sleep.Sentence) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
                 onClick = { player.sleepAtSentenceEnd(); open = false },
             )
             DropdownMenuItem(
                 text = { Text(t("本集完")) },
-                trailingIcon = { if (player.sleep == Player.Sleep.Chapter) Icon(Icons.check, null, tint = YY.tint.accent, modifier = Modifier.size(YY.s(14))) },
+                trailingIcon = { if (player.sleep == Player.Sleep.Chapter) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
                 onClick = { player.changeSleep(Player.Sleep.Chapter); open = false },
             )
             for (m in listOf(15, 30, 45, 60, 90)) {
                 val active = (player.sleep as? Player.Sleep.Until)?.minutes == m
                 DropdownMenuItem(
                     text = { Text(t("%lld 分钟", m)) },
-                    trailingIcon = { if (active) Icon(Icons.check, null, tint = YY.tint.accent, modifier = Modifier.size(YY.s(14))) },
+                    trailingIcon = { if (active) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(14))) },
                     onClick = { player.changeSleep(Player.Sleep.Until(System.currentTimeMillis() + m * 60_000L, m)); open = false },
                 )
             }
@@ -654,7 +659,7 @@ private fun SleepButton(player: AudiobookPlayer, tile: Boolean = false) {
 private fun sleepName(s: Player.Sleep) = when (s) {
     Player.Sleep.Off -> t("关")
     Player.Sleep.Chapter -> t("本集完")
-    Player.Sleep.Sentence -> t("念完这句")
+    Player.Sleep.Sentence -> t("本句读完")
     is Player.Sleep.Until -> t("%lld 分钟", s.minutes)
 }
 

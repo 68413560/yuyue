@@ -19,6 +19,7 @@ struct PhoneReaderMoreSheet: View {
     let exportMarkdown: () -> Void
     var openSearch: () -> Void = {}
     var openToolbarSettings: () -> Void = {}
+    var openTranslateSettings: () -> Void = {}
     let dismiss: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -33,6 +34,7 @@ struct PhoneReaderMoreSheet: View {
     @AppStorage(EInk.key) private var einkOn = false
     @AppStorage(ChapterSummaryPrefs.showAtTopKey) private var showChapterSummaryAtTop = true
     @AppStorage(ReaderToolbarPrefs.topKey) private var toolbarTopRaw = ReaderToolbarPrefs.defaultTopRaw
+    @AppStorage(TranslatePrefs.bilingualEngineKey) private var bilingualEngine = "auto"
     @AppStorage(ReaderToolbarPrefs.thumbKey) private var toolbarThumbRaw = ReaderToolbarPrefs.defaultThumbRaw
     @AppStorage(ReaderToolbarPrefs.thumbSideKey) private var toolbarThumbSideRaw = ReaderToolbarPrefs.defaultThumbSideRaw
     @State private var activeRuleCount = 0
@@ -40,6 +42,7 @@ struct PhoneReaderMoreSheet: View {
     @State private var measuredHeight: CGFloat = 0
     @State private var dramaNotice: DramaUnavailableFeature?
     @State private var timerOpen = false
+    @State private var engineSubpageOpen = false
 
     private var dark: Bool { scheme == .dark }
     private var format: BookFormat? { model.detail?.summary.format }
@@ -56,12 +59,13 @@ struct PhoneReaderMoreSheet: View {
     }
     private var estimatedHeight: CGFloat {
         let foldedExtra: CGFloat = foldedDefaults.isEmpty ? 0 : 48
-        let customRowExtra: CGFloat = 54
-        let summaryExtra: CGFloat = model.chapterSummaries.isSupported ? 52 : 0
-        if einkOn {
-            return 350 + foldedExtra + customRowExtra + summaryExtra + (showTranslate ? 54 : 0) + (showTurn ? 54 : 0)
-        }
-        return 456 + foldedExtra + customRowExtra + summaryExtra + (showTranslate ? 54 : 0) + (showTurn ? (pageTurnSound ? 254 : 100) : 0)
+        let toggleCount = (!einkOn ? 1 : 0) + 1 + (model.hasDialogue ? 1 : 0) + (model.chapterSummaries.isSupported ? 1 : 0)
+        let toggleRows = (toggleCount + 1) / 2
+        let coreHeight: CGFloat = CGFloat(toggleRows) * 60 + 114
+        let translateExtra: CGFloat = showTranslate ? (model.translateNotice != nil ? 86 : 54) : 0
+        let turnExtra: CGFloat = showTurn ? (einkOn ? 54 : (pageTurnSound ? 254 : 100)) : 0
+        let headerAndFooter: CGFloat = einkOn ? 190 : 244
+        return headerAndFooter + foldedExtra + coreHeight + translateExtra + turnExtra
     }
     private var sheetHeight: CGFloat {
         measuredHeight > 0 ? measuredHeight : estimatedHeight
@@ -101,6 +105,9 @@ struct PhoneReaderMoreSheet: View {
                         }
                     )
                     .padding(.top, 2)
+                } else if engineSubpageOpen {
+                    translateEngineSubpage
+                        .padding(.top, 2)
                 } else {
                     VStack(spacing: 10) {
                         // 0. Auto-surfaced folded defaults (搜索 / 书签) when removed from both top bar and thumb orb
@@ -108,24 +115,18 @@ struct PhoneReaderMoreSheet: View {
                             foldedDefaultsRow
                         }
 
-                        // 1. Brightness micro-header + full-width luminous light-bar + Day/Night + Eye-Care Warmth
+                        // 1. Brightness micro-header + full-width luminous light-bar + Day/Night
                         VStack(spacing: 8) {
                             brightnessSection
                             if !einkOn {
                                 paperRow
-                                eyeCareRow
                             }
-                            timerRow
                         }
 
-                        // 2. Core switches (Focus Reading + Dialogue Bubbles) & Action entries (AI Companion + Book Notes)
+                        // 2. Compact 2-column switches (Eye-Care, Focus, Bubbles, Chapter Summary) & Entries (AI Companion, Notes, Timer, Toolbar)
                         coreStage
 
-                        if model.chapterSummaries.isSupported {
-                            chapterSummaryTopRow
-                        }
-
-                        // 3. Translation 3-mode strip (原文 / 对照 / 仅译文) + Page Turn strip
+                        // 3. Translation 3-mode strip (原文 / 对照 / 仅译文) + collapsible engine picker + Page Turn strip
                         if showTranslate {
                             translationStrip
                         }
@@ -135,13 +136,11 @@ struct PhoneReaderMoreSheet: View {
 
                         // 4. Bottom 3-Card (4-Card for TXT) Bookstore Tool Footer
                         footerRow
-
-                        // 5. Customize reader toolbar entry
-                        customizeToolbarRow
                     }
                 }
             }
             .animation(YYMotion.standard, value: timerOpen)
+            .animation(YYMotion.standard, value: engineSubpageOpen)
             .padding(.horizontal, 16)
             .padding(.top, YYUI.sheetGrabberTop)
             .padding(.bottom, 18)
@@ -159,6 +158,8 @@ struct PhoneReaderMoreSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(sheetBg)
         .presentationBackgroundInteraction(.enabled)
+        .onAppear { model.moreSheetOpen = true }
+        .onDisappear { model.moreSheetOpen = false }
         .task(id: model.bookID) {
             guard !isPdf else { return }
             let mine = (try? model.core.replaceRules(book: model.bookID)) ?? []
@@ -210,38 +211,6 @@ struct PhoneReaderMoreSheet: View {
                 .buttonStyle(YYPressStyle(scale: 0.96))
             }
         }
-    }
-
-    private var customizeToolbarRow: some View {
-        Button {
-            dismiss()
-            openToolbarSettings()
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.yy(size: 13.5, weight: .medium))
-                    .foregroundStyle(ink2)
-                    .frame(width: 20)
-                Text("自定义阅读栏")
-                    .font(.yy(size: 12.5, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(ReaderToolbarPrefs.summary(toolbarConfig))
-                    .font(.yy(size: 11))
-                    .foregroundStyle(ink2)
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ink2)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
-            .contentShape(.rect)
-        }
-        .buttonStyle(YYPressStyle(scale: 0.98))
     }
 
     // MARK: 1. Brightness & Papers
@@ -367,153 +336,112 @@ struct PhoneReaderMoreSheet: View {
         }
     }
 
-    private var eyeCareRow: some View {
-        Button {
-            eyeCare.toggle()
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "eye")
-                    .font(.yy(size: 14, weight: .medium))
-                    .foregroundStyle(eyeCare ? ink : ink2)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("护眼柔光")
-                        .font(.yy(size: 12.5, weight: .semibold))
-                        .foregroundStyle(ink)
-                    Text("暖色滤蓝光")
-                        .font(.yy(size: 10.5))
-                        .foregroundStyle(ink2)
-                }
-                Spacer(minLength: 8)
-                MoreMiniSwitch(
-                    isOn: eyeCare,
-                    onTrack: switchOnTrack,
-                    onKnob: switchOnKnob,
-                    offTrack: switchOffTrack
-                )
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
-            .contentShape(.rect)
-        }
-        .buttonStyle(YYPressStyle(scale: 0.98))
-    }
-
-    private var timerRow: some View {
-        let timerActive = ReaderTimerSummary.isAnyActive(player: model.player)
-        let timerUnit = format == .podcast ? String(localized: "集") : String(localized: "章")
-        let activeTint = einkOn ? ink : YYTint.standard.accent
-        return Button {
-            withAnimation(YYMotion.standard) { timerOpen = true }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "timer")
-                    .font(.yy(size: 14, weight: .medium))
-                    .foregroundStyle(timerActive ? activeTint : ink2)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("定时")
-                        .font(.yy(size: 12.5, weight: .semibold))
-                        .foregroundStyle(ink)
-                    Text("睡眠定时 · 休息提醒")
-                        .font(.yy(size: 10.5))
-                        .foregroundStyle(ink2)
-                }
-                Spacer(minLength: 8)
-                Text(ReaderTimerSummary.unifiedDetail(player: model.player, unit: timerUnit))
-                    .font(.yy(size: 11, weight: timerActive ? .semibold : .regular))
-                    .foregroundStyle(timerActive ? activeTint : ink2)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ink2)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
-            .contentShape(.rect)
-        }
-        .buttonStyle(YYPressStyle(scale: 0.98))
-    }
-
-    private var chapterSummaryTopRow: some View {
-        Button {
-            ChapterSummaryPrefs.setShowAtTop(!showChapterSummaryAtTop)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "text.alignleft")
-                    .font(.yy(size: 14, weight: .medium))
-                    .foregroundStyle(showChapterSummaryAtTop ? ink : ink2)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("章首显示摘要")
-                        .font(.yy(size: 12.5, weight: .semibold))
-                        .foregroundStyle(ink)
-                    Text("关闭后所有章节开头均不显示")
-                        .font(.yy(size: 10.5))
-                        .foregroundStyle(ink2)
-                }
-                Spacer(minLength: 8)
-                MoreMiniSwitch(
-                    isOn: showChapterSummaryAtTop,
-                    onTrack: switchOnTrack,
-                    onKnob: switchOnKnob,
-                    offTrack: switchOffTrack
-                )
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
-            .contentShape(.rect)
-        }
-        .buttonStyle(YYPressStyle(scale: 0.98))
-    }
-
     // MARK: 2. Core Switches & Entries
 
-    private var coreStage: some View {
-        VStack(spacing: 8) {
-            // Row 1: Reading Mode Switches (Focus Reading + Dialogue Bubbles when available)
-            HStack(spacing: 8) {
-                switchCard(
-                    icon: "viewfinder",
-                    title: String(localized: "沉浸阅读"),
-                    subtitle: model.immersive ? String(localized: "已开启") : String(localized: "无打扰模式"),
-                    isOn: model.immersive,
-                    onTap: {
-                        model.chromeShown = false
-                        model.immersive.toggle()
-                    },
-                    onLongPress: {
-                        dismiss()
-                        openImmersiveSettings()
+    private struct CompactToggleItem: Identifiable {
+        let id: String
+        let icon: String
+        let title: String
+        let accessibilityLabel: String
+        let subtitle: String
+        let isOn: Bool
+        let onTap: () -> Void
+        let onLongPress: (() -> Void)?
+    }
+
+    private var compactToggleItems: [CompactToggleItem] {
+        var items: [CompactToggleItem] = []
+        if !einkOn {
+            items.append(CompactToggleItem(
+                id: "eyeCare",
+                icon: "eye",
+                title: String(localized: "护眼柔光"),
+                accessibilityLabel: String(localized: "护眼柔光"),
+                subtitle: eyeCare ? String(localized: "已开启") : String(localized: "暖色滤蓝光"),
+                isOn: eyeCare,
+                onTap: { eyeCare.toggle() },
+                onLongPress: nil
+            ))
+        }
+        items.append(CompactToggleItem(
+            id: "immersive",
+            icon: "viewfinder",
+            title: String(localized: "沉浸阅读"),
+            accessibilityLabel: String(localized: "沉浸阅读"),
+            subtitle: model.immersive ? String(localized: "已开启") : String(localized: "无打扰模式"),
+            isOn: model.immersive,
+            onTap: {
+                model.chromeShown = false
+                model.immersive.toggle()
+            },
+            onLongPress: {
+                dismiss()
+                openImmersiveSettings()
+            }
+        ))
+        if model.hasDialogue {
+            let bubblesOn = !DramaSynth.temporarilyUnavailable && model.bubbles
+            items.append(CompactToggleItem(
+                id: "bubbles",
+                icon: "bubble.left.and.bubble.right",
+                title: String(localized: "对话气泡"),
+                accessibilityLabel: String(localized: "对话气泡"),
+                subtitle: bubblesOn ? String(localized: "已开启") : String(localized: "聊天气泡"),
+                isOn: bubblesOn,
+                onTap: {
+                    if DramaSynth.temporarilyUnavailable {
+                        dramaNotice = .bubbles
+                    } else {
+                        model.bubbles.toggle()
                     }
-                )
-                if model.hasDialogue {
-                    let bubblesOn = !DramaSynth.temporarilyUnavailable && model.bubbles
-                    switchCard(
-                        icon: "bubble.left.and.bubble.right",
-                        title: String(localized: "对话气泡"),
-                        subtitle: bubblesOn ? String(localized: "已开启") : String(localized: "聊天气泡"),
-                        isOn: bubblesOn,
-                        onTap: {
-                            if DramaSynth.temporarilyUnavailable {
-                                dramaNotice = .bubbles
-                            } else {
-                                model.bubbles.toggle()
-                            }
-                        },
-                        onLongPress: nil
-                    )
+                },
+                onLongPress: nil
+            ))
+        }
+        if model.chapterSummaries.isSupported {
+            items.append(CompactToggleItem(
+                id: "chapterSummary",
+                icon: "text.alignleft",
+                title: String(localized: "章首摘要"),
+                accessibilityLabel: String(localized: "章首显示摘要"),
+                subtitle: showChapterSummaryAtTop ? String(localized: "已开启") : String(localized: "章节开头"),
+                isOn: showChapterSummaryAtTop,
+                onTap: { ChapterSummaryPrefs.setShowAtTop(!showChapterSummaryAtTop) },
+                onLongPress: nil
+            ))
+        }
+        return items
+    }
+
+    private var coreStage: some View {
+        let toggles = compactToggleItems
+        let togglePairs = stride(from: 0, to: toggles.count, by: 2).map { i in
+            Array(toggles[i ..< min(i + 2, toggles.count)])
+        }
+        let timerActive = ReaderTimerSummary.isAnyActive(player: model.player)
+        let timerUnit = format == .podcast ? String(localized: "集") : String(localized: "章")
+        let timerDetail = ReaderTimerSummary.unifiedDetail(player: model.player, unit: timerUnit)
+        let activeTint = einkOn ? ink : YYTint.standard.accent
+
+        return VStack(spacing: 8) {
+            // Compact 2-column grid for reading switches (Eye-Care, Focus, Bubbles, Chapter Summary)
+            ForEach(Array(togglePairs.enumerated()), id: \.offset) { _, pair in
+                HStack(spacing: 8) {
+                    ForEach(pair) { item in
+                        switchCard(
+                            icon: item.icon,
+                            title: item.title,
+                            accessibilityLabel: item.accessibilityLabel,
+                            subtitle: item.subtitle,
+                            isOn: item.isOn,
+                            onTap: item.onTap,
+                            onLongPress: item.onLongPress
+                        )
+                    }
                 }
             }
 
-            // Row 2: Book Entries (AI Companion + Book Notes)
+            // Book Entries (AI Companion + Book Notes)
             HStack(spacing: 8) {
                 if !isPdf {
                     Button {
@@ -524,8 +452,8 @@ struct PhoneReaderMoreSheet: View {
                             Image(systemName: "sparkle")
                                 .font(.yy(size: 14, weight: .medium))
                                 .foregroundStyle(companionIconFg)
-                                .frame(width: 32, height: 32)
-                                .background(companionIconBg, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                .frame(width: 30, height: 30)
+                                .background(companionIconBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("AI 书伴")
                                     .font(.yy(size: 12, weight: .semibold))
@@ -540,7 +468,7 @@ struct PhoneReaderMoreSheet: View {
                         }
                         .padding(.horizontal, 11)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 54)
+                        .frame(height: 52)
                         .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
                     }
@@ -570,13 +498,85 @@ struct PhoneReaderMoreSheet: View {
                     }
                     .padding(.horizontal, 13)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 54)
+                    .frame(height: 52)
                     .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
                 }
                 .buttonStyle(YYPressStyle(scale: 0.97))
             }
+
+            // Utility Entries (Timer + Customize Reader Toolbar)
+            HStack(spacing: 8) {
+                compactNavCard(
+                    icon: "timer",
+                    iconTint: timerActive ? activeTint : ink2,
+                    iconBg: timerActive && !einkOn ? YYTint.standard.accentSoft : insetBg,
+                    title: String(localized: "定时"),
+                    subtitle: timerActive ? timerDetail : String(localized: "睡眠 · 休息"),
+                    subtitleTint: timerActive ? activeTint : ink2,
+                    subtitleBold: timerActive
+                ) {
+                    withAnimation(YYMotion.standard) { timerOpen = true }
+                }
+
+                compactNavCard(
+                    icon: "slider.horizontal.3",
+                    iconTint: ink2,
+                    iconBg: insetBg,
+                    title: String(localized: "自定义阅读栏"),
+                    subtitle: ReaderToolbarPrefs.summary(toolbarConfig),
+                    subtitleTint: ink2,
+                    subtitleBold: false
+                ) {
+                    dismiss()
+                    openToolbarSettings()
+                }
+            }
         }
+    }
+
+    private func compactNavCard(
+        icon: String,
+        iconTint: Color,
+        iconBg: Color,
+        title: String,
+        subtitle: String,
+        subtitleTint: Color,
+        subtitleBold: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.yy(size: 13.5, weight: .medium))
+                    .foregroundStyle(iconTint)
+                    .frame(width: 28, height: 28)
+                    .background(iconBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.yy(size: 12, weight: .semibold))
+                        .foregroundStyle(ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Text(subtitle)
+                        .font(.yy(size: 10.5, weight: subtitleBold ? .semibold : .regular))
+                        .foregroundStyle(subtitleTint)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(ink2)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
+            .contentShape(.rect)
+        }
+        .buttonStyle(YYPressStyle(scale: 0.97))
     }
 
     private var translationStrip: some View {
@@ -586,7 +586,10 @@ struct PhoneReaderMoreSheet: View {
             (.only, String(localized: "仅译文")),
         ]
         let engines = MultiEngineTranslator.bilingualEngineOptions(core: model.core)
-        let currentEngine = TranslatePrefs.bilingualEngine
+        let currentEngine = bilingualEngine
+        let activeEngine = engines.first(where: { $0.id == currentEngine })
+        let enginePinned = currentEngine != "auto"
+        let notice = model.translateNotice
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("译文")
@@ -597,7 +600,9 @@ struct PhoneReaderMoreSheet: View {
                     ForEach(modes, id: \.0.rawValue) { mode, label in
                         let on = model.translateMode == mode
                         Button {
-                            model.setTranslateMode(mode)
+                            withAnimation(YYMotion.standard) {
+                                model.setTranslateMode(mode)
+                            }
                         } label: {
                             Text(label)
                                 .font(.yy(size: 12, weight: on ? .semibold : .medium))
@@ -607,60 +612,271 @@ struct PhoneReaderMoreSheet: View {
                                 .frame(height: 28)
                                 .background(on ? cardBg : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .shadow(color: on ? .black.opacity(0.07) : .clear, radius: 1.5, y: 1)
+                                .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(3)
                 .background(insetBg, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                Button {
+                    withAnimation(YYMotion.standard) { engineSubpageOpen = true }
+                } label: {
+                    Group {
+                        if let orb = activeEngine?.orb {
+                            TranslateBrandOrb(source: orb, size: 16)
+                        } else {
+                            Image(systemName: "gearshape")
+                                .font(.yy(size: 13.5, weight: .medium))
+                                .foregroundStyle(enginePinned && !einkOn ? YYTint.standard.accent : ink2)
+                        }
+                    }
+                    .frame(width: 34, height: 32)
+                    .background(
+                        enginePinned && !einkOn ? YYTint.standard.accentSoft : insetBg,
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(enginePinned && !einkOn ? YYTint.standard.accent.opacity(0.35) : .clear, lineWidth: 0.5)
+                    )
+                    .contentShape(.rect)
+                }
+                .buttonStyle(YYPressStyle(scale: 0.92))
+                .accessibilityLabel(Text("翻译引擎"))
+                .accessibilityValue(Text(activeEngine?.name ?? String(localized: "自动选择（免费优先）")))
             }
             .padding(.horizontal, 8)
             .frame(height: 44)
 
-            if engines.count > 1 {
-                Rectangle().fill(borderColor).frame(height: 0.5)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(engines, id: \.id) { eng in
-                            let on = currentEngine == eng.id
-                            Button {
-                                model.selectBilingualEngine(eng.id)
-                            } label: {
-                                HStack(spacing: 5) {
-                                    if let orb = eng.orb {
-                                        TranslateBrandOrb(source: orb, size: 15)
-                                    }
-                                    Text(eng.name)
-                                        .font(.yy(size: 11, weight: on ? .semibold : .regular))
-                                        .foregroundStyle(on ? ink : ink2)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(on ? insetBg : .clear, in: .capsule)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+            if let notice, !notice.isEmpty {
+                Rectangle()
+                    .fill(borderColor)
+                    .frame(height: 0.5)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(ink2)
+                    Text(notice)
+                        .font(.yy(size: 11))
+                        .foregroundStyle(ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .background(cardBg, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
+        .animation(YYMotion.standard, value: notice != nil)
+    }
+
+    private var translateDirectionHint: String {
+        let langs = translateSupportedLanguages()
+        let uiChinese = (Bundle.main.preferredLocalizations.first ?? "zh").hasPrefix("zh")
+        if model.isForeign {
+            let targetCode = uiChinese ? (AppLanguage.running == .zhHant ? "zh-Hant" : "zh-Hans") : "en"
+            let targetName = TranslateLanguageHelper.label(for: targetCode, in: langs)
+            return String(localized: "外文书籍 · 译为 \(targetName)")
+        }
+        let aiReady = CompanionConfig.current.isReady
+        let useBaihua = bilingualEngine == "companion_ai" || (bilingualEngine == "auto" && aiReady)
+        if useBaihua {
+            return String(localized: "中文书籍 · 书伴 AI 白话译解")
+        }
+        let targetName = TranslateLanguageHelper.label(for: model.chineseMtTargetLang(), in: langs)
+        return String(localized: "中文书籍 · 译为 \(targetName)")
+    }
+
+    private var translateEngineSubpage: some View {
+        let providers = MultiEngineTranslator.enabledProviders(core: model.core)
+        let aiReady = CompanionConfig.current.isReady
+        let currentEngine = bilingualEngine
+        let accent = einkOn ? ink : YYTint.standard.accent
+
+        return VStack(alignment: .leading, spacing: 12) {
+            ZStack {
+                Text("翻译引擎")
+                    .font(.yy(size: 14, weight: .semibold))
+                    .foregroundStyle(ink)
+                HStack {
+                    Button {
+                        withAnimation(YYMotion.standard) { engineSubpageOpen = false }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "chevron.left")
+                                .font(.yy(size: 12, weight: .semibold))
+                            Text("更多")
+                                .font(.yy(size: 13, weight: .medium))
+                        }
+                        .foregroundStyle(accent)
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle().inset(by: -6))
+                    }
+                    .buttonStyle(YYPressStyle(scale: 0.94))
+                    Spacer()
+                    Button {
+                        dismiss()
+                        openTranslateSettings()
+                    } label: {
+                        Text("管理")
+                            .font(.yy(size: 13, weight: .medium))
+                            .foregroundStyle(accent)
+                            .frame(minHeight: 28)
+                            .contentShape(Rectangle().inset(by: -6))
+                    }
+                    .buttonStyle(YYPressStyle(scale: 0.94))
+                }
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "translate")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(ink2)
+                Text(translateDirectionHint)
+                    .font(.yy(size: 11.5))
+                    .foregroundStyle(ink2)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(insetBg, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+            VStack(spacing: 0) {
+                engineOptionRow(
+                    id: "auto",
+                    orb: nil,
+                    name: String(localized: "自动选择（免费优先）"),
+                    badge: nil,
+                    subtitle: (!model.isForeign && aiReady)
+                        ? String(localized: "中文书优先书伴白话，外文按顺序调用免费引擎")
+                        : String(localized: "按顺序自动调用已启用的免费引擎"),
+                    selected: currentEngine == "auto",
+                    accent: accent
+                )
+
+                ForEach(providers, id: \.id) { prov in
+                    Rectangle().fill(borderColor).frame(height: 0.5).padding(.leading, 48)
+                    engineOptionRow(
+                        id: prov.id,
+                        orb: .provider(prov.kind),
+                        name: prov.name,
+                        badge: translateProviderPricing(kind: prov.kind),
+                        subtitle: translateProviderSubtitle(prov),
+                        selected: currentEngine == prov.id,
+                        accent: accent
+                    )
+                }
+
+                if aiReady {
+                    Rectangle().fill(borderColor).frame(height: 0.5).padding(.leading, 48)
+                    engineOptionRow(
+                        id: "companion_ai",
+                        orb: .companionAI,
+                        name: String(localized: "书伴 AI（\(CompanionConfig.current.provider.title)）"),
+                        badge: nil,
+                        subtitle: String(localized: "支持文言译白话与文学精翻"),
+                        selected: currentEngine == "companion_ai",
+                        accent: accent
+                    )
+                }
+            }
+            .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
+
+            Button {
+                dismiss()
+                openTranslateSettings()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.yy(size: 13.5, weight: .medium))
+                        .foregroundStyle(ink2)
+                        .frame(width: 20)
+                    Text("管理翻译引擎与目标语言")
+                        .font(.yy(size: 12.5, weight: .semibold))
+                        .foregroundStyle(ink)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(ink2)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
+                .contentShape(.rect)
+            }
+            .buttonStyle(YYPressStyle(scale: 0.98))
+        }
+    }
+
+    private func engineOptionRow(
+        id: String,
+        orb: TranslateBrandOrb.Source?,
+        name: String,
+        badge: TranslatePricingInfo?,
+        subtitle: String,
+        selected: Bool,
+        accent: Color
+    ) -> some View {
+        Button {
+            model.selectBilingualEngine(id)
+        } label: {
+            HStack(spacing: 10) {
+                if let orb {
+                    TranslateBrandOrb(source: orb, size: 24)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(selected ? accent : ink2)
+                        .frame(width: 24, height: 24)
+                        .background(selected && !einkOn ? YYTint.standard.accentSoft : insetBg, in: .circle)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(name)
+                            .font(.yy(size: 12.5, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(ink)
+                            .lineLimit(1)
+                        if let badge {
+                            TranslatePricingBadge(info: badge, compact: true)
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.yy(size: 10.5))
+                        .foregroundStyle(ink2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(selected ? accent : ink2.opacity(0.35))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private func switchCard(
         icon: String,
         title: String,
+        accessibilityLabel: String? = nil,
         subtitle: String,
         isOn: Bool,
         onTap: @escaping () -> Void,
         onLongPress: (() -> Void)?
     ) -> some View {
-        let content = HStack(spacing: 8) {
+        let a11yLabel = accessibilityLabel ?? title
+        let content = HStack(spacing: 7) {
             Image(systemName: icon)
                 .font(.yy(size: 13.5, weight: .medium))
                 .foregroundStyle(isOn ? ink : ink2)
@@ -671,6 +887,7 @@ struct PhoneReaderMoreSheet: View {
                     .font(.yy(size: 12, weight: .semibold))
                     .foregroundStyle(ink)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Text(subtitle)
                     .font(.yy(size: 10.5))
                     .foregroundStyle(ink2)
@@ -684,9 +901,9 @@ struct PhoneReaderMoreSheet: View {
                 offTrack: switchOffTrack
             )
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
-        .frame(height: 56)
+        .frame(height: 52)
         .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(borderColor, lineWidth: strokeWidth))
         .contentShape(.rect)
@@ -696,14 +913,14 @@ struct PhoneReaderMoreSheet: View {
                 .onTapGesture(perform: onTap)
                 .onLongPressGesture(perform: onLongPress)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(title))
+                .accessibilityLabel(Text(a11yLabel))
                 .accessibilityValue(Text(subtitle))
                 .accessibilityAddTraits(.isButton)
         } else {
             Button(action: onTap) { content }
                 .buttonStyle(YYPressStyle(scale: 0.97))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(title))
+                .accessibilityLabel(Text(a11yLabel))
                 .accessibilityValue(Text(subtitle))
         }
     }
@@ -741,6 +958,7 @@ struct PhoneReaderMoreSheet: View {
                                     .frame(height: 28)
                                     .background(on ? cardBg : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     .shadow(color: on ? .black.opacity(0.07) : .clear, radius: 1.5, y: 1)
+                                    .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
                         }
@@ -818,6 +1036,7 @@ struct PhoneReaderMoreSheet: View {
                                 .frame(height: 26)
                                 .background(on ? cardBg : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                 .shadow(color: on && !einkOn ? .black.opacity(0.07) : .clear, radius: 1.5, y: 1)
+                                .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                     }

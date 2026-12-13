@@ -256,7 +256,7 @@ private struct AudiobookPair: View {
 
     private var headline: some View {
         VStack(spacing: YYUI.s(5)) {
-            Text(chosen.map { String(localized: "书架上有同一本《\($0.title)》") } ?? String(localized: "书架上没找到《\(audiobook.title)》"))
+            Text(chosen.map { String(localized: "书架上有同一本《\($0.title)》") } ?? String(localized: "书架上未找到《\(audiobook.title)》"))
                 .font(YYUI.font(15, .bold))
                 .foregroundStyle(YYColor.t1)
             Text(chosen == nil
@@ -570,7 +570,7 @@ private struct AudiobookPage: View {
     private func subline(_ p: Making) -> String {
         let place = String(localized: "在这台 \(ThisDevice.name) 上处理")
         if p.problem != nil { return String(localized: "停下了 · ") + place }
-        if !p.running { return String(localized: "停下了，做好的部分都留着 · ") + place }
+        if !p.running { return String(localized: "已暂停，已完成的部分已保留 · ") + place }
         if p.step == .checking { return String(localized: "就快好了 · ") + place }
         guard let left = p.left else { return String(localized: "正在估算还要多久 · ") + place }
         return (left < 60 ? String(localized: "还要不到 1 分钟") : String(localized: "还要约 \(Int(left / 60) + 1) 分钟")) + " · " + place
@@ -611,9 +611,9 @@ private struct AudiobookPage: View {
         case .done:
             Image(systemName: "checkmark")
                 .font(.yy(size: YYUI.s(9), weight: .bold))
-                .foregroundStyle(tint.onBlack)
+                .foregroundStyle(Color.white)
                 .frame(width: size, height: size)
-                .background(tint.fill, in: .circle)
+                .background(YYColor.ok, in: .circle)
         case .now:
             Circle().strokeBorder(tint.accentSoft, lineWidth: 2)
                 .overlay {
@@ -662,7 +662,7 @@ private struct AudiobookPage: View {
 
     private func cellFill(_ state: Chapter) -> Color {
         switch state {
-        case .done: tint.fill
+        case .done: YYColor.ok
         case .now: tint.accentSoft
         case .todo: YYColor.inset
         }
@@ -670,7 +670,7 @@ private struct AudiobookPage: View {
 
     private func cellText(_ state: Chapter) -> Color {
         switch state {
-        case .done: tint.onBlack
+        case .done: Color.white
         case .now: tint.accent
         case .todo: YYColor.t3
         }
@@ -707,9 +707,9 @@ private struct AudiobookPage: View {
                             .liftedCover(4)
                             Image(systemName: "headphones")
                                 .font(.yy(size: YYUI.s(11), weight: .semibold))
-                                .foregroundStyle(tint.onBlack)
+                                .foregroundStyle(YYColor.t2)
                                 .frame(width: YYUI.s(24), height: YYUI.s(24))
-                                .background(tint.black, in: .circle)
+                                .background(YYColor.card, in: .circle)
                                 .overlay(Circle().stroke(YYColor.bg, lineWidth: 2.5))
                                 .offset(x: YYUI.s(8), y: YYUI.s(6))
                         }
@@ -834,7 +834,7 @@ private struct AudiobookPage: View {
             .frame(maxWidth: .infinity)
             Menu {
                 if running {
-                    Button("停下合成", systemImage: "pause") { books.cancel() }
+                    Button("暂停对齐", systemImage: "pause") { books.cancel() }
                 } else if audiobook.made != nil, book != nil {
                     Button("重新合成", systemImage: "arrow.clockwise", action: resume)
                 }

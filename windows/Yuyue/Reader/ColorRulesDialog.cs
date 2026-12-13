@@ -37,8 +37,8 @@ public static class ColorRulesDialog
     internal static readonly (string Insert, string Label, int CursorOffset)[] QuickRegexSymbols =
     [
         ("|", "或", 0),
-        ("()", "捕获组", -1),
-        ("[]", "字符集", -1),
+        ("()", "分组", -1),
+        ("[]", "候选字符", -1),
         (".*?", "任意字", 0),
         ("\\d+", "数字", 0),
         ("^", "段首", 0),
@@ -285,7 +285,7 @@ public static class ColorRulesDialog
             : L10n.T("符号着色"),
         ColorRuleKind.Keyword => ParseKeywordTerms(rule.Pattern) switch
         {
-            { Count: 0 } => L10n.T("词句着色"),
+            { Count: 0 } => L10n.T("指定词句"),
             { Count: <= 2 } ts => string.Join("、", ts),
             var ts => $"{ts[0]}、{ts[1]} {L10n.T("等")} {ts.Count} {L10n.T("词")}",
         },
@@ -1413,7 +1413,7 @@ public static class ColorRulesDialog
             {
                 string removedName = string.IsNullOrWhiteSpace(removedRules[0].Name) ? DefaultRuleName(removedRules[0]) : removedRules[0].Name;
                 string msg = removedRules.Count == 1
-                    ? $"{L10n.T("已删除")} “{removedName}”"
+                    ? $"{L10n.T("已删除")}「{removedName}」"
                     : $"{L10n.T("已删除")} {removedRules.Count}";
                 listStack.Children.Add(RulesStudioChrome.MakeUndoBanner(msg, () =>
                 {
@@ -1474,7 +1474,7 @@ public static class ColorRulesDialog
                 },
                 dark,
                 library.Prefs.Tint,
-                kind: showsCommon ? "warm" : "secondary",
+                kind: showsCommon ? "active" : "secondary",
                 height: 32,
                 horizontalPadding: 12,
                 stretch: true);
@@ -1712,7 +1712,7 @@ public static class ColorRulesDialog
                     }
                 }
                 catch (CoreException.Invalid inv) { errTb.Text = inv.detail; errTb.Visibility = Visibility.Visible; }
-                catch (Exception ex) { errTb.Text = ex.Message; errTb.Visibility = Visibility.Visible; }
+                catch (Exception ex) { errTb.Text = UserErrorFormatter.Format(ex, "保存规则失败，请检查填写内容后重试"); errTb.Visibility = Visibility.Visible; }
             }
 
             var (sBtn, flashSaved, resetSaved) = RulesStudioChrome.MakeSaveButtonWithFeedback("保存", PerformSave, dark, library.Prefs.Tint);
@@ -2583,7 +2583,7 @@ public static class ColorRulesDialog
                 },
             });
 
-            var okBtn = YYChrome.MakeDialogButton(L10n.T("好了"), () => dlgRef?.Hide(), dark, library.Prefs.Tint, kind: "primary", height: 32, horizontalPadding: 18);
+            var okBtn = YYChrome.MakeDialogButton(L10n.T("完成"), () => dlgRef?.Hide(), dark, library.Prefs.Tint, kind: "primary", height: 32, horizontalPadding: 18);
             okBtn.MinWidth = 84;
             okBtn.HorizontalAlignment = HorizontalAlignment.Right;
             footerBand.Child = okBtn;
@@ -2798,7 +2798,7 @@ public static class ColorRulesDialog
                                     var saved = library.Core.SaveColorRule(updated);
                                     onChanged();
                                     dlgRef?.Hide();
-                                    showFeedback($"{L10n.T("已从")}“{(string.IsNullOrWhiteSpace(saved.Name) ? DefaultRuleName(saved) : saved.Name)}”{L10n.T("移出")}", () =>
+                                    showFeedback($"{L10n.T("已从")}「{(string.IsNullOrWhiteSpace(saved.Name) ? DefaultRuleName(saved) : saved.Name)}」{L10n.T("移除")}", () =>
                                     {
                                         try { library.Core.SaveColorRule(prev); onChanged(); } catch { }
                                     });
@@ -2814,7 +2814,7 @@ public static class ColorRulesDialog
                                     var saved = library.Core.SaveColorRule(updated);
                                     onChanged();
                                     dlgRef?.Hide();
-                                    showFeedback($"{L10n.T("已加入")}“{(string.IsNullOrWhiteSpace(saved.Name) ? DefaultRuleName(saved) : saved.Name)}”", () =>
+                                    showFeedback($"{L10n.T("已加入")}「{(string.IsNullOrWhiteSpace(saved.Name) ? DefaultRuleName(saved) : saved.Name)}」", () =>
                                     {
                                         try { library.Core.SaveColorRule(prev); onChanged(); } catch { }
                                     });
@@ -2885,7 +2885,7 @@ public static class ColorRulesDialog
                     var saved = library.Core.SaveColorRule(BuildDraft());
                     onChanged();
                     dlgRef?.Hide();
-                    showFeedback($"{L10n.T("已给")}“{displayWord}”{L10n.T("全书着色")}", () =>
+                    showFeedback($"{L10n.T("已为")}「{displayWord}」{L10n.T("应用全书着色")}", () =>
                     {
                         try { library.Core.DeleteColorRule(saved.Id); onChanged(); } catch { }
                     });

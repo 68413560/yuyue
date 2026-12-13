@@ -1192,7 +1192,7 @@ private fun AnnotatedString.Builder.appendInlines(
             }
 
             is NoteMarkdown.Inline.Image -> {
-                val label = if (node.alt.isBlank()) "[图片]" else "[图片: ${node.alt}]"
+                val label = if (node.alt.isBlank()) app.yuyue.t("[图片]") else app.yuyue.t("[图片: %@]", node.alt)
                 if (NoteMarkdown.isSafeLinkUri(node.url)) {
                     withLink(
                         LinkAnnotation.Url(

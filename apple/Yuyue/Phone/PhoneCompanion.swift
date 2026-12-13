@@ -318,11 +318,11 @@ struct PhoneCompanion: View {
 
                 if companion.strictTextOnly {
                     Text("只据原文")
-                        .font(.yy(size: 11, weight: .semibold))
-                        .foregroundStyle(tint.accent)
+                        .font(.yy(size: 11, weight: .medium))
+                        .foregroundStyle(YYColor.t2)
                         .padding(.horizontal, 8)
                         .frame(height: 26)
-                        .background(tint.accentSoft, in: .capsule)
+                        .background(YYColor.inset, in: .capsule)
                 }
 
                 Spacer(minLength: 4)
@@ -391,7 +391,7 @@ struct PhoneCompanion: View {
                 HStack(spacing: 8) {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.yy(size: 12.5))
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                     Text(String(localized: "检测到旧版阅读断点，尚未计入已读范围"))
                         .font(.yy(size: 12))
                         .foregroundStyle(YYColor.t2)
@@ -407,7 +407,7 @@ struct PhoneCompanion: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(tint.accentSoft.opacity(0.45), in: .rect(cornerRadius: 10))
+                .background(YYColor.inset, in: .rect(cornerRadius: 10))
             }
 
             if let preview = companion.previewingSource {
@@ -417,7 +417,7 @@ struct PhoneCompanion: View {
                         Label(preview.sectionLabel ?? (preview.page.map { String(localized: "第 \($0) 页") } ?? String(localized: "原文出处")),
                               systemImage: "quote.opening")
                             .font(.yy(size: 12, weight: .semibold))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         if !isExternalBook {
@@ -425,17 +425,16 @@ struct PhoneCompanion: View {
                                 companion.replaySourceAudio(preview)
                             }
                             .font(.yy(size: 12, weight: .medium))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                             .buttonStyle(.plain)
                             Button(String(localized: "到原文")) {
                                 companion.jumpToSource(preview)
                             }
                             .font(.yy(size: 12, weight: .semibold))
-                            .foregroundStyle(tint.onBlack)
+                            .foregroundStyle(YYPillLift.primaryInk(tint: tint, scheme: scheme))
                             .padding(.horizontal, 11)
                             .frame(height: 26)
-                            .background(tint.black, in: .capsule)
-                            .buttonStyle(.plain)
+                            .buttonStyle(YYPillChrome(role: .primary))
                         }
                         Button {
                             companion.previewingSource = nil
@@ -672,7 +671,7 @@ struct PhoneCompanion: View {
         } else if config.provider == .apple {
             Companion.appleAvailability ?? String(localized: "开启 Apple 智能，或添加其他服务商")
         } else {
-            String(localized: "填入 API Key 后即可开始问答")
+            String(localized: "填入 API 密钥后即可开始问答")
         }
         return Button { settings = true } label: {
             HStack(spacing: 12) {
@@ -796,8 +795,10 @@ struct PhoneCompanion: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background {
-                    YYShapeLift(shape: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16),
-                                lift: .secondary(scheme: scheme, onPaper: false, hover: false))
+                    let bubbleShape = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16)
+                    bubbleShape
+                        .fill(scheme == .dark ? YYColor.inset : YYColor.card)
+                        .overlay(bubbleShape.strokeBorder(scheme == .dark ? Color.white.opacity(0.10) : YYColor.line, lineWidth: 1))
                 }
             }
             if showBookRefs {
@@ -945,7 +946,7 @@ struct PhoneCompanion: View {
                     if turn.id == companion.turns.last?.id, needsSetup(failed) {
                         Button { settings = true } label: {
                             HStack(spacing: 6) {
-                                Text("去设置 · 书伴")
+                                Text("前往「我的 › 书伴」")
                                 Image(systemName: "chevron.right").font(.yy(size: 11, weight: .semibold))
                             }
                             .font(.yy(size: 13, weight: .medium)).foregroundStyle(YYColor.t1)
@@ -1534,11 +1535,11 @@ struct PhoneCompanion: View {
                     HStack(spacing: 6) {
                         if resolvedContextBooks.count > 1 {
                             Text(String(localized: "\(resolvedContextBooks.count) 本对照"))
-                                .font(.yy(size: 11, weight: .semibold))
-                                .foregroundStyle(tint.accent)
+                                .font(.yy(size: 11, weight: .medium))
+                                .foregroundStyle(YYColor.t2)
                                 .padding(.horizontal, 8)
                                 .frame(height: 26)
-                                .background(tint.accentSoft, in: .rect(cornerRadius: 7))
+                                .background(YYColor.inset, in: .rect(cornerRadius: 7))
                         }
                         ForEach(resolvedContextBooks) { book in
                             HStack(spacing: 5) {
@@ -1649,6 +1650,16 @@ struct PhoneCompanion: View {
 
                 Spacer(minLength: 4)
 
+                if !companion.busy {
+                    OfflineVoiceMicButton(compact: true) { spoken in
+                        if draft.isEmpty {
+                            draft = spoken
+                        } else {
+                            draft += (draft.hasSuffix(" ") ? "" : " ") + spoken
+                        }
+                    }
+                }
+
                 if companion.busy {
                     Button { companion.stop() } label: {
                         Image(systemName: "stop.fill")
@@ -1663,9 +1674,9 @@ struct PhoneCompanion: View {
                     Button { submitDraft() } label: {
                         Image(systemName: "arrow.up")
                             .font(.yy(size: 13.5, weight: .bold))
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(YYColor.card)
                             .frame(width: 30, height: 30)
-                            .background(tint.accent, in: .circle)
+                            .background(YYColor.t1, in: .circle)
                             .opacity(empty ? 0.28 : 1)
                             .animation(YYMotion.quick, value: empty)
                     }
@@ -2116,7 +2127,7 @@ private struct PhoneCompanionModelPicker: View {
                     .foregroundStyle(YYColor.t2)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 28)
-                Button("去设置 · 书伴") { openSettings() }
+                Button("前往「我的 › 书伴」") { openSettings() }
                     .buttonStyle(YYButtonStyle(kind: .main, size: .small))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

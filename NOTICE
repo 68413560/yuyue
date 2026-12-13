@@ -32,6 +32,7 @@ Third-party components keep their own licences:
   PostHog (posthog-ios, posthog-android)      MIT
   pinyin, pypinyin word lists                 MIT
   ONNX Runtime                                MIT
+  transcribe.cpp / ggml                       MIT
   PdfPig                                      Apache-2.0
   Windows App SDK, WebView2                   MIT / Microsoft Software License
   Simple Icons (Notion, Obsidian, Synology, Nextcloud logos)  CC0 1.0
@@ -61,15 +62,28 @@ from text descriptions and is dedicated to the public domain under CC0 1.0.
 
 The 3D-Speaker CAM++ speaker-embedding model (iic/speech_campplus_sv_zh-cn_16k-common)
 is likewise downloaded separately, for telling voices apart in radio plays. It is
-licensed under Apache-2.0. scripts/align-bench/export_speaker.py converts it; the model
-definition in that script is ported from 3D-Speaker (speakerlab/models/campplus,
-Copyright 3D-Speaker, Apache-2.0).
+licensed under Apache-2.0 (3D-Speaker / speakerlab/models/campplus, Copyright 3D-Speaker).
 
-On Android, the SenseVoice-Small speech recognition model (FunAudioLLM, as exported
-by sherpa-onnx) is downloaded separately to transcribe recordings and check radio
-play clips. It is licensed under the FunASR Model License Agreement
+On Android and Windows, the SenseVoice-Small speech recognition model (FunAudioLLM, as
+exported by sherpa-onnx) is downloaded separately when needed (including Cantonese). It is
+licensed under the FunASR Model License Agreement
 (https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE), which asks that its
 source, authors and model name be credited.
+
+On macOS, iOS, Android, and Windows, the quantized Cohere Transcribe 2.0 Nano and
+Cohere Transcribe 2.0 Full models (cohere-transcribe-2.0-nano-Q4_K_M.gguf and
+cohere-transcribe-2.0-Q4_K_M.gguf, Apache-2.0) powered by transcribe.cpp / ggml
+(MIT) are downloaded separately on demand for multi-language offline transcription
+(progressive podcasts, 14-language audiobooks, voice notes/companion input,
+shadowing coach, and voice-cloning checks), while keeping SenseVoice and system
+ASR as optional/fallback engines.
+
+Optional companion models downloaded separately on demand alongside transcribe.cpp:
+  - Silero VAD v6.2 (silero-vad-v6.2-F32.gguf) — MIT License, for neural speech
+    activity detection and background music filtering.
+  - NVIDIA Streaming Sortformer v2.1 4-Speaker Diarizer
+    (diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf) — NVIDIA Open Model License
+    Agreement, for optional multi-speaker podcast diarization.
 
 Product names and logos in shared/provider-icons and the app's assets (the AI
 providers, Azure, Notion, Obsidian, flomo and xinzhi among them) belong to

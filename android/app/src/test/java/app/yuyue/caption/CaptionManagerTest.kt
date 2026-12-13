@@ -211,4 +211,69 @@ class CaptionManagerTest {
         assertNull(CaptionManager.onJumpToSource)
         assertNull(CaptionManager.onChangeRate)
     }
+
+    @Test
+    fun idleDisplayNeverForcesArbitraryBookAndCatalogFiltersWork() {
+        CaptionManager.endPlayback()
+        assertFalse(CaptionManager.effectiveShowCover)
+        assertFalse(CaptionManager.canMarkHeard)
+        assertFalse(CaptionManager.triggerMarkHeard())
+        val idle = CaptionManager.displayLine()
+        assertNull(idle.bookId)
+        assertFalse(idle.bookTitle.contains("红楼梦"))
+        assertFalse(CaptionManager.sampleLine(CaptionStyleId.CLASSIC).bookTitle.contains("红楼梦"))
+        assertFalse(CaptionBackdropPreset.PAPER.isDarkSurface(systemDark = true))
+        assertTrue(CaptionBackdropPreset.PINE.isDarkSurface(systemDark = false))
+
+        // Catalog filtering (all / reading / audiobook / collection + search)
+        val items = listOf(
+            CaptionBookItem("b1", "呐喊", "鲁迅", null, uniffi.yuyue_core.BookFormat.EPUB, uniffi.yuyue_core.ReadingStatus.READING, 0.35, 0u, 300L, 100L, listOf("c1")),
+            CaptionBookItem("b2", "三体", "刘慈欣", null, uniffi.yuyue_core.BookFormat.AUDIO, uniffi.yuyue_core.ReadingStatus.WANT, 0.0, 0u, null, 200L, listOf("c2")),
+            CaptionBookItem("b3", "朝花夕拾", "鲁迅", null, uniffi.yuyue_core.BookFormat.TXT, uniffi.yuyue_core.ReadingStatus.FINISHED, 1.0, 0u, 150L, 50L, listOf("c1")),
+        )
+        assertEquals(listOf("b1", "b2", "b3"), CaptionManager.filterCatalog(items, CaptionBookFilter.All, "").map { it.id })
+        assertEquals(listOf("b1"), CaptionManager.filterCatalog(items, CaptionBookFilter.Reading, "").map { it.id })
+        assertEquals(listOf("b2"), CaptionManager.filterCatalog(items, CaptionBookFilter.Audiobook, "").map { it.id })
+        assertEquals(listOf("b1", "b3"), CaptionManager.filterCatalog(items, CaptionBookFilter.Collection("c1"), "").map { it.id })
+        assertEquals(listOf("b1", "b3"), CaptionManager.filterCatalog(items, CaptionBookFilter.All, "鲁迅").map { it.id })
+        assertEquals(listOf("b2"), CaptionManager.filterCatalog(items, CaptionBookFilter.All, "三体").map { it.id })
+
+        // In-memory catalog sync updates catalogRevision without invalidating revision
+        val revBefore = CaptionManager.revision
+        val catRevBefore = CaptionManager.catalogRevision
+        CaptionManager.syncCatalog(emptyList(), emptyList())
+        assertEquals(revBefore, CaptionManager.revision)
+        assertTrue(CaptionManager.catalogRevision >= catRevBefore)
+
+        val prevPlayBook = CaptionManager.onPlayBook
+        var switched: Pair<String, Boolean>? = null
+        try {
+            CaptionManager.onPlayBook = { id, ensure ->
+                switched = id to ensure
+                true
+            }
+            // Idle Play must NEVER arbitrarily start a random book
+            CaptionManager.triggerPlayOrOpen(context = null)
+            assertNull(switched)
+            // Explicit book switch starts background playback
+            assertTrue(CaptionManager.switchToBook("b1", context = null))
+            assertEquals("b1" to true, switched)
+
+            // Ending an older book must NOT clobber the newly switched active book
+            CaptionManager.updatePlayback(
+                nextLine = CaptionLiveLine(source = CaptionSourceKind.BOOK, bookId = "b1", bookTitle = "呐喊", text = "第一句。"),
+                durationMs = 2000.0,
+                elapsedMs = 0.0,
+                playing = true,
+                rate = 1.0,
+            )
+            CaptionManager.endPlayback(CaptionSourceKind.BOOK, bookId = "old-book")
+            assertTrue(CaptionManager.isSessionActive)
+            assertEquals("b1", CaptionManager.activeBookId)
+            CaptionManager.endPlayback(CaptionSourceKind.BOOK, bookId = "b1")
+            assertFalse(CaptionManager.isSessionActive)
+        } finally {
+            CaptionManager.onPlayBook = prevPlayBook
+        }
+    }
 }

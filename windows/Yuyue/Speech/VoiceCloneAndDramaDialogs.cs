@@ -277,7 +277,7 @@ public static class VoiceCloneAndDramaDialogs
             if (recHintLabel is not null)
             {
                 int secInt = (int)elapsed;
-                recHintLabel.Text = L10n.T($"正在录音 {secInt / 60}:{secInt % 60:D2} · 念完停顿 1.2 秒自动停");
+                recHintLabel.Text = L10n.T($"正在录音 {secInt / 60}:{secInt % 60:D2} · 朗读后停顿 1.2 秒自动停止");
             }
 
             if (dbFs > -38.0)
@@ -413,7 +413,7 @@ public static class VoiceCloneAndDramaDialogs
                     ClippedRatio: 0f,
                     Cer: 1f,
                     Faults: [CardFault.TooShort],
-                    Messages: ["没读出这段音频，换一段常见的 m4a 或 wav 试试"]);
+                    Messages: ["无法解析该音频文件，请更换常见的 M4A 或 WAV 音频重试"]);
                 step = "fault";
                 RebuildSheet();
             }
@@ -511,7 +511,7 @@ public static class VoiceCloneAndDramaDialogs
             catch (Exception ex)
             {
                 savingCard = false;
-                inlineError = $"{L10n.T("没存下")}：{ex.Message}";
+                inlineError = UserErrorFormatter.Format(ex, "保存声音失败，请检查磁盘空间后重试");
                 RebuildSheet();
             }
         }
@@ -810,7 +810,7 @@ public static class VoiceCloneAndDramaDialogs
                             try { capture?.Dispose(); } catch { }
                             capture = null;
                             isRecording = false;
-                            inlineError = $"{L10n.T("无法打开麦克风")}：{ex.Message}";
+                            inlineError = UserErrorFormatter.Format(ex, "无法打开麦克风，请检查系统麦克风权限");
                             RebuildSheet();
                         }
                     }
@@ -841,7 +841,7 @@ public static class VoiceCloneAndDramaDialogs
 
                 recHintLabel = new TextBlock
                 {
-                    Text = L10n.T(isRecording ? "正在录音 0:00 · 念完停顿 1.2 秒自动停" : "点一下开始录，念完停顿 1.2 秒自动停"),
+                    Text = L10n.T(isRecording ? "正在录音 0:00 · 朗读后停顿 1.2 秒自动停止" : "点击开始录音，朗读后停顿 1.2 秒自动停止"),
                     FontSize = 11.5,
                     Foreground = ThemeHelper.Brush(p.T2),
                     HorizontalAlignment = HorizontalAlignment.Center,
@@ -1603,7 +1603,7 @@ public static class VoiceCloneAndDramaDialogs
                 bool confirmed = await YYChrome.ShowConfirmAsync(
                     xamlRoot,
                     dark,
-                    $"删除“{latestCard.Name}”？",
+                    $"删除「{latestCard.Name}」？",
                     "本机保存的参考录音将一并删除。",
                     confirmText: "删除",
                     cancelText: "取消",
@@ -1858,7 +1858,7 @@ public static class VoiceCloneAndDramaDialogs
                         try { capture?.Dispose(); } catch { }
                         capture = null;
                         recording = false;
-                        styleMicError = $"{L10n.T("无法打开麦克风")}：{ex.Message}";
+                        styleMicError = UserErrorFormatter.Format(ex, "无法打开麦克风，请检查系统麦克风权限");
                         Rebuild();
                     }
                 }
@@ -1883,7 +1883,7 @@ public static class VoiceCloneAndDramaDialogs
 
             recHint = new TextBlock
             {
-                Text = L10n.T(recording ? "正在录音 0:00 · 念完停顿 1.2 秒自动停" : "点一下开始录，念完停顿 1.2 秒自动停"),
+                Text = L10n.T(recording ? "正在录音 0:00 · 朗读后停顿 1.2 秒自动停止" : "点击开始录音，朗读后停顿 1.2 秒自动停止"),
                 FontSize = 11,
                 Foreground = ThemeHelper.Brush(p.T2),
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -2161,7 +2161,7 @@ public static class VoiceCloneAndDramaDialogs
                     }
                     catch (Exception ex)
                     {
-                        state.LastError = ex.Message;
+                        state.LastError = UserErrorFormatter.Format(ex, "角色识别失败，请稍后重试");
                         break;
                     }
                     finally { nextTaskGate.Release(); }
@@ -2234,13 +2234,13 @@ public static class VoiceCloneAndDramaDialogs
                                 catch (OperationCanceledException) { throw; }
                                 catch (Exception ex) when (attempt < backoffs.Length && !CompanionClient.IsFatalModelError(ex))
                                 {
-                                    lastErr = ex.Message;
+                                    lastErr = UserErrorFormatter.Format(ex, "角色识别失败，请稍后重试");
                                     lastException = ex;
                                     await Task.Delay(System.TimeSpan.FromSeconds(backoffs[attempt]), ct);
                                 }
                                 catch (Exception ex)
                                 {
-                                    lastErr = ex.Message;
+                                    lastErr = UserErrorFormatter.Format(ex, "角色识别失败，请稍后重试");
                                     lastException = ex;
                                     answer = null;
                                     break;
@@ -2313,8 +2313,9 @@ public static class VoiceCloneAndDramaDialogs
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                state.LastError = ex.Message;
-                LastWorkerErrors[bookId] = ex.Message;
+                string errText = UserErrorFormatter.Format(ex, "角色识别失败，请稍后重试");
+                state.LastError = errText;
+                LastWorkerErrors[bookId] = errText;
             }
             finally
             {
@@ -2569,7 +2570,7 @@ public static class VoiceCloneAndDramaDialogs
                     Background = ThemeHelper.Brush(tint.Soft),
                     Child = YYIcons.Make("plus", 11, ThemeHelper.Brush(tint.Accent)),
                 };
-                listHost.Children.Add(MakePickRow(plusCircle, $"{L10n.T("新的人物")}“{filter}”", tint.Accent, true, () =>
+                listHost.Children.Add(MakePickRow(plusCircle, $"{L10n.T("新的人物")}「{filter}」", tint.Accent, true, () =>
                 {
                     picked = new UserChoice.Person(filter);
                     dlgRef?.Hide();
@@ -3473,7 +3474,7 @@ public static class VoiceCloneAndDramaDialogs
             }));
             audTextCol.Children.Add(L10n.Skip(new TextBlock
             {
-                Text = $"{currentRole}的一句 · 点一下试听",
+                Text = $"{currentRole} 的台词 · 点击试听",
                 FontSize = 10.5,
                 Foreground = ThemeHelper.Brush(p.T3),
             }));

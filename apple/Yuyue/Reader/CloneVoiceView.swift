@@ -549,7 +549,11 @@ struct CloneVoiceView: View {
             let ok = await SampleRecorder.allowed()
             guard !Task.isCancelled else { return }
             guard ok else {
-                failure = String(localized: "语阅没有用麦克风的权限。在系统设置的“隐私与安全性 › 麦克风”里打开。")
+                #if os(macOS)
+                failure = String(localized: "语阅没有麦克风权限，请在「系统设置 › 隐私与安全性 › 麦克风」中开启。")
+                #else
+                failure = String(localized: "语阅没有麦克风权限，请在「设置 › 隐私与安全性 › 麦克风」中开启。")
+                #endif
                 return
             }
             castContext?.player?.pause()
@@ -591,7 +595,7 @@ struct CloneVoiceView: View {
                     clippedRatio: 0,
                     cer: 1,
                     faults: [.tooShort],
-                    messages: [String(localized: "没读出这段音频，换一段常见的 m4a 或 wav 试试")]
+                    messages: [String(localized: "无法解析该音频文件，请更换常见的 M4A 或 WAV 音频重试")]
                 )
                 return
             }
@@ -604,7 +608,10 @@ struct CloneVoiceView: View {
                     spans: [TimeSpan(t0: 0, t1: min(secs, 35))],
                     lang: lang,
                     offset: 0,
-                    punctuated: importedFile
+                    punctuated: importedFile,
+                    dataDir: dataDir,
+                    vadSplit: false,
+                    forceVerbatim: !importedFile
                 )
                 if case let .transcribe(words) = r, !words.isEmpty {
                     heard = words.map(\.text).joined(separator: lang == "en" ? " " : "")
@@ -749,7 +756,7 @@ struct CloneVoiceView: View {
                     onClose?()
                 }
             } catch {
-                failure = error.localizedDescription
+                failure = Library.userMessage(for: error, fallback: String(localized: "保存克隆声音失败，请重试"))
             }
         }
     }
@@ -1033,7 +1040,7 @@ struct ClonedCardDetailView: View {
                     do {
                         _ = try await ClonedVoices.setUseElevenLabs(id: id, name: name, on: on)
                     } catch {
-                        notice = error.localizedDescription
+                        notice = Library.userMessage(for: error, fallback: String(localized: "ElevenLabs 设置未能完成，请稍后重试"))
                     }
                 }
             }
@@ -1152,7 +1159,11 @@ private struct StyleClipRecordSheet: View {
         faultMessages = []
         Task {
             guard await SampleRecorder.allowed() else {
-                faultMessages = [String(localized: "请先在系统设置里允许语阅使用麦克风")]
+                #if os(macOS)
+                faultMessages = [String(localized: "请先在「系统设置」中允许语阅使用麦克风")]
+                #else
+                faultMessages = [String(localized: "请先在「设置」中允许语阅使用麦克风")]
+                #endif
                 return
             }
             if !recorder.start() {
@@ -1176,7 +1187,15 @@ private struct StyleClipRecordSheet: View {
             let secs = Double(decoded.samples.count) / Double(max(1, decoded.rate))
             var heard: String? = nil
             if Transcriber.available {
-                let r = await Transcriber.words(url: url, spans: [TimeSpan(t0: 0, t1: min(secs, 20))], lang: lang, offset: 0)
+                let r = await Transcriber.words(
+                    url: url,
+                    spans: [TimeSpan(t0: 0, t1: min(secs, 20))],
+                    lang: lang,
+                    offset: 0,
+                    dataDir: dataDir,
+                    vadSplit: false,
+                    forceVerbatim: true
+                )
                 if case let .transcribe(words) = r, !words.isEmpty {
                     heard = words.map(\.text).joined(separator: lang == "en" ? " " : "")
                 }
@@ -1202,7 +1221,7 @@ private struct StyleClipRecordSheet: View {
                 )
                 onDone()
             } catch {
-                faultMessages = [error.localizedDescription]
+                faultMessages = [Library.userMessage(for: error, fallback: String(localized: "保存语气样本失败，请重试"))]
             }
         }
     }
@@ -1217,49 +1236,93 @@ private struct StyleClipRecordSheet: View {
 
 /// 麦克风录音器：0.1 秒电平采样，检测到开口说话后若连续静音满 1.2 秒自动停下。
 @MainActor @Observable final class SampleRecorder {
+    private(set) var starting = false
     private(set) var recording = false
     private(set) var seconds: Double = 0
     private(set) var levels: [Float] = []
+    /// Silence duration (seconds) after speech before `onSilenceStop` fires. Set `<= 0` to disable auto-stop.
+    @ObservationIgnored var silenceTimeout: Double = 1.2
     @ObservationIgnored var onSilenceStop: (() -> Void)?
 
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var hasSpoken = false
     @ObservationIgnored private var silentSeconds: Double = 0
-    @ObservationIgnored private let url = FileManager.default.temporaryDirectory.appending(path: "yuyue-clone-\(UUID().uuidString).m4a")
+    @ObservationIgnored private var startToken: UInt64 = 0
+    @ObservationIgnored private var currentURL: URL?
+    @ObservationIgnored private static let ioQueue = DispatchQueue(label: "app.yuyue.sample-recorder", qos: .userInitiated)
+
+    private static func makeRecordingURL() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "yuyue-rec-\(UUID().uuidString).m4a")
+    }
 
     static func allowed() async -> Bool {
         await AVAudioApplication.requestRecordPermission()
     }
 
-    func start() -> Bool {
-        discard()
+    private nonisolated struct RecorderBox: @unchecked Sendable {
+        let recorder: AVAudioRecorder?
+    }
+
+    /// Starts audio capture off the main actor so Bluetooth HFP / CoreAudio HAL switches never freeze the UI.
+    func startAsync() async -> Bool {
+        guard !starting else { return false }
+        await discardAsync()
+        startToken &+= 1
+        let token = startToken
+        starting = true
         hasSpoken = false
         silentSeconds = 0
-        #if os(iOS)
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try session.setActive(true)
-        } catch {
-            cleanupFailedStart()
+        let targetURL = Self.makeRecordingURL()
+        currentURL = targetURL
+
+        let box: RecorderBox = await withCheckedContinuation { cont in
+            Self.ioQueue.async {
+                #if os(iOS)
+                do {
+                    let session = AVAudioSession.sharedInstance()
+                    try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                    try session.setActive(true)
+                } catch {
+                    cont.resume(returning: RecorderBox(recorder: nil))
+                    return
+                }
+                #endif
+                let settings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: 44_100,
+                    AVNumberOfChannelsKey: 1,
+                    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+                ]
+                guard let r = try? AVAudioRecorder(url: targetURL, settings: settings) else {
+                    cont.resume(returning: RecorderBox(recorder: nil))
+                    return
+                }
+                r.isMeteringEnabled = true
+                guard r.record() else {
+                    r.stop()
+                    try? FileManager.default.removeItem(at: targetURL)
+                    cont.resume(returning: RecorderBox(recorder: nil))
+                    return
+                }
+                cont.resume(returning: RecorderBox(recorder: r))
+            }
+        }
+
+        guard token == startToken else {
+            let discardBox = RecorderBox(recorder: box.recorder)
+            Self.ioQueue.async {
+                discardBox.recorder?.stop()
+                try? FileManager.default.removeItem(at: targetURL)
+                #if os(iOS)
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
+                #endif
+            }
             return false
         }
-        #endif
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 44_100,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-        ]
-        guard let r = try? AVAudioRecorder(url: url, settings: settings) else {
-            cleanupFailedStart()
-            return false
-        }
-        r.isMeteringEnabled = true
-        guard r.record() else {
-            r.stop()
-            cleanupFailedStart()
+        starting = false
+        guard let r = box.recorder else {
+            cleanupFailedStart(url: targetURL)
             return false
         }
         recorder = r
@@ -1270,20 +1333,111 @@ private struct StyleClipRecordSheet: View {
         return true
     }
 
-    private func cleanupFailedStart() {
+    /// Stops audio capture off the main actor so tearing down Bluetooth HFP never stalls the UI.
+    @discardableResult
+    func stopAsync() async -> URL? {
+        startToken &+= 1
+        starting = false
         timer?.invalidate()
         timer = nil
-        recorder?.stop()
+        guard let r = recorder else {
+            currentURL = nil
+            return nil
+        }
+        seconds = r.currentTime > 0 ? r.currentTime : seconds
         recorder = nil
+        recording = false
+        let targetURL = currentURL
+        currentURL = nil
+        let stopBox = RecorderBox(recorder: r)
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            Self.ioQueue.async {
+                stopBox.recorder?.stop()
+                #if os(iOS)
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
+                #endif
+                cont.resume()
+            }
+        }
+        return targetURL
+    }
+
+    func discardAsync() async {
+        let stoppedURL = await stopAsync()
+        let leftoverURL = currentURL
+        currentURL = nil
+        Self.ioQueue.async {
+            if let stoppedURL { try? FileManager.default.removeItem(at: stoppedURL) }
+            if let leftoverURL, leftoverURL != stoppedURL { try? FileManager.default.removeItem(at: leftoverURL) }
+        }
+        seconds = 0
+        levels = []
+        hasSpoken = false
+        silentSeconds = 0
+    }
+
+    func start() -> Bool {
+        discard()
+        hasSpoken = false
+        silentSeconds = 0
+        let targetURL = Self.makeRecordingURL()
+        currentURL = targetURL
+        #if os(iOS)
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try session.setActive(true)
+        } catch {
+            cleanupFailedStart(url: targetURL)
+            return false
+        }
+        #endif
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44_100,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+        ]
+        guard let r = try? AVAudioRecorder(url: targetURL, settings: settings) else {
+            cleanupFailedStart(url: targetURL)
+            return false
+        }
+        r.isMeteringEnabled = true
+        guard r.record() else {
+            r.stop()
+            cleanupFailedStart(url: targetURL)
+            return false
+        }
+        recorder = r
+        recording = true
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        return true
+    }
+
+    private func cleanupFailedStart(url targetURL: URL?) {
+        timer?.invalidate()
+        timer = nil
+        if let r = recorder {
+            recorder = nil
+            Self.ioQueue.async { r.stop() }
+        }
+        if currentURL == targetURL {
+            currentURL = nil
+        }
+        starting = false
         recording = false
         seconds = 0
         levels = []
         hasSpoken = false
         silentSeconds = 0
-        try? FileManager.default.removeItem(at: url)
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
-        #endif
+        Self.ioQueue.async {
+            if let targetURL { try? FileManager.default.removeItem(at: targetURL) }
+            #if os(iOS)
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
+            #endif
+        }
     }
 
     private func tick() {
@@ -1293,13 +1447,13 @@ private struct StyleClipRecordSheet: View {
         let db = r.averagePower(forChannel: 0)
         levels.append(max(0.08, min(1, (db + 50) / 50)))
 
-        if seconds >= 0.8 && db > -36 {
+        if seconds >= 0.25 && db > -36 {
             hasSpoken = true
             silentSeconds = 0
-        } else if hasSpoken && seconds >= 2.8 {
+        } else if silenceTimeout > 0 && hasSpoken && seconds >= 0.9 {
             if db < -42 {
                 silentSeconds += 0.1
-                if silentSeconds >= 1.2 {
+                if silentSeconds >= silenceTimeout {
                     onSilenceStop?()
                     return
                 }
@@ -1313,22 +1467,45 @@ private struct StyleClipRecordSheet: View {
     }
 
     @discardableResult func stop() -> URL? {
+        startToken &+= 1
+        starting = false
         timer?.invalidate()
         timer = nil
-        guard let r = recorder else { return nil }
+        guard let r = recorder else {
+            currentURL = nil
+            return nil
+        }
         seconds = r.currentTime > 0 ? r.currentTime : seconds
         r.stop()
         recorder = nil
         recording = false
+        let targetURL = currentURL
+        currentURL = nil
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
         #endif
-        return url
+        return targetURL
     }
 
     func discard() {
-        _ = stop()
-        try? FileManager.default.removeItem(at: url)
+        startToken &+= 1
+        starting = false
+        timer?.invalidate()
+        timer = nil
+        let old = recorder
+        recorder = nil
+        recording = false
+        let targetURL = currentURL
+        currentURL = nil
+        Self.ioQueue.async {
+            old?.stop()
+            if let targetURL { try? FileManager.default.removeItem(at: targetURL) }
+            #if os(iOS)
+            if old != nil {
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
+            }
+            #endif
+        }
         seconds = 0
         levels = []
         hasSpoken = false

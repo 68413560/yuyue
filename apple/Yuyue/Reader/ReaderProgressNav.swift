@@ -874,7 +874,7 @@ struct ProgressJumpCard: View {
 
 // MARK: - Scrolled-Mode Right-Edge Pure Native Interactive Scrollbar (Option 3)
 
-/// Pure native iOS/Telegram interactive right-edge hairline scrubber shown ONLY in scrolled reading mode.
+/// Pure native interactive right-edge hairline scrubber shown ONLY in scrolled reading mode.
 /// Idle: hidden; Scrolling: 3pt subtle bar; Hover (macOS): 5.5pt; Dragging: 8pt warm accent bar +
 /// spring-coupled floating chapter/page capsule beside the bar. Zero protruding handles or wires.
 struct ScrolledEdgeScrubber: View {

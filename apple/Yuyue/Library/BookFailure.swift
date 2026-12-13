@@ -39,7 +39,7 @@ extension View {
     /// A book that never opened is `UnopenedBook`, not this.
     func bookFailure(_ failure: Binding<String?>, opened: Bool) -> some View {
         yyNotice(
-            String(localized: "出错了"),
+            String(localized: "操作未能完成"),
             message: failure.wrappedValue ?? "",
             isPresented: Binding(get: { opened && failure.wrappedValue != nil }, set: { if !$0 { failure.wrappedValue = nil } })
         )

@@ -170,7 +170,7 @@ struct MacBooksView: View {
                     if let rating = book.rating, rating > 0 {
                         Text(String(repeating: "★", count: min(5, Int(rating))))
                             .font(.yy(size: 10))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                     }
                 }
             }
@@ -189,13 +189,8 @@ struct MacBooksView: View {
                     open(book, nil)
                 } label: {
                     Text(book.progress > 0 && book.status != .finished ? String(localized: "接着读") : String(localized: "翻开"))
-                        .font(.yy(size: 11.5, weight: .medium))
-                        .foregroundStyle(tint.accent)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(tint.soft, in: .capsule)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(YYButtonStyle(kind: .card, size: .small, height: 22))
             }
         }
         .padding(.horizontal, 16)
@@ -257,7 +252,7 @@ struct MacBooksView: View {
     private var emptyLine: String {
         switch status {
         case .reading: String(localized: "没有在读的书")
-        case .want: String(localized: "还没有想读的书")
+        case .want: String(localized: "暂无想读的书")
         case .finished: String(localized: "读完的书会在这里")
         case .paused: String(localized: "没有搁置的书")
         case .dropped: String(localized: "没有弃读的书")

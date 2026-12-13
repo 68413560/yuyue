@@ -434,7 +434,7 @@ nonisolated enum KokoroError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            String(localized: "离线语音包还在下载中，下好后即可离线朗读")
+            String(localized: "离线语音包正在下载中，下载完成后即可离线朗读")
         }
     }
 }
@@ -738,7 +738,7 @@ struct KokoroPrepBanner: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(YYTint.standard.accent))
                             .monospacedDigit()
-                        Text(pendingName.map { String(localized: "下好后将自动启用「\($0)」· 下载期间可先听百度在线语音") }
+                        Text(pendingName.map { String(localized: "下载完成后将自动启用「\($0)」· 下载期间可先听百度在线语音") }
                             ?? String(localized: "下载完成后永久免联网朗读 · 期间可先听百度在线语音"))
                             .font(.yy(size: 10.5))
                             .foregroundStyle(YYColor.t3)
@@ -760,7 +760,7 @@ struct KokoroPrepBanner: View {
                         Text("下载 Kokoro 跨端轻量语音 · 约 \(KokoroModel.totalMegabytes) MB")
                             .font(.yy(size: 12, weight: .semibold))
                             .foregroundStyle(YYColor.t1)
-                        Text("16 个中英自然旁白 · 低内存秒出声 · 完全离线")
+                        Text("\(KokoroModel.fallbackSpeakers.count) 个中英自然旁白 · 低内存快速出声 · 完全离线")
                             .font(.yy(size: 10.5))
                             .foregroundStyle(YYColor.t3)
                     }
@@ -774,7 +774,7 @@ struct KokoroPrepBanner: View {
                         Text("Kokoro 语音包未完成下载（支持断点续传）")
                             .font(.yy(size: 12, weight: .medium))
                             .foregroundStyle(YYColor.t1)
-                        Text("先用「百度在线语音（免 Key）」即刻开听")
+                        Text("先用「百度在线语音（免密钥）」即刻开听")
                             .font(.yy(size: 10.5))
                             .foregroundStyle(YYColor.t3)
                     }

@@ -437,7 +437,11 @@ struct DramaStatusBlock: View {
                 : String(localized: "当前进度内的台词已全部识别")
         }
         if DramaWork.config == nil {
-            return String(localized: "在「设置 › 书伴」中配置大模型后可自动补全")
+            #if os(macOS)
+            return String(localized: "在「设置 · 书伴」中配置大模型后可自动补全")
+            #else
+            return String(localized: "在「我的 › 书伴」中配置大模型后可自动补全")
+            #endif
         }
         return missing > 0
             ? String(localized: "其余 \(missing) 句将由旁白衔接，可按需用大模型补全")
@@ -487,9 +491,9 @@ struct DramaStatusBlock: View {
                 HStack(spacing: YYUI.s(10)) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(YYColor.card)
+                        .tint(YYColor.t2)
                         .frame(width: YYUI.s(30), height: YYUI.s(30))
-                        .background(YYColor.t1, in: .rect(cornerRadius: 9))
+                        .background(YYColor.inset, in: .rect(cornerRadius: 9))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(onlySection ? String(localized: "正在识别本章角色") : String(localized: "正在识别全书角色"))
                             .font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
@@ -639,7 +643,7 @@ struct UnsureView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let undo {
                 HStack(spacing: 8) {
-                    Text("✓ \(undo.name)").font(YYUI.font(11.5, .semibold)).foregroundStyle(tint.accent)
+                    Text("✓ \(undo.name)").font(YYUI.font(11.5, .semibold)).foregroundStyle(YYColor.ok)
                     if undo.freed > 0 { Text("联动确认 \(undo.freed) 句").font(YYUI.font(10.5)).foregroundStyle(YYColor.t3) }
                     Spacer()
                     Button(String(localized: "撤销")) { takeBack() }
@@ -657,7 +661,7 @@ struct UnsureView: View {
                 }
             } else if loaded {
                 VStack(spacing: 4) {
-                    Image(systemName: "checkmark").font(YYUI.font(20, .semibold)).foregroundStyle(tint.accent)
+                    Image(systemName: "checkmark").font(YYUI.font(20, .semibold)).foregroundStyle(YYColor.ok)
                     Text("当前进度内的台词已全部识别").font(YYUI.font(12.5, .semibold))
                     if picks > 0 { Text("已确认 \(picks) 处，联动识别 \(settled) 句").font(YYUI.font(10.5)).foregroundStyle(YYColor.t3) }
                 }

@@ -25,7 +25,7 @@ impl YuyueCore {
     pub fn export_epub(&self, book_id: String, notes: bool, path: String) -> Result<()> {
         let m = self.manifest(&book_id)?;
         if m.format == Format::Pdf {
-            return Err(CoreError::Invalid { detail: tr("PDF 不能导出成 EPUB", "PDFs can't be exported as EPUB") });
+            return Err(CoreError::Invalid { detail: tr("PDF 书籍暂不支持导出为 EPUB", "PDFs can't be exported as EPUB") });
         }
         let dir = self.book_dir(&book_id)?;
         let rules = self.rules_for(&book_id, false)?;

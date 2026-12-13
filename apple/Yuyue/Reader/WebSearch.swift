@@ -76,7 +76,7 @@ struct WebSearchRequest: Identifiable, Equatable {
     var engine: WebSearchEngine
 }
 
-/// 纯图标品牌圆点视觉定义（清透浅色底 + 品牌辨识色标）。
+/// 纯图标品牌圆点视觉定义（清透浅色底 + 品牌辨识色标，不使用暖纸与重黑胶囊）。
 struct WebSearchBrandStyle {
     let glyph: String
     let tint: Color
@@ -307,7 +307,7 @@ struct WebSearchOrbsStrip: View {
             }
         }
         .help(engine.name)
-        .accessibilityLabel(String(localized: "用\(engine.name)搜索"))
+        .accessibilityLabel(String(localized: "用 \(engine.name) 搜索"))
     }
 
     private func reload() {
@@ -664,69 +664,6 @@ func performWebSearch(
     }
 }
 
-// MARK: - Native Settings Sheet Chrome (matches SettingsSidebar.header / CompanionProviderSheet)
-
-var yySettingsSheetBackground: Color {
-    #if os(macOS)
-    Color(nsColor: SettingsSidebar.header)
-    #else
-    YYColor.bg
-    #endif
-}
-
-#if os(macOS)
-/// Strips the macOS sheet titlebar synchronously in `viewWillMove(toWindow:)` so the modal paints
-/// directly on `SettingsSidebar.header` with zero frame-0 flicker or post-open window resize jump.
-private struct YYSettingsSheetChrome: NSViewRepresentable {
-    func makeNSView(context: Context) -> ChromeView { ChromeView() }
-    func updateNSView(_ view: ChromeView, context: Context) { view.tidy(view.window) }
-
-    final class ChromeView: NSView {
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            super.viewWillMove(toWindow: newWindow)
-            tidy(newWindow)
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            tidy(window)
-        }
-
-        func tidy(_ window: NSWindow?) {
-            guard let window else { return }
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .none
-            window.styleMask.insert(.fullSizeContentView)
-            window.standardWindowButton(.closeButton)?.isHidden = true
-            window.standardWindowButton(.miniaturizeButton)?.isHidden = true
-            window.standardWindowButton(.zoomButton)?.isHidden = true
-            window.standardWindowButton(.closeButton)?.superview?.isHidden = true
-            window.backgroundColor = SettingsSidebar.header
-            window.isMovableByWindowBackground = true
-        }
-    }
-}
-#endif
-
-extension View {
-    /// Applies Yuyue's native calm settings sheet surface (matches `SettingsSidebar.header` on macOS and `YYColor.bg` on iOS).
-    @ViewBuilder func yySettingsSheetWindow() -> some View {
-        #if os(macOS)
-        toolbar(.hidden, for: .windowToolbar)
-            .presentationBackground(yySettingsSheetBackground)
-            .presentationCornerRadius(14)
-            .yyPresentationSizingFitted()
-            .background(YYSettingsSheetChrome())
-            .buttonStyle(.automatic)
-        #else
-        presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(YYColor.bg)
-        #endif
-    }
-}
-
 /// Compact plain icon button for hover-revealed row ordering controls (`↑`, `↓`).
 struct YYRowIconButton: View {
     let systemName: String
@@ -806,8 +743,9 @@ struct ForeignAddServiceRow: View {
     }
 }
 
-/// Compact inspector back button (`‹ 样张`) returning from an engine panel to the default foreign sample.
+/// Compact inspector back button (`‹ 样张` / `‹ 概览`) returning from an engine panel.
 struct ForeignInspectorBackButton: View {
+    var title: String = String(localized: "样张")
     let action: () -> Void
     @State private var hovered = false
 
@@ -816,7 +754,7 @@ struct ForeignInspectorBackButton: View {
             HStack(spacing: 3) {
                 Image(systemName: "chevron.left")
                     .font(.yy(size: 10, weight: .semibold))
-                Text("样张")
+                Text(title)
                     .font(.yy(size: 11.5))
             }
             .foregroundStyle(hovered ? YYColor.t1 : YYColor.t2)
@@ -840,7 +778,7 @@ struct ForeignSelectionPreviewSection: View {
 
     private static let actions = [
         String(localized: "想法"),
-        String(localized: "从这听"),
+        String(localized: "从此处朗读"),
         String(localized: "问"),
         String(localized: "翻译"),
         String(localized: "复制"),
@@ -1036,7 +974,7 @@ struct WebSearchSettingsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             #if os(macOS)
-            let focus = ForeignFocus.shared
+            let focus = ToolsFocus.shared
             let _ = focus.tick
             SettingsCard {
                 SettingsRow(String(localized: "选词栏入口"), detail: String(localized: "选中文字时显示品牌圆点快捷查词"), stackWhenNarrow: true) {
@@ -1172,9 +1110,9 @@ struct WebSearchSettingsSection: View {
             WebSearchAddSheet(core: core, existingIDs: Set(engines.map(\.id))) { saved in
                 reload()
                 #if os(macOS)
-                ForeignFocus.shared.selected = .search(saved.id)
-                ForeignFocus.shared.tick &+= 1
-                ForeignFocus.shared.flash(saved.name, String(localized: "已添加"))
+                ToolsFocus.shared.selected = .search(saved.id)
+                ToolsFocus.shared.tick &+= 1
+                ToolsFocus.shared.flash(saved.name, String(localized: "已添加"))
                 #endif
                 NotificationCenter.default.post(name: .webSearchChanged, object: nil)
             } onClose: {
@@ -1271,8 +1209,8 @@ struct WebSearchSettingsSection: View {
             errorMsg = nil
             reload()
             #if os(macOS)
-            ForeignFocus.shared.tick &+= 1
-            ForeignFocus.shared.flash(engine.name, enabled ? String(localized: "已开启") : String(localized: "已停用"))
+            ToolsFocus.shared.tick &+= 1
+            ToolsFocus.shared.flash(engine.name, enabled ? String(localized: "已开启") : String(localized: "已停用"))
             #endif
             NotificationCenter.default.post(name: .webSearchChanged, object: nil)
         } catch {
@@ -1291,8 +1229,8 @@ struct WebSearchSettingsSection: View {
             reload()
         }
         #if os(macOS)
-        ForeignFocus.shared.tick &+= 1
-        ForeignFocus.shared.flash(movedName, String(localized: "顺序已更新"))
+        ToolsFocus.shared.tick &+= 1
+        ToolsFocus.shared.flash(movedName, String(localized: "顺序已更新"))
         #endif
         NotificationCenter.default.post(name: .webSearchChanged, object: nil)
     }
@@ -1311,8 +1249,8 @@ struct WebSearchSettingsSection: View {
             reload()
         }
         #if os(macOS)
-        ForeignFocus.shared.tick &+= 1
-        ForeignFocus.shared.flash(movedName, String(localized: "顺序已更新"))
+        ToolsFocus.shared.tick &+= 1
+        ToolsFocus.shared.flash(movedName, String(localized: "顺序已更新"))
         #endif
         NotificationCenter.default.post(name: .webSearchChanged, object: nil)
         return true
@@ -1324,11 +1262,11 @@ struct WebSearchSettingsSection: View {
             reload()
         }
         #if os(macOS)
-        if ForeignFocus.shared.selected == .search(engine.id) {
-            ForeignFocus.shared.selected = nil
+        if ToolsFocus.shared.selected == .search(engine.id) {
+            ToolsFocus.shared.selected = nil
         }
-        ForeignFocus.shared.tick &+= 1
-        ForeignFocus.shared.flash(engine.name, String(localized: "已移除"))
+        ToolsFocus.shared.tick &+= 1
+        ToolsFocus.shared.flash(engine.name, String(localized: "已移除"))
         #endif
         NotificationCenter.default.post(name: .webSearchChanged, object: nil)
     }
@@ -1486,7 +1424,7 @@ struct WebSearchInspectorPanel: View {
         if exists {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForeignInspectorBackButton(action: onBack)
+                    ForeignInspectorBackButton(title: String(localized: "预览"), action: onBack)
                     PanelHeader(
                         title: displayName,
                         detail: "\(enabled ? String(localized: "已开启") : String(localized: "已停用")) · \(webSearchHostSummary(urlTemplate))"
@@ -1504,8 +1442,8 @@ struct WebSearchInspectorPanel: View {
                     PanelDestructive(String(localized: "移除 \(displayName)")) {
                         try? core.removeWebSearchEngine(id: engineID)
                         exists = false
-                        ForeignFocus.shared.tick &+= 1
-                        ForeignFocus.shared.flash(displayName, String(localized: "已移除"))
+                        ToolsFocus.shared.tick &+= 1
+                        ToolsFocus.shared.flash(displayName, String(localized: "已移除"))
                         NotificationCenter.default.post(name: .webSearchChanged, object: nil)
                         onBack()
                     }
@@ -1524,7 +1462,7 @@ struct WebSearchInspectorPanel: View {
             .onChange(of: name) { persist(announce: false) }
             .onChange(of: urlTemplate) { persist(announce: false) }
             .onChange(of: scope) { persist(announce: true) }
-            .onChange(of: ForeignFocus.shared.tick) {
+            .onChange(of: ToolsFocus.shared.tick) {
                 if let current = (try? core.webSearchEngines())?.first(where: { $0.id == engineID }) {
                     enabled = current.enabled
                 } else {
@@ -1544,7 +1482,7 @@ struct WebSearchInspectorPanel: View {
               (try? resolveWebSearchUrl(urlTemplate: trimmedURL, query: "q")) != nil
         else { return }
         guard trimmedName != lastSavedName || trimmedURL != lastSavedURL || scope != lastSavedScope else {
-            if announce { ForeignFocus.shared.flash(trimmedName, String(localized: "已保存")) }
+            if announce { ToolsFocus.shared.flash(trimmedName, String(localized: "已保存")) }
             return
         }
         let next = WebSearchEngine(
@@ -1558,8 +1496,8 @@ struct WebSearchInspectorPanel: View {
         lastSavedName = trimmedName
         lastSavedURL = trimmedURL
         lastSavedScope = scope
-        ForeignFocus.shared.tick &+= 1
-        if announce { ForeignFocus.shared.flash(trimmedName) }
+        ToolsFocus.shared.tick &+= 1
+        if announce { ToolsFocus.shared.flash(trimmedName) }
         NotificationCenter.default.post(name: .webSearchChanged, object: nil)
     }
 }
@@ -1708,7 +1646,7 @@ private struct WebSearchAddSheet: View {
             q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.urlTemplate.localizedCaseInsensitiveContains(q)
         }
         return VStack(alignment: .leading, spacing: 0) {
-            YYSheetHeader(title: String(localized: "添加搜索引擎"), subtitle: String(localized: "外文"), close: onClose)
+            YYSheetHeader(title: String(localized: "添加搜索引擎"), subtitle: String(localized: "工具"), close: onClose)
             HStack(spacing: YYUI.s(6)) {
                 Image(systemName: "magnifyingglass")
                     .font(YYUI.font(10.5, .medium))
@@ -1797,7 +1735,7 @@ private struct WebSearchAddSheet: View {
                         Text("自定义添加")
                             .font(YYUI.font(11.5))
                             .foregroundStyle(YYColor.t1)
-                        Text("支持 {q}、%s 或 @ 占位符")
+                        Text("支持 {q}、%s 或 @ 查询占位符")
                             .font(YYUI.font(10))
                             .foregroundStyle(YYColor.t3)
                             .lineLimit(1)
@@ -1818,7 +1756,7 @@ private struct WebSearchAddSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             YYSheetHeader(
                 title: title,
-                subtitle: String(localized: "外文"),
+                subtitle: String(localized: "工具"),
                 back: { step = .pick },
                 close: onClose
             )

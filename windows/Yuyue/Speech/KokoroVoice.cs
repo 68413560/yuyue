@@ -77,7 +77,7 @@ public sealed class KokoroVoiceModel
         new("kokoro.zm_080", "zm_080", 93, "敬之", "zh", CharacterGender.M, false, "沉稳温和 · 适合中年男角"),
         new("kokoro.zm_096", "zm_096", 99, "扶摇", "zh", CharacterGender.M, false, "轻快松弛 · 适合幽默角色"),
         new("kokoro.af_maple", "af_maple", 0, "Maple", "en", CharacterGender.F, true, "Warm American narrator · Default"),
-        new("kokoro.bf_vale", "bf_vale", 2, "Vale", "en", CharacterGender.F, true, "Crisp British RP narrator"),
+        new("kokoro.bf_vale", "bf_vale", 2, "Vale", "en", CharacterGender.F, true, "Crisp British English narrator"),
         new("kokoro.af_sol", "af_sol", 1, "Sol", "en", CharacterGender.F, false, "Bright conversational American"),
         new("kokoro.zm_010.en", "zm_010", 59, "Arthur (Bilingual)", "en", CharacterGender.M, false, "Calm bilingual male narrator"),
     ];
@@ -415,7 +415,7 @@ public sealed class KokoroVoiceModel
             }
 
             RegisterIfInstalled();
-            if (!IsInstalled) throw new InvalidOperationException("解压后未找到完整的 Kokoro 模型文件");
+            if (!IsInstalled) throw new UserFacingException("离线语音文件不完整，请重新下载");
             ApplyPendingVoices();
             Notify();
             Ready?.Invoke();
@@ -430,7 +430,7 @@ public sealed class KokoroVoiceModel
         catch (Exception ex)
         {
             State = KokoroStateKind.Failed;
-            StatusMessage = $"下载失败：{ex.Message}";
+            StatusMessage = UserErrorFormatter.Format(ex, "离线语音下载失败，请检查网络后重试");
             Notify();
         }
     }

@@ -54,7 +54,7 @@ pub enum PaperImageMode {
     /// 铺满: fills the page keeping aspect ratio (`background-size: cover`).
     #[default]
     Cover,
-    /// 拉伸: stretches to exact page bounds (`100% 100%`), ideal for AlReader-style book frames.
+    /// 拉伸: stretches to exact page bounds (`100% 100%`), ideal for full-bleed decorative book frames.
     Stretch,
     /// 平铺: repeats seamlessly across the page (`background-repeat: repeat`).
     Tile,
@@ -457,7 +457,9 @@ fn check_id(id: &str) -> Result<()> { check_hex_id(id, "paper") }
 fn new_id() -> String { new_hex_id() }
 
 fn colour(s: &str) -> Result<String> {
-    Rgb::parse(s).map(Rgb::hex).ok_or_else(|| CoreError::Invalid { detail: format!("not a colour: {s}") })
+    Rgb::parse(s).map(Rgb::hex).ok_or_else(|| CoreError::Invalid {
+        detail: crate::i18n::tr("颜色格式有误，请输入有效的十六进制色值", "Invalid color format. Enter a valid hex color."),
+    })
 }
 
 fn read(id: &str, f: &BTreeMap<String, Value>) -> Option<(f64, CustomPaper)> {
@@ -607,7 +609,11 @@ impl YuyueCore {
         let layout = layout_of(paper.layout);
         let bg_image = match paper.bg_image.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(f) if safe_image_file(f) => Some(f.to_string()),
-            Some(f) => return Err(CoreError::Invalid { detail: format!("invalid paper image: {f}") }),
+            Some(_) => {
+                return Err(CoreError::Invalid {
+                    detail: crate::i18n::tr("背景图片文件无效，请重新选择", "Invalid background image file. Please choose another image."),
+                });
+            }
             None => None,
         };
         let bg_image_mode = bg_image.as_ref().map(|_| paper.bg_image_mode.unwrap_or_default());

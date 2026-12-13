@@ -385,7 +385,7 @@ fun ReaderToolbarDialog(
 }
 
 /**
- * Telegram two-section list customizer for the mobile reader toolbar:
+ * Two-section list customizer for the mobile reader toolbar:
  * - Sticky 1:1 warm-paper live preview pinned above the scrolling list
  * - Section 1: 显示在顶栏 (red − remove, vertical ≡ drag handle reorder, pinned locked 更多)
  * - Section 2: 底栏单手快捷位 (single-row native dropdown picker + conditional 左手侧/右手侧)

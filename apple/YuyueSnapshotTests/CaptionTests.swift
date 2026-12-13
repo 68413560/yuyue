@@ -170,6 +170,113 @@ struct CaptionTests {
         #expect(engine.shouldDisplayOverlay == false)
     }
 
+    @MainActor @Test func idleOverlayNeverForcesArbitraryBookAndBookPickerCatalogWorks() throws {
+        // 1. Empty core resolves empty catalog, and displayLine stays honest idle (never arbitrary or fictional).
+        let emptyRoot = FileManager.default.temporaryDirectory.appending(path: "caption-empty-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: emptyRoot) }
+        let emptyCore = try YuyueCore.open(dataDir: emptyRoot.path, deviceName: "Mac", platform: "macos")
+        let emptyCatalog = CaptionEngine.loadCatalog(from: emptyCore)
+        #expect(emptyCatalog.books.isEmpty)
+        #expect(emptyCatalog.collections.isEmpty)
+        let emptyLine = CaptionEngine.emptyStandbyLine()
+        #expect(emptyLine.bookID == nil)
+        #expect(!emptyLine.bookTitle.contains("红楼梦"))
+        #expect(!CaptionEngine.samplePool.contains(where: { $0.bookTitle.contains("红楼梦") }))
+
+        // 2. Catalog filtering (all / reading / audiobook / collection + search by title & author).
+        let sampleBooks: [CaptionBookItem] = [
+            CaptionBookItem(id: "b1", title: "呐喊", author: "鲁迅", coverPath: nil, format: .epub, status: .reading, progress: 0.35, page: 0, openedAt: 300, addedAt: 100, collections: ["c1"]),
+            CaptionBookItem(id: "b2", title: "三体", author: "刘慈欣", coverPath: nil, format: .audio, status: .want, progress: 0.0, page: 0, openedAt: nil, addedAt: 200, collections: ["c2"]),
+            CaptionBookItem(id: "b3", title: "朝花夕拾", author: "鲁迅", coverPath: nil, format: .txt, status: .finished, progress: 1.0, page: 0, openedAt: 150, addedAt: 50, collections: ["c1"]),
+        ]
+        #expect(CaptionEngine.filterCatalog(sampleBooks, filter: .all, query: "").map(\.id) == ["b1", "b2", "b3"])
+        #expect(CaptionEngine.filterCatalog(sampleBooks, filter: .reading, query: "").map(\.id) == ["b1"])
+        #expect(CaptionEngine.filterCatalog(sampleBooks, filter: .audiobook, query: "").map(\.id) == ["b2"])
+        #expect(CaptionEngine.filterCatalog(sampleBooks, filter: .collection("c1"), query: "").map(\.id) == ["b1", "b3"])
+        #expect(CaptionEngine.filterCatalog(sampleBooks, filter: .all, query: "鲁迅").map(\.id) == ["b1", "b3"])
+        #expect(CaptionEngine.filterCatalog(sampleBooks, filter: .all, query: "三体").map(\.id) == ["b2"])
+
+        // 2b. In-memory catalog sync updates catalogRevision without invalidating stateRevision.
+        let stateRevBefore = CaptionEngine.shared.stateRevision
+        let catRevBefore = CaptionEngine.shared.catalogRevision
+        CaptionEngine.shared.syncCatalog(books: [], collections: [])
+        #expect(CaptionEngine.shared.stateRevision == stateRevBefore)
+        #expect(CaptionEngine.shared.catalogRevision >= catRevBefore)
+
+        // 3. Idle state never shows cover or allows markHeard; idle Play requests book picker (or shelf if empty) instead of silently picking a random book.
+        let engine = CaptionEngine.shared
+        let prevPlayBook = engine.onPlayBook
+        let prevRequestPicker = engine.onRequestBookPicker
+        let prevOpenBook = engine.onOpenBook
+        let prevOpenShelf = engine.onOpenShelf
+        defer {
+            engine.onPlayBook = prevPlayBook
+            engine.onRequestBookPicker = prevRequestPicker
+            engine.onOpenBook = prevOpenBook
+            engine.onOpenShelf = prevOpenShelf
+        }
+        engine.endPlayback()
+        #expect(!engine.effectiveShowCover)
+        #expect(!engine.canMarkHeard)
+        #expect(engine.displayLine.bookID == nil)
+        engine.triggerMarkHeard()
+        #expect(!engine.isMarkedHeard)
+
+        var playedBook: (String, Bool)?
+        var pickerRequested = false
+        var openedShelf = false
+        engine.onPlayBook = { id, ensure in
+            playedBook = (id, ensure)
+            return true
+        }
+        engine.onRequestBookPicker = { pickerRequested = true }
+        engine.onOpenBook = { _ in }
+        engine.onOpenShelf = { openedShelf = true }
+
+        engine.togglePreviewOrLivePlay()
+        #expect(playedBook == nil)
+        if engine.hasPlayableBooks {
+            #expect(pickerRequested)
+        } else {
+            #expect(openedShelf)
+        }
+
+        // Explicit book selection via Book Picker triggers headless background playback immediately.
+        #expect(engine.switchToBook("book-42"))
+        #expect(playedBook?.0 == "book-42")
+        #expect(playedBook?.1 == true)
+
+        // Ending a previous book's playback must NOT clobber a newly switched book's active session.
+        engine.updatePlayback(
+            line: CaptionLiveLine(source: .book, bookID: "book-42", bookTitle: "新书", text: "第一句。"),
+            durationMs: 2000,
+            elapsedMs: 0,
+            playing: true,
+            rate: 1.0
+        )
+        engine.endPlayback(source: .book, bookID: "book-old")
+        #expect(engine.isSessionActive)
+        #expect(engine.activeBookID == "book-42")
+        engine.endPlayback(source: .book, bookID: "book-42")
+        #expect(!engine.isSessionActive)
+
+        // 4. Backdrop preset & opacity clamp properly for Settings controls.
+        let origBackdrop = engine.backdrop
+        let origOpacity = engine.backdropOpacity
+        defer {
+            engine.backdrop = origBackdrop
+            engine.backdropOpacity = origOpacity
+        }
+        engine.backdrop = .paper
+        #expect(!CaptionBackdropPalette.resolve(preset: .paper, systemDark: true, opacity: 0.8, hovered: false).darkSurface)
+        engine.backdrop = .pine
+        #expect(CaptionBackdropPalette.resolve(preset: .pine, systemDark: false, opacity: 0.8, hovered: false).darkSurface)
+        engine.backdropOpacity = 0.2
+        #expect(engine.backdropOpacity == 0.45)
+        engine.backdropOpacity = 1.5
+        #expect(engine.backdropOpacity == 0.96)
+    }
+
     #if os(macOS)
     @MainActor @Test func captionMacSettingsViewRendersWithoutLayoutOverflow() async throws {
         let composite = HStack(spacing: 0) {
@@ -269,23 +376,29 @@ struct CaptionTests {
             }
         }
 
-        // Show the real FloatingCaptionPanel, hover, open QuickSheet, switch tall/vertical styles, and close.
+        // Show the real FloatingCaptionPanel, hover, open QuickSheet, switch to BookPicker, switch tall/vertical styles, and close.
         engine.manuallyShown = true
         try await Task.sleep(for: .milliseconds(150))
         controller.isHovered = true
         try await Task.sleep(for: .milliseconds(120))
         controller.toggleQuickSheet()
-        try await Task.sleep(for: .milliseconds(180))
+        #expect(controller.quickSheetOpen)
+        #expect(!controller.bookPickerOpen)
+        try await Task.sleep(for: .milliseconds(150))
+        controller.toggleBookPicker()
+        #expect(controller.bookPickerOpen)
+        #expect(!controller.quickSheetOpen)
+        try await Task.sleep(for: .milliseconds(150))
         for style in [CaptionStyleId.stage, .margin, .prism, .depth, .classic] {
             engine.updateSettings { $0.style = style }
             try await Task.sleep(for: .milliseconds(80))
         }
-        controller.toggleQuickSheet()
+        controller.closePopover()
         try await Task.sleep(for: .milliseconds(120))
         controller.isHovered = false
         engine.manuallyShown = false
         try await Task.sleep(for: .milliseconds(250))
-        #expect(!controller.quickSheetOpen)
+        #expect(!controller.hasOpenPopover)
     }
     #endif
 }

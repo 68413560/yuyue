@@ -205,9 +205,9 @@ class ClonedVoice(val meta: JSONObject) : BookVoice {
     override suspend fun render(text: String, language: String): Speech? {
         val r = remote?.takeIf { useElevenLabs } ?: throw CloudVoice.Failure(
             if (LiveVoiceModel.deviceUnsupported && !useElevenLabs) {
-                t("这台设备内存不足 6 GB，暂不支持用本机克隆声音朗读")
+                t("当前设备内存不足 6 GB，暂不支持使用本机克隆声音朗读")
             } else {
-                t("这个克隆的声音还不能念：要先在设置里接上 ElevenLabs")
+                t("此克隆声音暂不可用，请先在「我的 › 朗读」中配置 ElevenLabs")
             }
         )
         return CloudVoice(CloudVoice.Provider.ElevenLabs, r, name, null).render(text, language)
@@ -314,7 +314,7 @@ object ClonedVoices {
         val code = c.responseCode
         val body = (if (code in 200..299) c.inputStream else c.errorStream)?.readBytes()
         if (code !in 200..299) throw CloudVoice.failure(CloudVoice.Provider.ElevenLabs, code, body)
-        return JSONObject(String(body ?: ByteArray(0))).optString("voice_id").ifEmpty { throw CloudVoice.Failure(t("ElevenLabs 没有给回声音")) }
+        return JSONObject(String(body ?: ByteArray(0))).optString("voice_id").ifEmpty { throw CloudVoice.Failure(t("ElevenLabs 未返回音频数据，请稍后重试")) }
     }
 }
 
@@ -348,13 +348,13 @@ data class SampleCheck(val seconds: Double, val items: List<Item>) {
             items += if (seconds < 8) Item(false, t("只有 %lld 秒", seconds.toInt()), t("多念几句，8 秒以上更像"))
             else Item(true, t("长度 %lld 秒", Math.round(seconds)))
             items += when {
-                voice < 0.02 -> Item(false, t("声音有点小"), t("离手机近一点，或者大声一点"))
-                peak > 0.99 -> Item(false, t("声音太大，有的地方破了"), t("离远一点再录"))
+                voice < 0.02 -> Item(false, t("音量偏小"), t("请靠近麦克风一点，或适当提高音量"))
+                peak > 0.99 -> Item(false, t("音量过大，部分片段出现爆音"), t("请稍微远离麦克风后再录"))
                 else -> Item(true, t("音量合适"))
             }
             val snr = if (voice > 0 && room > 0) 20 * log10(voice / room) else 60.0
             // Without a voice to compare with, nothing can be said about the room.
-            if (voice >= 0.02) items += if (snr < 20) Item(false, t("背景有点吵"), t("能用；换个安静的地方再录会更像")) else Item(true, t("背景很安静"))
+            if (voice >= 0.02) items += if (snr < 20) Item(false, t("背景略吵"), t("可以使用；在安静环境中重录效果更佳")) else Item(true, t("背景安静"))
             return SampleCheck(seconds, items)
         }
     }

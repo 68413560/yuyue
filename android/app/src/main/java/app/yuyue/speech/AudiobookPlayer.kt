@@ -973,7 +973,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         closed = true
         main.removeCallbacksAndMessages(null)
         Session.releaseAudio(this)
-        app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.AUDIOBOOK)
+        app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.AUDIOBOOK, bookId = bookID)
         exo.removeListener(listener)
         exo.release()
     }
@@ -1142,7 +1142,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         if (library.listening == bookID) library.listening = null
         sleep = Player.Sleep.Off
         main.removeCallbacks(tick)
-        app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.AUDIOBOOK)
+        app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.AUDIOBOOK, bookId = bookID)
     }
 
     // MARK: Progress and time listened

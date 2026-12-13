@@ -234,7 +234,7 @@ private struct ConnectedPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(title: target.title, detail: String(localized: "已连上")) { ExportTile(target: target, size: 28) }
+            PanelHeader(title: target.title, detail: String(localized: "已连接")) { ExportTile(target: target, size: 28) }
             PanelCard {
                 switch target {
                 case .obsidian:
@@ -429,18 +429,18 @@ private struct FlomoSetup: View {
     var body: some View {
         let clip = Clip.text
         VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(title: String(localized: "连接 flomo"), detail: String(localized: "贴一条链接")) { ExportTile(target: .flomo, size: 28) }
+            PanelHeader(title: String(localized: "连接 flomo"), detail: String(localized: "粘贴专属写入链接")) { ExportTile(target: .flomo, size: 28) }
             PanelCard {
                 StepRow(n: 1, done: opened || !link.isEmpty, title: String(localized: "打开 flomo 的 API 页"),
-                        detail: String(localized: "打开「flomo › 设置 › API」（需 PRO），复制 API 链接"),
+                        detail: String(localized: "打开「flomo › 设置 › API」（需 PRO），复制专属写入链接"),
                         link: URL(string: "https://v.flomoapp.com/mine?source=incoming_webhook")) { opened = true }
-                StepRow(n: 2, done: checks.done, title: String(localized: "贴到下面"), detail: ExportWords.kept)
+                StepRow(n: 2, done: checks.done, title: String(localized: "粘贴到下方"), detail: ExportWords.kept)
             }
             if link.isEmpty, let clip, NoteExport.isFlomoLink(clip) {
                 ClipRow(text: String(localized: "用剪贴板里的 flomoapp.com/iwh/••••")) { link = clip }
             }
             PanelCard {
-                PanelField(label: String(localized: "API 链接"), text: $link, prompt: "https://flomoapp.com/iwh/…", secure: true, bad: bad != nil)
+                PanelField(label: String(localized: "专属写入链接"), text: $link, prompt: "https://flomoapp.com/iwh/…", secure: true, bad: bad != nil)
             }
             if let bad { FieldError(text: bad) }
             checks.view
@@ -472,18 +472,18 @@ private struct XinzhiSetup: View {
     var body: some View {
         let clip = Clip.text
         VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(title: String(localized: "连接新枝"), detail: String(localized: "贴一条令牌")) { ExportTile(target: .xinzhi, size: 28) }
+            PanelHeader(title: String(localized: "连接新枝"), detail: String(localized: "粘贴访问令牌")) { ExportTile(target: .xinzhi, size: 28) }
             PanelCard {
-                StepRow(n: 1, done: opened || !token.isEmpty, title: String(localized: "复制 CLI AccessToken"),
+                StepRow(n: 1, done: opened || !token.isEmpty, title: String(localized: "复制访问令牌"),
                         detail: String(localized: "新枝网页 › 设置 › AI Agent › CLI AccessToken"),
                         link: URL(string: "https://www.xinzhi.zone")) { opened = true }
-                StepRow(n: 2, done: checks.done, title: String(localized: "贴到下面"), detail: ExportWords.kept)
+                StepRow(n: 2, done: checks.done, title: String(localized: "粘贴到下方"), detail: ExportWords.kept)
             }
             if token.isEmpty, let clip, NoteExport.isXinzhiToken(clip) {
                 ClipRow(text: String(localized: "用剪贴板里的令牌 ••••\(clip.suffix(4))")) { token = clip }
             }
             PanelCard {
-                PanelField(label: String(localized: "令牌"), text: $token, prompt: "CLI AccessToken", secure: true, bad: bad != nil)
+                PanelField(label: String(localized: "访问令牌"), text: $token, prompt: String(localized: "粘贴访问令牌"), secure: true, bad: bad != nil)
             }
             if let bad { FieldError(text: bad) }
             checks.view
@@ -554,7 +554,7 @@ private struct ConnectChecks {
                 if done {
                     HStack(spacing: 7) {
                         Image(systemName: "checkmark")
-                        Text(banner ?? String(localized: "已连上"))
+                        Text(banner ?? String(localized: "已连接"))
                     }
                     .font(.yy(size: PanelScale.k * 12, weight: .medium))
                     .foregroundStyle(YYColor.ok)

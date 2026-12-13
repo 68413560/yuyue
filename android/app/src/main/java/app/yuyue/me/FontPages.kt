@@ -385,7 +385,7 @@ internal fun MoreFontsContent(selected: String, back: (() -> Unit)?, isUiFont: B
                 Icon(Icons.add, null, tint = YY.c.t2, modifier = Modifier.size(YY.s(16)))
                 YYOpenLabel(t("从文件添加"), style = YY.font(11.5f), color = YY.c.t2)
             }
-            if (failed) Text(t("这个文件不是能用的字体"), style = YY.font(10f), color = YY.c.danger, modifier = Modifier.padding(horizontal = YY.s(10)))
+            if (failed) Text(t("无法识别此字体文件，请选择有效的 TTF 或 OTF 字体"), style = YY.font(10f), color = YY.c.danger, modifier = Modifier.padding(horizontal = YY.s(10)))
         }
     }
 }

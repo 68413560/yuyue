@@ -69,7 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yuyue.L10n
 import app.yuyue.R
+import app.yuyue.design.ButtonKind
+import app.yuyue.design.ButtonSize
 import app.yuyue.design.Icons
+import app.yuyue.design.YYButton
 import app.yuyue.design.YYSheetDragHandle
 import app.yuyue.design.Prefs
 import app.yuyue.design.RateMenu
@@ -87,8 +90,6 @@ import app.yuyue.design.rateLabel
 import app.yuyue.design.rememberPref
 import app.yuyue.library.Keys
 import app.yuyue.library.Library
-import app.yuyue.caption.CaptionSettingsRow
-import app.yuyue.caption.CaptionSettingsSheet
 import app.yuyue.reader.ReadHighlightSettingsRow
 import app.yuyue.reader.ReadHighlightSettingsSheet
 import app.yuyue.shelf.Field
@@ -124,8 +125,8 @@ private fun cloud(id: String) = CloudVoice.Provider.entries.firstOrNull { it.key
 
 internal fun voiceSourceTitle(id: String) = when (id) {
     NEURAL -> t("语阅离线语音（Kokoro）")
-    SYSTEM -> t("这台手机 · 系统语音")
-    else -> cloud(id)?.title ?: t("这台手机 · 系统语音")
+    SYSTEM -> t("本机 · 系统语音")
+    else -> cloud(id)?.title ?: t("本机 · 系统语音")
 }
 
 @Composable
@@ -155,13 +156,13 @@ private fun SourceBadgePill(text: String, tone: Int) {
 
 private val CloudVoice.Provider.blurb: String
     get() = when (this) {
-        CloudVoice.Provider.Edge -> t("免 Key 直连微软 Edge 自然神经语音，含晓晓、云希、Ava 等多语种音色")
-        CloudVoice.Provider.Free -> t("0 MB 免下载、免注册免 Key，已读句子缓存在本机")
+        CloudVoice.Provider.Edge -> t("免密钥直连微软 Edge 自然神经语音，含晓晓、云希、Ava 等多语种音色")
+        CloudVoice.Provider.Free -> t("0 MB 免下载、免注册免密钥，已读句子缓存在本机")
         CloudVoice.Provider.Volcengine -> t("豆包大模型语音，中文播客与小说自然度高")
         CloudVoice.Provider.Fish -> t("S3 Pro / Drama 3 高表现力中英音色与社区声音库")
         CloudVoice.Provider.Xiaomi -> t("中英 8 个精品音色，支持语气指令")
-        CloudVoice.Provider.SiliconFlow -> t("CosyVoice2 音色与克隆，可复用书伴 Key")
-        CloudVoice.Provider.DashScope -> t("千问3-TTS，约 0.1 元/千字，可复用书伴 Key")
+        CloudVoice.Provider.SiliconFlow -> t("CosyVoice2 音色与克隆，可复用书伴密钥")
+        CloudVoice.Provider.DashScope -> t("千问3-TTS，约 0.1 元/千字，可复用书伴密钥")
         CloudVoice.Provider.MiniMax -> t("Speech-2.8 高拟真情绪与呼吸感")
         CloudVoice.Provider.OpenAI -> t("10 个音色，支持中英双语")
         CloudVoice.Provider.Azure -> t("中文音色丰富，每月 50 万字免费")
@@ -305,7 +306,9 @@ private object ListeningFocus {
                     val err = result.exceptionOrNull()
                     if (err !is kotlinx.coroutines.CancellationException) {
                         failedId = v.id
-                        failedMessage = err?.message?.ifBlank { null } ?: t("试听暂不可用，请检查网络或稍后再试")
+                        failedMessage = (err as? CloudVoice.Failure)?.message?.ifBlank { null }
+                            ?: (err as? SystemVoice.Failure)?.message?.ifBlank { null }
+                            ?: t("试听暂不可用，请检查网络或稍后再试")
                     }
                 }
             }
@@ -354,13 +357,13 @@ private fun SourceTile(id: String, size: Float = 26f) {
                 Modifier.size(YY.s(size * 0.64f)).background(Color(0xFF16A34A), RoundedCornerShape(YY.s(size * 0.16f))),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("免", style = YY.font(size * 0.34f, FontWeight.Bold), color = Color.White)
+                Text(t("免"), style = YY.font(size * 0.34f, FontWeight.Bold), color = Color.White)
             }
             CloudVoice.Provider.Volcengine -> Box(
                 Modifier.size(YY.s(size * 0.64f)).background(Color(0xFF1D4ED8), RoundedCornerShape(YY.s(size * 0.16f))),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("豆", style = YY.font(size * 0.34f, FontWeight.Bold), color = Color.White)
+                Text(t("豆"), style = YY.font(size * 0.34f, FontWeight.Bold), color = Color.White)
             }
             CloudVoice.Provider.Fish -> Box(
                 Modifier.size(YY.s(size * 0.64f)).background(Color(0xFF0891B2), RoundedCornerShape(YY.s(size * 0.16f))),
@@ -402,8 +405,6 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var highlightOpen by remember { mutableStateOf(false) }
     var highlightTick by remember { mutableIntStateOf(0) }
-    var captionOpen by remember { mutableStateOf(false) }
-    var captionTick by remember { mutableIntStateOf(0) }
     var neuralCount by remember { mutableIntStateOf(0) }
     var systemCount by remember { mutableIntStateOf(0) }
     var reading by remember { mutableStateOf<Map<VoiceBook, BookVoice>>(emptyMap()) }
@@ -469,9 +470,9 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                                 } else {
                                     t("一键下载（125 MB）· 跨端离线自然语音")
                                 }
-                                id == SYSTEM -> t("%lld 个音色 · 免下载，直接调用手机系统 TTS", systemCount)
-                                p != null && p == CloudVoice.Provider.Edge -> t("%lld 个微软神经音色 · 免 Key 直连，已读缓存在本机", CloudVoice.all().count { it.provider == p })
-                                p != null && p == CloudVoice.Provider.Free -> t("%lld 个音色 · 零配置免 Key 即点即听", CloudVoice.all().count { it.provider == p })
+                                id == SYSTEM -> t("%lld 个音色 · 免下载，直接调用本机系统语音", systemCount)
+                                p != null && p == CloudVoice.Provider.Edge -> t("%lld 个微软神经音色 · 免密钥直连，已读缓存在本机", CloudVoice.all().count { it.provider == p })
+                                p != null && p == CloudVoice.Provider.Free -> t("%lld 个音色 · 零配置免密钥即点即听", CloudVoice.all().count { it.provider == p })
                                 p != null && p.isLocal -> t("%lld 个音色 · 局域网语音", CloudVoice.all().count { it.provider == p })
                                 p != null -> t("%lld 个音色 · 已连接", CloudVoice.all().count { it.provider == p })
                                 else -> ""
@@ -499,7 +500,7 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                 }
             }
         }
-        YYNote(t("下载「语阅离线语音（Kokoro）」可断网畅听，也可直接使用手机「系统语音」或免 Key 的「百度在线语音」。"))
+        YYNote(t("下载「语阅离线语音」可断网畅听，也可直接使用「本机系统语音」或免密钥的「百度在线语音」。"))
         YYLabel(t("语速"))
         YYGroup {
             row {
@@ -517,21 +518,12 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
         YYGroup {
             row { ReadHighlightSettingsRow(library, highlightTick) { highlightOpen = true } }
         }
-        YYLabel(t("桌面书词"))
-        YYGroup {
-            row { CaptionSettingsRow(library, captionTick) { captionOpen = true } }
-        }
+        AsrSettingsSection(library) { resumeTick++ }
     }
     if (highlightOpen) {
         ReadHighlightSettingsSheet(library) {
             highlightOpen = false
             highlightTick++
-        }
-    }
-    if (captionOpen) {
-        CaptionSettingsSheet(library) {
-            captionOpen = false
-            captionTick++
         }
     }
     if (adding) {
@@ -702,7 +694,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                 fishSearching = false
             }.onFailure { e ->
                 fishSearching = false
-                fishSearchError = e.message ?: t("搜索失败")
+                fishSearchError = (e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("搜索音色失败，请检查网络后重试")
             }
         }
     }
@@ -725,7 +717,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                 fishActiveQuery = null
                 version++
             }.onFailure { e ->
-                fishAddError = e.message ?: t("添加失败")
+                fishAddError = (e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("添加音色失败，请重试")
             }
         }
     }
@@ -796,7 +788,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
             }
             if (id == NEURAL) {
                 if (app.yuyue.speech.KokoroModel.deviceUnsupported) {
-                    Text(t("这台设备内存不足，可使用「百度在线语音（免 Key）」"), style = YY.font(10.5f), color = YY.c.t3, modifier = Modifier.padding(bottom = YY.s(6)))
+                    Text(t("当前设备内存不足，可使用「百度在线语音（免密钥）」"), style = YY.font(10.5f), color = YY.c.t3, modifier = Modifier.padding(bottom = YY.s(6)))
                 } else if (!app.yuyue.speech.KokoroModel.installed(lib.dataDir)) {
                     Box(Modifier.padding(bottom = YY.s(8))) {
                         app.yuyue.reader.PrepareBetterVoiceRow(lib.core, lib.dataDir, book.tag)
@@ -848,7 +840,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(YY.s(6)),
                 ) {
                     Text(
-                        t("直接调用手机当前系统 TTS（三星、一加及第三方语音引擎皆可用）"),
+                        t("直接调用本机当前系统语音引擎（支持系统自带与第三方语音引擎）"),
                         style = YY.font(10f),
                         color = YY.c.t3,
                         maxLines = 2,
@@ -958,7 +950,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(YY.s(3)),
                         ) {
                             Icon(if (fishAddOpen) Icons.chevronUp else Icons.add, null, tint = if (fishAddOpen) YY.c.t1 else YY.c.t2, modifier = Modifier.size(YY.s(11)))
-                            Text("ID", style = YY.font(11f, FontWeight.Medium), color = if (fishAddOpen) YY.c.t1 else YY.c.t2)
+                            Text(t("音色 ID"), style = YY.font(11f, FontWeight.Medium), color = if (fishAddOpen) YY.c.t1 else YY.c.t2)
                         }
                     }
 
@@ -990,7 +982,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                         keyboardActions = KeyboardActions(onDone = { submitFishRef() }),
                                         decorationBox = { inner ->
-                                            if (fishRefInput.isEmpty()) Text(t("粘贴 reference_id 或 fish.audio/m/…"), style = YY.font(11f), color = YY.c.t3, maxLines = 1)
+                                            if (fishRefInput.isEmpty()) Text(t("粘贴音色 ID 或 fish.audio 音色链接"), style = YY.font(11f), color = YY.c.t3, maxLines = 1)
                                             inner()
                                         },
                                         modifier = Modifier.fillMaxWidth(),
@@ -1087,7 +1079,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                             }
                         }
                         fishSearchResults.isEmpty() -> item {
-                            Text(t("未找到匹配的 Fish 音色，也可点上方「+ ID」直接粘贴 reference_id"), style = YY.font(10.5f), color = YY.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = YY.s(14)))
+                            Text(t("未找到匹配的 Fish 音色，也可点击上方「+ 音色 ID」直接粘贴音色 ID"), style = YY.font(10.5f), color = YY.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = YY.s(14)))
                         }
                         else -> {
                             items(fishSearchResults, key = { "search:${it.id}" }) { v -> VoiceMessage(v, book, scope) }
@@ -1144,7 +1136,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                                                     val res = runCatching { CloudVoice.loadMoreFishVoices(p) }
                                                     fishLoadingMore = false
                                                     res.onSuccess { version++ }
-                                                        .onFailure { e -> fishLoadMoreError = e.message ?: t("加载失败") }
+                                                        .onFailure { e -> fishLoadMoreError = (e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("加载失败，请检查网络后重试") }
                                                 }
                                             }
                                             .padding(horizontal = YY.s(14), vertical = YY.s(7)),
@@ -1585,8 +1577,8 @@ private fun CloudKeyPanel(p: CloudVoice.Provider, connected: () -> Unit) {
     PanelHeader(p.title, p.blurb) { SourceTile(p.key, 34f) }
     KeyCard(p, connected = false, changed = connected)
     Spacer(Modifier.height(YY.s(10)))
-    YYGroup { row { LinkRow(if (p.isLocal) t("了解项目说明") else t("获取 API Key")) { openLink(context, p.keyPage) } } }
-    YYNote(p.help + (if (p.isLocal) "" else t("API Key 仅在本机加密保存，调用费用由服务商直接结算。")))
+    YYGroup { row { LinkRow(if (p.isLocal) t("了解项目说明") else t("获取 API 密钥")) { openLink(context, p.keyPage) } } }
+    YYNote(p.help + (if (p.isLocal) "" else t("API 密钥仅在本机加密保存，调用费用由服务商直接结算。")))
 }
 
 @Composable
@@ -1699,7 +1691,7 @@ fun VoiceSourceSettings(id: String, back: () -> Unit) {
                 Spacer(Modifier.height(YY.s(10)))
                 app.yuyue.reader.PrepareLiveVoiceRow(lib.core, lib.dataDir)
             }
-            YYNote(t("Kokoro-82M v1.1 Int8 用于离线自然旁白；声音克隆模型（ZipVoice）用于本机克隆声音与多语气角色演绎，均无需联网。"))
+            YYNote(t("轻量级离线朗读语音用于离线自然旁白；本机声音克隆引擎用于克隆声音与多语气角色演绎，均无需联网。"))
         } else if (p == null) {
             PanelHeader(voiceSourceTitle(SYSTEM), t("系统自带 · 免下载离线朗读"), YY.c.t2) { SourceTile(SYSTEM, 34f) }
             YYGroup {
@@ -1720,7 +1712,7 @@ fun VoiceSourceSettings(id: String, back: () -> Unit) {
                     }
                 }
             }
-            YYNote(t("直接调用手机已配置的系统 TTS（如三星、一加自带或第三方语音引擎），无需下载额外模型。"))
+            YYNote(t("直接调用本机已配置的系统语音引擎（支持系统自带与第三方语音引擎），无需下载额外模型。"))
         } else {
             var removing by remember { mutableStateOf(false) }
             var fishTick by remember { mutableIntStateOf(0) }
@@ -1794,7 +1786,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
 
     if (p.isFreeOnline) {
         YYGroup {
-            row { YYRow(t("模式"), value = t("免 Key · 零配置即用")) }
+            row { YYRow(t("模式"), value = t("免密钥 · 零配置即用")) }
             row {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = YY.s(38)).clickable(enabled = !checking) {
@@ -1806,7 +1798,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                                 val n = withContext(Dispatchers.IO) { CloudVoice.refresh(p) }
                                 true to t("正常 · %lld 个音色", n)
                             } catch (e: Exception) {
-                                false to (e.message ?: t("当前繁忙"))
+                                false to ((e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("服务暂时繁忙，请稍后重试"))
                             }
                             checking = false
                             if (outcome?.first == true) { delay(500); changed() }
@@ -1853,7 +1845,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                 Prefs.set(p.urlName, oldUrl)
                 Prefs.set(p.modelName, oldModel)
                 Prefs.set(p.enabledName, oldEnabled)
-                false to (e.message ?: t("没连上"))
+                false to ((e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("无法连接服务，请检查配置与网络后重试"))
             }
             checking = false
             if (outcome?.first == true) { delay(600); changed() }
@@ -1886,7 +1878,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                 Prefs.set(CloudVoice.Provider.REGION, oldRegion)
                 if (p == CloudVoice.Provider.Volcengine) Prefs.set(CloudVoice.Provider.VOLC_APP_ID, oldAppId)
                 if (p == CloudVoice.Provider.Fish) Prefs.set(p.modelName, oldModel.ifEmpty { null })
-                false to (e.message ?: t("没连上"))
+                false to ((e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("无法连接服务，请检查配置与网络后重试"))
             }
             checking = false
             if (outcome?.first == true) { delay(600); changed() }
@@ -1909,7 +1901,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                     Modifier.fillMaxWidth().heightIn(min = YY.s(40)).clickable(enabled = !checking) { check(shared) },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(8)),
                 ) {
-                    Text(t("直接用「书伴」已填的 Key"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.ok, modifier = Modifier.weight(1f))
+                    Text(t("直接使用「书伴」已填写的密钥"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.ok, modifier = Modifier.weight(1f))
                     Text("…" + shared.takeLast(4), style = YY.font(10.5f), color = YY.c.t3)
                 }
             }
@@ -1938,7 +1930,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                 }
             }
             if (editing) {
-                row { YYField("Key", 44f) { Secret(key, p.keyHint) { key = it } } }
+                row { YYField(t("密钥"), 44f) { Secret(key, p.keyHint) { key = it } } }
             }
             row {
                 Row(
@@ -2004,14 +1996,16 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                                     containerColor = YY.c.card,
                                 ) {
                                     fishOptions.forEach { opt ->
+                                        val isCurrent = opt.equals(CloudVoice.normalizeFishTtsModel(model), ignoreCase = true)
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
                                                     CloudVoice.fishModelDisplayName(opt),
-                                                    style = YY.font(11.5f, if (opt.equals(CloudVoice.normalizeFishTtsModel(model), ignoreCase = true)) FontWeight.SemiBold else FontWeight.Normal),
-                                                    color = if (opt.equals(CloudVoice.normalizeFishTtsModel(model), ignoreCase = true)) YY.tint.accent else YY.c.t1,
+                                                    style = YY.font(11.5f, if (isCurrent) FontWeight.SemiBold else FontWeight.Normal),
+                                                    color = YY.c.t1,
                                                 )
                                             },
+                                            trailingIcon = { if (isCurrent) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(13))) },
                                             onClick = {
                                                 model = opt
                                                 Prefs.set(p.modelName, opt)
@@ -2033,7 +2027,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                 }
             }
             row {
-                YYField(if (p == CloudVoice.Provider.Volcengine) "Token" else "Key", 44f) {
+                YYField(if (p == CloudVoice.Provider.Volcengine) t("令牌") else t("密钥"), 44f) {
                     if (editing) Secret(key, if (connected) t("粘贴新密钥") else p.keyHint) { key = it }
                     else Row(verticalAlignment = Alignment.CenterVertically) {
                         val saved = Keys.read(p.keyName).orEmpty()
@@ -2069,7 +2063,7 @@ private fun KeyCard(p: CloudVoice.Provider, connected: Boolean, changed: () -> U
                                 fishModelsVersion++
                                 changed()
                             }.onFailure { e ->
-                                fishLoadMoreErr = e.message ?: t("加载失败")
+                                fishLoadMoreErr = (e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("加载失败，请检查网络后重试")
                             }
                         }
                     },
@@ -2118,15 +2112,15 @@ private fun FishCustomVoicesCard(p: CloudVoice.Provider, externalTick: Int = 0, 
                 listVersion++
                 onChanged()
             }.onFailure { e ->
-                errorText = e.message ?: t("添加失败")
+                errorText = (e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: t("添加音色失败，请重试")
             }
         }
     }
 
     Spacer(Modifier.height(YY.s(12)))
-    YYLabel(t("自定义音色（reference_id）"))
+    YYLabel(t("自定义音色（音色 ID）"))
     YYGroup {
-        row { YYField("ID", 44f) { Field(refInput, t("粘贴 reference_id 或 fish.audio/m/…")) { refInput = it } } }
+        row { YYField(t("音色 ID"), 52f) { Field(refInput, t("粘贴音色 ID 或 fish.audio 音色链接")) { refInput = it } } }
         row { YYField(t("名称"), 44f) { Field(nameInput, t("可选，留空自动获取")) { nameInput = it } } }
         row {
             Row(
@@ -2177,5 +2171,257 @@ private fun FishCustomVoicesCard(p: CloudVoice.Provider, externalTick: Int = 0, 
     if (errorText != null) {
         Text(errorText!!, style = YY.font(10.5f), color = YY.c.danger, modifier = Modifier.padding(top = YY.s(6), start = YY.s(4)))
     }
-    YYNote(t("从 fish.audio 复制音色 reference_id 或详情页链接粘贴即可；刷新列表不会清除已添加的自定义音色。"))
+    YYNote(t("从 fish.audio 复制音色 ID 或详情页链接粘贴即可；刷新列表不会清除已添加的自定义音色。"))
+}
+
+@Composable
+private fun AsrSettingsSection(library: Library, onChanged: () -> Unit) {
+    var engine by remember { mutableStateOf(app.yuyue.speech.CohereListener.enginePref) }
+    var modelTier by remember { mutableStateOf(app.yuyue.speech.CohereListener.modelTier) }
+    var cleanMode by remember { mutableStateOf(app.yuyue.speech.CohereListener.cleanMode) }
+    var diarizeEnabled by remember { mutableStateOf(app.yuyue.speech.CohereListener.diarizeEnabled) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var tierMenuOpen by remember { mutableStateOf(false) }
+    var confirmingRemove by remember { mutableStateOf(false) }
+    val cohereState = app.yuyue.speech.CohereListener.stateFor(modelTier)
+    val vadState = app.yuyue.speech.CohereListener.vadState
+    val diarizeState = app.yuyue.speech.CohereListener.diarizeState
+    val runtimeOK = remember { app.yuyue.speech.CohereListener.runtimeAvailable() }
+    val fullSupported = remember { app.yuyue.speech.CohereListener.fullTierSupported }
+
+    LaunchedEffect(library.dataDir, modelTier) {
+        app.yuyue.speech.CohereListener.refresh(library.dataDir)
+    }
+
+    fun engineTitle(pref: app.yuyue.speech.AsrEnginePref): String = when (pref) {
+        app.yuyue.speech.AsrEnginePref.AUTO -> t("自动（优先 Cohere 2.0）")
+        app.yuyue.speech.AsrEnginePref.COHERE -> "Cohere Transcribe 2.0"
+        app.yuyue.speech.AsrEnginePref.SENSEVOICE -> "SenseVoice"
+    }
+
+    fun engineSummary(pref: app.yuyue.speech.AsrEnginePref): String = when (pref) {
+        app.yuyue.speech.AsrEnginePref.AUTO -> t("优先使用 Cohere 2.0（首次按需下载），粤语或低内存/32 位设备自动回退 SenseVoice")
+        app.yuyue.speech.AsrEnginePref.COHERE -> t("播客与有声书首次转写按需下载 Cohere 2.0（支持 14 语）")
+        app.yuyue.speech.AsrEnginePref.SENSEVOICE -> t("始终使用轻量 SenseVoice（粤语推荐，约 230 MB）")
+    }
+
+    fun tierTitle(tier: app.yuyue.speech.AsrModelTier): String = when (tier) {
+        app.yuyue.speech.AsrModelTier.NANO -> t("轻量通用 · Nano (319 MB)")
+        app.yuyue.speech.AsrModelTier.FULL -> t("高清精听 · 2.0 Full (1.3 GB)")
+    }
+
+    fun tierSummary(tier: app.yuyue.speech.AsrModelTier): String = when (tier) {
+        app.yuyue.speech.AsrModelTier.NANO -> t("轻量离线识别模型，启动快、占内存少，适合日常播客与移动设备通用")
+        app.yuyue.speech.AsrModelTier.FULL -> t("2B 旗舰模型，中英混讲与外语精听误差降低过半，建议 ≥ 8 GB 内存设备")
+    }
+
+    YYLabel(t("离线语音识别"))
+    YYGroup {
+        row {
+            DetailRow(t("识别引擎"), engineSummary(engine)) {
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(YY.s(7)))
+                            .background(YY.c.bg)
+                            .clickable { menuOpen = true }
+                            .padding(horizontal = YY.s(9), vertical = YY.s(5)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(YY.s(4)),
+                    ) {
+                        Text(engineTitle(engine), style = YY.font(11f, FontWeight.Medium), color = YY.c.t1)
+                        Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(YY.s(10)))
+                    }
+                    DropdownMenu(menuOpen, { menuOpen = false }, containerColor = YY.c.card) {
+                        for (choice in app.yuyue.speech.AsrEnginePref.entries) {
+                            DropdownMenuItem(
+                                text = { Text(engineTitle(choice), style = YY.font(11.5f, if (choice == engine) FontWeight.SemiBold else FontWeight.Normal), color = YY.c.t1) },
+                                trailingIcon = { if (choice == engine) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(13))) },
+                                onClick = {
+                                    engine = choice
+                                    app.yuyue.speech.CohereListener.enginePref = choice
+                                    menuOpen = false
+                                    onChanged()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (runtimeOK && fullSupported && engine != app.yuyue.speech.AsrEnginePref.SENSEVOICE) {
+            row {
+                DetailRow(t("模型档位"), tierSummary(modelTier)) {
+                    Box {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(YY.s(7)))
+                                .background(YY.c.bg)
+                                .clickable { tierMenuOpen = true }
+                                .padding(horizontal = YY.s(9), vertical = YY.s(5)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(YY.s(4)),
+                        ) {
+                            Text(tierTitle(modelTier), style = YY.font(11f, FontWeight.Medium), color = YY.c.t1)
+                            Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(YY.s(10)))
+                        }
+                        DropdownMenu(tierMenuOpen, { tierMenuOpen = false }, containerColor = YY.c.card) {
+                            for (choice in app.yuyue.speech.AsrModelTier.entries) {
+                                DropdownMenuItem(
+                                    text = { Text(tierTitle(choice), style = YY.font(11.5f, if (choice == modelTier) FontWeight.SemiBold else FontWeight.Normal), color = YY.c.t1) },
+                                    trailingIcon = { if (choice == modelTier) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(13))) },
+                                    onClick = {
+                                        modelTier = choice
+                                        app.yuyue.speech.CohereListener.modelTier = choice
+                                        app.yuyue.speech.CohereListener.refresh(library.dataDir)
+                                        tierMenuOpen = false
+                                        onChanged()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        row {
+            DetailRow(t("去除语气词与重复（纯净转写）"), t("关闭后按逐字原声保留“嗯、啊”与口吃重复；声音克隆与开口跟读始终逐字原样")) {
+                androidx.compose.material3.Switch(
+                    checked = cleanMode,
+                    onCheckedChange = {
+                        cleanMode = it
+                        app.yuyue.speech.CohereListener.cleanMode = it
+                        onChanged()
+                    },
+                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedTrackColor = YY.tint.fill,
+                        checkedThumbColor = YY.c.card,
+                        uncheckedTrackColor = YY.c.inset,
+                        uncheckedBorderColor = YY.c.line,
+                    ),
+                )
+            }
+        }
+        row {
+            val detail = when {
+                !runtimeOK -> t("当前设备暂不支持该高精度识别引擎，将自动使用轻量离线识别")
+                else -> t("14 语通用离线模型 · 约 %lld MB（粤语自动回退 SenseVoice）", modelTier.totalMb)
+            }
+            DetailRow(
+                if (modelTier == app.yuyue.speech.AsrModelTier.FULL) "Cohere Transcribe 2.0 Full" else "Cohere Transcribe 2.0 Nano",
+                detail,
+            ) {
+                when (cohereState) {
+                    app.yuyue.speech.CohereListener.State.Unsupported ->
+                        Text(t("设备内存不足"), style = YY.font(10.5f), color = YY.c.t3)
+                    is app.yuyue.speech.CohereListener.State.Downloading ->
+                        Text(t("下载中 %lld%%", (cohereState.progress * 100).roundToInt().toLong()), style = YY.font(11f, FontWeight.Medium), color = YY.c.ok)
+                    app.yuyue.speech.CohereListener.State.Ready ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(6))) {
+                            val backend = app.yuyue.speech.CohereListener.lastBackend
+                            val readyLabel = when {
+                                !runtimeOK -> t("仅存储")
+                                !backend.isNullOrBlank() -> t("已就绪 · %@", backend)
+                                else -> t("已就绪")
+                            }
+                            Text(readyLabel, style = YY.font(10.5f), color = if (runtimeOK) YY.c.ok else YY.c.t3)
+                            YYButton(t("移除"), ButtonKind.Raised, ButtonSize.Small) { confirmingRemove = true }
+                        }
+                    app.yuyue.speech.CohereListener.State.Failed ->
+                        YYButton(t("重试"), ButtonKind.Raised, ButtonSize.Small) {
+                            app.yuyue.speech.CohereListener.startDownload(library.dataDir, modelTier)
+                        }
+                    app.yuyue.speech.CohereListener.State.Idle ->
+                        if (runtimeOK) {
+                            YYButton(t("下载"), ButtonKind.Main, ButtonSize.Small) {
+                                app.yuyue.speech.CohereListener.startDownload(library.dataDir, modelTier)
+                            }
+                        } else {
+                            Text(t("自动使用轻量识别"), style = YY.font(10.5f), color = YY.c.t3)
+                        }
+                }
+            }
+        }
+        if (runtimeOK) {
+            row {
+                DetailRow(t("智能人声检测（过滤配乐 · 1.2 MB）"), t("精准剔除播客片头音乐与背景噪音，减少静音误识别")) {
+                    when (vadState) {
+                        app.yuyue.speech.CohereListener.State.Unsupported ->
+                            Text(t("不可用"), style = YY.font(10.5f), color = YY.c.t3)
+                        is app.yuyue.speech.CohereListener.State.Downloading ->
+                            Text(t("下载中 %lld%%", (vadState.progress * 100).roundToInt().toLong()), style = YY.font(11f, FontWeight.Medium), color = YY.c.ok)
+                        app.yuyue.speech.CohereListener.State.Ready ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(6))) {
+                                Text(t("已开启"), style = YY.font(10.5f), color = YY.c.ok)
+                                YYButton(t("移除"), ButtonKind.Raised, ButtonSize.Small) {
+                                    app.yuyue.speech.CohereListener.deleteVad(library.dataDir)
+                                    onChanged()
+                                }
+                            }
+                        app.yuyue.speech.CohereListener.State.Failed ->
+                            YYButton(t("重试"), ButtonKind.Raised, ButtonSize.Small) {
+                                app.yuyue.speech.CohereListener.startVadDownload(library.dataDir)
+                            }
+                        app.yuyue.speech.CohereListener.State.Idle ->
+                            YYButton(t("下载"), ButtonKind.Raised, ButtonSize.Small) {
+                                app.yuyue.speech.CohereListener.startVadDownload(library.dataDir)
+                            }
+                    }
+                }
+            }
+            row {
+                DetailRow(t("自动区分说话人（最多 4 位 · 133 MB）"), t("自动区分访谈播客中的最多 4 位主播/嘉宾并标注说话人")) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(6))) {
+                        when (diarizeState) {
+                            app.yuyue.speech.CohereListener.State.Unsupported ->
+                                Text(t("不可用"), style = YY.font(10.5f), color = YY.c.t3)
+                            is app.yuyue.speech.CohereListener.State.Downloading ->
+                                Text(t("下载中 %lld%%", (diarizeState.progress * 100).roundToInt().toLong()), style = YY.font(11f, FontWeight.Medium), color = YY.c.ok)
+                            app.yuyue.speech.CohereListener.State.Ready -> {
+                                androidx.compose.material3.Switch(
+                                    checked = diarizeEnabled,
+                                    onCheckedChange = {
+                                        diarizeEnabled = it
+                                        app.yuyue.speech.CohereListener.diarizeEnabled = it
+                                        onChanged()
+                                    },
+                                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                                        checkedTrackColor = YY.tint.fill,
+                                        checkedThumbColor = YY.c.card,
+                                        uncheckedTrackColor = YY.c.inset,
+                                        uncheckedBorderColor = YY.c.line,
+                                    ),
+                                )
+                                YYButton(t("移除"), ButtonKind.Raised, ButtonSize.Small) {
+                                    app.yuyue.speech.CohereListener.deleteDiarize(library.dataDir)
+                                    onChanged()
+                                }
+                            }
+                            app.yuyue.speech.CohereListener.State.Failed ->
+                                YYButton(t("重试"), ButtonKind.Raised, ButtonSize.Small) {
+                                    app.yuyue.speech.CohereListener.startDiarizeDownload(library.dataDir)
+                                }
+                            app.yuyue.speech.CohereListener.State.Idle ->
+                                YYButton(t("下载"), ButtonKind.Raised, ButtonSize.Small) {
+                                    app.yuyue.speech.CohereListener.startDiarizeDownload(library.dataDir)
+                                }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    YYNote(t("用于播客秒出字幕、多人说话人分离、外语开口跟读、写想法与书伴离线语音输入，以及 14 语有声书转写。"))
+
+    if (confirmingRemove) {
+        ConfirmDialog(
+            t("移除离线语音识别模型？"),
+            t("已生成的播客字幕与有声书文字版不受影响；移除后可随时重新下载。"),
+            t("移除"),
+            {
+                app.yuyue.speech.CohereListener.deleteModel(library.dataDir, modelTier)
+                onChanged()
+            },
+        ) { confirmingRemove = false }
+    }
 }

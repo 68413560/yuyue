@@ -554,7 +554,9 @@ fun VoiceGroupsContent(
                     previewingId = null
                     previewLoading = false
                     previewFailedKey = key
-                    previewError = e.message?.ifBlank { null } ?: t("试听暂不可用，请检查网络或稍后再试")
+                    previewError = (e as? CloudVoice.Failure)?.message?.ifBlank { null }
+                        ?: (e as? SystemVoice.Failure)?.message?.ifBlank { null }
+                        ?: t("试听暂不可用，请检查网络或稍后再试")
                 }
             }
         }
@@ -610,7 +612,7 @@ fun VoiceGroupsContent(
                             Modifier.fillMaxWidth().padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(t("这台设备带不动离线语音，可使用云端「百度在线语音（免 Key）」"), fontSize = 12.sp, color = YY.c.t3)
+                            Text(t("当前设备内存不足，暂不支持离线语音，可使用云端「百度在线语音（免密钥）」"), fontSize = 12.sp, color = YY.c.t3)
                         }
                     }
                 }
@@ -750,7 +752,7 @@ fun VoiceGroupsContent(
             }
             row {
                 VoiceChoiceRow(
-                    avatar = card.name.take(1).ifEmpty { "我" },
+                    avatar = card.name.take(1).ifEmpty { t("我") },
                     title = card.name,
                     badge = t("克隆"),
                     badgeAccent = false,
@@ -764,7 +766,7 @@ fun VoiceGroupsContent(
                         if (blockedLowRam) {
                             stopLocalPreview()
                             previewFailedKey = card.id
-                            previewError = t("这台设备内存不足 6 GB，暂不支持用本机克隆声音朗读")
+                            previewError = t("当前设备内存不足 6 GB，暂不支持使用本机克隆声音朗读")
                         } else {
                             onPickVoice(v)
                         }
@@ -783,7 +785,7 @@ fun VoiceGroupsContent(
             val sub = if (blockedLowRam) t("已存本机 · 内存不足 6 GB，暂不能朗读") else baseSub
             row {
                 VoiceChoiceRow(
-                    avatar = card.name.take(1).ifEmpty { "角" },
+                    avatar = card.name.take(1).ifEmpty { t("角") },
                     title = card.name,
                     badge = t("本书角色"),
                     badgeAccent = false,
@@ -797,7 +799,7 @@ fun VoiceGroupsContent(
                         if (blockedLowRam) {
                             stopLocalPreview()
                             previewFailedKey = card.id
-                            previewError = t("这台设备内存不足 6 GB，暂不支持用本机克隆声音朗读")
+                            previewError = t("当前设备内存不足 6 GB，暂不支持使用本机克隆声音朗读")
                         } else {
                             onPickVoice(v)
                         }
@@ -872,14 +874,14 @@ fun VoiceGroupsContent(
     }
 
     // 4. 系统自带
-    YYLabel(t("系统自带"), t("免下载 · 跟随手机系统 TTS"))
+    YYLabel(t("系统自带"), t("免下载 · 跟随本机系统语音"))
     YYGroup {
         for (v in systemVoices) {
             val used = roles.filter { it.voice.voice == v.id && it.name != roleName }.map { it.name }
             val sub = if (v.isSystemDefault) {
                 listOfNotNull(
                     if (used.isNotEmpty()) t("%@在用", used.joinToString(t("、"))) else null,
-                    t("直接调用手机当前系统 TTS 引擎"),
+                    t("直接调用本机当前系统语音引擎"),
                     if (!v.isOffline) t("联网") else null,
                 ).joinToString(" · ")
             } else {
@@ -891,7 +893,7 @@ fun VoiceGroupsContent(
             }
             row {
                 VoiceChoiceRow(
-                    avatar = if (v.isSystemDefault) "系" else v.name.substringAfterLast(' ').take(1).ifEmpty { "A" },
+                    avatar = if (v.isSystemDefault) t("系") else v.name.substringAfterLast(' ').take(1).ifEmpty { "A" },
                     title = v.name,
                     badge = if (v.isSystemDefault) (v.qualityName ?: t("系统默认")) else v.qualityName,
                     badgeAccent = false,

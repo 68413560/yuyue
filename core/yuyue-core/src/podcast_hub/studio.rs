@@ -44,12 +44,12 @@ impl StudioKind {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            StudioKind::WeeklyDigest => "本周书房周刊",
-            StudioKind::BookGuide => "难书与论文导读",
-            StudioKind::Roundtable => "跨书圆桌",
-            StudioKind::VocabRadio => "生词伴听外语台",
+            StudioKind::WeeklyDigest => crate::i18n::tr("本周书房周刊", "Weekly Reading Digest"),
+            StudioKind::BookGuide => crate::i18n::tr("难书与论文导读", "Reading Guide"),
+            StudioKind::Roundtable => crate::i18n::tr("跨书圆桌", "Cross-Book Roundtable"),
+            StudioKind::VocabRadio => crate::i18n::tr("生词伴听外语台", "Vocabulary Radio"),
         }
     }
 }
@@ -342,7 +342,12 @@ fn parse_llm_studio_json(brief: &StudioBrief, raw: &str) -> Option<ParsedStudioD
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .unwrap_or_else(|| format!("{} · 约 {} 分钟", brief.kind.label(), brief.minutes));
+        .unwrap_or_else(|| {
+            crate::i18n::tr(
+                &format!("{} · 约 {} 分钟", brief.kind.label(), brief.minutes),
+                &format!("{} · ~{} min", brief.kind.label(), brief.minutes),
+            )
+        });
 
     let valid_book_ids: std::collections::HashSet<&str> = brief.snippets.iter().map(|s| s.book_id.as_str()).collect();
     let mut sentences = Vec::new();
@@ -415,7 +420,11 @@ fn parse_llm_studio_json(brief: &StudioBrief, raw: &str) -> Option<ParsedStudioD
         }
     }
     if chapters.is_empty() {
-        chapters.push(PodcastChapter { title: "开篇切入".to_string(), start_sec: 0.0, end_sec: None });
+        chapters.push(PodcastChapter {
+            title: crate::i18n::tr("开篇切入", "Opening"),
+            start_sec: 0.0,
+            end_sec: None,
+        });
     }
 
     let summary = subtitle.clone();
@@ -464,7 +473,14 @@ fn offline_fallback_draft(brief: &StudioBrief) -> ParsedStudioDraft {
         *t += dur + 0.4;
     }
 
-    chapters.push(PodcastChapter { title: "直接切入".to_string(), start_sec: 0.0, end_sec: None });
+    let host_a = crate::i18n::tr("主持 A", "Host A");
+    let host_b = crate::i18n::tr("主持 B", "Host B");
+
+    chapters.push(PodcastChapter {
+        title: crate::i18n::tr("直接切入", "Overview"),
+        start_sec: 0.0,
+        end_sec: None,
+    });
 
     match brief.kind {
         StudioKind::VocabRadio if !brief.words.is_empty() => {
@@ -472,26 +488,37 @@ fn offline_fallback_draft(brief: &StudioBrief) -> ParsedStudioDraft {
                 &mut sentences,
                 &mut t,
                 &mut anchor_count,
-                "CLARA",
+                &host_a,
                 format!(
-                    "We collected {} words from your reading desk this week. Let's weave them into a real conversation.",
+                    "We collected {} words from your reading list this week. Let's weave them into a real conversation.",
                     brief.words.len()
                 ),
-                Some(format!("这周你从书和播客里捡到了 {} 个词，我们把它们放进自然对谈里复听一遍。", brief.words.len())),
+                Some(crate::i18n::tr(
+                    &format!("本周共收藏了 {} 个生词，我们把它们放进自然对谈里复习一遍。", brief.words.len()),
+                    &format!("You saved {} words this week. Let's review them in natural conversation.", brief.words.len()),
+                )),
                 None,
                 None,
             );
             for (i, w) in brief.words.iter().take(8).enumerate() {
-                let sp = if i % 2 == 0 { "DAVID" } else { "CLARA" };
+                let sp = if i % 2 == 0 { host_b.as_str() } else { host_a.as_str() };
                 let line = if let Some(ctx) = w.context.as_deref().filter(|s| !s.trim().is_empty()) {
                     ctx.trim().to_string()
                 } else {
                     format!("Notice how \"{}\" changes the tone of the sentence when you read it aloud.", w.word)
                 };
                 let coach = if w.meaning.is_empty() {
-                    Some(format!("重点词：{}", w.word))
+                    Some(crate::i18n::tr(&format!("重点词：{}", w.word), &format!("Key word: {}", w.word)))
                 } else {
                     Some(format!("{} — {}", w.word, w.meaning))
+                };
+                let trans = if w.meaning.is_empty() {
+                    None
+                } else {
+                    Some(crate::i18n::tr(
+                        &format!("原词释义：{}（{}）。", w.word, w.meaning),
+                        &format!("Definition: {} ({}).", w.word, w.meaning),
+                    ))
                 };
                 add_turn(
                     &mut sentences,
@@ -499,7 +526,7 @@ fn offline_fallback_draft(brief: &StudioBrief) -> ParsedStudioDraft {
                     &mut anchor_count,
                     sp,
                     line,
-                    Some(format!("原词释义：{}（{}）。", w.word, w.meaning)),
+                    trans,
                     coach,
                     None,
                 );
@@ -507,34 +534,56 @@ fn offline_fallback_draft(brief: &StudioBrief) -> ParsedStudioDraft {
         }
         _ => {
             let lead = if let Some(topic) = &brief.topic {
-                format!("今天我们围绕「{topic}」把你书桌上的线索摊开来对照一遍。")
+                crate::i18n::tr(
+                    &format!("今天我们围绕「{topic}」把近期书单里的线索梳理并对照一遍。"),
+                    &format!("Today we'll compare notes across your recent reading list around \"{topic}\"."),
+                )
             } else if let Some(first) = brief.snippets.first() {
-                format!("先从你正在读的《{}》里这段停下来的地方说起。", first.book_title)
+                crate::i18n::tr(
+                    &format!("先从你正在读的《{}》里这段停下来的地方说起。", first.book_title),
+                    &format!("Let's start from where you paused in \"{}\".", first.book_title),
+                )
             } else {
-                format!("这是一期按你书桌现状生成的{}。", brief.kind.label())
+                crate::i18n::tr(
+                    &format!("这是一期根据你的收听台与近期书单生成的{}。", brief.kind.label()),
+                    &format!("This is a {} generated from your Listening Queue and recent reading list.", brief.kind.label()),
+                )
             };
-            add_turn(&mut sentences, &mut t, &mut anchor_count, "林致", lead, None, None, None);
+            add_turn(&mut sentences, &mut t, &mut anchor_count, &host_a, lead, None, None, None);
 
             if brief.snippets.is_empty() {
                 add_turn(
                     &mut sentences,
                     &mut t,
                     &mut anchor_count,
-                    "沈岚",
-                    "书架里还没有足够划线素材时，只要先导入一本书或在书里划几句，下次就能直接带你串联原文锚点。".to_string(),
+                    &host_b,
+                    crate::i18n::tr(
+                        "书架里还没有足够划线素材时，只要先导入一本书或在书中划几句，下次就能直接带你串联原文出处。",
+                        "Once you import a book or add a few highlights, future episodes will link directly to the original passages.",
+                    ),
                     None,
                     None,
                     None,
                 );
             } else {
-                chapters.push(PodcastChapter { title: "书页对照".to_string(), start_sec: t, end_sec: None });
+                chapters.push(PodcastChapter {
+                    title: crate::i18n::tr("书页对照", "Passage Notes"),
+                    start_sec: t,
+                    end_sec: None,
+                });
                 for (i, sn) in brief.snippets.iter().take(6).enumerate() {
-                    let sp = if i % 2 == 0 { "沈岚" } else { "林致" };
+                    let sp = if i % 2 == 0 { host_b.as_str() } else { host_a.as_str() };
                     let quote_short: String = sn.quote.chars().take(90).collect();
                     let body = if let Some(note) = &sn.user_note {
-                        format!("在《{}》（当前进度 {}%）里你划下这句：「{}」，并且记下了想法：「{}」。", sn.book_title, sn.progress_pct, quote_short, note)
+                        crate::i18n::tr(
+                            &format!("在《{}》（当前进度 {}%）里你划下这句：「{}」，并且记下了想法：「{}」。", sn.book_title, sn.progress_pct, quote_short, note),
+                            &format!("In \"{}\" ({}%), you highlighted: \"{}\" and noted: \"{}\".", sn.book_title, sn.progress_pct, quote_short, note),
+                        )
                     } else {
-                        format!("看《{}》（已读 {}%）这一处：「{}」。把这句话放回你最近在关注的问题里，逻辑马上就立起来了。", sn.book_title, sn.progress_pct, quote_short)
+                        crate::i18n::tr(
+                            &format!("看《{}》（已读 {}%）这一处：「{}」。把这句话放回你最近在关注的问题里，脉络就很清晰了。", sn.book_title, sn.progress_pct, quote_short),
+                            &format!("Look at this passage from \"{}\" ({}%): \"{}\". In the context of what you've been exploring, the connection stands out.", sn.book_title, sn.progress_pct, quote_short),
+                        )
                     };
                     add_turn(&mut sentences, &mut t, &mut anchor_count, sp, body, None, None, Some(sn));
                 }
@@ -543,14 +592,25 @@ fn offline_fallback_draft(brief: &StudioBrief) -> ParsedStudioDraft {
     }
 
     let subtitle = if anchor_count > 0 {
-        format!("{} · {} 处原文锚点 · 约 {} 分钟", brief.kind.label(), anchor_count, brief.minutes)
+        crate::i18n::tr(
+            &format!("{} · {} 处原文出处 · 约 {} 分钟", brief.kind.label(), anchor_count, brief.minutes),
+            &format!("{} · {} cited passages · ~{} min", brief.kind.label(), anchor_count, brief.minutes),
+        )
     } else {
-        format!("{} · 约 {} 分钟", brief.kind.label(), brief.minutes)
+        crate::i18n::tr(
+            &format!("{} · 约 {} 分钟", brief.kind.label(), brief.minutes),
+            &format!("{} · ~{} min", brief.kind.label(), brief.minutes),
+        )
     };
     let summary = brief
         .snippets
         .first()
-        .map(|s| format!("围绕《{}》等已读进度内线索展开，绝不剧透未读章节。", s.book_title))
+        .map(|s| {
+            crate::i18n::tr(
+                &format!("围绕《{}》等已读进度内线索展开，绝不剧透未读章节。", s.book_title),
+                &format!("Built around your progress in \"{}\" with no spoilers from unread chapters.", s.book_title),
+            )
+        })
         .unwrap_or_else(|| subtitle.clone());
 
     ParsedStudioDraft { title, subtitle, summary, chapters, sentences, anchor_count }
@@ -561,12 +621,17 @@ fn default_title(brief: &StudioBrief) -> String {
         return t.clone();
     }
     match brief.kind {
-        StudioKind::WeeklyDigest => "本周书房周刊".to_string(),
+        StudioKind::WeeklyDigest => crate::i18n::tr("本周书房周刊", "Weekly Reading Digest"),
         StudioKind::BookGuide => brief
             .snippets
             .first()
-            .map(|s| format!("《{}》读前导读", s.book_title))
-            .unwrap_or_else(|| "难书与论文导读".to_string()),
+            .map(|s| {
+                crate::i18n::tr(
+                    &format!("《{}》读前导读", s.book_title),
+                    &format!("Reading Guide: {}", s.book_title),
+                )
+            })
+            .unwrap_or_else(|| crate::i18n::tr("难书与论文导读", "Reading Guide")),
         StudioKind::Roundtable => {
             let titles: Vec<&str> = brief
                 .snippets
@@ -577,12 +642,18 @@ fn default_title(brief: &StudioBrief) -> String {
                 .take(2)
                 .collect();
             if titles.is_empty() {
-                "跨书圆桌".to_string()
+                crate::i18n::tr("跨书圆桌", "Cross-Book Roundtable")
             } else {
-                format!("{} 同桌对照", titles.iter().map(|t| format!("《{t}》")).collect::<String>())
+                crate::i18n::tr(
+                    &format!("{} 同桌对照", titles.iter().map(|t| format!("《{t}》")).collect::<String>()),
+                    &format!("Roundtable: {}", titles.join(" & ")),
+                )
             }
         }
-        StudioKind::VocabRadio => format!("This week's {} words", brief.words.len().max(5)),
+        StudioKind::VocabRadio => crate::i18n::tr(
+            &format!("本周 {} 个生词伴听", brief.words.len().max(5)),
+            &format!("This week's {} words", brief.words.len().max(5)),
+        ),
     }
 }
 

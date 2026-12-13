@@ -1179,7 +1179,7 @@ internal static class FluentNoteUI
         var p = ThemeHelper.Palette(dark);
         var menu = new MenuFlyout();
 
-        var editItem = new MenuFlyoutItem { Text = L10n.T(string.IsNullOrWhiteSpace(mark.Note) ? "写想法…" : "改想法…") };
+        var editItem = new MenuFlyoutItem { Text = L10n.T(string.IsNullOrWhiteSpace(mark.Note) ? "写想法…" : "编辑想法…") };
         editItem.Click += (_, _) => onEdit();
         menu.Items.Add(editItem);
 
@@ -1581,6 +1581,7 @@ internal static class FluentNoteUI
             MinHeight = 32,
             Padding = new Thickness(16, 0, 16, 0),
             CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(0),
             Background = ThemeHelper.Brush(p.Danger),
             Foreground = ThemeHelper.Brush(Colors.White),
             Content = L10n.Skip(new TextBlock
@@ -1658,15 +1659,17 @@ internal static class FluentNoteUI
                 Height = compact ? 24 : 26,
                 MinHeight = compact ? 24 : 26,
                 Padding = new Thickness(compact ? 9 : 11, 0, compact ? 9 : 11, 0),
-                CornerRadius = new CornerRadius(6),
-                Background = ThemeHelper.Brush(tc.Accent),
-                Foreground = ThemeHelper.Brush(Colors.White),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                Background = ThemeHelper.Brush(dark ? Color.FromArgb(14, 255, 255, 255) : Color.FromArgb(200, 255, 255, 255)),
+                BorderBrush = ThemeHelper.Brush(tc.Edge),
+                Foreground = ThemeHelper.Brush(tc.Accent),
                 Content = L10n.Skip(new TextBlock
                 {
                     Text = undoLabel ?? L10n.T("撤销"),
                     FontSize = compact ? 11 : 11.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = ThemeHelper.Brush(Colors.White),
+                    FontWeight = FontWeights.Medium,
+                    Foreground = ThemeHelper.Brush(tc.Accent),
                 }),
             };
             undoBtn.Click += (_, _) => onUndo();
@@ -1800,7 +1803,7 @@ internal static class FluentNoteUI
         };
         var titleText = new TextBlock
         {
-            Text = L10n.T(string.IsNullOrWhiteSpace(origNote) ? "写想法" : "改想法"),
+            Text = L10n.T(string.IsNullOrWhiteSpace(origNote) ? "写想法" : "编辑想法"),
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
             Foreground = ThemeHelper.Brush(p.T1),
@@ -2185,6 +2188,20 @@ internal static class FluentNoteUI
             _ = Task.Delay(1400).ContinueWith(_ => copyNoteBtn.DispatcherQueue?.TryEnqueue(() => SetCopyNoteVisual(false)));
         };
 
+        var voiceNoteBtn = Speech.OfflineVoiceControls.CreateMicButton(
+            App.CurrentApp?.Library,
+            "auto",
+            dark,
+            spoken =>
+            {
+                string cur = YYChrome.GetNormalizedText(noteBox);
+                noteBox.Text = string.IsNullOrWhiteSpace(cur)
+                    ? spoken
+                    : (cur.EndsWith('\n') || cur.EndsWith(' ') ? cur + spoken : $"{cur} {spoken}");
+                noteBox.SelectionStart = noteBox.Text.Length;
+            },
+            size: 26);
+
         var countText = new TextBlock
         {
             Text = L10n.T($"{origNote.Length} 字"),
@@ -2193,6 +2210,7 @@ internal static class FluentNoteUI
             VerticalAlignment = VerticalAlignment.Center,
         };
         leftBar.Children.Add(copyNoteBtn);
+        leftBar.Children.Add(voiceNoteBtn);
         leftBar.Children.Add(countText);
 
         var cancelBtn = YYChrome.MakeDialogButton("取消", RequestClose, dark, tint, kind: "secondary", height: 32, horizontalPadding: 14);

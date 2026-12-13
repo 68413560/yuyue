@@ -67,10 +67,10 @@ struct S3SyncTests {
         #expect(req.value(forHTTPHeaderField: "User-Agent") == "Yuyue/1.0")
 
         var customAccount = account
-        customAccount.userAgent = "S3Drive/1.0"
+        customAccount.userAgent = "MyClient/1.0"
         let customSigned = try s3SignList(config: customAccount.coreConfig, continuationToken: nil, maxKeys: 100, timestampUnixSecs: 1_700_000_000)
         let customReq = try S3Folder(customAccount).makeRequest(customSigned, timeout: 20)
-        #expect(customReq.value(forHTTPHeaderField: "User-Agent") == "S3Drive/1.0")
+        #expect(customReq.value(forHTTPHeaderField: "User-Agent") == "MyClient/1.0")
         #expect(customReq.value(forHTTPHeaderField: "Authorization") == req.value(forHTTPHeaderField: "Authorization"))
 
         let xml = """

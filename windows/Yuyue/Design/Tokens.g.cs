@@ -163,8 +163,8 @@ public static class YYTints
     public static readonly YYTint Camel = new(
         Id: "camel",
         Name: "暖纸",
-        Light: new YYTintColors(Black: Color.FromArgb(255, 242, 231, 219), OnBlack: Color.FromArgb(255, 138, 101, 63), Accent: Color.FromArgb(255, 138, 101, 63), AccentSoft: Color.FromArgb(255, 242, 231, 219), Edge: Color.FromArgb(255, 212, 179, 150), Fill: Color.FromArgb(255, 138, 101, 63), Soft: Color.FromArgb(255, 242, 231, 219), OnSoft: Color.FromArgb(255, 138, 101, 63)),
-        Dark: new YYTintColors(Black: Color.FromArgb(255, 45, 39, 34), OnBlack: Color.FromArgb(255, 160, 117, 79), Accent: Color.FromArgb(255, 160, 117, 79), AccentSoft: Color.FromArgb(255, 45, 39, 34), Edge: Color.FromArgb(255, 90, 74, 58), Fill: Color.FromArgb(255, 160, 117, 79), Soft: Color.FromArgb(255, 45, 39, 34), OnSoft: Color.FromArgb(255, 160, 117, 79)),
+        Light: new YYTintColors(Black: Color.FromArgb(255, 241, 231, 219), OnBlack: Color.FromArgb(255, 123, 89, 55), Accent: Color.FromArgb(255, 138, 101, 63), AccentSoft: Color.FromArgb(255, 243, 236, 227), Edge: Color.FromArgb(255, 191, 160, 126), Fill: Color.FromArgb(255, 138, 101, 63), Soft: Color.FromArgb(255, 243, 236, 227), OnSoft: Color.FromArgb(255, 123, 89, 55)),
+        Dark: new YYTintColors(Black: Color.FromArgb(255, 45, 39, 34), OnBlack: Color.FromArgb(255, 219, 183, 144), Accent: Color.FromArgb(255, 200, 155, 112), AccentSoft: Color.FromArgb(255, 45, 39, 34), Edge: Color.FromArgb(255, 107, 91, 74), Fill: Color.FromArgb(255, 160, 117, 79), Soft: Color.FromArgb(255, 45, 39, 34), OnSoft: Color.FromArgb(255, 219, 183, 144)),
         PaperAccentLight: Color.FromArgb(255, 138, 101, 63),
         PaperAccentDark: Color.FromArgb(255, 160, 117, 79),
         PlayPlain: Color.FromArgb(255, 138, 101, 63),
@@ -176,8 +176,8 @@ public static class YYTints
     public static readonly YYTint Sage = new(
         Id: "sage",
         Name: "草木",
-        Light: new YYTintColors(Black: Color.FromArgb(255, 222, 235, 225), OnBlack: Color.FromArgb(255, 79, 118, 87), Accent: Color.FromArgb(255, 79, 118, 87), AccentSoft: Color.FromArgb(255, 222, 235, 225), Edge: Color.FromArgb(255, 158, 189, 166), Fill: Color.FromArgb(255, 79, 118, 87), Soft: Color.FromArgb(255, 222, 235, 225), OnSoft: Color.FromArgb(255, 79, 118, 87)),
-        Dark: new YYTintColors(Black: Color.FromArgb(255, 37, 45, 37), OnBlack: Color.FromArgb(255, 90, 138, 106), Accent: Color.FromArgb(255, 90, 138, 106), AccentSoft: Color.FromArgb(255, 37, 45, 37), Edge: Color.FromArgb(255, 58, 74, 58), Fill: Color.FromArgb(255, 90, 138, 106), Soft: Color.FromArgb(255, 37, 45, 37), OnSoft: Color.FromArgb(255, 90, 138, 106)),
+        Light: new YYTintColors(Black: Color.FromArgb(255, 226, 237, 228), OnBlack: Color.FromArgb(255, 68, 106, 77), Accent: Color.FromArgb(255, 79, 118, 87), AccentSoft: Color.FromArgb(255, 234, 240, 235), Edge: Color.FromArgb(255, 143, 176, 151), Fill: Color.FromArgb(255, 79, 118, 87), Soft: Color.FromArgb(255, 234, 240, 235), OnSoft: Color.FromArgb(255, 68, 106, 77)),
+        Dark: new YYTintColors(Black: Color.FromArgb(255, 37, 45, 37), OnBlack: Color.FromArgb(255, 164, 207, 175), Accent: Color.FromArgb(255, 130, 180, 146), AccentSoft: Color.FromArgb(255, 37, 45, 37), Edge: Color.FromArgb(255, 78, 98, 84), Fill: Color.FromArgb(255, 90, 138, 106), Soft: Color.FromArgb(255, 37, 45, 37), OnSoft: Color.FromArgb(255, 164, 207, 175)),
         PaperAccentLight: Color.FromArgb(255, 79, 118, 87),
         PaperAccentDark: Color.FromArgb(255, 90, 138, 106),
         PlayPlain: Color.FromArgb(255, 79, 118, 87),
@@ -189,8 +189,8 @@ public static class YYTints
     public static readonly YYTint Mist = new(
         Id: "mist",
         Name: "烟雨",
-        Light: new YYTintColors(Black: Color.FromArgb(255, 221, 231, 240), OnBlack: Color.FromArgb(255, 79, 109, 136), Accent: Color.FromArgb(255, 79, 109, 136), AccentSoft: Color.FromArgb(255, 221, 231, 240), Edge: Color.FromArgb(255, 159, 178, 197), Fill: Color.FromArgb(255, 79, 109, 136), Soft: Color.FromArgb(255, 221, 231, 240), OnSoft: Color.FromArgb(255, 79, 109, 136)),
-        Dark: new YYTintColors(Black: Color.FromArgb(255, 37, 45, 53), OnBlack: Color.FromArgb(255, 106, 138, 154), Accent: Color.FromArgb(255, 106, 138, 154), AccentSoft: Color.FromArgb(255, 37, 45, 53), Edge: Color.FromArgb(255, 58, 74, 90), Fill: Color.FromArgb(255, 106, 138, 154), Soft: Color.FromArgb(255, 37, 45, 53), OnSoft: Color.FromArgb(255, 106, 138, 154)),
+        Light: new YYTintColors(Black: Color.FromArgb(255, 225, 233, 240), OnBlack: Color.FromArgb(255, 68, 98, 124), Accent: Color.FromArgb(255, 79, 109, 136), AccentSoft: Color.FromArgb(255, 234, 239, 243), Edge: Color.FromArgb(255, 143, 169, 191), Fill: Color.FromArgb(255, 79, 109, 136), Soft: Color.FromArgb(255, 234, 239, 243), OnSoft: Color.FromArgb(255, 68, 98, 124)),
+        Dark: new YYTintColors(Black: Color.FromArgb(255, 37, 45, 53), OnBlack: Color.FromArgb(255, 168, 198, 220), Accent: Color.FromArgb(255, 140, 174, 194), AccentSoft: Color.FromArgb(255, 37, 45, 53), Edge: Color.FromArgb(255, 80, 95, 107), Fill: Color.FromArgb(255, 106, 138, 154), Soft: Color.FromArgb(255, 37, 45, 53), OnSoft: Color.FromArgb(255, 168, 198, 220)),
         PaperAccentLight: Color.FromArgb(255, 79, 109, 136),
         PaperAccentDark: Color.FromArgb(255, 106, 138, 154),
         PlayPlain: Color.FromArgb(255, 79, 109, 136),
@@ -202,14 +202,14 @@ public static class YYTints
     public static readonly YYTint Blush = new(
         Id: "blush",
         Name: "海棠",
-        Light: new YYTintColors(Black: Color.FromArgb(255, 242, 223, 225), OnBlack: Color.FromArgb(255, 165, 101, 111), Accent: Color.FromArgb(255, 165, 101, 111), AccentSoft: Color.FromArgb(255, 242, 223, 225), Edge: Color.FromArgb(255, 210, 161, 167), Fill: Color.FromArgb(255, 165, 101, 111), Soft: Color.FromArgb(255, 242, 223, 225), OnSoft: Color.FromArgb(255, 165, 101, 111)),
-        Dark: new YYTintColors(Black: Color.FromArgb(255, 51, 42, 42), OnBlack: Color.FromArgb(255, 165, 101, 111), Accent: Color.FromArgb(255, 165, 101, 111), AccentSoft: Color.FromArgb(255, 51, 42, 42), Edge: Color.FromArgb(255, 90, 74, 74), Fill: Color.FromArgb(255, 165, 101, 111), Soft: Color.FromArgb(255, 51, 42, 42), OnSoft: Color.FromArgb(255, 165, 101, 111)),
+        Light: new YYTintColors(Black: Color.FromArgb(255, 243, 227, 229), OnBlack: Color.FromArgb(255, 140, 78, 89), Accent: Color.FromArgb(255, 165, 101, 111), AccentSoft: Color.FromArgb(255, 245, 236, 238), Edge: Color.FromArgb(255, 190, 137, 146), Fill: Color.FromArgb(255, 165, 101, 111), Soft: Color.FromArgb(255, 245, 236, 238), OnSoft: Color.FromArgb(255, 140, 78, 89)),
+        Dark: new YYTintColors(Black: Color.FromArgb(255, 51, 42, 42), OnBlack: Color.FromArgb(255, 226, 180, 187), Accent: Color.FromArgb(255, 210, 143, 153), AccentSoft: Color.FromArgb(255, 51, 42, 42), Edge: Color.FromArgb(255, 110, 88, 91), Fill: Color.FromArgb(255, 165, 101, 111), Soft: Color.FromArgb(255, 51, 42, 42), OnSoft: Color.FromArgb(255, 226, 180, 187)),
         PaperAccentLight: Color.FromArgb(255, 165, 101, 111),
-        PaperAccentDark: Color.FromArgb(255, 165, 101, 111),
+        PaperAccentDark: Color.FromArgb(255, 210, 143, 153),
         PlayPlain: Color.FromArgb(255, 165, 101, 111),
         PlayKami: Color.FromArgb(255, 165, 101, 111),
-        PlayDark: Color.FromArgb(255, 165, 101, 111),
-        PlayKaminight: Color.FromArgb(255, 165, 101, 111),
+        PlayDark: Color.FromArgb(255, 210, 143, 153),
+        PlayKaminight: Color.FromArgb(255, 210, 143, 153),
         PlaySage: Color.FromArgb(255, 165, 101, 111)
     );
     public static readonly YYTint Default = Camel;

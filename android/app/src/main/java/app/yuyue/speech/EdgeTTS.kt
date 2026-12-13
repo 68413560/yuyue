@@ -61,6 +61,7 @@ object EdgeTTS {
     }
 
     class EdgeHttpException(val code: Int, val serverDateHeader: String?, message: String) : Exception(message)
+    class EdgeTimeoutException(cause: Throwable? = null) : IllegalStateException("Edge TTS timed out", cause)
 
     internal const val CHUNK_TIMEOUT_MS = 25_000L
 
@@ -258,7 +259,7 @@ object EdgeTTS {
             }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            throw IllegalStateException("Edge TTS timed out", e)
+            throw EdgeTimeoutException(e)
         }
     }
 

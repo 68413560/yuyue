@@ -291,7 +291,7 @@ struct PhoneMoreFonts: View {
                                 .background(YYColor.card, in: .rect(cornerRadius: YYUI.s(10)))
                                 .overlay(RoundedRectangle(cornerRadius: YYUI.s(10)).strokeBorder(YYColor.line, lineWidth: 0.5))
                                 .padding(.bottom, YYUI.s(2))
-                            Text("还没有自定义字体")
+                            Text("暂无自定义字体")
                                 .font(YYUI.font(12, .semibold))
                                 .foregroundStyle(YYColor.t1)
                             Text("支持导入 .ttf、.otf 字体文件，仅保存在本机。")
@@ -352,7 +352,7 @@ struct PhoneMoreFonts: View {
                     kind = .mine
                     choose(id)
                 } else {
-                    failureMessage = String(localized: "这个文件不是能用的字体")
+                    failureMessage = String(localized: "无法识别该字体文件，请选择有效的 .ttf 或 .otf 字体文件")
                 }
             },
             onFailure: { error in

@@ -20,7 +20,11 @@ final class NoteSender {
 
     func send(_ books: [NoteExport.Book], to target: NoteExport.Target) {
         guard NoteExport.isSetUp(target) else {
-            tell("exclamationmark.circle", String(localized: "尚未配置 \(target.title)"), String(localized: "在设置 · 笔记导出里填好"))
+            #if os(macOS)
+            tell("exclamationmark.circle", String(localized: "尚未配置 \(target.title)"), String(localized: "请在「设置 · 笔记导出」中填写"))
+            #else
+            tell("exclamationmark.circle", String(localized: "尚未配置 \(target.title)"), String(localized: "请在「我的 › 笔记导出」中填写"))
+            #endif
             return
         }
         sending = target
@@ -60,10 +64,10 @@ final class NoteSender {
 
     static func message(_ error: Error) -> String {
         switch error {
-        case let e as NoteExport.Failure: e.errorDescription ?? ""
+        case let e as NoteExport.Failure: e.errorDescription ?? String(localized: "导出未能完成，请稍后重试")
         case let e as CoreError: Library.message(for: e)
-        case let e as URLError where e.code == .notConnectedToInternet: String(localized: "没有联网")
-        default: error.localizedDescription
+        case let e as URLError where e.code == .notConnectedToInternet: String(localized: "当前未连接网络，请联网后重试")
+        default: Library.userMessage(for: error, fallback: String(localized: "导出未能完成，请稍后重试"))
         }
     }
 }
@@ -79,8 +83,13 @@ struct NoteSendItems: View {
         let offered = NoteExport.offered
         if offered.isEmpty {
             // Nothing connected (or every one switched off): say where that's done.
-            Button(String(localized: "在设置 · 笔记导出里连 Obsidian、Notion、flomo 或新枝")) {}
+            #if os(macOS)
+            Button(String(localized: "在「设置 · 笔记导出」中连接 Obsidian、Notion、flomo 或新枝")) {}
                 .disabled(true)
+            #else
+            Button(String(localized: "在「我的 › 笔记导出」中连接 Obsidian、Notion、flomo 或新枝")) {}
+                .disabled(true)
+            #endif
         }
         ForEach(offered) { t in
             Button {

@@ -14,7 +14,7 @@ extension Companion {
     /// What went wrong, said in the settings themselves: no "去设置" while already there.
     static func formMessage(for error: Error) -> String {
         switch error as? CompanionError {
-        case .badKey?: String(localized: "Key 不对，换一个再试")
+        case .badKey?: String(localized: "密钥无效，请核对后重试")
         case .notReady?: String(localized: "未填写完整")
         default: message(for: error)
         }
@@ -54,16 +54,16 @@ extension CompanionConfig {
         guard !c.model.isEmpty else { throw CompanionError.noModel }
         let host = (url.isEmpty ? provider.defaultURL : URL(string: url))?.host() ?? provider.title
         var ticks: [AutoConnect.Tick] = [.init(title: String(localized: "已连接 \(host)"))]
-        if !key.isEmpty { ticks.append(.init(title: String(localized: "Key 有效"))) }
+        if !key.isEmpty { ticks.append(.init(title: String(localized: "密钥有效"))) }
         if !models.isEmpty { ticks.append(.init(title: String(localized: "找到 \(models.count) 个模型"))) }
         switch await CompanionTest.run(c) {
         case .success(let t):
             ticks.append(.init(title: String(localized: "\(ModelNames.name(c.model)) 响应正常"),
-                               detail: String(localized: "用了 \(t.formatted(.number.precision(.fractionLength(1)))) 秒，之后能换模型")))
+                               detail: String(localized: "耗时 \(t.formatted(.number.precision(.fractionLength(1)))) 秒，之后可随时切换模型")))
         case .failure(let e):
             throw e
         }
-        return Tried(outcome: .init(ticks: ticks, banner: String(localized: "\(provider.title) · 已连上")), config: c, models: models)
+        return Tried(outcome: .init(ticks: ticks, banner: String(localized: "\(provider.title) · 已连接")), config: c, models: models)
     }
 }
 
@@ -91,14 +91,14 @@ struct ServiceKeyCard<Extra: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             PanelCard {
                 if editingKey {
-                    PanelField(label: "Key", text: $key, prompt: provider.needsKey ? String(localized: "粘贴新密钥") : String(localized: "可不填"),
+                    PanelField(label: String(localized: "密钥"), text: $key, prompt: provider.needsKey ? String(localized: "粘贴新密钥") : String(localized: "可不填"),
                                secure: true, bad: connect.keyAtFault, autofocus: true, submit: { attempt(now: true) }, cancel: stopKey,
                                blur: { if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { stopKey() } })
                 } else {
                     PanelButton {
-                        Text(verbatim: "Key")
+                        Text("密钥")
                         Spacer(minLength: 8)
-                        Text(config.key.isEmpty ? (provider.needsKey ? String(localized: "未填写") : String(localized: "没填")) : config.maskedKey)
+                        Text(config.key.isEmpty ? (provider.needsKey ? String(localized: "未填写") : String(localized: "选填")) : config.maskedKey)
                             .font(.yy(size: PanelScale.k * 12, design: .monospaced)).foregroundStyle(YYColor.t2).lineLimit(1)
                         Image(systemName: "chevron.right").font(.yy(size: PanelScale.k * 9.5, weight: .semibold)).foregroundStyle(YYColor.t3)
                     } action: {
@@ -240,13 +240,13 @@ struct MacProviderForm: View {
                                 }
                             } action: { signInNow() }
                         }
-                        PanelLabel(String(localized: "或者贴一个已有的 Key"))
+                        PanelLabel(String(localized: "或粘贴已有密钥"))
                     }
                     PanelCard {
                         if provider.isCustom {
-                            PanelField(label: String(localized: "名称"), text: $name, prompt: String(localized: "比如 公司的模型"), mono: false, autofocus: true)
+                            PanelField(label: String(localized: "名称"), text: $name, prompt: String(localized: "例如：公司内部模型"), mono: false, autofocus: true)
                         }
-                        PanelField(label: "API Key", text: $key, prompt: provider.needsKey ? provider.keyHint : String(localized: "可不填"),
+                        PanelField(label: String(localized: "API 密钥"), text: $key, prompt: provider.needsKey ? provider.keyHint : String(localized: "可不填"),
                                    secure: true, bad: connect.keyAtFault, autofocus: !provider.isCustom && provider.group != .signIn,
                                    submit: { attempt(now: true) })
                         PanelField(label: String(localized: "接口地址"), text: $url, prompt: provider.urlHint, bad: connect.addressAtFault,
@@ -259,8 +259,8 @@ struct MacProviderForm: View {
                             if connect.busy {
                                 ProgressView().controlSize(.mini)
                             } else if !filled {
-                                Text(provider.needsKey && draft.key.isEmpty ? String(localized: "先填 Key")
-                                     : draft.model.isEmpty ? String(localized: "先选模型") : String(localized: "未填写完整"))
+                                Text(provider.needsKey && draft.key.isEmpty ? String(localized: "请先填写密钥")
+                                     : draft.model.isEmpty ? String(localized: "请先选择模型") : String(localized: "未填写完整"))
                                     .font(.yy(size: PanelScale.k * 11)).foregroundStyle(YYColor.t3)
                             }
                         } action: {
@@ -301,13 +301,13 @@ struct MacProviderForm: View {
     }
 
     private var note: String {
-        let start = String(localized: "填好就自己去连，连上就加上。")
-        if provider.group == .local { return start + String(localized: "本机或局域网里跑的，提问和书里相关的几段原文只发到这个地址。") }
-        if provider.isCustom { return start + String(localized: "提问和书里相关的几段原文直接发到这个地址，语阅不经手。") }
+        let start = String(localized: "填写后将自动验证并添加。")
+        if provider.group == .local { return start + String(localized: "本机或局域网运行，提问与相关书页原文仅发送至该地址。") }
+        if provider.isCustom { return start + String(localized: "提问与相关书页原文直接发送至该地址，语阅不经手。") }
         #if os(macOS)
-        let kept = String(localized: "Key 只存在这台 Mac 上，费用走你自己的 \(provider.account) 账号。")
+        let kept = String(localized: "密钥仅保存在这台 Mac 上，调用费用由你的 \(provider.account) 账号直接结算。")
         #else
-        let kept = String(localized: "Key 只存在这台设备的钥匙串里，费用走你自己的 \(provider.account) 账号。")
+        let kept = String(localized: "密钥仅保存在这台设备的钥匙串中，调用费用由你的 \(provider.account) 账号直接结算。")
         #endif
         return (provider.blurb.map { $0 + String(localized: "。") } ?? "") + start + kept
     }
@@ -339,7 +339,7 @@ struct MacProviderForm: View {
             } else if !listed.isEmpty {
                 Text(String(localized: "已获取 \(listed.count) 个")).font(.yy(size: PanelScale.k * 11)).foregroundStyle(YYColor.t3)
             } else if !filled {
-                Text(provider.needsKey && draft.key.isEmpty ? String(localized: "先填 Key") : String(localized: "先填接口地址"))
+                Text(provider.needsKey && draft.key.isEmpty ? String(localized: "请先填写密钥") : String(localized: "请先填写接口地址"))
                     .font(.yy(size: PanelScale.k * 11)).foregroundStyle(YYColor.t3)
             }
         } action: {
@@ -353,8 +353,8 @@ struct MacProviderForm: View {
         let c = draft
         guard c.isConnected else {
             fetchError = provider.needsKey && c.key.isEmpty
-                ? String(localized: "请先填好 API Key")
-                : String(localized: "请先填好接口地址")
+                ? String(localized: "请先填写 API 密钥")
+                : String(localized: "请先填写接口地址")
             return
         }
         fetchingModels = true

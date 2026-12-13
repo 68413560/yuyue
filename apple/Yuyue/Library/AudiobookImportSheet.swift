@@ -61,7 +61,7 @@ struct AudiobookImportSheet: View {
                 YYLabel(String(localized: "章节顺序 · 按文件名里的数字排"))
                 list(rows: pending.names.enumerated().map { i, n in (String(i + 1), n, AudiobookPlayer.clock(pending.audio.files[i].seconds)) }, movable: pending.names.count > 1)
                 if pending.names.count > 1 {
-                    YYNote(String(localized: "“第 2 集”排在“第 10 集”前面。顺序不对，按住一行拖。"))
+                    YYNote(String(localized: "「第 2 集」排在「第 10 集」前面。如顺序有误，可按住条目拖动调整。"))
                 }
             }
             if let match = pending.match {

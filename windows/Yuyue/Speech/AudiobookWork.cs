@@ -32,6 +32,7 @@ public sealed class AudiobookWork : IDisposable
     private readonly YuyueCore _core;
     private readonly string _dataDir;
     private readonly Action? _onAlignStarted;
+    private readonly LibraryService? _library;
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new();
     private readonly ConcurrentDictionary<string, double> _focus = new();
     private readonly ConcurrentDictionary<string, AudiobookWorkStatus> _statuses = new();
@@ -44,11 +45,22 @@ public sealed class AudiobookWork : IDisposable
     /// </summary>
     public event Action<string>? TimingsChanged;
 
-    public AudiobookWork(YuyueCore core, string dataDir, Action? onAlignStarted = null)
+    public AudiobookWork(YuyueCore core, string dataDir, Action? onAlignStarted = null, LibraryService? library = null)
     {
         _core = core;
         _dataDir = dataDir;
         _onAlignStarted = onAlignStarted;
+        _library = library;
+    }
+
+    private bool ShouldUseCohereForLanguage(string? language)
+    {
+        var lib = _library ?? App.CurrentApp?.Library;
+        if (lib is not null)
+            return CohereListener.ShouldUse(lib, language);
+        return CohereListener.ResolveInstalledModelPath(_dataDir) is not null
+            && CohereListener.RuntimeAvailable()
+            && CohereListener.SupportsLanguage(language);
     }
 
     public AudiobookWorkStatus? GetStatus(string recordingId) =>
@@ -108,7 +120,7 @@ public sealed class AudiobookWork : IDisposable
             }
             catch (Exception ex)
             {
-                Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.Failed, 0, ex.Message));
+                Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.Failed, 0, UserErrorFormatter.Format(ex, "有声书对齐未完成，请稍后重试")));
             }
             finally
             {
@@ -150,7 +162,7 @@ public sealed class AudiobookWork : IDisposable
         try { rec = _core.AudioRecording(recordingId); }
         catch (Exception ex)
         {
-            Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.Failed, 0, $"无法读取录音记录：{ex.Message}"));
+            Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.Failed, 0, UserErrorFormatter.Format(ex, "无法读取录音记录，请重试")));
             return;
         }
 
@@ -168,23 +180,96 @@ public sealed class AudiobookWork : IDisposable
         }
 
         string folder = WorkFolderOf(recordingId);
+        bool usedCohere = false;
 
-        while (!ct.IsCancellationRequested)
+        try
         {
-            bool modelInstalled = Aligner.IsInstalled(_dataDir);
-            _core.AudiobookSetCaps(new AudiobookCaps(
-                Vad: true,
-                Transcribe: modelInstalled,
-                Letters: true,
-                Align: modelInstalled,
-                WholeBookNow: true));
-
-            double? focus = _focus.TryGetValue(recordingId, out var fv) ? fv : null;
-            AudiobookTask? task = _core.AudiobookNextTask(recordingId, focus);
-            if (task is null)
+            while (!ct.IsCancellationRequested)
             {
-                var curProg = SafeProgress(recordingId);
-                if (curProg?.Done == true)
+                string pairedId = SafeProgress(recordingId)?.PairedWith ?? recordingId;
+                string rawLang = "";
+                try { rawLang = _core.Book(pairedId).Summary.Language ?? ""; } catch { }
+                string primaryLang = CohereListener.NormalizeRequestLanguage(rawLang);
+                bool nonZhEn = primaryLang is not ("zh" or "en" or "auto");
+                bool cohereForLang = nonZhEn && ShouldUseCohereForLanguage(primaryLang);
+                bool modelInstalled = Aligner.IsInstalled(_dataDir);
+                bool useLettersCap = !cohereForLang;
+                bool canTranscribe = modelInstalled || cohereForLang;
+
+                _core.AudiobookSetCaps(new AudiobookCaps(
+                    Vad: true,
+                    Transcribe: canTranscribe,
+                    Letters: useLettersCap,
+                    Align: modelInstalled,
+                    WholeBookNow: true));
+
+                double? focus = _focus.TryGetValue(recordingId, out var fv) ? fv : null;
+                AudiobookTask? task = _core.AudiobookNextTask(recordingId, focus);
+                if (task is null)
+                {
+                    var curProg = SafeProgress(recordingId);
+                    if (curProg?.Done == true)
+                    {
+                        SyncListeningGuide(recordingId);
+                        CleanupTempPcmFiles(folder);
+                        Publish(new AudiobookWorkStatus(
+                            recordingId,
+                            AudiobookWorkPhase.Done,
+                            1.0,
+                            $"已完成听读对齐（精确 {curProg.Exact} / {curProg.Sentences} 句）",
+                            curProg));
+                    }
+                    else
+                    {
+                        Publish(new AudiobookWorkStatus(
+                            recordingId,
+                            AudiobookWorkPhase.Idle,
+                            ComputeProgressFraction(curProg),
+                            modelInstalled ? "对齐暂告一段落" : "需要下载听读对齐模型（约 303 MB）后继续",
+                            curProg));
+                    }
+                    break;
+                }
+
+                string taskId;
+                AudiobookResult result;
+                switch (task)
+                {
+                    case AudiobookTask.Vad vadTask:
+                        taskId = vadTask.Id;
+                        Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.DecodingAudio, 0.1, $"正在识别人声段落（第 {vadTask.File + 1} 轨）…", SafeProgress(recordingId)));
+                        result = await RunVadAsync(rec, folder, (int)vadTask.File, vadTask.From, vadTask.To, vadTask.FileOffset, ct);
+                        break;
+
+                    case AudiobookTask.Transcribe trTask:
+                        taskId = trTask.Id;
+                        string taskLang = CohereListener.NormalizeRequestLanguage(trTask.Lang);
+                        bool useCohereForTask = taskLang is not ("zh" or "en" or "auto") && ShouldUseCohereForLanguage(taskLang);
+                        if (useCohereForTask)
+                        {
+                            usedCohere = true;
+                            result = await RunCohereTranscribeAsync(recordingId, rec, folder, (int)trTask.File, trTask.Spans, taskLang, trTask.FileOffset, ct);
+                        }
+                        else
+                        {
+                            result = await RunLettersAsync(recordingId, rec, folder, (int)trTask.File, trTask.Spans, trTask.FileOffset, ct);
+                        }
+                        break;
+
+                    case AudiobookTask.Align alTask:
+                        taskId = alTask.Id;
+                        result = await RunAlignAsync(recordingId, rec, folder, (int)alTask.File, alTask.From, alTask.To, alTask.Sentences, alTask.Lang, alTask.FileOffset, ct);
+                        break;
+
+                    default:
+                        return;
+                }
+
+                AudiobookResult submitResult = ct.IsCancellationRequested ? new AudiobookResult.Returned() : result;
+                var progress = _core.AudiobookSubmit(recordingId, taskId, submitResult);
+                double frac = ComputeProgressFraction(progress);
+
+                if (progress.Done)
                 {
                     SyncListeningGuide(recordingId);
                     CleanupTempPcmFiles(folder);
@@ -192,67 +277,74 @@ public sealed class AudiobookWork : IDisposable
                         recordingId,
                         AudiobookWorkPhase.Done,
                         1.0,
-                        $"已完成听读对齐（精确 {curProg.Exact} / {curProg.Sentences} 句）",
-                        curProg));
+                        $"已完成听读对齐（精确 {progress.Exact} / {progress.Sentences} 句）",
+                        progress));
+                    break;
                 }
-                else
-                {
-                    Publish(new AudiobookWorkStatus(
-                        recordingId,
-                        AudiobookWorkPhase.Idle,
-                        ComputeProgressFraction(curProg),
-                        modelInstalled ? "对齐暂告一段落" : "需要下载听读对齐模型（约 303 MB）后继续",
-                        curProg));
-                }
-                break;
+
+                string summary = progress.Sentences > 0
+                    ? $"正在进行句级对齐… 已对齐 {progress.Exact} / {progress.Sentences} 句"
+                    : $"正在分析音频并匹配电子书… {Math.Round(frac * 100)}%";
+                Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.RunningAlignment, frac, summary, progress));
             }
-
-            string taskId;
-            AudiobookResult result;
-            switch (task)
-            {
-                case AudiobookTask.Vad vadTask:
-                    taskId = vadTask.Id;
-                    Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.DecodingAudio, 0.1, $"正在识别人声段落（第 {vadTask.File + 1} 轨）…", SafeProgress(recordingId)));
-                    result = await RunVadAsync(rec, folder, (int)vadTask.File, vadTask.From, vadTask.To, vadTask.FileOffset, ct);
-                    break;
-
-                case AudiobookTask.Transcribe trTask:
-                    taskId = trTask.Id;
-                    result = await RunLettersAsync(recordingId, rec, folder, (int)trTask.File, trTask.Spans, trTask.FileOffset, ct);
-                    break;
-
-                case AudiobookTask.Align alTask:
-                    taskId = alTask.Id;
-                    result = await RunAlignAsync(recordingId, rec, folder, (int)alTask.File, alTask.From, alTask.To, alTask.Sentences, alTask.Lang, alTask.FileOffset, ct);
-                    break;
-
-                default:
-                    return;
-            }
-
-            AudiobookResult submitResult = ct.IsCancellationRequested ? new AudiobookResult.Returned() : result;
-            var progress = _core.AudiobookSubmit(recordingId, taskId, submitResult);
-            double frac = ComputeProgressFraction(progress);
-
-            if (progress.Done)
-            {
-                SyncListeningGuide(recordingId);
-                CleanupTempPcmFiles(folder);
-                Publish(new AudiobookWorkStatus(
-                    recordingId,
-                    AudiobookWorkPhase.Done,
-                    1.0,
-                    $"已完成听读对齐（精确 {progress.Exact} / {progress.Sentences} 句）",
-                    progress));
-                break;
-            }
-
-            string summary = progress.Sentences > 0
-                ? $"正在进行句级对齐… 已对齐 {progress.Exact} / {progress.Sentences} 句"
-                : $"正在分析音频并匹配电子书… {Math.Round(frac * 100)}%";
-            Publish(new AudiobookWorkStatus(recordingId, AudiobookWorkPhase.RunningAlignment, frac, summary, progress));
         }
+        finally
+        {
+            if (usedCohere) CohereListener.Unload();
+        }
+    }
+
+    private async Task<AudiobookResult> RunCohereTranscribeAsync(
+        string recordingId,
+        AudioRecording rec,
+        string folder,
+        int fileIndex,
+        CoreTimeSpan[] spans,
+        string lang,
+        double offset,
+        CancellationToken ct)
+    {
+        try
+        {
+            int safeIdx = Math.Clamp(fileIndex, 0, rec.Files.Length - 1);
+            Publish(new AudiobookWorkStatus(
+                recordingId,
+                AudiobookWorkPhase.RunningAlignment,
+                ComputeProgressFraction(SafeProgress(recordingId)),
+                $"正在离线转写第 {safeIdx + 1} / {rec.Files.Length} 轨（Cohere 2.0 · {lang}）…",
+                SafeProgress(recordingId)));
+
+            string wavPath = await Aligner.EnsurePcm16kWavAsync(rec.Files[safeIdx].Path, folder, safeIdx, ct);
+            if (!Aligner.TryReadWavInfo(wavPath, out var wavInfo) || wavInfo.SampleCount <= 0)
+                return new AudiobookResult.Failed("无法解析音频文件，无法转写");
+
+            var allWords = new List<HeardWord>();
+            foreach (var sp in spans)
+            {
+                ct.ThrowIfCancellationRequested();
+                double localFrom = Math.Max(0.0, sp.T0 - offset);
+                double localTo = Math.Max(localFrom, sp.T1 - offset);
+                if (localTo - localFrom < 0.05) continue;
+
+                var res = await CohereListener.TranscribePcm16kWavRangeDetailedAsync(
+                    _dataDir,
+                    wavPath,
+                    wavInfo,
+                    localFrom,
+                    localTo,
+                    lang,
+                    globalOffsetSec: offset,
+                    cleanMode: false,
+                    vadSplit: false,
+                    onLocalSecondsDone: null,
+                    ct: ct);
+                if (res is not null && res.Words.Length > 0)
+                    allWords.AddRange(res.Words);
+            }
+            return new AudiobookResult.Transcribe(allWords.ToArray());
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { return new AudiobookResult.Failed(UserErrorFormatter.Format(ex, "有声书对齐未完成，请稍后重试")); }
     }
 
     private AudiobookProgress? SafeProgress(string recordingId)
@@ -287,7 +379,7 @@ public sealed class AudiobookWork : IDisposable
             return new AudiobookResult.Vad(speech, []);
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { return new AudiobookResult.Failed(ex.Message); }
+        catch (Exception ex) { return new AudiobookResult.Failed(UserErrorFormatter.Format(ex, "有声书对齐未完成，请稍后重试")); }
     }
 
     private async Task<AudiobookResult> RunLettersAsync(
@@ -307,7 +399,7 @@ public sealed class AudiobookWork : IDisposable
             return new AudiobookResult.Transcribe(allWords.ToArray());
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { return new AudiobookResult.Failed(ex.Message); }
+        catch (Exception ex) { return new AudiobookResult.Failed(UserErrorFormatter.Format(ex, "有声书对齐未完成，请稍后重试")); }
     }
 
     private async Task<AudiobookResult> RunAlignAsync(
@@ -323,7 +415,7 @@ public sealed class AudiobookWork : IDisposable
                 : new AudiobookResult.Failed("该音频轨尚未完成分析，请重新对齐");
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { return new AudiobookResult.Failed(ex.Message); }
+        catch (Exception ex) { return new AudiobookResult.Failed(UserErrorFormatter.Format(ex, "有声书对齐未完成，请稍后重试")); }
     }
 
     private async Task<string> EnsureLevelsFileAsync(AudioRecording rec, string folder, int fileIndex, CancellationToken ct)

@@ -42,7 +42,7 @@ public sealed class CompanionClient
     public static readonly IReadOnlyList<AiProviderPreset> Presets =
     [
         new("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto", true,
-            Group: "signIn", KeyHint: "sk-or-…", Blurb: "登录就能用，几百个模型一个账号",
+            Group: "signIn", KeyHint: "sk-or-…", Blurb: "登录即可使用，一个账号支持数百款模型",
             KeyUrl: "https://openrouter.ai/keys"),
         new("claude", "Claude", "https://api.anthropic.com/v1", "claude-sonnet-4-5", true,
             Kind: "anthropic", KeyHint: "sk-ant-…", Aliases: "anthropic 克劳德",
@@ -72,14 +72,14 @@ public sealed class CompanionClient
         new("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", true,
             KeyHint: "gsk_…", DefaultFastModel: "llama-3.1-8b-instant", KeyUrl: "https://console.groq.com/keys"),
         new("magpie", "magpie", "http://127.0.0.1:3425/v1", "claude-sonnet-4-5", false,
-            Group: "local", KeyHint: "局域网里用才要填网关 Key",
+            Group: "local", KeyHint: "仅局域网访问需填写网关密钥",
             Blurb: "连接本机或局域网中的 magpie 模型网关", Aliases: "喜鹊 网关 gateway", DefaultKey: "magpie"),
         new("ollama", "Ollama", "http://localhost:11434/v1", "qwen2.5:7b", false,
-            Group: "local", KeyHint: "不用填"),
+            Group: "local", KeyHint: "无需填写"),
         new("lmstudio", "LM Studio", "http://localhost:1234/v1", "qwen2.5-7b-instruct", false,
-            Group: "local", KeyHint: "不用填"),
+            Group: "local", KeyHint: "无需填写"),
         new("custom", "自定义 OpenAI 接口", "", "", false,
-            Group: "key", KeyHint: "可不填"),
+            Group: "key", KeyHint: "选填"),
     ];
 
     private static readonly Regex CitationRx = new(@"\[e?(\d+)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -566,9 +566,9 @@ public sealed class CompanionClient
             rawKey = preset.DefaultKey;
 
         if (string.IsNullOrEmpty(baseUrl))
-            throw new InvalidOperationException("尚未配置书伴服务，请在「设置 · 书伴」中添加服务商");
+            throw new UserFacingException("尚未配置书伴服务，请在「设置 · 书伴」中添加服务商");
         if (string.IsNullOrEmpty(primaryModel))
-            throw new InvalidOperationException("未选择模型");
+            throw new UserFacingException("未选择模型");
 
         bool paid = IsPaidCloudProvider(p.AiProvider, baseUrl);
         _library.Usage.CheckLlmBudget(paid);
@@ -595,7 +595,7 @@ public sealed class CompanionClient
 
         var trimmed = text.Trim();
         if (string.IsNullOrEmpty(trimmed))
-            throw new InvalidOperationException("没有回答，换个问法试试");
+            throw new UserFacingException("模型未返回内容，请调整提问方式后重试");
         return trimmed;
     }
 
@@ -1025,7 +1025,7 @@ public sealed class CompanionClient
         if (m.Contains("llama") || m.StartsWith("meta-llama/")) return "Meta";
         if (m.Contains("mistral") || m.Contains("mixtral")) return "Mistral";
         if (m.Contains("grok") || m.StartsWith("x-ai/")) return "xAI";
-        return "其它";
+        return "其他";
     }
 
     public static string? InferRouteBadge(string providerId, string modelId)
@@ -1133,7 +1133,7 @@ public sealed class CompanionClient
             query.TryGetValue("state", out var gotState);
             bool ok = !string.IsNullOrEmpty(gotCode) && gotState == state;
 
-            string pageMsg = ok ? "已经登录 OpenRouter，可以回到语阅了。" : "没有登录成功，回到语阅再试一次。";
+            string pageMsg = ok ? "已完成 OpenRouter 登录，现在可以返回语阅。" : "登录未完成，请返回语阅重试。";
             byte[] html = Encoding.UTF8.GetBytes(
                 $"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font:16px \"Microsoft YaHei UI\",sans-serif;padding:48px 24px;text-align:center'>{pageMsg}</body>");
             byte[] head = Encoding.UTF8.GetBytes(
@@ -1142,14 +1142,14 @@ public sealed class CompanionClient
             await net.WriteAsync(html, timeoutCts.Token);
             await net.FlushAsync(timeoutCts.Token);
 
-            if (!ok) throw new InvalidOperationException("OpenRouter 没给 Key，再登录一次");
+            if (!ok) throw new UserFacingException("未能获取 OpenRouter 授权密钥，请重新登录");
             code = gotCode;
             break;
         }
 
         listener.Stop();
         if (string.IsNullOrEmpty(code))
-            throw new OperationCanceledException("没有登录");
+            throw new OperationCanceledException("已取消登录");
 
         using var exchReq = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/auth/keys")
         {
@@ -1166,12 +1166,12 @@ public sealed class CompanionClient
         using var exchRes = await Http.SendAsync(exchReq, ct);
         var exchBody = await exchRes.Content.ReadAsStringAsync(ct);
         if (!exchRes.IsSuccessStatusCode)
-            throw new InvalidOperationException("OpenRouter 没给 Key，再登录一次");
+            throw new UserFacingException("未能获取 OpenRouter 授权密钥，请重新登录");
 
         using var keyDoc = JsonDocument.Parse(exchBody);
         var key = keyDoc.RootElement.TryGetProperty("key", out var kp) ? kp.GetString() : null;
         if (string.IsNullOrWhiteSpace(key))
-            throw new InvalidOperationException("OpenRouter 没给 Key，再登录一次");
+            throw new UserFacingException("未能获取 OpenRouter 授权密钥，请重新登录");
         return key;
     }
 
@@ -1233,7 +1233,7 @@ public sealed class CompanionClient
 
         throw code switch
         {
-            401 or 403 => new HttpStatusException(code, "Key 不对，去设置 · 书伴里重新填", CompanionErrorKind.BadKey),
+            401 or 403 => new HttpStatusException(code, "密钥无效或已过期，请在「设置 · 书伴」中重新填写", CompanionErrorKind.BadKey),
             402 => new HttpStatusException(code, "账户余额不足，请检查服务商余额", CompanionErrorKind.NoCredit),
             429 when string.Equals(errorCode, "insufficient_quota", StringComparison.OrdinalIgnoreCase) =>
                 new HttpStatusException(code, "账户余额不足，请检查服务商余额", CompanionErrorKind.NoCredit),
@@ -1248,9 +1248,9 @@ public sealed class CompanionClient
 
     public static string FormatErrorMessage(Exception ex) => ex switch
     {
-        TaskCanceledException => "请求超时，请稍后重试",
-        HttpRequestException => "无法连接服务器，请检查接口地址与网络",
-        _ => ex.Message,
+        TaskCanceledException => L10n.T("请求超时，请稍后重试"),
+        HttpRequestException => L10n.T("无法连接服务器，请检查接口地址与网络"),
+        _ => UserErrorFormatter.Format(ex, "请求未能完成，请稍后重试"),
     };
 
     private static string Base64Url(byte[] data) =>
@@ -1606,7 +1606,7 @@ public sealed class CompanionClient
         if (string.IsNullOrWhiteSpace(apiKey) && preset is { DefaultKey.Length: > 0 })
             apiKey = preset.DefaultKey;
         if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(model))
-            throw new InvalidOperationException("尚未配置书伴服务，请在「设置 · 书伴」中添加服务商");
+            throw new UserFacingException("尚未配置书伴服务，请在「设置 · 书伴」中添加服务商");
 
         bool isAnthropic = preset?.Kind == "anthropic" || baseUrl.Contains("api.anthropic.com", StringComparison.OrdinalIgnoreCase);
         string promptEstText = string.Join("\n", messages.Select(m => m.Content));

@@ -67,7 +67,7 @@ object TextPolishRuns {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 states.remove(book)
             } catch (e: Exception) {
-                states[book] = State.Failed(e.message ?: e.toString())
+                states[book] = State.Failed((e as? CompanionError)?.message?.takeIf { it.isNotBlank() } ?: app.yuyue.t("错字整理未能完成，请检查网络或书伴配置后重试"))
             }
             finished.tryEmit(book)
         }

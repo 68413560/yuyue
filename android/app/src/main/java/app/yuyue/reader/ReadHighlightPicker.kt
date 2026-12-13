@@ -300,8 +300,8 @@ fun ReadHighlightStyleRow(
                 ) {
                     when (style) {
                         ReadHighlightStyle.TEXT -> Row {
-                            Text("文字", fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 12.sp, fontWeight = FontWeight.SemiBold, color = accent)
-                            Text("色", fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 12.sp, color = ink.copy(alpha = 0.45f))
+                            Text(t("文字"), fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 12.sp, fontWeight = FontWeight.SemiBold, color = accent)
+                            Text(t("色"), fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 12.sp, color = ink.copy(alpha = 0.45f))
                         }
                         ReadHighlightStyle.FILL -> {
                             val wash = if (dark) Color(0xFFE9D28C).copy(alpha = 0.28f) else Color(0xFFFBE7A0).copy(alpha = 0.90f)
@@ -318,7 +318,7 @@ fun ReadHighlightStyleRow(
                                     )
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                             ) {
-                                Text("高亮", fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 11.5.sp, color = ink)
+                                Text(t("高亮"), fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 11.5.sp, color = ink)
                             }
                         }
                         ReadHighlightStyle.SWEEP -> {
@@ -337,7 +337,7 @@ fun ReadHighlightStyleRow(
                                     )
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                             ) {
-                                Text("流光", fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 11.5.sp, color = ink)
+                                Text(t("流光"), fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 11.5.sp, color = ink)
                             }
                         }
                         ReadHighlightStyle.FOCUS -> Column(
@@ -346,7 +346,7 @@ fun ReadHighlightStyleRow(
                         ) {
                             Box(Modifier.width(22.dp).height(1.8.dp).background(ink.copy(alpha = 0.18f), CircleShape))
                             Text(
-                                "聚焦",
+                                t("聚焦"),
                                 fontFamily = FontFamily.Serif,
                                 fontSize = if (compact) 9.5.sp else 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -362,7 +362,7 @@ fun ReadHighlightStyleRow(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text("墨线", fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 11.5.sp, color = ink)
+                            Text(t("墨线"), fontFamily = FontFamily.Serif, fontSize = if (compact) 10.sp else 11.5.sp, color = ink)
                             Box(Modifier.width(24.dp).height(2.dp).background(accent, CircleShape))
                         }
                     }

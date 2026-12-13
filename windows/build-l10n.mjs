@@ -54,12 +54,13 @@ if (fs.existsSync(winExtraPath)) {
   }
 }
 
-// Keep only entries without unresolved Obj-C format specifiers or sample-book title collisions
+// Keep only entries without unresolved Obj-C/printf/C# format specifiers or sample-book title collisions
 const excludedKeys = new Set(['背影', '故乡']);
+const formatTokenRe = /%(?:@|lld|llu|ld|lu|d|u|s|\d+\$|\.\d+f)|\{\d+\}/;
 const clean = {};
 for (const k of Object.keys(dict).sort()) {
   if (excludedKeys.has(k)) continue;
-  if (!k.includes('%@') && !k.includes('%lld') && !k.includes('%1$') && !k.includes('%d')) {
+  if (!formatTokenRe.test(k)) {
     clean[k] = dict[k];
   }
 }

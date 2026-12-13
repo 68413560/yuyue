@@ -407,7 +407,7 @@ fun NotesScreen(
                         for ((value, title) in listOf(false to t("按时间"), true to t("按书"))) {
                             DropdownMenuItem(
                                 text = { Text(title, color = YY.c.t1) },
-                                trailingIcon = { if (value == byBook) Icon(Icons.check, null, tint = YY.tint.accent) },
+                                trailingIcon = { if (value == byBook) Icon(Icons.check, null, tint = YY.c.t1) },
                                 onClick = { byBook = value; stopSelecting(); sorting = false },
                             )
                         }
@@ -706,7 +706,7 @@ fun NoteRow(
                             Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = if (mark.note == null) t("写想法") else t("改想法")) { act("write") },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.edit, if (mark.note == null) t("写想法") else t("改想法"), tint = if (mark.note != null) YY.tint.accent else YY.c.t3, modifier = Modifier.size(15.dp))
+                            Icon(Icons.edit, if (mark.note == null) t("写想法") else t("改想法"), tint = if (mark.note != null) YY.c.t2 else YY.c.t3, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
@@ -914,10 +914,15 @@ private fun BookNotes(
 
 @Composable
 private fun Chip(text: String, on: Boolean, style: MarkStyle?, onClick: () -> Unit) {
+    val borderColor = if (on) YY.c.t1.copy(alpha = 0.14f) else Color.Transparent
+    val bg = if (on) YY.c.card else YY.c.inset.copy(alpha = 0.85f)
     Row(
-        // As the Mac's: the one chosen in the theme's wash and hairline, the rest warm white with a hairline.
-        Modifier.heightIn(min = 30.dp).background(if (on) YY.tint.black else YY.c.pill, CircleShape).border(0.5.dp, if (on) YY.tint.edge else YY.c.pillLine, CircleShape)
-            .clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 4.dp),
+        Modifier.heightIn(min = 30.dp)
+            .background(bg, CircleShape)
+            .border(0.5.dp, borderColor, CircleShape)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         when {
@@ -925,7 +930,7 @@ private fun Chip(text: String, on: Boolean, style: MarkStyle?, onClick: () -> Un
             style.fills -> Box(Modifier.size(9.dp).background(style.dot, CircleShape))
             else -> MarkLineGlyph(style = style, selected = on, width = 15.dp, height = 12.dp)
         }
-        Text(text, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) YY.tint.accent else YY.c.t2, style = YY.tnum)
+        Text(text, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) YY.c.t1 else YY.c.t2, style = YY.tnum)
     }
 }
 

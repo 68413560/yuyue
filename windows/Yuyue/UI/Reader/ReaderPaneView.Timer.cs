@@ -212,7 +212,7 @@ public sealed partial class ReaderPaneView
         var texts = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(L10n.Skip(new TextBlock
         {
-            Text = string.Format(L10n.Tr("已连续阅读 {0} 分钟，歇歇眼睛吧", "Reading for {0} min — take a short eye break"), intervalMinutes),
+            Text = string.Format(L10n.Tr("已连续阅读 {0} 分钟，休息一下眼睛吧", "Reading for {0} min — take a short eye break"), intervalMinutes),
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             Foreground = ThemeHelper.Brush(p.T1),
@@ -536,7 +536,7 @@ public sealed partial class ReaderPaneView
             foreach (int m in SleepPresets)
             {
                 bool on = isTimed && activeMinutes == m;
-                string? det = on ? string.Format(L10n.T("还剩 {0} 分"), Math.Max(1, (int)Math.Ceiling(_audio.SleepSecondsRemaining / 60.0))) : null;
+                string? det = on ? string.Format(L10n.Tr("还剩 {0} 分", "{0}m left"), Math.Max(1, (int)Math.Ceiling(_audio.SleepSecondsRemaining / 60.0))) : null;
                 cardStack.Children.Add(Hairline());
                 AddSleepRow($"{m} 分钟", det, on, () =>
                 {
@@ -552,7 +552,7 @@ public sealed partial class ReaderPaneView
             bool isCustom = isTimed && !SleepPresets.Contains(activeMinutes);
             if (isCustom) _sleepCustomMinutes = RestReminderClock.ClampMinutes(activeMinutes);
             string? customDet = isCustom
-                ? string.Format(L10n.T("{0} 分钟 · 还剩 {1} 分"), activeMinutes, Math.Max(1, (int)Math.Ceiling(_audio.SleepSecondsRemaining / 60.0)))
+                ? string.Format(L10n.Tr("{0} 分钟 · 还剩 {1} 分", "{0} min · {1}m left"), activeMinutes, Math.Max(1, (int)Math.Ceiling(_audio.SleepSecondsRemaining / 60.0)))
                 : null;
 
             var customHead = new Grid { ColumnSpacing = 8 };
@@ -648,7 +648,7 @@ public sealed partial class ReaderPaneView
                 };
                 sleepSlider.PointerCaptureLost += (_, _) => refresh();
                 customBody.Children.Add(sleepSlider);
-                customBody.Children.Add(BuildScaleMarks(fg3, "5分", "45分", "90分", "120分"));
+                customBody.Children.Add(BuildScaleMarks(fg3, L10n.Tr("5 分", "5m"), L10n.Tr("45 分", "45m"), L10n.Tr("90 分", "90m"), L10n.Tr("120 分", "120m")));
 
                 cardStack.Children.Add(new Border
                 {
@@ -700,7 +700,7 @@ public sealed partial class ReaderPaneView
             var clock = RestReminderService.Shared.Clock;
             bool pausedBySleep = clock.IsPausedBySleep(IsAnySleepArmed);
             string subText = !clock.Enabled
-                ? L10n.Tr("阅读时按时轻提醒歇歇眼", "Gentle eye-break reminders while reading")
+                ? L10n.Tr("阅读时按时轻柔提醒休息", "Gentle eye-break reminders while reading")
                 : pausedBySleep
                     ? L10n.Tr("睡眠定时中 · 已自动暂缓提醒", "Sleep timer active · Paused automatically")
                     : string.Format(L10n.Tr("本次已读 {0} 分 · 约 {1} 分后提醒", "Read {0}m · Reminder in ~{1}m"), clock.ElapsedMinutes, clock.RemainingMinutesCeil);
@@ -825,7 +825,7 @@ public sealed partial class ReaderPaneView
                 {
                     Content = L10n.Skip(new TextBlock
                     {
-                        Text = string.Format(L10n.T("{0} 分"), m),
+                        Text = string.Format(L10n.Tr("{0} 分", "{0}m"), m),
                         FontSize = 12,
                         FontWeight = sel ? FontWeights.SemiBold : FontWeights.Normal,
                         Foreground = sel ? fg1 : fg2,
@@ -884,7 +884,7 @@ public sealed partial class ReaderPaneView
             };
             restSlider.PointerCaptureLost += (_, _) => refresh();
             intervalCard.Children.Add(restSlider);
-            intervalCard.Children.Add(BuildScaleMarks(fg3, "10分", "45分", "90分", "120分"));
+            intervalCard.Children.Add(BuildScaleMarks(fg3, L10n.Tr("10 分", "10m"), L10n.Tr("45 分", "45m"), L10n.Tr("90 分", "90m"), L10n.Tr("120 分", "120m")));
 
             bodyStack.Children.Add(new Border
             {

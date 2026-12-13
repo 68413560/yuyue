@@ -150,7 +150,7 @@ public class NoteMarkdownTests
         Assert.Contains(nodes, n => n is NoteMarkdown.HighlightInline h && h.Children[0] is NoteMarkdown.StrongInline);
         Assert.Contains(nodes, n => n is NoteMarkdown.SoftBreakInline);
 
-        Assert.True(NoteMarkdown.IsSafeLinkUri("https://meta.appinn.net", out _));
+        Assert.True(NoteMarkdown.IsSafeLinkUri("https://example.org", out _));
         Assert.True(NoteMarkdown.IsSafeLinkUri("mailto:a@b.com", out _));
         Assert.False(NoteMarkdown.IsSafeLinkUri("javascript:alert(1)", out _));
         Assert.False(NoteMarkdown.IsSafeLinkUri("file:///C:/Windows/win.ini", out _));

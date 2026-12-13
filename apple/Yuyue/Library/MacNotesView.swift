@@ -355,7 +355,7 @@ struct MacNotesView: View {
                             .foregroundStyle(items.isEmpty ? YYColor.t2 : YYColor.ok)
                             .contentTransition(.numericText())
                             .animation(YYMotion.quick, value: items.count)
-                        Button(allSelected ? String(localized: "全不选") : String(localized: "全选")) {
+                        Button(allSelected ? String(localized: "取消全选") : String(localized: "全选")) {
                             toggleSelectAll()
                         }
                         .buttonStyle(.plain)
@@ -624,18 +624,18 @@ struct MacNotesView: View {
                 BookCover(book: n.book).frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(n.book.title).font(.yy(size: 12, weight: .semibold))
-                        .foregroundStyle(on ? tint.accent : YYColor.t1)
+                        .foregroundStyle(YYColor.t1)
                     Text(Notes.counts(n.marks)).font(.yy(size: 10.5)).monospacedDigit().foregroundStyle(YYColor.t3)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(Notes.shortDay(Notes.date(n.latest))).font(.yy(size: 10.5)).monospacedDigit()
-                    .foregroundStyle(on ? tint.accent : YYColor.t3)
+                    .foregroundStyle(YYColor.t3)
                     .frame(maxHeight: .infinity, alignment: .top).padding(.top, 4)
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, 8).padding(.trailing, 10).padding(.vertical, 7)
-            .background(on ? tint.soft : .clear, in: .rect(cornerRadius: 10))
+            .background(on ? YYColor.inset : .clear, in: .rect(cornerRadius: 10))
             .animation(YYMotion.quick, value: on)
             .contentShape(.rect)
         }
@@ -848,7 +848,7 @@ struct MacNotesView: View {
         .contextMenu {
             Button("跳转至原书页面") { open(n, mark) }
             Button("多选…") { toggleSelection(key) }
-            Button(mark.note == nil ? String(localized: "写想法…") : String(localized: "改想法…")) {
+            Button(mark.note == nil ? String(localized: "写想法…") : String(localized: "编辑想法…")) {
                 writing = EditingMark(id: "\(n.book.id)/\(mark.id)", bookID: n.book.id, mark: mark)
             }
             Button("复制") {
@@ -875,8 +875,8 @@ struct MacNotesView: View {
     private var empty: some View {
         VStack(spacing: 10) {
             Image(systemName: "quote.opening").font(.yy(size: 28, weight: .light)).foregroundStyle(YYColor.t3)
-            Text("还没有笔记").font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t1)
-            Text("读书时选中文字，按 1–4 就划上；所有书的划线和想法都会在这里")
+            Text("暂无笔记").font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t1)
+            Text("阅读时选中文字按 1–4 即可划线，所有书的划线与想法都会汇集在此")
                 .font(.yy(size: 12)).foregroundStyle(YYColor.t2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

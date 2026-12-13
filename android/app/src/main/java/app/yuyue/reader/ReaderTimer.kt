@@ -774,10 +774,10 @@ private fun SleepTimerTabContent(
                         state = t("%lld 分钟", sleepCustomMinutes),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(t("5分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
-                        Text(t("45分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
-                        Text(t("90分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
-                        Text(t("120分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("5 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("45 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("90 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("120 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
                     }
                 }
             }
@@ -814,7 +814,7 @@ private fun RestReminderTabContent(
 ) {
     val pausedBySleep = clock.isPausedBySleep(sleepOn)
     val subtitle = when {
-        !clock.enabled -> t("阅读时按时轻提醒歇歇眼")
+        !clock.enabled -> t("阅读时按时轻柔提醒休息")
         pausedBySleep -> t("睡眠定时中 · 已自动暂缓提醒")
         else -> t("本次已读 %lld 分 · 约 %lld 分后提醒", clock.elapsedMinutes, clock.remainingMinutesCeil)
     }
@@ -993,10 +993,10 @@ private fun RestReminderTabContent(
                         state = t("每 %lld 分钟", clock.intervalMinutes),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(t("10分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
-                        Text(t("45分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
-                        Text(t("90分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
-                        Text(t("120分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("10 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("45 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("90 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
+                        Text(t("120 分"), fontSize = 10.sp, color = YY.c.t3, style = YY.tnum)
                     }
                 }
             }
@@ -1195,7 +1195,7 @@ fun RestReminderBanner(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
                 Text(
-                    t("已连续阅读 %lld 分钟，歇歇眼睛吧", intervalMinutes),
+                    t("已连续阅读 %lld 分钟，休息一下眼睛吧", intervalMinutes),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = paper.ink,

@@ -68,9 +68,22 @@ done
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 YUYUE=$ROOT/core/target/release/yuyue
 
-check() { # 文件 应有的 BLAKE3（和 App 里写的一致）
-  got=$("$YUYUE" digest "$1")
-  [ "$got" = "$2" ] || { echo "$1 的 BLAKE3 是 ${got}，App 要的是 $2，不传" >&2; exit 1; }
+check() { # 文件 应有的 BLAKE3 或 sha256:<hex>（和 App 里写的一致）
+  case "$2" in
+    sha256:*)
+      want="${2#sha256:}"
+      if command -v shasum >/dev/null 2>&1; then
+        got=$(shasum -a 256 "$1" | awk '{print $1}')
+      else
+        got=$(sha256sum "$1" | awk '{print $1}')
+      fi
+      [ "$got" = "$want" ] || { echo "$1 的 SHA-256 是 ${got}，App 要的是 ${want}，不传" >&2; exit 1; }
+      ;;
+    *)
+      got=$("$YUYUE" digest "$1")
+      [ "$got" = "$2" ] || { echo "$1 的 BLAKE3 是 ${got}，App 要的是 $2，不传" >&2; exit 1; }
+      ;;
+  esac
 }
 FILES=""
 NAMES=""
@@ -108,16 +121,29 @@ if [ -f "$KOKORO" ]; then
   KOKORO_DIGEST=$(sed -n 's/.*static let bundleDigest = "\(.*\)".*/\1/p' "$KOKORO")
   [ -n "$KOKORO_DIGEST" ] && maybe_add "$DIR/kokoro-v1_1-1.zip" "$KOKORO_DIGEST"
 fi
+# 跨端离线高精度转写模型（Cohere Transcribe 2.0 Nano / Full Q4_K_M，Apache-2.0）、
+# Silero 神经 VAD（MIT）与 NVIDIA Sortformer 4 说话人分离模型（NVIDIA Open Model License）。
+COHERE=$ROOT/apple/Yuyue/Speech/CohereListener.swift
+if [ -f "$COHERE" ]; then
+  COHERE_NANO_DIGEST=$(sed -n 's/.*case \.nano: "\([0-9a-f]\{64\}\)".*/\1/p' "$COHERE" | head -n 1)
+  COHERE_FULL_DIGEST=$(sed -n 's/.*case \.full: "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$COHERE" | head -n 1)
+  SILERO_VAD_DIGEST=$(sed -n 's/.*static let vadDigest = "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$COHERE" | head -n 1)
+  SORTFORMER_DIGEST=$(sed -n 's/.*static let diarizeDigest = "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$COHERE" | head -n 1)
+  [ -n "$COHERE_NANO_DIGEST" ] && maybe_add "$DIR/cohere-transcribe-2.0-nano-Q4_K_M.gguf" "$COHERE_NANO_DIGEST"
+  [ -n "$COHERE_FULL_DIGEST" ] && maybe_add "$DIR/cohere-transcribe-2.0-Q4_K_M.gguf" "$COHERE_FULL_DIGEST"
+  [ -n "$SILERO_VAD_DIGEST" ] && maybe_add "$DIR/silero-vad-v6.2-F32.gguf" "$SILERO_VAD_DIGEST"
+  [ -n "$SORTFORMER_DIGEST" ] && maybe_add "$DIR/diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf" "$SORTFORMER_DIGEST"
+fi
 [ -n "$FILES" ] || { echo "$DIR 里没有待上传的模型文件" >&2; exit 1; }
 
 if [ "$ONLY_MS" -eq 0 ]; then
   [ "$(gh repo view "$REPO" --json visibility -q .visibility)" = PUBLIC ] || { echo "$REPO 不是公开仓库，别人下载会是 404" >&2; exit 1; }
-  gh release view models-1 -R "$REPO" >/dev/null 2>&1 || gh release create models-1 -R "$REPO" --latest=false --title "语阅本机模型 1" --notes "语阅按需下载的本机离线模型与声音包：Meta MMS 对齐模型（CC-BY-NC 4.0，仅非商用）、ZipVoice-Distill 即时朗读与克隆模型（CC-BY-NC 4.0，仅非商用，含 Vocos MIT）、CAM++ 声纹模型（Apache-2.0）、SenseVoice-Small 听写模型（FunASR 许可）、voices-1 自带生成声音包（CC0 1.0，全由模型按文字描述生成，不含真人录音）。"
+  gh release view models-1 -R "$REPO" >/dev/null 2>&1 || gh release create models-1 -R "$REPO" --latest=false --title "语阅本机模型 1" --notes "语阅按需下载的本机离线模型与声音包：Kokoro-82M-v1.1-zh 离线旁白语音模型（Apache-2.0）、Cohere Transcribe 2.0 Nano / Full 14 语语音识别模型（Apache-2.0）、Silero VAD v6.2（MIT）、NVIDIA Sortformer v2.1 4 说话人分离模型（NVIDIA Open Model License）、Meta MMS 对齐模型（CC-BY-NC 4.0，仅非商用）、ZipVoice-Distill 即时朗读与克隆模型（CC-BY-NC 4.0，仅非商用，含 Vocos MIT）、CAM++ 声纹模型（Apache-2.0）、SenseVoice-Small 听写模型（FunASR 许可）、voices-1 自带生成声音包（CC0 1.0，全由模型按文字描述生成，不含真人录音）。"
   # shellcheck disable=SC2086
   gh release upload models-1 -R "$REPO" --clobber $FILES
 
   echo "=== 验证 GitHub Releases ($REPO / models-1) ==="
-  for f in MMSAligner.mlmodelc.zip mms_fa.int8.onnx SpeakerPrint.mlmodelc.zip speaker_print.onnx sense_voice.int8.onnx sense_voice_tokens.txt live-zipvoice-1.zip voices-1.zip kokoro-v1_1-1.zip; do
+  for f in MMSAligner.mlmodelc.zip mms_fa.int8.onnx SpeakerPrint.mlmodelc.zip speaker_print.onnx sense_voice.int8.onnx sense_voice_tokens.txt live-zipvoice-1.zip voices-1.zip kokoro-v1_1-1.zip cohere-transcribe-2.0-nano-Q4_K_M.gguf cohere-transcribe-2.0-Q4_K_M.gguf silero-vad-v6.2-F32.gguf diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf; do
     code=$(curl -sIL -o /dev/null -w '%{http_code}' "https://github.com/$REPO/releases/download/models-1/$f")
     echo "GitHub: $f → $code"
   done

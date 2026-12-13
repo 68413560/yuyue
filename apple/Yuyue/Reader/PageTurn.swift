@@ -1509,7 +1509,13 @@ struct CustomPageTurnSoundSheet: View {
 
     private var previewQuotes: [String] {
         [
-            String(localized: "轻点或轻扫这一页，听听你刚录下的翻书声。"),
+            {
+                #if os(macOS)
+                String(localized: "点击或滑动这一页，听听你刚录下的翻书声。")
+                #else
+                String(localized: "轻点或轻扫这一页，听听你刚录下的翻书声。")
+                #endif
+            }(),
             String(localized: "纸页轻轻掠过指尖，声音恰到好处，不惊扰夜读。"),
             String(localized: "再翻一页试试节奏，满意就可以直接保存使用。"),
         ]
@@ -1733,9 +1739,15 @@ struct CustomPageTurnSoundSheet: View {
                             .font(YYUI.font(13, .semibold))
                             .monospacedDigit()
                             .foregroundStyle(YYColor.danger)
+                        #if os(macOS)
+                        Text("翻完停顿片刻自动完成，或点击停止")
+                            .font(YYUI.font(10.5))
+                            .foregroundStyle(YYColor.t3)
+                        #else
                         Text("翻完停顿片刻自动完成，或轻点停止")
                             .font(YYUI.font(10.5))
                             .foregroundStyle(YYColor.t3)
+                        #endif
                     } else if processing {
                         Text("正在裁剪与调平音量…")
                             .font(YYUI.font(13, .semibold))
@@ -2112,7 +2124,11 @@ struct CustomPageTurnSoundSheet: View {
         Task {
             let allowed = await PageTurnClipRecorder.requestPermission()
             guard allowed else {
-                errorMessage = String(localized: "请在系统设置中允许语阅使用麦克风，或直接从文件导入音频")
+                #if os(macOS)
+                errorMessage = String(localized: "请在「系统设置」中允许语阅使用麦克风，或直接从文件导入音频")
+                #else
+                errorMessage = String(localized: "请在「设置」中允许语阅使用麦克风，或直接从文件导入音频")
+                #endif
                 return
             }
             recorder.onAutoStop = { url in

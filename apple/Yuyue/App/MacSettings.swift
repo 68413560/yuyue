@@ -16,6 +16,7 @@ private final class SettingsWindowBox {
 /// see. Changes take at once; there is no 应用 button.
 struct MacSettings: View {
     let library: Library
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("settings.page") private var page = SettingsPage.general
     /// Opened again for a new language: the old window's picture, swept away once this one is in its place.
     @State private var sweep = AppLanguage.pendingSweep
@@ -42,11 +43,21 @@ struct MacSettings: View {
                 .ignoresSafeArea(.container, edges: .top)
                 .zIndex(1)
             VStack(spacing: 0) {
-                if page == .listening, ListeningFocus.shared.source != nil || ListeningFocus.shared.captionOpen {
-                    // Subpage owns its own pinned header & scroll (voices or Desktop Book-Lyrics).
+                if page == .listening, ListeningFocus.shared.source != nil {
+                    // Subpage owns its own pinned header & scroll (voices).
                     ListeningPage(library: library)
                         .padding(.leading, 24)
-                        .padding(.trailing, ListeningFocus.shared.captionOpen ? 18 : 24)
+                        .padding(.trailing, 24)
+                        .padding(.top, 20)
+                        .padding(.bottom, 12)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        .buttonStyle(SettingsActionStyle())
+                        .ignoresSafeArea(.container, edges: .top)
+                } else if page == .tools, ToolsFocus.shared.module != nil {
+                    // Subpage inside 工具 owns its own pinned header & scroll (多引擎翻译 / 搜索引擎 / 桌面书词).
+                    ToolsSettings(library: library)
+                        .padding(.leading, 24)
+                        .padding(.trailing, 18)
                         .padding(.top, 20)
                         .padding(.bottom, 12)
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -137,11 +148,17 @@ struct MacSettings: View {
         // At the top of the sidebar, as in the shelf window.
         .trafficLights(CGPoint(x: 22, y: 20))
         .onAppear {
+            if MacMenuBar.openWindow == nil {
+                MacMenuBar.openWindow = openWindow
+            }
             SettingsLog.shared.library = library
             Task { _ = await LoginItem.refresh() }
             if CaptionEngine.shared.consumePendingOpenSettings() {
-                page = .listening
-                ListeningFocus.shared.openCaption()
+                page = .tools
+                ToolsFocus.shared.open(.caption)
+            } else if let mod = ToolsFocus.shared.consumePendingOpenModule() {
+                page = .tools
+                ToolsFocus.shared.open(mod)
             }
             #if DEBUG
             if let q = UserDefaults.standard.string(forKey: "debugSettingsSearch") {
@@ -185,7 +202,7 @@ struct MacSettings: View {
             ),
             presenting: pendingLanguage
         ) { pending in
-            Button("立即重开", role: .destructive) {
+            Button("立即重启") {
                 let from = MacLanguageCard.name(AppLanguage.chosen)
                 AppLanguage.choose(pending)
                 SettingsLog.shared.flash = .init(
@@ -224,14 +241,22 @@ struct MacSettings: View {
             if old == .listening, next != .listening {
                 ListeningFocus.shared.close()
             }
-            if old == .foreign, next != .foreign {
-                ForeignFocus.shared.selected = nil
+            if old == .tools, next != .tools {
+                ToolsFocus.shared.close()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openCaptionSettings)) { _ in
             _ = CaptionEngine.shared.consumePendingOpenSettings()
-            page = .listening
-            ListeningFocus.shared.openCaption()
+            page = .tools
+            ToolsFocus.shared.open(.caption)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openToolsSettings)) { _ in
+            if let mod = ToolsFocus.shared.consumePendingOpenModule() {
+                page = .tools
+                ToolsFocus.shared.open(mod)
+            } else {
+                page = .tools
+            }
         }
     }
 
@@ -244,6 +269,7 @@ struct MacSettings: View {
             case .listening: ListeningPage(library: library)
             case .foreign: ForeignSettings(library: library)
             case .companion: CompanionSettings(library: library)
+            case .tools: ToolsSettings(library: library)
             case .notes: NoteExportSettings()
             case .sync: SyncSettings(library: library)
             case .storage: StorageSettings(library: library)
@@ -296,10 +322,14 @@ struct MacSettings: View {
         switch item.anchor {
         case .listeningCloneVoice:
             ListeningFocus.shared.open(.neural)
-        case .listeningCaption:
-            ListeningFocus.shared.openCaption()
-        case .listeningSources, .listeningAddSource, .listeningRate, .listeningHighlight:
+        case .listeningSources, .listeningAddSource, .listeningRate, .listeningHighlight, .listeningAsr:
             ListeningFocus.shared.close()
+        case .toolsTranslate:
+            ToolsFocus.shared.open(.translate)
+        case .toolsSearch:
+            ToolsFocus.shared.open(.search)
+        case .toolsCaption:
+            ToolsFocus.shared.open(.caption)
         case .syncICloud:
             SyncFocus.shared.selected = .icloud
         case .syncWebDAV:
@@ -336,7 +366,7 @@ struct MacSettings: View {
 #endif
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, appearance, reading, foreign, listening, companion, sync, notes, storage, data, update
+    case general, appearance, reading, foreign, listening, companion, tools, sync, notes, storage, data, update
 
     var id: String { rawValue }
 
@@ -348,6 +378,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .foreign: String(localized: "外文")
         case .listening: String(localized: "朗读")
         case .companion: String(localized: "书伴")
+        case .tools: String(localized: "工具")
         case .sync: String(localized: "同步")
         case .notes: String(localized: "笔记导出")
         case .storage: String(localized: "存储")
@@ -370,9 +401,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: String(localized: "语言、启动行为与导入方式")
         case .appearance: String(localized: "应用界面的外观、字体与文字大小；书页纸色在「阅读」中设置")
         case .reading: String(localized: "默认排版；单本书可在阅读页 Aa 中单独调整")
-        case .foreign: String(localized: "查词、难词注释、生词与离线翻译")
+        case .foreign: String(localized: "查词、MDict 词典、难词注释与生词")
         case .listening: String(localized: "朗读、查词发音与播客音色")
         case .companion: String(localized: "阅读问答与播客撰稿所用的大模型")
+        case .tools: String(localized: "多引擎翻译、搜索引擎、桌面书词与扩展工具")
         case .sync: String(localized: "通过个人云盘在多台设备间同步")
         case .notes: String(localized: "将划线与想法发送到常用笔记软件")
         case .storage: String(localized: "书库、有声书与本地缓存占用的空间")
@@ -386,7 +418,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .general, .appearance: nil
         case .reading, .foreign, .listening: String(localized: "阅读与朗读")
-        case .companion, .sync, .notes: String(localized: "连接")
+        case .companion, .tools, .sync, .notes: String(localized: "连接")
         case .storage, .data, .update: String(localized: "数据与关于")
         }
     }
@@ -400,6 +432,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .foreign: "character.book.closed"
         case .listening: "headphones"
         case .companion: "text.bubble"
+        case .tools: "square.grid.2x2"
         case .sync: "arrow.triangle.2.circlepath"
         case .notes: "square.and.arrow.up"
         case .storage: "internaldrive"
@@ -864,6 +897,10 @@ struct SettingsHeading: View {
 
 // MARK: - 通用
 
+private final class TriggerBottomBox {
+    var value: CGFloat = 44
+}
+
 private struct GeneralSettings: View {
     let library: Library
     @AppStorage("general.reopenLast") private var reopenLast = true
@@ -889,6 +926,9 @@ private struct GeneralSettings: View {
 
     @State private var langChoice = AppLanguage.chosen
     @State private var langLater = false
+    @State private var langMenuOpen = false
+    @State private var langTriggerBottom: CGFloat = 44
+    @State private var triggerBottomBox = TriggerBottomBox()
     @State private var sourceForm: SourceFormMode?
     @State private var confirming: YYConfirm?
     @State private var watchPickerShown = false
@@ -902,9 +942,17 @@ private struct GeneralSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SettingsCard {
-                SettingsRow(String(localized: "语言"), detail: languageDetail) {
-                    languageMenu
-                }
+                MacLanguageCard(
+                    choice: $langChoice,
+                    later: $langLater,
+                    menuOpen: $langMenuOpen,
+                    onTriggerBottomChange: { bottom in
+                        triggerBottomBox.value = bottom
+                        if langMenuOpen, abs(langTriggerBottom - bottom) > 0.5 {
+                            langTriggerBottom = bottom
+                        }
+                    }
+                )
                 .settingsAnchor(.generalLanguage)
                 SettingsRow(String(localized: "启动时继续上次阅读"), detail: String(localized: "关闭则进入书架")) {
                     SettingsSwitch(isOn: $reopenLast)
@@ -926,7 +974,7 @@ private struct GeneralSettings: View {
                 .settingsAnchor(.generalImport)
                 SettingsRow(
                     String(localized: "自动导入文件夹"),
-                    detail: library.watched.name.map { String(localized: "正在监听“\($0)”，回到语阅时自动扫描新书") }
+                    detail: library.watched.name.map { String(localized: "已开启自动导入「\($0)」，返回语阅时自动扫描新书") }
                         ?? String(localized: "放进这个文件夹的书，下次打开语阅时自动导入")
                 ) {
                     HStack(spacing: 10) {
@@ -988,6 +1036,38 @@ private struct GeneralSettings: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 520, alignment: .top)
+        .coordinateSpace(name: "generalSettings")
+        .overlay(alignment: .topTrailing) {
+            if langMenuOpen {
+                ZStack(alignment: .topTrailing) {
+                    Color.black.opacity(0.001)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(.rect)
+                        .onTapGesture {
+                            withAnimation(YYMotion.quick) { langMenuOpen = false }
+                        }
+                    Button("") {
+                        withAnimation(YYMotion.quick) { langMenuOpen = false }
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .keyboardShortcut(.cancelAction)
+
+                    LanguagePaperDropdownMenu(selected: langChoice) { picked in
+                        withAnimation(YYMotion.quick) { langMenuOpen = false }
+                        pickLanguage(picked)
+                    }
+                    .padding(.top, triggerBottomBox.value + 6)
+                    .padding(.trailing, 16)
+                    .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
+                }
+            }
+        }
+        .onChange(of: langMenuOpen) { _, open in
+            if open { langTriggerBottom = triggerBottomBox.value }
+        }
+        .onDisappear { langMenuOpen = false }
         .sheet(item: $sourceForm) { mode in
             MacRemoteSourceSheet(library: library, source: mode.source)
                 .paperWindow()
@@ -1002,60 +1082,6 @@ private struct GeneralSettings: View {
                 } catch {
                     library.alert = Library.message(for: error)
                 }
-            }
-        }
-    }
-
-    private var languageDetail: String {
-        if langLater {
-            return String(localized: "正在朗读或生成有声书，下次启动时生效")
-        }
-        if langChoice == .system {
-            switch AppLanguage.systemLanguage {
-            case .en: return String(localized: "当前：English · 切换需确认重开，并回到当前页")
-            case .zhHant: return String(localized: "当前：繁體中文 · 切换需确认重开，并回到当前页")
-            default: return String(localized: "当前：简体中文 · 切换需确认重开，并回到当前页")
-            }
-        }
-        return String(localized: "切换需确认重开语阅，并回到当前页")
-    }
-
-    private var languageMenu: some View {
-        Menu {
-            languageItem(.zh, title: "简体中文")
-            languageItem(.zhHant, title: "繁體中文")
-            languageItem(.en, title: "English")
-            Divider()
-            languageItem(.system, title: String(localized: "跟随系统（\(AppLanguage.systemDisplayName)）"))
-        } label: {
-            HStack(spacing: 6) {
-                Text(langChoice.displayName)
-                    .font(.yy(size: 12.5, weight: .medium))
-                    .foregroundStyle(YYColor.t1)
-                    .lineLimit(1)
-                if langChoice == .system {
-                    Text(AppLanguage.systemDisplayName)
-                        .font(.yy(size: 11))
-                        .foregroundStyle(YYColor.t2)
-                        .lineLimit(1)
-                }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.yy(size: 9.5, weight: .semibold))
-                    .foregroundStyle(YYColor.t3)
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-    }
-
-    @ViewBuilder private func languageItem(_ l: AppLanguage, title: String) -> some View {
-        Button {
-            pickLanguage(l)
-        } label: {
-            if langChoice == l {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
             }
         }
     }
@@ -1295,7 +1321,7 @@ struct AppearanceSettings: View {
         .buttonStyle(YYPressStyle(scale: 0.97))
         .onHover { hoverIcon = $0 ? option : (hoverIcon == option ? nil : hoverIcon) }
         .accessibilityLabel(option.title)
-        .accessibilityHint(on ? String(localized: "当前正在使用的应用图标") : String(localized: "轻点切换应用图标"))
+        .accessibilityHint(on ? String(localized: "当前正在使用的应用图标") : String(localized: "点击切换应用图标"))
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("appearance.icon.\(option.id)")
     }
@@ -1329,9 +1355,11 @@ struct AppearanceSettings: View {
 
     private func tintChoice(_ t: YYTint) -> some View {
         let on = tintID == t.id
+        let swatchColor = Color(t.accent.resolve(in: Self.lightEnv))
         return Button { tintID = t.id } label: {
             VStack(spacing: 6) {
-                Circle().fill(Color(t.accent.resolve(in: Self.lightEnv)))
+                Circle()
+                    .fill(swatchColor)
                     .frame(width: 26, height: 26).padding(3)
                     .overlay(Circle().strokeBorder(on ? t.accent : .clear, lineWidth: 2))
                     .animation(YYMotion.quick, value: on)
@@ -1946,7 +1974,7 @@ private struct DataSettings: View {
                     }
                 }
             }
-            SettingsNote(String(localized: "快照为单个 .yuyue 文件，在 Mac、iPhone 与 Android 上打开即可恢复书库。"))
+            SettingsNote(String(localized: "快照为单个 .yuyue 文件，在各端设备上的语阅中打开即可恢复书库。"))
             Spacer(minLength: 0)
         }
         .task { await snapshots.load() }
@@ -2055,13 +2083,13 @@ private struct StorageSettings: View {
                     }
                 }
                 if let usage, usage.voiceModelBytes > 0 {
-                    SettingsRow(String(localized: "朗读模型与声音包"), detail: String(localized: "离线朗读模型、自带声音与音效包；移除后可在听书设置里重新下载")) {
+                    SettingsRow(String(localized: "朗读模型与声音包"), detail: String(localized: "离线朗读模型、自带声音与音效包；移除后可在朗读设置中重新下载")) {
                         HStack(spacing: 10) {
                             Text(Self.size(usage.voiceModelBytes))
                                 .font(.yy(size: 12)).monospacedDigit().foregroundStyle(YYColor.t2)
                             Button("移除", role: .destructive) {
                                 confirming = YYConfirm(title: String(localized: "移除朗读模型与声音包？"),
-                                                       message: String(localized: "移除后将改用系统声音朗读，随时可以在听书设置里重新下载。"),
+                                                       message: String(localized: "移除后将改用系统声音朗读，随时可以在朗读设置中重新下载。"),
                                                        button: String(localized: "移除")) {
                                     let dir = library.dataDir
                                     Task {
@@ -2093,6 +2121,26 @@ private struct StorageSettings: View {
                                 }
                             }
                             .disabled(library.audiobooks.job != nil)
+                        }
+                        .lineLimit(1).fixedSize()
+                    }
+                }
+                if let usage, usage.cohereBytes > 0 {
+                    SettingsRow(String(localized: "Cohere 2.0 离线识别模型"), detail: String(localized: "用于播客字幕、说话人分离、静音降噪与有声书转写；移除后可在朗读设置中重新下载")) {
+                        HStack(spacing: 10) {
+                            Text(Self.size(usage.cohereBytes))
+                                .font(.yy(size: 12)).monospacedDigit().foregroundStyle(YYColor.t2)
+                            Button("移除", role: .destructive) {
+                                confirming = YYConfirm(title: String(localized: "移除离线语音识别模型？"),
+                                                       message: String(localized: "已生成的播客字幕与有声书文字版不受影响；移除后可随时重新下载。"),
+                                                       button: String(localized: "移除")) {
+                                    let dir = library.dataDir
+                                    Task {
+                                        await StorageUsage.removeCohereAsync(in: dir)
+                                        await measure()
+                                    }
+                                }
+                            }
                         }
                         .lineLimit(1).fixedSize()
                     }
@@ -2186,6 +2234,7 @@ private struct StorageSettings: View {
                                                (String(localized: "排版缓存"), u.sectionCacheClearableBytes, YYColor.t2.opacity(0.55)),
                                                (String(localized: "有声书录音"), u.audioBytes, YYTint.standard.fill.opacity(0.6)),
                                                (String(localized: "朗读模型"), u.voiceModelBytes, YYColor.t2),
+                                               (String(localized: "识别模型"), u.cohereBytes, YYTint.standard.fill.opacity(0.45)),
                                                (String(localized: "对齐模型"), u.alignerBytes, YYColor.t3),
                                                (String(localized: "字体"), u.fontBytes, YYTint.standard.fill.opacity(0.35)),
                                                (String(localized: "已删除"), u.deletedBytes, YYColor.danger.opacity(0.7)),
@@ -2338,12 +2387,13 @@ nonisolated struct StorageUsage: Sendable {
     var deletedBytes: Int64 = 0
     var audioBytes: Int64 = 0
     var alignerBytes: Int64 = 0
+    var cohereBytes: Int64 = 0
     var voiceModelBytes: Int64 = 0
     var fontBytes: Int64 = 0
     var sectionCacheBytes: Int64 = 0
     var sectionCacheClearableBytes: Int64 = 0
     var bookBytes: Int64 { books.reduce(0) { $0 + $1.bytes } }
-    var otherBytes: Int64 { max(0, total - bookBytes - sectionCacheClearableBytes - deletedBytes - audioBytes - alignerBytes - voiceModelBytes - fontBytes) }
+    var otherBytes: Int64 { max(0, total - bookBytes - sectionCacheClearableBytes - deletedBytes - audioBytes - alignerBytes - cohereBytes - voiceModelBytes - fontBytes) }
 
     @concurrent nonisolated static func measure(dir: URL, active: [String: String], core: YuyueCore? = nil) async -> StorageUsage {
         let deletedBooks = (try? core?.deletedBooks()) ?? []
@@ -2382,6 +2432,7 @@ nonisolated struct StorageUsage: Sendable {
         let baseCount = baseComps.count
         let alignerName = Aligner.file
         let alignerPartName = ".\(Aligner.file).zip.part"
+        let cohereFiles = Set(CohereListener.allManagedModelFiles.flatMap { [$0, ".\($0).part"] })
         var bookFileSizes: [String: Int64] = [:]
         var bookCacheSizes: [String: Int64] = [:]
         var modelsBytes: Int64 = 0
@@ -2416,6 +2467,8 @@ nonisolated struct StorageUsage: Sendable {
                         let top = comps[baseCount + 1]
                         if top == alignerName || top == alignerPartName {
                             u.alignerBytes += sz
+                        } else if cohereFiles.contains(top) {
+                            u.cohereBytes += sz
                         }
                     }
                 case "fonts":
@@ -2448,7 +2501,7 @@ nonisolated struct StorageUsage: Sendable {
             }
         }
         u.books.sort { $0.bytes > $1.bytes }
-        u.voiceModelBytes = max(0, modelsBytes - u.alignerBytes)
+        u.voiceModelBytes = max(0, modelsBytes - u.alignerBytes - u.cohereBytes)
         u.free = (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
             .volumeAvailableCapacityForImportantUsage
         return u
@@ -2456,6 +2509,10 @@ nonisolated struct StorageUsage: Sendable {
 
     @concurrent nonisolated static func removeAlignerAsync(in dir: URL) async {
         removeAligner(in: dir)
+    }
+
+    @concurrent nonisolated static func removeCohereAsync(in dir: URL) async {
+        removeCohere(in: dir)
     }
 
     @concurrent nonisolated static func removeVoiceModelsAsync(in dir: URL) async {
@@ -2468,6 +2525,13 @@ nonisolated struct StorageUsage: Sendable {
         let modelsDir = Aligner.folder(dir)
         try? FileManager.default.removeItem(at: modelsDir.appending(path: Aligner.file))
         try? FileManager.default.removeItem(at: modelsDir.appending(path: ".\(Aligner.file).zip.part"))
+    }
+
+    /// Removes offline Cohere ASR, Silero VAD, and Sortformer diarization models.
+    nonisolated static func removeCohere(in dir: URL) {
+        CohereListener.deleteModel(dir)
+        CohereListener.deleteVad(dir)
+        CohereListener.deleteDiarize(dir)
     }
 
     /// Removes local TTS models, voice packs, sound effects and speaker print, leaving the aligner untouched.
@@ -2525,7 +2589,7 @@ struct LoginItemRow: View {
                             problem = nil
                         } catch {
                             status = previous
-                            problem = error.localizedDescription
+                            problem = String(localized: "无法修改登录启动项，请前往「系统设置 › 通用 › 登录项」手动调整")
                         }
                     }
                 }))

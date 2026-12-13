@@ -211,9 +211,9 @@ struct MacPdfView: View {
                     .contentTransition(.symbolEffect(.replace))
                     .animation(YYMotion.quick, value: model.isPlaying)
                     .font(.yy(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(YYColor.card)
                     .frame(width: 36, height: 36)
-                    .background(tint.accent, in: .circle)
+                    .background(YYColor.t1, in: .circle)
             }
             .help(model.isPlaying ? String(localized: "暂停") : String(localized: "朗读这一页"))
             .accessibilityLabel(model.isPlaying ? Text("暂停") : Text("朗读这一页"))
@@ -377,7 +377,7 @@ private struct PdfNotes: View {
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
             if model.marks.isEmpty {
                 VStack(spacing: 6) {
-                    Text("还没有划线").font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t2)
+                    Text("暂无划线").font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t2)
                     Text("选中文字，按 1–4 就划上，右键还能写想法").font(.yy(size: 11.5)).foregroundStyle(YYColor.t3)
                 }
                 .frame(maxWidth: .infinity).padding(.top, 60)
@@ -416,7 +416,7 @@ private struct PdfNotes: View {
                 if let note = mark.note {
                     Text(note)
                         .font(.custom("Kaiti SC", size: 12.5).italic())
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t1.opacity(0.92))
                         .padding(.leading, 10)
                         .overlay(alignment: .leading) { Rectangle().fill(tint.accent).frame(width: 1.5) }
                         .padding(.top, 2)
@@ -429,13 +429,13 @@ private struct PdfNotes: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button(mark.note == nil ? String(localized: "写想法…") : String(localized: "改想法…")) { model.writing = mark }
+            Button(mark.note == nil ? String(localized: "写想法…") : String(localized: "编辑想法…")) { model.writing = mark }
             Menu("更改样式") {
                 ForEach(MarkStyle.colours + MarkStyle.lines, id: \.self) { style in
                     Button(style.name) { model.setStyle(style, of: mark) }
                 }
             }
-            Button("从这听") { readFrom(mark) }
+            Button("从此处朗读") { readFrom(mark) }
             Divider()
             Button("删除划线", role: .destructive) { model.deleteMark(mark) }
         }
@@ -490,7 +490,7 @@ private struct PdfSearch: View {
             if model.searching {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 30)
             } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(model.hits.isEmpty ? String(localized: "没找到") : model.hits.count >= 300 ? String(localized: "300 多处") : String(localized: "\(model.hits.count) 处"))
+                Text(model.hits.isEmpty ? String(localized: "未找到匹配内容") : model.hits.count >= 300 ? String(localized: "300 多处") : String(localized: "\(model.hits.count) 处"))
                     .font(.yy(size: 11)).foregroundStyle(YYColor.t3)
                     .padding(.horizontal, 16).padding(.bottom, 6)
                 ScrollView {
@@ -799,7 +799,7 @@ final class MarkingPDFView: PDFView {
                 model.writeNote(on: selection)
                 self?.clearSelection()
             },
-            MenuAction(String(localized: "从这听"), symbol: "speaker.wave.2") { [weak self] in
+            MenuAction(String(localized: "从此处朗读"), symbol: "speaker.wave.2") { [weak self] in
                 if let at = model.sentence(at: selection) { model.read(from: at.page, sentence: at.sentence) }
                 self?.clearSelection()
             },
@@ -810,10 +810,10 @@ final class MarkingPDFView: PDFView {
         let delete = MenuAction(String(localized: "删除划线"), symbol: "trash") { model.deleteMark(mark) }
         delete.attributedTitle = NSAttributedString(string: String(localized: "删除划线"), attributes: [.foregroundColor: NSColor.systemRed])
         return [
-            MenuAction(mark.note == nil ? String(localized: "写想法…") : String(localized: "改想法…"), symbol: "pencil") { model.writing = mark },
+            MenuAction(mark.note == nil ? String(localized: "写想法…") : String(localized: "编辑想法…"), symbol: "pencil") { model.writing = mark },
             styles(current: mark.style) { model.setStyle($0, of: mark) },
             MenuAction(String(localized: "复制"), symbol: "doc.on.doc") { model.copy(mark.text) },
-            MenuAction(String(localized: "从这听"), symbol: "speaker.wave.2") {
+            MenuAction(String(localized: "从此处朗读"), symbol: "speaker.wave.2") {
                 let p = Int(mark.start.sentence)
                 let i = model.sentences(on: p).lastIndex { $0.start <= mark.start.offset } ?? 0
                 model.read(from: p, sentence: i)

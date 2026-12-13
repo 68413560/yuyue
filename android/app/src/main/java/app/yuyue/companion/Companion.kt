@@ -52,7 +52,7 @@ data class CompanionProvider(
         /** A model or gateway on a computer on the network: Ollama, LM Studio, magpie. */
         Local;
 
-        val title: String get() = when (this) { SignIn -> t("登录账号"); Key -> "API Key"; Local -> t("本机和局域网") }
+        val title: String get() = when (this) { SignIn -> t("登录账号"); Key -> t("API 密钥"); Local -> t("本机和局域网") }
     }
 
     val local: Boolean get() = group == Group.Local
@@ -80,7 +80,7 @@ data class CompanionProvider(
          *  phone "localhost" is the phone, so Ollama's address is left to fill. */
         val catalog: List<CompanionProvider> get() = listOf(
             CompanionProvider("openrouter", "OpenRouter", group = Group.SignIn, account = "OpenRouter", defaultModel = "openrouter/auto",
-                defaultURL = "https://openrouter.ai/api/v1/", keyHint = "sk-or-…", blurb = t("登录就能用，几百个模型一个账号")),
+                defaultURL = "https://openrouter.ai/api/v1/", keyHint = "sk-or-…", blurb = t("登录即可使用，一个账号支持数百款模型")),
             CompanionProvider("claude", "Claude", anthropic = true, account = "Anthropic", defaultModel = "claude-sonnet-4-5", defaultFastModel = "claude-haiku-4-5",
                 defaultURL = "https://api.anthropic.com/v1/", keyHint = "sk-ant-…", aliases = "anthropic 克劳德"),
             CompanionProvider("openai", "OpenAI", account = "OpenAI", defaultModel = "gpt-5-mini", defaultFastModel = "gpt-5-mini",
@@ -105,7 +105,7 @@ data class CompanionProvider(
             CompanionProvider("mistral", "Mistral", account = "Mistral", defaultModel = "mistral-small-latest", defaultFastModel = "mistral-small-latest", defaultURL = "https://api.mistral.ai/v1/", keyHint = ""),
             CompanionProvider("groq", "Groq", account = "Groq", defaultModel = "llama-3.3-70b-versatile", defaultFastModel = "llama-3.1-8b-instant",
                 defaultURL = "https://api.groq.com/openai/v1/", keyHint = "gsk_…"),
-            CompanionProvider("magpie", "magpie", group = Group.Local, keyHint = t("局域网里用才要填网关 Key"), aliases = "喜鹊 网关 gateway",
+            CompanionProvider("magpie", "magpie", group = Group.Local, keyHint = t("局域网使用时需填写网关密钥"), aliases = "喜鹊 网关 gateway",
                 blurb = t("连接本机或局域网中的 magpie 模型网关"), defaultKey = "magpie"),
             CompanionProvider("ollama", "Ollama", group = Group.Local, keyHint = t("不用填")),
             CompanionProvider("lmstudio", "LM Studio", group = Group.Local, keyHint = t("不用填")),
@@ -434,7 +434,7 @@ object CompanionUsage {
         val today = dateKey()
         val used = synchronized(lock) { loadLedgerLocked()[today]?.ttsChars ?: 0 }
         if (used + chars > limit) {
-            throw app.yuyue.speech.CloudVoice.Failure(t("已达到今日云端朗读上限（%@字），已自动暂停。可在「设置 · 书伴」中调整。", formatCount(limit)))
+            throw app.yuyue.speech.CloudVoice.Failure(t("已达到今日云端朗读上限（%@ 字），已自动暂停。可在「设置 · 书伴」中调整。", formatCount(limit)))
         }
     }
 
@@ -470,14 +470,23 @@ object CompanionUsage {
         return Snapshot30Days(days, total, cached, miss, out, peak, peakIndex, total.toDouble() / days.size.coerceAtLeast(1), shares, tts, ttsSaved)
     }
 
-    fun formatCount(n: Int): String = when {
-        n >= 10_000 -> {
-            val wan = n / 10_000.0
-            if (wan >= 100) "%.0f 万".format(java.util.Locale.ROOT, wan)
-            else "%.1f".format(java.util.Locale.ROOT, wan).removeSuffix(".0") + " 万"
+    fun formatCount(n: Int): String {
+        if (L10n.chinese) {
+            return when {
+                n >= 10_000 -> {
+                    val wan = n / 10_000.0
+                    if (wan >= 100) "%.0f 万".format(java.util.Locale.ROOT, wan)
+                    else "%.1f".format(java.util.Locale.ROOT, wan).removeSuffix(".0") + " 万"
+                }
+                n >= 1_000 -> "%.1f".format(java.util.Locale.ROOT, n / 1_000.0).removeSuffix(".0") + "K"
+                else -> "$n"
+            }
         }
-        n >= 1_000 -> "%.1f".format(java.util.Locale.ROOT, n / 1_000.0).removeSuffix(".0") + "K"
-        else -> "$n"
+        return when {
+            n >= 1_000_000 -> "%.1f".format(java.util.Locale.ROOT, n / 1_000_000.0).removeSuffix(".0") + "M"
+            n >= 1_000 -> "%.1f".format(java.util.Locale.ROOT, n / 1_000.0).removeSuffix(".0") + "K"
+            else -> "$n"
+        }
     }
 }
 
@@ -818,7 +827,7 @@ object Companion {
         val message = error?.optString("message")?.ifEmpty { null } ?: out.optString("message").ifEmpty { null }
         val errorCode = error?.optString("code")?.lowercase()
         val (msg, errorKind) = when {
-            code == 401 || code == 403 -> t("Key 不对，去设置 · 书伴里重新填") to CompanionError.Kind.BadKey
+            code == 401 || code == 403 -> t("密钥无效或已过期，请在「设置 · 书伴」中重新填写") to CompanionError.Kind.BadKey
             code == 402 -> t("账户余额不足，请检查服务商余额") to CompanionError.Kind.NoCredit
             code == 429 && errorCode == "insufficient_quota" -> t("账户余额不足，请检查服务商余额") to CompanionError.Kind.NoCredit
             code == 429 || code == 529 -> t("请求过于频繁，请稍后再试") to CompanionError.Kind.RateLimited
@@ -829,10 +838,10 @@ object Companion {
     }
 
     fun message(e: Throwable): String = when (e) {
-        is CompanionError -> e.message ?: t("出错了")
+        is CompanionError -> e.message ?: t("请求未能完成，请稍后重试")
         is UnknownHostException, is ConnectException -> t("无法连接服务器，请检查接口地址与网络")
         is SocketTimeoutException -> t("请求超时，请稍后重试")
-        else -> e.localizedMessage ?: e.toString()
+        else -> t("连接服务时遇到问题，请检查网络或配置后重试")
     }
 
     // MARK: - Tool-calling message-list adapter for Book Companion

@@ -69,19 +69,30 @@ final class AudiobookWork {
     private func run(_ id: String, folder: URL) async {
         guard let rec = try? core.audioRecording(bookId: id) else { return }
         let (core, dataDir) = (core, dataDir)
+        var usedCohere = false
+        defer {
+            if usedCohere {
+                CohereListener.unload()
+            }
+        }
         while !Task.isCancelled {
             // Asked each time: the model may have come down meanwhile, the phone plugged in.
             // With the alignment model here it does the hearing too, by its letters: measured on a
             // reading with known times, its rough times are closer than the system transcriber's
             // and its edges of talk outside the book exact. The transcriber (macOS 26 / iOS 26 on)
             // starts the work while the model isn't here yet.
+            let pairedID = (try? core.audiobookProgress(bookId: id))?.pairedWith ?? id
+            let rawLang = (try? core.book(id: pairedID).summary.language) ?? ""
+            let primaryLang = CohereListener.normalizeRequestLanguage(rawLang)
+            let nonZhEn = !["zh", "en", "auto"].contains(primaryLang)
             let model = Aligner.installed(dataDir)
-            var letters = model || !Transcriber.available
+            var letters = nonZhEn ? false : (model || !Transcriber.available)
             #if DEBUG
             // `-debugAudiobookLetters 1`: hear by the model's letters whatever's here.
             if UserDefaults.standard.bool(forKey: "debugAudiobookLetters") { letters = true }
             #endif
-            core.audiobookSetCaps(caps: AudiobookCaps(vad: true, transcribe: (Transcriber.available && !letters) || model, letters: letters, align: model, wholeBookNow: Self.mayDoAll))
+            let canTranscribe = (Transcriber.available && !letters) || model || (nonZhEn && CohereListener.shouldUse(dataDir: dataDir, lang: primaryLang))
+            core.audiobookSetCaps(caps: AudiobookCaps(vad: true, transcribe: canTranscribe, letters: letters, align: model, wholeBookNow: Self.mayDoAll))
             guard let task = try? core.audiobookNextTask(bookId: id, focus: focus[id]) else { break }
             let taskID: String
             let result: AudiobookResult
@@ -91,11 +102,16 @@ final class AudiobookWork {
                 result = await Self.vad(core, url: Self.url(rec, file), from: from, to: to, offset: offset)
             case let .transcribe(tid, file, spans, lang, _, offset):
                 taskID = tid
-                if letters {
+                let taskPrimary = CohereListener.normalizeRequestLanguage(lang)
+                let useLetters = letters && ["zh", "en", "auto"].contains(taskPrimary)
+                if useLetters {
                     let cache = folder.appending(path: "emissions-\(file).f32")
                     result = await Self.letters(core, dataDir, url: Self.url(rec, file), cache: cache, fileSeconds: rec.files[Int(file)].seconds, spans: spans, offset: offset)
                 } else {
-                    result = await Transcriber.words(url: Self.url(rec, file), spans: spans, lang: lang, offset: offset)
+                    if CohereListener.shouldUse(dataDir: dataDir, lang: lang) {
+                        usedCohere = true
+                    }
+                    result = await Transcriber.words(url: Self.url(rec, file), spans: spans, lang: lang, offset: offset, dataDir: dataDir)
                 }
             case let .align(tid, file, from, to, sentences, lang, offset):
                 taskID = tid
@@ -184,7 +200,7 @@ final class AudiobookWork {
         } catch is CancellationError {
             return .returned
         } catch {
-            return .failed(reason: error.localizedDescription)
+            return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "音频分析未完成，请稍后重试")))
         }
     }
 
@@ -204,7 +220,7 @@ final class AudiobookWork {
         } catch is CancellationError {
             return .returned
         } catch {
-            return .failed(reason: error.localizedDescription)
+            return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "语音对齐未完成，请稍后重试")))
         }
     }
 
@@ -228,15 +244,21 @@ final class AudiobookWork {
         } catch is CancellationError {
             return .returned
         } catch {
-            return .failed(reason: error.localizedDescription)
+            return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "语音识别未完成，请稍后重试")))
         }
     }
 }
 
-/// 听写 with the system's own transcriber (`SpeechTranscriber` on macOS 26 / iOS 26+, falling back
-/// to `SFSpeechRecognizer` on macOS 15 / iOS 18): the words with their times.
+/// 听写 with Cohere Transcribe 2.0 when available and appropriate, or the system's own
+/// transcriber (`SpeechTranscriber` on macOS 26 / iOS 26+, falling back to `SFSpeechRecognizer`).
 nonisolated enum Transcriber {
+    private static func hasCohereReady(lang: String = "zh", dataDir: URL? = nil) -> Bool {
+        guard let dir = dataDir ?? LiveVoiceModel.context?.dataDir else { return false }
+        return CohereListener.shouldUse(dataDir: dir, lang: lang)
+    }
+
     static var available: Bool {
+        if hasCohereReady() { return true }
         if #available(macOS 26, iOS 26, *), SpeechTranscriber.isAvailable { return true }
         let status = SFSpeechRecognizer.authorizationStatus()
         guard status == .authorized || status == .notDetermined else { return false }
@@ -244,6 +266,7 @@ nonisolated enum Transcriber {
     }
 
     static var availableWithoutPrompt: Bool {
+        if hasCohereReady() { return true }
         if #available(macOS 26, iOS 26, *), SpeechTranscriber.isAvailable { return true }
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return false }
         return ["zh-CN", "en-US", Locale.current.identifier].contains { SFSpeechRecognizer(locale: Locale(identifier: $0))?.isAvailable == true }
@@ -251,7 +274,48 @@ nonisolated enum Transcriber {
 
     /// `punctuated`: the transcriber's commas and stops kept, on the word before them (文字版);
     /// for lining up, words only.
-    static func words(url: URL, spans: [TimeSpan], lang: String, offset: Double, punctuated: Bool = false, allowPrompt: Bool = true) async -> AudiobookResult {
+    static func words(
+        url: URL,
+        spans: [TimeSpan],
+        lang: String,
+        offset: Double,
+        punctuated: Bool = false,
+        allowPrompt: Bool = true,
+        dataDir: URL? = nil,
+        vadSplit: Bool = false,
+        forceVerbatim: Bool = false,
+        allowCohere: Bool = true
+    ) async -> AudiobookResult {
+        if allowCohere,
+           let dir = dataDir ?? LiveVoiceModel.context?.dataDir,
+           CohereListener.shouldUse(dataDir: dir, lang: lang) {
+            do {
+                let words = try await CohereListener.transcribeFile(
+                    dir,
+                    url: url,
+                    spans: spans,
+                    lang: lang,
+                    punctuated: punctuated,
+                    offset: offset,
+                    vadSplit: vadSplit,
+                    styleOverride: forceVerbatim ? .verbatim : nil
+                )
+                return .transcribe(words: words)
+            } catch is CancellationError {
+                return .returned
+            } catch let asrError as AsrError {
+                switch asrError {
+                case let .Failed(kind, detail):
+                    if kind == .aborted { return .returned }
+                    // Unsupported languages or runtime hiccups fall through to system ASR when available.
+                    if kind != .unsupportedLanguage {
+                        NSLog("CohereListener fallback to system ASR (\(kind)): \(detail)")
+                    }
+                }
+            } catch {
+                NSLog("CohereListener fallback to system ASR: \(error.localizedDescription)")
+            }
+        }
         do {
             if #available(macOS 26, iOS 26, *), SpeechTranscriber.isAvailable {
                 return .transcribe(words: try await run(url: url, spans: spans, lang: lang, offset: offset, punctuated: punctuated))
@@ -260,7 +324,35 @@ nonisolated enum Transcriber {
         } catch is CancellationError {
             return .returned
         } catch {
-            return .failed(reason: error.localizedDescription)
+            return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "语音转写未完成，请稍后重试")))
+        }
+    }
+
+    static func isCharacterSplitLanguage(_ lang: String) -> Bool {
+        let primary = CohereListener.normalizeRequestLanguage(lang)
+        return primary == "zh" || primary == "ja" || primary == "yue"
+    }
+
+    static func candidateLocaleIdentifiers(for lang: String) -> [String] {
+        let trimmed = lang.trimmingCharacters(in: .whitespacesAndNewlines)
+        let primary = CohereListener.normalizeRequestLanguage(trimmed)
+        switch primary {
+        case "zh": return ["zh-CN", "zh-TW"]
+        case "yue": return ["yue-Hant-HK", "zh-HK", "zh-CN"]
+        case "en": return ["en-US", "en-GB"]
+        case "ja": return ["ja-JP"]
+        case "ko": return ["ko-KR"]
+        case "fr": return ["fr-FR"]
+        case "de": return ["de-DE"]
+        case "es": return ["es-ES"]
+        case "it": return ["it-IT"]
+        case "pt": return ["pt-BR", "pt-PT"]
+        case "nl": return ["nl-NL"]
+        case "pl": return ["pl-PL"]
+        case "ar": return ["ar-SA"]
+        case "vi": return ["vi-VN"]
+        case "auto": return [Locale.current.identifier, "zh-CN", "en-US"]
+        default: return [trimmed, primary, Locale.current.identifier, "zh-CN", "en-US"]
         }
     }
 
@@ -273,15 +365,11 @@ nonisolated enum Transcriber {
             }
             guard granted == .authorized else { throw AudiobookError.model }
         }
-        let want: [String] = switch lang {
-        case "zh": ["zh-CN", "zh-TW"]
-        case "en": ["en-US", "en-GB"]
-        default: [Locale.current.identifier, "zh-CN", "en-US"]
-        }
+        let want = candidateLocaleIdentifiers(for: lang)
         guard let recognizer = want.lazy.compactMap({ SFSpeechRecognizer(locale: Locale(identifier: $0)) }).first(where: \.isAvailable) else {
             throw AudiobookError.model
         }
-        let chinese = lang != "en"
+        let splitByChar = isCharacterSplitLanguage(lang)
         let file = try AVAudioFile(forReading: url)
         let srcRate = file.processingFormat.sampleRate
         guard let pcm16k = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false),
@@ -360,7 +448,7 @@ nonisolated enum Transcriber {
                     }
                     guard !text.isEmpty else { continue }
                     let tail = punctuated ? String(raw.drop(while: { !$0.isPunctuation }).reversed().prefix(while: { $0.isPunctuation }).reversed()) : ""
-                    let chars = chinese ? text.map(String.init) : [text]
+                    let chars = splitByChar ? text.map(String.init) : [text]
                     let step = dur / Double(chars.count)
                     for (i, c) in chars.enumerated() {
                         outWords.append(HeardWord(text: c, t0: base + ts + step * Double(i), t1: base + ts + step * Double(i + 1)))
@@ -377,12 +465,7 @@ nonisolated enum Transcriber {
 
     @available(macOS 26, iOS 26, *)
     private static func locale(_ lang: String) async throws -> Locale {
-        let want: [String] = switch lang {
-        case "zh": ["zh-CN"]
-        case "en": ["en-US"]
-        default: [Locale.current.identifier, "zh-CN"]
-        }
-        for w in want {
+        for w in candidateLocaleIdentifiers(for: lang) {
             if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: w)) { return l }
         }
         throw AudiobookError.model
@@ -398,7 +481,7 @@ nonisolated enum Transcriber {
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw AudiobookError.model }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
-        let chinese = lang != "en"
+        let splitByChar = isCharacterSplitLanguage(lang)
         let reader = Task {
             var words: [HeardWord] = []
             for try await r in transcriber.results {
@@ -412,8 +495,8 @@ nonisolated enum Transcriber {
                     }
                     guard let t = run.audioTimeRange, !text.isEmpty else { continue }
                     let tail = punctuated ? String(raw.drop(while: { !$0.isPunctuation }).reversed().prefix(while: { $0.isPunctuation }).reversed()) : ""
-                    // A run can be a few characters in Chinese: one word for each, time shared.
-                    let chars = chinese ? text.map(String.init) : [text]
+                    // A run can be a few characters in unspaced CJK languages: one word for each, time shared.
+                    let chars = splitByChar ? text.map(String.init) : [text]
                     let step = (t.end.seconds - t.start.seconds) / Double(chars.count)
                     for (i, c) in chars.enumerated() {
                         words.append(HeardWord(text: c, t0: t.start.seconds + step * Double(i), t1: t.start.seconds + step * Double(i + 1)))

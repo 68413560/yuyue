@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -13,14 +14,25 @@ namespace Yuyue.Core;
 public static class AirFeedbackClient
 {
     public const string Endpoint = "https://apps.air.build/v1/ingest/feedback";
-    public const string AppKey = "ak_production_Qs0hTAYx4hLMr8ZINF6vA5UkGx06nSplVhloydvhOyg";
+    public static string AppKey => ReadBuildTimeAppKey();
     public const int MaxMessageLength = 4000;
     public const int MaxImages = 4;
     public const uint MaxImageLongSide = 2048;
     public const int MaxImageBytes = 8_000_000;
 
-    public const string OfflineRetryMessage = "当前没有网络或服务暂时不可用，内容和图片已保存在草稿里，稍后再点发送即可。";
-    public const string EmptySubmissionMessage = "请先写点内容或添加图片。";
+    public const string OfflineRetryMessage = "当前未连接网络或服务暂时不可用，内容和图片已保存为草稿，请稍后重试。";
+    public const string EmptySubmissionMessage = "请先填写内容或添加图片。";
+    public const string UnconfiguredMessage = "当前版本暂未开通应用内反馈，请通过邮件联系开发者。";
+
+    private static string ReadBuildTimeAppKey()
+    {
+        foreach (var attr in typeof(AirFeedbackClient).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+        {
+            if (string.Equals(attr.Key, "YuyueAirAppKey", StringComparison.Ordinal))
+                return (attr.Value ?? "").Trim();
+        }
+        return "";
+    }
 
     public sealed record DeviceInfo(
         string AppVersion,
@@ -126,7 +138,7 @@ public static class AirFeedbackClient
         IReadOnlyList<byte[]> jpegImages,
         HttpClient? httpClient = null,
         string endpoint = Endpoint,
-        string appKey = AppKey,
+        string? appKey = null,
         CancellationToken cancellationToken = default)
     {
         int validImages = 0;
@@ -141,13 +153,17 @@ public static class AirFeedbackClient
         if (!CanSubmit(message, validImages, sending: false))
             return new SendResult(false, 0, EmptySubmissionMessage);
 
+        string effectiveKey = (appKey ?? AppKey).Trim();
+        if (string.IsNullOrEmpty(effectiveKey))
+            return new SendResult(false, 0, UnconfiguredMessage);
+
         string payload = BuildPayloadJson(message, deviceInfo, jpegImages ?? Array.Empty<byte[]>());
         var client = httpClient ?? DefaultHttp;
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json"),
         };
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", appKey);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", effectiveKey);
 
         try
         {

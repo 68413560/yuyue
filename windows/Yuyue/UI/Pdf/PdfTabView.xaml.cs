@@ -23,7 +23,7 @@ using Yuyue.UI.Shell;
 namespace Yuyue.UI.Pdf;
 
 /// <summary>
-/// Brand-new native Windows 11 Edge-inspired PDF reader tab (<see cref="ITabContent"/> &amp; <see cref="IMiniPlayerSource"/>).
+/// Native Windows 11 PDF reader tab (<see cref="ITabContent"/> &amp; <see cref="IMiniPlayerSource"/>).
 /// Renders crisp WinRT <see cref="PdfDocument"/> pages with continuous/single/two-page layouts, Ctrl+Wheel zoom,
 /// warm night mode, PDF outline &amp; full-text search, annotations pane, and integrated read-aloud with Mini Player.
 /// </summary>
@@ -393,7 +393,9 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         catch (Exception ex)
         {
             if (_disposed) return;
-            ErrorText.Text = $"{L10n.T("无法打开 PDF：")}{ex.Message}";
+            ErrorText.Text = ex.HResult == unchecked((int)0x80070056)
+                ? L10n.T("此 PDF 受密码保护，请先解除密码后再导入。")
+                : UserErrorFormatter.Format(ex, "无法打开此 PDF，文件可能已损坏或格式不受支持。");
             ErrorText.Visibility = Visibility.Visible;
         }
     }
@@ -855,8 +857,11 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         if (_disposed) return;
         bool dark = IsEffectiveDark;
         var p = ThemeHelper.Palette(dark);
+        var tc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
         TtsPrevBtn.Content = YYIcons.Make("chevron-left", 14, ThemeHelper.Brush(p.T1));
         TtsNextBtn.Content = YYIcons.Make("chevron-right", 14, ThemeHelper.Brush(p.T1));
+        TtsPlayBtn.Background = ThemeHelper.Brush(tc.Fill);
+        TtsPlayBtn.BorderThickness = new Thickness(0);
         TtsPlayBtn.Content = YYIcons.Make(_audio.IsPlaying ? "pause" : "play", 12, ThemeHelper.Brush(Colors.White), filled: true);
         TtsPipBtn.Content = YYIcons.Make("pip", 13.5, ThemeHelper.Brush(p.T2));
         TtsStopBtn.Content = YYIcons.Make("xmark", 12, ThemeHelper.Brush(p.T2));
@@ -1125,7 +1130,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             .ToList();
         if (marks.Count == 0)
         {
-            PdfNotesStack.Children.Add(new TextBlock { Text = L10n.T("还没有划线。选中文字，按 1–4 就划上，也可以点上方「+ 记当前页」。"), FontSize = 12, Foreground = ThemeHelper.Brush(p.T3), TextWrapping = TextWrapping.Wrap });
+            PdfNotesStack.Children.Add(new TextBlock { Text = L10n.T("暂无划线。选中文字后按 1–4 即可标注，或点击上方「+ 记当前页」。"), FontSize = 12, Foreground = ThemeHelper.Brush(p.T3), TextWrapping = TextWrapping.Wrap });
             UiTypography.ApplyTree(PdfNotesStack);
             return;
         }

@@ -42,6 +42,86 @@ object Listener {
     private fun path(dataDir: File, name: String) = File(dataDir, "models/$name")
     fun installed(dataDir: File) = path(dataDir, MODEL).isFile && path(dataDir, TOKENS).isFile
 
+    /** True when either Cohere 2.0 Nano (if enabled & language-supported) or SenseVoice is ready. */
+    fun preferredInstalled(dataDir: File, lang: String = "zh"): Boolean =
+        CohereListener.shouldUse(dataDir, lang) || installed(dataDir)
+
+    /**
+     * True when on-demand setup for [lang] should download Cohere 2.0 Nano directly:
+     * - User explicitly selected Cohere, OR
+     * - User is on Auto and neither Cohere nor SenseVoice is installed yet on a 64-bit >=3 GB device.
+     */
+    fun willDownloadCohere(dataDir: File, lang: String): Boolean {
+        if (CohereListener.enginePref == AsrEnginePref.SENSEVOICE) return false
+        if (!CohereListener.runtimeAvailable() || !CohereListener.supportsLanguage(lang)) return false
+        if (CohereListener.installed(dataDir)) return false
+        return CohereListener.enginePref == AsrEnginePref.COHERE || !installed(dataDir)
+    }
+
+    /** Ensures whichever local ASR engine will handle [lang] is downloaded and verified. */
+    suspend fun ensurePreferred(dataDir: File, lang: String, progress: (Double) -> Unit) {
+        if (CohereListener.shouldUse(dataDir, lang)) {
+            progress(1.0)
+            return
+        }
+        if (willDownloadCohere(dataDir, lang)) {
+            CohereListener.ensure(dataDir, progress = progress)
+            return
+        }
+        ensure(dataDir, progress)
+    }
+
+    suspend fun filePreferred(
+        dataDir: File,
+        audio: File,
+        language: String,
+        offset: Double,
+        vadSplit: Boolean = true,
+        progress: (Double) -> Unit,
+    ): List<HeardWord>? {
+        if (CohereListener.shouldUse(dataDir, language)) {
+            CohereListener.file(dataDir, audio, language, offset, vadSplit = vadSplit, progress = progress)?.let { return it }
+            if (!installed(dataDir)) return null
+        }
+        return file(dataDir, audio, language, offset, progress)
+    }
+
+    suspend fun textPreferred(
+        dataDir: File,
+        samples: FloatArray,
+        rate: Int,
+        language: String,
+        forceVerbatim: Boolean = true,
+    ): String? {
+        if (CohereListener.shouldUse(dataDir, language)) {
+            CohereListener.text(dataDir, samples, rate, language, forceVerbatim = forceVerbatim)?.let { return it }
+            if (!installed(dataDir)) return null
+        }
+        return text(dataDir, samples, rate, language)
+    }
+
+    /** Word-level offline transcription for shadowing evaluation (always Verbatim with timestamps). */
+    suspend fun wordsPreferred(
+        dataDir: File,
+        samples: FloatArray,
+        rate: Int,
+        language: String,
+    ): List<HeardWord>? {
+        if (CohereListener.shouldUse(dataDir, language)) {
+            CohereListener.transcribeBuffer(
+                dataDir = dataDir,
+                samples = samples,
+                rate = rate,
+                lang = language,
+                forceVerbatim = true,
+                wordTimestamps = true,
+                vadSplit = false,
+            )?.words?.let { return it }
+            if (!installed(dataDir)) return null
+        }
+        return words(dataDir, samples, rate, language, punctuated = false, offset = 0.0)
+    }
+
     /** Debug builds: the two files copied in from a folder. */
     fun install(dataDir: File, from: File) {
         for (n in listOf(MODEL, TOKENS)) File(from, n).takeIf { it.isFile }?.copyTo(path(dataDir, n).apply { parentFile?.mkdirs() }, overwrite = true)

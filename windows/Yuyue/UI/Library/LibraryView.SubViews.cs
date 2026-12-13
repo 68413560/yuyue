@@ -219,6 +219,7 @@ public sealed partial class LibraryView
             _notesSelectToggleBtn.Style = (Style)Application.Current.Resources[_notesSelecting ? "YYFluentAccentButtonStyle" : "YYFluentButtonStyle"];
             _notesSelectToggleBtn.Background = ThemeHelper.Brush(_notesSelecting ? p.Ok : p.Card);
             _notesSelectToggleBtn.BorderBrush = ThemeHelper.Brush(_notesSelecting ? p.Ok : p.Line);
+            _notesSelectToggleBtn.BorderThickness = new Thickness(_notesSelecting ? 0 : 1);
             _notesSelectToggleBtn.Content = new TextBlock
             {
                 Text = L10n.T(_notesSelecting ? "完成" : "选择"),
@@ -369,6 +370,7 @@ public sealed partial class LibraryView
             MinHeight = 28,
             Padding = new Thickness(12, 0, 12, 0),
             CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(0),
             Background = ThemeHelper.Brush(picked.Count > 0 ? p.Danger : p.Inset),
             Foreground = ThemeHelper.Brush(picked.Count > 0 ? Colors.White : p.T3),
             IsEnabled = picked.Count > 0,
@@ -443,7 +445,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"修改样式失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "修改样式失败，请重试"));
         }
     }
 
@@ -481,7 +483,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"删除笔记失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "删除笔记失败，请重试"));
         }
     }
 
@@ -498,7 +500,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"保存笔记失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "保存笔记失败，请重试"));
         }
     }
 
@@ -596,7 +598,7 @@ public sealed partial class LibraryView
                 }
                 catch (Exception ex)
                 {
-                    ShowToast($"导出失败：{ex.Message}");
+                    ShowToast(UserErrorFormatter.Format(ex, "导出失败，请重试"));
                 }
             };
             expMenu.Items.Add(mi);
@@ -674,20 +676,23 @@ public sealed partial class LibraryView
                 Text = L10n.T(label),
                 FontSize = 11.5,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = ThemeHelper.Brush(active ? tc.Accent : p.T2),
+                Foreground = ThemeHelper.Brush(active ? p.T1 : p.T2),
                 VerticalAlignment = VerticalAlignment.Center,
             });
 
+            var activeBorder = dark
+                ? Color.FromArgb(46, 255, 255, 255)
+                : Color.FromArgb(28, 0, 0, 0);
             var pillBtn = new Button
             {
                 Content = content,
                 Height = 28,
                 MinHeight = 28,
-                Padding = new Thickness(10, 0, 10, 0),
-                CornerRadius = new CornerRadius(6),
-                Background = ThemeHelper.Brush(active ? tc.AccentSoft : p.Card),
-                BorderBrush = ThemeHelper.Brush(active ? tc.Accent : p.Line),
-                BorderThickness = new Thickness(1),
+                Padding = new Thickness(11, 0, 11, 0),
+                CornerRadius = new CornerRadius(14),
+                Background = ThemeHelper.Brush(active ? p.Card : p.Inset),
+                BorderBrush = active ? ThemeHelper.Brush(activeBorder) : new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(active ? 1 : 0),
                 UseSystemFocusVisuals = false,
             };
             pillBtn.Click += (_, _) =>
@@ -810,7 +815,7 @@ public sealed partial class LibraryView
             }
             catch (Exception ex)
             {
-                ShowToast($"保存想法失败：{ex.Message}");
+                ShowToast(UserErrorFormatter.Format(ex, "保存想法失败，请重试"));
             }
         }
 
@@ -946,7 +951,7 @@ public sealed partial class LibraryView
                         _library.SetMarkStyle(entry.BookId, capMark.Id, style);
                         RenderNotesResults(resultsHost, filterBarHost, dark, searchBox);
                     }
-                    catch (Exception ex) { ShowToast($"修改样式失败：{ex.Message}"); }
+                    catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "修改样式失败，请重试")); }
                 },
                 onShare: async () =>
                 {
@@ -955,7 +960,7 @@ public sealed partial class LibraryView
                         if (RootGrid.XamlRoot is { } xr)
                             await global::Yuyue.Reader.QuoteShareDialog.ShowAsync(_ownerWindow, xr, capMark.Text, capMark.Note, displayTitle, displayAuthor, capBook?.CoverPath, library: _library);
                     }
-                    catch (Exception ex) { ShowToast($"打开书摘卡失败：{ex.Message}"); }
+                    catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "打开书摘卡失败，请重试")); }
                 },
                 onClearThought: () =>
                 {
@@ -965,7 +970,7 @@ public sealed partial class LibraryView
                         RefreshBooks();
                         ShowToast("已清空想法");
                     }
-                    catch (Exception ex) { ShowToast($"清空想法失败：{ex.Message}"); }
+                    catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "清空想法失败，请重试")); }
                 },
                 onDelete: () =>
                 {
@@ -987,7 +992,7 @@ public sealed partial class LibraryView
                                 catch { }
                             });
                     }
-                    catch (Exception ex) { ShowToast($"删除笔记失败：{ex.Message}"); }
+                    catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "删除笔记失败，请重试")); }
                 },
                 bookTitle: displayTitle,
                 onJumpToBook: capBook is not null ? () => TryOpenBook(capBook, section: capMark.Section, sentence: (int)capMark.Start.Sentence) : null,
@@ -1020,7 +1025,7 @@ public sealed partial class LibraryView
                 var editNoteBtn = new Button
                 {
                     Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
-                    Content = L10n.T(string.IsNullOrWhiteSpace(capMark.Note) ? "写想法" : "改想法"),
+                    Content = L10n.T(string.IsNullOrWhiteSpace(capMark.Note) ? "写想法" : "编辑想法"),
                     FontSize = 11.5,
                     FontWeight = FontWeights.Medium,
                     Foreground = ThemeHelper.Brush(tc.Accent),
@@ -1060,7 +1065,7 @@ public sealed partial class LibraryView
                         if (RootGrid.XamlRoot is { } xr)
                             await global::Yuyue.Reader.QuoteShareDialog.ShowAsync(_ownerWindow, xr, capMark.Text, capMark.Note, displayTitle, displayAuthor, capBook?.CoverPath, library: _library);
                     }
-                    catch (Exception ex) { ShowToast($"打开书摘卡失败：{ex.Message}"); }
+                    catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "打开书摘卡失败，请重试")); }
                 };
 
                 var moreBtn = new Button
@@ -1272,7 +1277,7 @@ public sealed partial class LibraryView
             bool anyMarkExists = _markCounts.Values.Any(c => c > 0);
             resultsHost.Children.Add(anyMarkExists
                 ? BuildSubPageEmptyCard("没有匹配的笔记", "换个关键词或筛选条件试试。", dark)
-                : BuildSubPageEmptyCard("还没有笔记", "读书时选中文字，按 1–4 即可划线；所有书的划线和想法都会自动汇总到这里", dark));
+                : BuildSubPageEmptyCard("暂无笔记", "读书时选中文字，按 1–4 即可划线；所有书的划线和想法都会自动汇总到这里", dark));
             return;
         }
 
@@ -1494,7 +1499,7 @@ public sealed partial class LibraryView
                         await ShowNotesReviewDeckDialogAsync(reviewEntries, dark);
                         RenderNotesResults(resultsHost, filterBarHost, dark, searchBox);
                     }
-                    catch (Exception ex) { ShowToast($"打开回顾失败：{ex.Message}"); }
+                    catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "打开回顾失败，请重试")); }
                 };
                 headActions.Children.Add(revBtn);
             }
@@ -1758,7 +1763,7 @@ public sealed partial class LibraryView
             bool anyMarkExists = _markCounts.Values.Any(c => c > 0);
             resultsHost.Children.Add(anyMarkExists
                 ? BuildSubPageEmptyCard("没有匹配的笔记", "换个关键词或筛选条件试试。", dark)
-                : BuildSubPageEmptyCard("还没有笔记", "读书时选中文字，按 1–4 即可划线；所有书的划线和想法都会自动汇总到这里", dark));
+                : BuildSubPageEmptyCard("暂无笔记", "读书时选中文字，按 1–4 即可划线；所有书的划线和想法都会自动汇总到这里", dark));
             return;
         }
 
@@ -1866,7 +1871,7 @@ public sealed partial class LibraryView
                         }
                         catch (Exception ex)
                         {
-                            ShowToast($"打开今天回顾失败：{ex.Message}");
+                            ShowToast(UserErrorFormatter.Format(ex, "打开今日回顾失败，请重试"));
                         }
                     };
                     Grid.SetColumn(startBtn, 3);
@@ -2061,7 +2066,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"复制笔记失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "复制笔记失败，请重试"));
         }
         return Task.CompletedTask;
     }
@@ -2079,7 +2084,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"保存笔记失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "保存笔记失败，请重试"));
         }
     }
 
@@ -2092,7 +2097,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"{name} 导出失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, $"{name} 导出失败，请稍后重试"));
         }
     }
 
@@ -2129,13 +2134,13 @@ public sealed partial class LibraryView
         ankiMi.Click += async (_, _) =>
         {
             try { await ExportWordsCsvAsync(asCsv: false); }
-            catch (Exception ex) { ShowToast($"导出失败：{ex.Message}"); }
+            catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "导出失败，请重试")); }
         };
         var csvMi = new MenuFlyoutItem { Text = L10n.T("CSV 表格…") };
         csvMi.Click += async (_, _) =>
         {
             try { await ExportWordsCsvAsync(asCsv: true); }
-            catch (Exception ex) { ShowToast($"导出失败：{ex.Message}"); }
+            catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "导出失败，请重试")); }
         };
         wordExpMenu.Items.Add(ankiMi);
         wordExpMenu.Items.Add(csvMi);
@@ -2188,7 +2193,7 @@ public sealed partial class LibraryView
         if (filtered.Count == 0)
         {
             resultsHost.Children.Add(_words.Count == 0
-                ? BuildSubPageEmptyCard("还没有生词", "读外文书时点一个词，在释义卡片里点「加入生词本」，就记在这里，带着原句", dark, icon: "vocab")
+                ? BuildSubPageEmptyCard("暂无生词", "读外文书时点击单词，在释义卡片中点击「加入生词本」即可收藏并保留原句", dark, icon: "vocab")
                 : _wordsFilter == "known"
                     ? BuildSubPageEmptyCard("暂无已掌握的词", "将在学的词标为「已掌握」后移至此处", dark)
                     : BuildSubPageEmptyCard("已全部掌握", "新查的词加入生词本后会显示在这里", dark));
@@ -2256,7 +2261,7 @@ public sealed partial class LibraryView
                 }
                 catch (Exception ex)
                 {
-                    ShowToast($"更新生词状态失败：{ex.Message}");
+                    ShowToast(UserErrorFormatter.Format(ex, "更新生词状态失败，请重试"));
                 }
             };
             var delBtn = new Button
@@ -2286,7 +2291,7 @@ public sealed partial class LibraryView
                 }
                 catch (Exception ex)
                 {
-                    ShowToast($"移除生词失败：{ex.Message}");
+                    ShowToast(UserErrorFormatter.Format(ex, "移除生词失败，请重试"));
                 }
             };
             actions.Children.Add(knownBtn);
@@ -2375,11 +2380,11 @@ public sealed partial class LibraryView
             await File.WriteAllTextAsync(path, sb.ToString(), Encoding.UTF8);
             ShowToast(
                 "导出成功",
-                detail: asCsv ? $"{exportList.Count} 个词" : $"{exportList.Count} 个词。在 Anki 里选“文件 › 导入”打开它");
+                detail: asCsv ? $"{exportList.Count} 个词" : $"{exportList.Count} 个词。在 Anki 中选择「文件 › 导入」打开");
         }
         catch (Exception ex)
         {
-            ShowToast($"导出失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "导出失败，请重试"));
         }
     }
 
@@ -2449,7 +2454,7 @@ public sealed partial class LibraryView
         renameMi.Click += async (_, _) =>
         {
             try { await RenameCollectionDialogAsync(col); }
-            catch (Exception ex) { ShowToast($"重命名合集失败：{ex.Message}"); }
+            catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "重命名合集失败，请重试")); }
         };
 
         var iconSub = new MenuFlyoutSubItem { Text = L10n.T("换图标") };
@@ -2540,7 +2545,7 @@ public sealed partial class LibraryView
 
         if (ordered.Count == 0)
         {
-            MainContentStack.Children.Add(BuildSubPageEmptyCard("还没有合集", "按主题、心境或阅读计划创建合集，整理你的书籍。", dark));
+            MainContentStack.Children.Add(BuildSubPageEmptyCard("暂无合集", "按主题、心境或阅读计划创建合集，整理你的书籍。", dark));
             return;
         }
 
@@ -2639,10 +2644,10 @@ public sealed partial class LibraryView
             var pinBadge = new Border
             {
                 CornerRadius = new CornerRadius(4),
-                Background = ThemeHelper.Brush(tc.Soft),
+                Background = ThemeHelper.Brush(p.Inset),
                 Padding = new Thickness(6, 1, 6, 1),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = L10n.T("固定在侧栏"), FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(tc.Accent) },
+                Child = new TextBlock { Text = L10n.T("固定在侧栏"), FontSize = 10, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T2) },
             };
             Grid.SetColumn(pinBadge, 1);
             titleRow.Children.Add(pinBadge);
@@ -2650,7 +2655,7 @@ public sealed partial class LibraryView
         info.Children.Add(titleRow);
         info.Children.Add(new TextBlock
         {
-            Text = col.Count == 0 ? L10n.T("还没有书") : L10n.T($"{col.Count} 本"),
+            Text = col.Count == 0 ? L10n.T("暂无书籍") : L10n.T($"{col.Count} 本"),
             FontSize = 12,
             Foreground = ThemeHelper.Brush(p.T2),
         });
@@ -2763,7 +2768,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"重命名合集失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "重命名合集失败，请重试"));
         }
     }
 

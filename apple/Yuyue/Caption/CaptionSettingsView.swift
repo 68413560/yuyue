@@ -1,7 +1,7 @@
 import SwiftUI
 import YuyueCore
 
-// MARK: - Compact Entry Row inside 设置 → 朗读 (macOS & iOS)
+// MARK: - Compact Entry Row inside 设置 → 工具 (macOS & iOS)
 
 struct CaptionSettingsNavRow: View {
     var macCardStyle: Bool = false
@@ -25,9 +25,15 @@ struct CaptionSettingsNavRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
+                    #if os(macOS)
                     Text("桌面书词")
                         .font(.yy(size: macCardStyle ? 13 : 14, weight: .medium))
                         .foregroundStyle(YYColor.t1)
+                    #else
+                    Text("悬浮书词")
+                        .font(.yy(size: macCardStyle ? 13 : 14, weight: .medium))
+                        .foregroundStyle(YYColor.t1)
+                    #endif
                     Text(s.style.displayName)
                         .font(.yy(size: 10.5, weight: .medium))
                         .foregroundStyle(CaptionChromePalette.accent(scheme))
@@ -35,7 +41,13 @@ struct CaptionSettingsNavRow: View {
                         .padding(.vertical, 1.5)
                         .background(CaptionChromePalette.accentWash(scheme), in: .capsule)
                 }
-                Text(s.enabled ? "\(s.style.shortTag) · \(s.triggerMode.displayName)" : String(localized: "17 款悬浮书词样式、字样册、锁定穿透与金句划线"))
+                Text(s.enabled ? "\(s.style.shortTag) · \(s.triggerMode.displayName)" : {
+                    #if os(macOS)
+                    String(localized: "17 款悬浮书词样式、字样册、锁定穿透与金句划线")
+                    #else
+                    String(localized: "17 款悬浮书词样式与跨应用画中画伴听")
+                    #endif
+                }())
                     .font(.yy(size: 11))
                     .foregroundStyle(YYColor.t3)
                     .lineLimit(1)
@@ -94,6 +106,7 @@ struct CaptionLivePreviewCard: View {
     var part: Part = .all
     @State private var lightSceneOverride: Bool? = nil
     @State private var demoPlaying = true
+    @State private var bookPickerPresented = false
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     private var engine: CaptionEngine { .shared }
@@ -105,22 +118,20 @@ struct CaptionLivePreviewCard: View {
     var body: some View {
         let _ = engine.stateRevision
         let s = engine.settings
-        let sample = engine.line.text.isEmpty
-            ? CaptionEngine.sampleLine(for: s.style, index: engine.sampleIndex)
-            : engine.line
+        let sample = engine.previewLine(for: s.style)
+        let backdropPal = CaptionBackdropPalette.resolve(
+            preset: engine.backdrop,
+            systemDark: !lightScene,
+            opacity: engine.backdropOpacity,
+            hovered: false
+        )
         let json = engine.buildBridgeJSON(
-            lightBg: lightScene,
+            lightBg: !backdropPal.darkSurface,
             animateLine: false,
             previewMode: true,
             compact: false,
             overrideLine: sample
         )
-        let cardSurface = lightScene
-            ? Color.white
-            : Color(red: 22 / 255, green: 23 / 255, blue: 26 / 255)
-        let cardBorder = lightScene
-            ? Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.08)
-            : Color.white.opacity(0.09)
         let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
         VStack(alignment: .leading, spacing: 12) {
@@ -140,13 +151,26 @@ struct CaptionLivePreviewCard: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .frame(maxWidth: s.style.isVertical ? 148 : .infinity, maxHeight: .infinity)
-                    .background(cardSurface, in: cardShape)
+                    .background(backdropPal.fillColor, in: cardShape)
                     .clipShape(cardShape)
-                    .overlay(cardShape.strokeBorder(cardBorder, lineWidth: 1))
+                    .overlay(cardShape.strokeBorder(backdropPal.borderColor, lineWidth: 1))
+                    .overlay(
+                        cardShape
+                            .inset(by: 0.75)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [backdropPal.specularColor, .clear],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                ),
+                                lineWidth: 0.65
+                            )
+                            .allowsHitTesting(false)
+                    )
                     .shadow(
-                        color: .black.opacity(lightScene ? 0.08 : 0.36),
-                        radius: lightScene ? 8 : 10,
-                        y: lightScene ? 3 : 4
+                        color: backdropPal.shadowColor,
+                        radius: backdropPal.darkSurface ? 10 : 8,
+                        y: backdropPal.darkSurface ? 4 : 3
                     )
                     .padding(10)
                     // 横排 ↔ 竖排 changes the canvas height; a fresh canvas lays the style out at
@@ -211,6 +235,93 @@ struct CaptionLivePreviewCard: View {
             }
 
             if part != .sample {
+            // Companion active-book bar (pick or switch books right from Desktop Book-Lyrics settings)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(CaptionChromePalette.accentWash(scheme))
+                            .frame(width: 24, height: 24)
+                        if engine.isSessionActive {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(CaptionChromePalette.accent(scheme))
+                        } else {
+                            CaptionShelfIcon(filled: false, size: 12.5)
+                                .foregroundStyle(CaptionChromePalette.accent(scheme))
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(engine.isSessionActive ? engine.line.bookTitle : String(localized: "暂未朗读"))
+                            .font(.yy(size: 12, weight: .semibold))
+                            .foregroundStyle(YYColor.t1)
+                            .lineLimit(1)
+                        Text(engine.isSessionActive
+                             ? (engine.isPlaying ? String(localized: "正在后台伴听") : String(localized: "已暂停伴听"))
+                             : String(localized: "从书单挑一本书，直接开始后台伴听"))
+                            .font(.yy(size: 10.5))
+                            .foregroundStyle(YYColor.t3)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        engine.refreshCatalogInBackground()
+                        bookPickerPresented = true
+                    } label: {
+                        Text(engine.isSessionActive ? String(localized: "换书") : String(localized: "选书"))
+                            .font(.yy(size: 11, weight: .medium))
+                            .foregroundStyle(YYColor.t1)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4.5)
+                            .background(YYColor.inset, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(YYColor.card, in: .rect(cornerRadius: 11))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11)
+                    .strokeBorder(YYColor.line, lineWidth: 0.5)
+            )
+            .sheet(isPresented: $bookPickerPresented) {
+                #if os(macOS)
+                CaptionBookPickerPanel(
+                    engine: engine,
+                    maxListHeight: 360,
+                    onSelectBook: { bookID in
+                        bookPickerPresented = false
+                        engine.switchToBook(bookID)
+                    },
+                    onOpenShelf: {
+                        bookPickerPresented = false
+                        engine.onOpenShelf?()
+                    },
+                    onClose: { bookPickerPresented = false }
+                )
+                .padding(16)
+                .frame(width: 440)
+                .background(YYColor.bg)
+                #else
+                CaptionBookPickerSheet(
+                    engine: engine,
+                    onSelectBook: { bookID in
+                        bookPickerPresented = false
+                        engine.switchToBook(bookID)
+                        if engine.settings.enabled && IOSCaptionPiPController.shared.isSupported && !IOSCaptionPiPController.shared.isPiPActive {
+                            IOSCaptionPiPController.shared.startPiP()
+                        }
+                    },
+                    onOpenShelf: {
+                        bookPickerPresented = false
+                        engine.onOpenShelf?()
+                    },
+                    onClose: { bookPickerPresented = false }
+                )
+                #endif
+            }
+
             // Separate style craft note card
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -329,7 +440,7 @@ struct CaptionLivePreviewCard: View {
 }
 
 #if os(macOS)
-/// Sticky Right-Column Inspector shown in `SettingsInspector` when `ListeningFocus.shared.captionOpen == true`.
+/// Sticky Right-Column Inspector shown in `ToolsInspector` when `ToolsFocus.shared.module == .caption`.
 struct MacCaptionSettingsInspector: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
@@ -354,7 +465,7 @@ struct MacCaptionSettingsInspector: View {
                     .foregroundStyle(YYColor.ok)
                     .transition(.opacity)
                 } else {
-                    Text("\(s.style.displayName) · \(s.fontSize)px · \(s.rows == 1 ? String(localized: "单行") : String(localized: "双行"))")
+                    Text("\(s.style.displayName) · \(engine.backdrop.displayName) · \(s.fontSize)px")
                         .font(.yy(size: 10.5).monospacedDigit())
                         .foregroundStyle(YYColor.t3)
                         .lineLimit(1)
@@ -383,8 +494,18 @@ private enum CaptionSettingsTab: String, CaseIterable, Hashable {
         switch self {
         case .style: String(localized: "样式 (17)")
         case .typography: String(localized: "字形与光学")
-        case .behavior: String(localized: "伴听与穿透")
-        case .presets: String(localized: "预设与快捷键")
+        case .behavior:
+            #if os(macOS)
+            String(localized: "伴听与穿透")
+            #else
+            String(localized: "伴听设置")
+            #endif
+        case .presets:
+            #if os(macOS)
+            String(localized: "预设与快捷键")
+            #else
+            String(localized: "场景预设")
+            #endif
         }
     }
 }
@@ -435,7 +556,7 @@ struct CaptionSettingsSections: View {
                     engine.toggleEnabledFromUI()
                 } label: {
                     HStack(spacing: 4) {
-                        Text(engine.shouldDisplayOverlay ? String(localized: "隐藏浮窗") : String(localized: "去桌面试拖"))
+                        Text(engine.shouldDisplayOverlay ? String(localized: "隐藏浮窗") : String(localized: "在桌面显示"))
                         Image(systemName: engine.shouldDisplayOverlay ? "eye.slash" : "arrow.up.right")
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(YYColor.t2)
@@ -481,7 +602,10 @@ struct CaptionSettingsSections: View {
     @ViewBuilder
     private func styleTabContent(_ s: CaptionSettings) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(String(localized: "播放样式"), note: String(localized: "完整保留 17 款书词特效，右侧样张实时预览"))
+            sectionHeader(
+                String(localized: "播放样式"),
+                note: isMac ? String(localized: "完整保留 17 款书词特效，右侧样张实时预览") : String(localized: "完整保留 17 款书词特效，上方样张实时预览")
+            )
             plainCard {
                 CaptionStylePicker(columns: 4)
                     .padding(12)
@@ -491,7 +615,95 @@ struct CaptionSettingsSections: View {
             dividedCard {
                 styleTweaksRows(for: s.style)
             }
+
+            sectionHeader(
+                String(localized: "卡片背景"),
+                note: isMac ? String(localized: "提前设定浮窗底色、透明度与书封，右侧样张实时预览") : String(localized: "设定浮窗底色、透明度与书封")
+            )
+            dividedCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("背景材质")
+                            .font(.yy(size: 12.5, weight: .medium))
+                            .foregroundStyle(YYColor.t1)
+                        Spacer(minLength: 8)
+                        Text(engine.backdrop == .frost ? String(localized: "冰雾随系统深浅自适应") : engine.backdrop.displayName)
+                            .font(.yy(size: 10.5))
+                            .foregroundStyle(YYColor.t3)
+                    }
+
+                    HStack(spacing: 6) {
+                        ForEach(CaptionBackdropPreset.allCases) { preset in
+                            backdropSwatchTile(preset)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+
+                captionRow(
+                    String(localized: "背景透明度"),
+                    detail: String(localized: "清透保留背景呼吸感，凝实增强阅读对比度"),
+                    stackWhenNarrow: true
+                ) {
+                    sliderControl(
+                        value: Binding(
+                            get: { engine.backdropOpacity * 100.0 },
+                            set: { v in engine.backdropOpacity = v / 100.0 }
+                        ),
+                        range: 45 ... 96,
+                        step: 1,
+                        valueText: "\(Int((engine.backdropOpacity * 100).rounded()))%"
+                    )
+                }
+
+                captionRow(
+                    String(localized: "显示立体书封"),
+                    detail: String(localized: "关闭时居中显示纯书词，卡片更紧凑")
+                ) {
+                    captionSwitch(Binding(
+                        get: { engine.showCover },
+                        set: { v in engine.showCover = v }
+                    ))
+                }
+            }
         }
+    }
+
+    private func backdropSwatchTile(_ preset: CaptionBackdropPreset) -> some View {
+        let selected = engine.backdrop == preset
+        return Button {
+            withAnimation(.easeOut(duration: 0.16)) {
+                engine.backdrop = preset
+            }
+        } label: {
+            VStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(CaptionBackdropPalette.swatchGradient(for: preset))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 22)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.6)
+                    )
+                Text(preset.displayName)
+                    .font(.yy(size: 11, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? YYColor.t1 : YYColor.t2)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+            .background(selected ? accent.opacity(0.06) : YYColor.inset, in: .rect(cornerRadius: 9))
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(accent, lineWidth: 1.5)
+                }
+            }
+            .contentShape(.rect(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Tab 2: 字形与光学
@@ -665,13 +877,13 @@ struct CaptionSettingsSections: View {
             sectionHeader(String(localized: "唤起时机"), note: String(localized: "看书不重影，切出即伴听"))
             dividedCard {
                 captionRow(
-                    String(localized: "何时浮现桌面书词"),
-                    detail: String(localized: "默认切离阅读窗后自动出现，回到书页自动让路"),
+                    isMac ? String(localized: "何时浮现桌面书词") : String(localized: "何时浮现悬浮书词"),
+                    detail: isMac ? String(localized: "默认切离阅读窗后自动出现，回到书页自动让路") : String(localized: "默认切到其他应用时自动浮现，回到语阅自动收起"),
                     stackWhenNarrow: true
                 ) {
                     YYSegments(
                         items: [
-                            (CaptionTriggerMode.whenReaderBackground, String(localized: "切出阅读窗")),
+                            (CaptionTriggerMode.whenReaderBackground, isMac ? String(localized: "切出阅读窗") : String(localized: "切到其他应用")),
                             (.alwaysWhilePlaying, String(localized: "始终显示")),
                             (.manualOnly, String(localized: "仅手动")),
                         ],
@@ -686,7 +898,7 @@ struct CaptionSettingsSections: View {
 
                 captionRow(
                     String(localized: "暂停朗读 8 秒后静默淡隐"),
-                    detail: String(localized: "避免暂停后文字停留在其他窗口上；恢复播放自动重现")
+                    detail: isMac ? String(localized: "避免暂停后文字停留在其他窗口上；恢复播放自动重现") : String(localized: "避免暂停后文字持续停留；恢复播放自动重现")
                 ) {
                     captionSwitch(Binding(
                         get: { engine.settings.hideOnPause },
@@ -789,7 +1001,10 @@ struct CaptionSettingsSections: View {
     @ViewBuilder
     private func presetsTabContent(_ s: CaptionSettings) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader(String(localized: "书斋场景预设"), note: String(localized: "一键组合样式、行数与穿透策略"))
+            sectionHeader(
+                String(localized: "书斋场景预设"),
+                note: isMac ? String(localized: "一键组合样式、行数与穿透策略") : String(localized: "一键组合样式、行数与伴听方案")
+            )
             plainCard {
                 LazyVGrid(
                     columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
@@ -968,7 +1183,7 @@ struct CaptionSettingsSections: View {
             }
 
         case .prism:
-            boolParamRow("blurPeek", defaultOn: true, title: String(localized: "译文默认柔焦磨耳"), detail: String(localized: "鼠标悬停或按住 ⌥ 键瞬间清晰对照"), params: params)
+            boolParamRow("blurPeek", defaultOn: true, title: String(localized: "译文默认柔焦磨耳"), detail: isMac ? String(localized: "鼠标悬停或按住 ⌥ 键瞬间清晰对照") : String(localized: "轻点即可清晰对照"), params: params)
             boolParamRow("slantSub", defaultOn: true, title: String(localized: "译文斜体区分"), detail: String(localized: "增强原文与译文视觉层级"), params: params)
 
         case .stage:
@@ -1277,7 +1492,7 @@ struct CaptionSettingsSections: View {
 }
 
 #if os(iOS)
-/// Full iOS push destination inside `设置 → 朗读 → 桌面书词`.
+/// Full iOS push destination inside `设置 → 工具 → 桌面书词`.
 struct PhoneCaptionSettingsPage: View {
     var body: some View {
         // The sample stays on screen while the styles below scroll, so picking 竖排 shows at once.
@@ -1292,7 +1507,7 @@ struct PhoneCaptionSettingsPage: View {
                 .padding(.vertical, 8)
                 .background(YYColor.bg)
         }
-        .navigationTitle("桌面书词")
+        .navigationTitle("悬浮书词")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -1373,5 +1588,394 @@ struct CaptionStyleCard: View {
             .animation(.easeOut(duration: 0.15), value: selected)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Shared Shelf Icon & Book Switcher (悬浮书词弹窗 + macOS/iOS 设置页)
+
+/// Yuyue's main-UI shelf/booklist icon (`tab-shelf-line.svg` / `tab-shelf.svg`), matching the sidebar & tab bar.
+struct CaptionShelfIcon: View {
+    var filled: Bool = false
+    var size: CGFloat = 13
+
+    var body: some View {
+        Image(filled ? PhoneTabIcon.shelf : PhoneTabIcon.shelfLine)
+            .resizable()
+            .renderingMode(.template)
+            .scaledToFit()
+            .frame(width: size, height: size)
+    }
+}
+
+#if os(iOS)
+/// Content-hugging iOS sheet wrapper for `CaptionBookPickerPanel` so short libraries don't float
+/// centered inside an oversized translucent sheet, while large libraries can still expand to `.large`.
+private struct CaptionBookPickerSheet: View {
+    let engine: CaptionEngine
+    let onSelectBook: (String) -> Void
+    let onOpenShelf: () -> Void
+    let onClose: () -> Void
+
+    @State private var measuredHeight: CGFloat = 0
+
+    private var sheetHeight: CGFloat {
+        let base = measuredHeight > 0 ? measuredHeight : 280
+        return min(max(base, 240), 500)
+    }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            CaptionBookPickerPanel(
+                engine: engine,
+                maxListHeight: 340,
+                onSelectBook: onSelectBook,
+                onOpenShelf: onOpenShelf,
+                onClose: onClose
+            )
+            .padding(.horizontal, 16)
+            .padding(.top, YYUI.sheetGrabberTop)
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { h in
+                let rounded = ceil(h)
+                if rounded > 0, abs(rounded - measuredHeight) > 0.5 {
+                    measuredHeight = rounded
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(YYColor.bg.ignoresSafeArea())
+        .presentationDetents([.height(sheetHeight), .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(YYColor.bg)
+    }
+}
+#endif
+
+struct CaptionBookPickerPanel: View {
+    let engine: CaptionEngine
+    var maxListHeight: CGFloat = 268
+    let onSelectBook: (String) -> Void
+    let onOpenShelf: () -> Void
+    let onClose: () -> Void
+
+    @State private var query: String = ""
+    @State private var filter: CaptionBookFilter = .all
+    @Namespace private var filterChosen
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
+
+    private var accent: Color { CaptionChromePalette.accent(scheme) }
+
+    var body: some View {
+        let _ = engine.catalogRevision
+        let allBooks = engine.catalogBooks
+        let collections = engine.catalogCollections
+        let total = allBooks.count
+        let readingCount = allBooks.filter { $0.status == .reading }.count
+        let audioCount = allBooks.filter { $0.format == .audio }.count
+        let filtered = CaptionEngine.filterCatalog(allBooks, filter: filter, query: query)
+        let border = YYColor.line
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 6) {
+                        Text(engine.isSessionActive ? String(localized: "切换伴听书籍") : String(localized: "选择朗读书籍"))
+                            .font(.yy(size: 13, weight: .semibold))
+                            .foregroundStyle(YYColor.t1)
+                        Text(String(localized: "\(filtered.count) 本"))
+                            .font(.yy(size: 10.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(YYColor.t3)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(YYColor.inset, in: Capsule())
+                    }
+                    #if os(macOS)
+                    Text(String(localized: "点选即在后台伴听，不必打开阅读窗口"))
+                        .font(.yy(size: 10.5))
+                        .foregroundStyle(YYColor.t3)
+                        .lineLimit(1)
+                    #else
+                    Text(String(localized: "轻点即可后台伴听，无需打开书页"))
+                        .font(.yy(size: 10.5))
+                        .foregroundStyle(YYColor.t3)
+                        .lineLimit(1)
+                    #endif
+                }
+                Spacer(minLength: 6)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(YYColor.t2)
+                        .frame(width: 24, height: 24)
+                        .background(YYColor.inset, in: .circle)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "关闭"))
+            }
+
+            // Always-available search field (matching MacCollections / Notes styling on YYColor.bg)
+            if !allBooks.isEmpty {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(YYColor.t3)
+                    TextField("", text: $query, prompt: Text(String(localized: "搜索书名或作者…")).foregroundStyle(YYColor.t3))
+                        .textFieldStyle(.plain)
+                        .font(.yy(size: 12))
+                        .foregroundStyle(YYColor.t1)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(YYColor.t3)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(YYColor.card, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(border, lineWidth: 0.5))
+
+                // Porcelain-capsule filter chips matching 笔记 & 生词本 (`ShelfFilterChip`)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        filterChip(.all, title: String(localized: "全部"), count: total)
+                        if readingCount > 0 {
+                            filterChip(.reading, title: String(localized: "在读"), count: readingCount)
+                        }
+                        if audioCount > 0 {
+                            filterChip(.audiobook, title: String(localized: "有声书"), count: audioCount)
+                        }
+                        if !collections.isEmpty {
+                            Rectangle()
+                                .fill(YYColor.line)
+                                .frame(width: 0.5, height: 16)
+                                .padding(.horizontal, 2)
+                            ForEach(collections) { col in
+                                filterChip(.collection(col.id), title: col.name, count: col.count)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            // Book list — hugs content tightly for 1–5 books (zero empty desert), scrolls cleanly for 6+
+            if allBooks.isEmpty {
+                VStack(spacing: 8) {
+                    CaptionShelfIcon(filled: false, size: 20)
+                        .foregroundStyle(YYColor.t3)
+                    Text(String(localized: "书架暂无可朗读的书"))
+                        .font(.yy(size: 12.5, weight: .medium))
+                        .foregroundStyle(YYColor.t2)
+                    Button(action: onOpenShelf) {
+                        Text(String(localized: "打开书架导入书籍"))
+                            .font(.yy(size: 11.5, weight: .medium))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(accent.opacity(0.10), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+            } else if filtered.isEmpty {
+                VStack(spacing: 8) {
+                    Text(String(localized: "没有找到匹配的书籍"))
+                        .font(.yy(size: 12, weight: .medium))
+                        .foregroundStyle(YYColor.t2)
+                    if filter != .all || !query.isEmpty {
+                        Button {
+                            filter = .all
+                            query = ""
+                        } label: {
+                            Text(String(localized: "查看全部书籍"))
+                                .font(.yy(size: 11, weight: .medium))
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(accent.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+            } else if filtered.count <= 5 {
+                VStack(spacing: 4) {
+                    ForEach(filtered) { book in
+                        CaptionBookPickerRow(
+                            book: book,
+                            isActive: engine.activeBookID == book.id,
+                            isPlaying: engine.activeBookID == book.id && engine.isPlaying,
+                            accent: accent,
+                            onSelect: { onSelectBook(book.id) }
+                        )
+                    }
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(filtered) { book in
+                            CaptionBookPickerRow(
+                                book: book,
+                                isActive: engine.activeBookID == book.id,
+                                isPlaying: engine.activeBookID == book.id && engine.isPlaying,
+                                accent: accent,
+                                onSelect: { onSelectBook(book.id) }
+                            )
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .frame(height: min(maxListHeight, 268))
+            }
+
+            Rectangle().fill(border).frame(height: 0.5)
+
+            HStack {
+                Text(String(localized: "按最近阅读优先排列"))
+                    .font(.yy(size: 10.5))
+                    .foregroundStyle(YYColor.t3)
+                Spacer(minLength: 6)
+                Button(action: onOpenShelf) {
+                    HStack(spacing: 3) {
+                        Text(String(localized: "打开书架"))
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9.5, weight: .medium))
+                    }
+                    .font(.yy(size: 11.5, weight: .medium))
+                    .foregroundStyle(YYColor.t1)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .onAppear {
+            if engine.catalogBooks.isEmpty {
+                engine.refreshCatalogInBackground()
+            }
+            if case .collection(let cid) = filter, !engine.catalogCollections.contains(where: { $0.id == cid }) {
+                filter = .all
+            }
+        }
+    }
+
+    private func filterChip(_ value: CaptionBookFilter, title: String, count: Int) -> some View {
+        let on = filter == value
+        return ShelfFilterChip(
+            title: title,
+            count: count,
+            selected: on,
+            namespace: filterChosen,
+            namespaceID: "captionBookFilterChosen"
+        ) {
+            withAnimation(EInk.on || YYMotion.reduce ? nil : YYMotion.standard) {
+                filter = on && value != .all ? .all : value
+            }
+        }
+    }
+}
+
+private struct CaptionBookPickerRow: View {
+    let book: CaptionBookItem
+    let isActive: Bool
+    let isPlaying: Bool
+    let accent: Color
+    let onSelect: () -> Void
+
+    @State private var hovering = false
+    @State private var thumb: CGImage?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let tone = CaptionClothTone.forKey(book.title.isEmpty ? book.id : book.title)
+        let rowBg: Color = isActive
+            ? YYColor.card
+            : (hovering ? YYColor.card.opacity(scheme == .dark ? 0.72 : 0.85) : YYColor.card.opacity(scheme == .dark ? 0.45 : 0.62))
+
+        Button(action: onSelect) {
+            HStack(spacing: 10) {
+                bookThumb(tone: tone)
+
+                VStack(alignment: .leading, spacing: 2.5) {
+                    HStack(spacing: 5) {
+                        Text(book.title)
+                            .font(.yy(size: 12.5, weight: isActive ? .semibold : .medium))
+                            .foregroundStyle(YYColor.t1)
+                            .lineLimit(1)
+                        if isActive {
+                            Text(isPlaying ? String(localized: "正在朗读") : String(localized: "已暂停"))
+                                .font(.yy(size: 9.5, weight: .medium))
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1)
+                                .background(accent.opacity(0.12), in: Capsule())
+                        }
+                    }
+                    Text(book.metaLabel)
+                        .font(.yy(size: 10.5))
+                        .foregroundStyle(YYColor.t3)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                Image(systemName: isActive ? (isPlaying ? "pause.circle.fill" : "play.circle.fill") : "play.circle")
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(isActive ? accent : YYColor.t2)
+                    .opacity(isActive || hovering ? 1 : 0.48)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(rowBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(YYColor.line, lineWidth: 0.5)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .task(id: book.coverPath) {
+            guard let path = book.coverPath, !path.isEmpty else {
+                thumb = nil
+                return
+            }
+            if let hit = Thumbnail.cached(path, maxPixels: 120) {
+                thumb = hit
+            } else {
+                let loaded = await Thumbnail.load(path, maxPixels: 120)
+                guard !Task.isCancelled else { return }
+                thumb = loaded
+            }
+        }
+    }
+
+    private func bookThumb(tone: CaptionClothTone) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        return Group {
+            if let img = thumb ?? Thumbnail.cached(book.coverPath, maxPixels: 120) {
+                Image(decorative: img, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Color(red: tone.midRGB.0, green: tone.midRGB.1, blue: tone.midRGB.2)
+                    Text(String(book.title.prefix(2)))
+                        .font(YYFontFamily.serif.font(size: 9, weight: .medium))
+                        .foregroundStyle(Color(red: tone.inkRGB.0, green: tone.inkRGB.1, blue: tone.inkRGB.2).opacity(0.92))
+                }
+            }
+        }
+        .frame(width: 28, height: 39)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(YYColor.line, lineWidth: 0.6))
     }
 }

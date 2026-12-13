@@ -11,10 +11,12 @@ namespace Yuyue.Speech;
 /// <summary>
 /// Windows audio transcription engine matching macOS <c>Transcriber.swift</c>:
 /// <list type="bullet">
-/// <item>Live microphone dictation via built-in WinRT <see cref="SpeechRecognizer"/> (for Podcast cut-in).</item>
+/// <item>Live microphone dictation via offline Cohere 2.0 (when ready) or built-in WinRT <see cref="SpeechRecognizer"/>.</item>
 /// <item>File transcription to timestamped <see cref="HeardWord"/>[] for <c>Core.AudiobookMakeTextVersion</c> &amp; Podcast transcripts:
-///   tries (1) local Whisper/Speaches/VoiceStudio server, (2) configured OpenAI/Groq/SiliconFlow Whisper API,
-///   and (3) built-in offline Windows SAPI 5 (<c>SAPI.SpInProcRecoContext</c> + <c>SAPI.SpFileStream</c>).</item>
+///   tries (1) offline <see cref="CohereListener"/> (Cohere Transcribe 2.0 Nano/Full, 14 languages),
+///   (2) offline <see cref="SenseVoiceListener"/> (fallback / Cantonese),
+///   (3) local Whisper/Speaches/VoiceStudio server or configured OpenAI/Groq/SiliconFlow Whisper API,
+///   and (4) built-in offline Windows SAPI 5 (<c>SAPI.SpInProcRecoContext</c> + <c>SAPI.SpFileStream</c>).</item>
 /// </list>
 /// </summary>
 public static class WindowsTranscriber
@@ -41,13 +43,14 @@ public static class WindowsTranscriber
         if (string.IsNullOrWhiteSpace(audioPath) || !File.Exists(audioPath))
             return null;
 
+        string normLang = CohereListener.NormalizeRequestLanguage(lang);
         string scratchDir = Path.Combine(Path.GetTempPath(), $"yuyue-asr-{Guid.NewGuid():N}");
         Directory.CreateDirectory(scratchDir);
         try
         {
-            var words = await TranscribeFileAsync(library, audioPath, scratchDir, 0, 0.0, 0.0, lang, null, ct);
+            var words = await TranscribeFileAsync(library, audioPath, scratchDir, 0, 0.0, 0.0, normLang, null, ct, forceVerbatim: true);
             if (words.Length == 0) return null;
-            string joined = JoinHeardWords(words, lang);
+            string joined = JoinHeardWords(words, normLang);
             return string.IsNullOrWhiteSpace(joined) ? null : joined;
         }
         catch (OperationCanceledException) { throw; }
@@ -57,6 +60,7 @@ public static class WindowsTranscriber
         }
         finally
         {
+            CohereListener.Unload();
             SenseVoiceListener.Unload();
             try { if (Directory.Exists(scratchDir)) Directory.Delete(scratchDir, recursive: true); } catch { }
         }
@@ -87,8 +91,37 @@ public static class WindowsTranscriber
     private static bool IsCjkOrFullwidthPunct(char ch) =>
         (ch >= '\u4E00' && ch <= '\u9FFF') ||
         (ch >= '\u3400' && ch <= '\u4DBF') ||
+        (ch >= '\u3040' && ch <= '\u30FF') ||
         (ch >= '\u3000' && ch <= '\u303F') ||
         (ch >= '\uFF00' && ch <= '\uFFEF');
+
+    internal static string ResolveWinRtSpeechTag(string? raw)
+    {
+        string trimmed = (raw ?? "").Trim();
+        if (string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, "auto", StringComparison.OrdinalIgnoreCase))
+            return L10n.IsEnglish ? "en-US" : "zh-CN";
+        if (trimmed.Contains('-') || trimmed.Contains('_'))
+            return trimmed.Replace('_', '-');
+        return trimmed.ToLowerInvariant() switch
+        {
+            "en" => "en-US",
+            "ja" => "ja-JP",
+            "ko" => "ko-KR",
+            "fr" => "fr-FR",
+            "de" => "de-DE",
+            "es" => "es-ES",
+            "it" => "it-IT",
+            "pt" => "pt-PT",
+            "nl" => "nl-NL",
+            "pl" => "pl-PL",
+            "ar" => "ar-SA",
+            "vi" => "vi-VN",
+            "el" => "el-GR",
+            "yue" => "zh-HK",
+            "zh" => "zh-CN",
+            _ => "zh-CN",
+        };
+    }
 
     /// <summary>
     /// Live single-utterance microphone speech recognition using WinRT <see cref="SpeechRecognizer"/>.
@@ -98,7 +131,7 @@ public static class WindowsTranscriber
     {
         try
         {
-            string tag = lang.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en-US" : "zh-CN";
+            string tag = ResolveWinRtSpeechTag(lang);
             SpeechRecognizer recognizer;
             try { recognizer = new SpeechRecognizer(new Language(tag)); }
             catch { recognizer = new SpeechRecognizer(); }
@@ -115,9 +148,9 @@ public static class WindowsTranscriber
             }
         }
         catch (OperationCanceledException) { return (null, null); }
-        catch (Exception ex)
+        catch
         {
-            return (null, $"系统语音识别不可用：{ex.Message}");
+            return (null, "系统语音识别暂不可用，请检查系统语音设置或麦克风权限后重试");
         }
     }
 
@@ -134,13 +167,38 @@ public static class WindowsTranscriber
         double durationSec,
         string lang,
         Action<double>? onLocalSecondsDone,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool forceVerbatim = false)
     {
         string wavPath = await Aligner.EnsurePcm16kWavAsync(audioPath, scratchDir, fileIndex, ct);
         if (!Aligner.TryReadWavInfo(wavPath, out var info) || info.SampleCount <= 0)
-            throw new InvalidOperationException("无法解析该音频文件，请尝试常见音频格式（如 MP3 / M4B）。");
+            throw new UserFacingException("无法解析该音频文件，请尝试常见音频格式（如 MP3 / M4B）。");
 
         double actualDur = Math.Max(durationSec, info.SampleCount / (double)Aligner.SampleRate);
+        if (CohereListener.ShouldUse(library, lang))
+        {
+            try
+            {
+                var cohereWords = await CohereListener.TranscribePcm16kWavAsync(
+                    library.DataDir,
+                    wavPath,
+                    info,
+                    lang,
+                    globalOffsetSec,
+                    cleanMode: !forceVerbatim && library.Prefs.AsrCleanMode,
+                    vadSplit: !forceVerbatim,
+                    onLocalSecondsDone,
+                    ct);
+                // When Cohere ran cleanly (even returning an empty array for silence/music), NEVER leak audio to cloud Whisper.
+                if (cohereWords is not null)
+                    return cohereWords;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (AsrException)
+            {
+                // Runtime error in Cohere native backend: fall through to local SenseVoice if installed.
+            }
+        }
         if (SenseVoiceListener.IsInstalled(library.DataDir))
         {
             var svWords = await SenseVoiceListener.TranscribePcm16kWavAsync(
@@ -151,7 +209,7 @@ public static class WindowsTranscriber
                 globalOffsetSec,
                 onLocalSecondsDone,
                 ct);
-            if (svWords is { Length: > 0 })
+            if (svWords is not null)
                 return svWords;
         }
 
@@ -213,7 +271,7 @@ public static class WindowsTranscriber
         var rec = library.Core.AudioRecording(audioBookId);
         var summary = library.GetBooks().FirstOrDefault(b => b.Id == audioBookId);
         string title = summary?.Title ?? "有声书";
-        string lang = (summary?.Language ?? "zh").StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" : "zh";
+        string lang = CohereListener.NormalizeRequestLanguage(summary?.Language);
         string scratchDir = Path.Combine(library.DataDir, "audiobook-work", audioBookId, "transcribe");
         Directory.CreateDirectory(scratchDir);
 
@@ -223,20 +281,47 @@ public static class WindowsTranscriber
 
         try
         {
-            if (!SenseVoiceListener.IsInstalled(library.DataDir))
+            if (!CohereListener.ShouldUse(library, lang))
             {
-                try
+                if (CohereListener.WillDownloadCohere(library, lang))
                 {
-                    onProgress?.Invoke(0.01, "正在准备 SenseVoice 离线语音转写模型 (~228 MB)…");
-                    await SenseVoiceListener.EnsureAsync(
-                        library.DataDir,
-                        frac => onProgress?.Invoke(Math.Clamp(frac * 0.25, 0.01, 0.25), $"正在下载 SenseVoice 离线转写模型 {(int)Math.Round(frac * 100)}%…"),
-                        ct);
+                    try
+                    {
+                        var tierSpec = CohereListener.SpecFor(CohereListener.ActiveTier(library));
+                        onProgress?.Invoke(0.01, L10n.Tr(
+                            $"正在准备 Cohere 2.0 离线识别模型 (~{tierSpec.TotalMb} MB)…",
+                            $"Preparing Cohere 2.0 offline speech model (~{tierSpec.TotalMb} MB)…"));
+                        await CohereListener.EnsureAsync(
+                            library.DataDir,
+                            frac => onProgress?.Invoke(
+                                Math.Clamp(frac * 0.25, 0.01, 0.25),
+                                L10n.Tr(
+                                    $"正在下载 Cohere 2.0 离线识别模型 {(int)Math.Round(frac * 100)}%…",
+                                    $"Downloading Cohere 2.0 offline speech model {(int)Math.Round(frac * 100)}%…")),
+                            ct,
+                            tierSpec.Tier);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch
+                    {
+                        // Offline or disk full: fall through to SenseVoice / Whisper / SAPI
+                    }
                 }
-                catch (OperationCanceledException) { throw; }
-                catch
+                if (!CohereListener.ShouldUse(library, lang) && !SenseVoiceListener.IsInstalled(library.DataDir))
                 {
-                    // Offline or disk full: gracefully fall through to Whisper endpoint or built-in offline SAPI
+                    try
+                    {
+                        onProgress?.Invoke(0.01, "正在准备 SenseVoice 离线语音转写模型 (~228 MB)…");
+                        await SenseVoiceListener.EnsureAsync(
+                            library.DataDir,
+                            frac => onProgress?.Invoke(Math.Clamp(frac * 0.25, 0.01, 0.25), $"正在下载 SenseVoice 离线转写模型 {(int)Math.Round(frac * 100)}%…"),
+                            ct);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch
+                    {
+                        // Offline or disk full: gracefully fall through to Whisper endpoint or built-in offline SAPI
+                    }
                 }
             }
 
@@ -277,6 +362,7 @@ public static class WindowsTranscriber
         }
         finally
         {
+            CohereListener.Unload();
             SenseVoiceListener.Unload();
             try { if (Directory.Exists(scratchDir)) Directory.Delete(scratchDir, recursive: true); } catch { }
         }
@@ -372,7 +458,7 @@ public static class WindowsTranscriber
         using var resp = await Http.SendAsync(req, ct);
         string body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"语音转写接口返回 {(int)resp.StatusCode}：{body[..Math.Min(body.Length, 160)]}");
+            throw new UserFacingException($"语音转写服务返回错误（状态码 {(int)resp.StatusCode}），请检查接口配置后重试。");
 
         string host = Uri.TryCreate(ep.Url, UriKind.Absolute, out var epUri) ? epUri.Authority : ep.Url;
         string mediaType = resp.Content.Headers.ContentType?.MediaType ?? "unknown";
@@ -393,13 +479,13 @@ public static class WindowsTranscriber
         }
         catch (JsonException)
         {
-            throw new InvalidOperationException($"语音转写接口（{endpointHost}）返回非 JSON 响应（HTTP {statusCode}，{mediaType}），请检查本机 SenseVoice 模型或接口配置。");
+            throw new UserFacingException($"语音转写服务（{endpointHost}）返回内容格式异常（状态码 {statusCode}，{mediaType}），请检查离线语音识别模型或接口配置。");
         }
 
         using (doc)
         {
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                throw new InvalidOperationException($"语音转写接口（{endpointHost}）返回格式异常（HTTP {statusCode}）。");
+                throw new UserFacingException($"语音转写服务（{endpointHost}）返回内容格式异常（状态码 {statusCode}）。");
 
             var root = doc.RootElement;
             var list = new List<HeardWord>();
@@ -570,7 +656,7 @@ public static class WindowsTranscriber
                     DistributeTextIntoHeardWords(text, chunkOffsetSec + s, chunkOffsetSec + e, list);
 
                 if (list.Count == 0)
-                    throw new InvalidOperationException("Windows 离线语音识别未能提取文字。建议在「设置 → 书伴 / 朗读」配置 OpenAI / SiliconFlow / Groq 密钥，或启动本地 Whisper 服务以启用高精度文字版转写。");
+                    throw new UserFacingException("Windows 离线语音识别未能提取文字。建议在「设置 · 书伴」或「设置 · 朗读」配置语音识别服务密钥，或启动本地 Whisper 服务以启用高精度文字版转写。");
 
                 tcs.TrySetResult(list.ToArray());
             }

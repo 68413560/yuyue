@@ -11,21 +11,32 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ContextThemeWrapper
 import android.view.ViewOutlineProvider
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.PopupMenu
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -35,6 +46,7 @@ import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.ServiceCompat
 import app.yuyue.R
@@ -81,6 +93,15 @@ class FloatingCaptionService : Service() {
     private var builtVertical: Boolean? = null
     private var builtShowCover: Boolean? = null
     private var builtBackdrop: CaptionBackdropPreset? = null
+    private var builtIdle: Boolean? = null
+    private var builtPickerOpen: Boolean? = null
+    private var bookPickerOpen = false
+    private var pickerQuery = ""
+    private var pickerFilter: CaptionBookFilter = CaptionBookFilter.All
+    private var pickerListHost: LinearLayout? = null
+    private var pickerChipsHost: LinearLayout? = null
+    private var pickerChipsScroll: HorizontalScrollView? = null
+    private var pickerCountText: TextView? = null
     private var coverFlipped = false
     private var controlsVisible = false
     private var loadedCoverPath: String? = null
@@ -101,7 +122,12 @@ class FloatingCaptionService : Service() {
     private var kickerText: TextView? = null
     private var timeText: TextView? = null
     private var playBtn: TextView? = null
+    private var prevBtn: TextView? = null
+    private var nextBtn: TextView? = null
     private var speedBtn: TextView? = null
+    private var markTileView: TextView? = null
+    private var jumpTileView: TextView? = null
+    private var verticalMarkBtn: TextView? = null
     private var pauseFaded = false
     private var progressTrack: FrameLayout? = null
     private var progressFill: View? = null
@@ -110,14 +136,19 @@ class FloatingCaptionService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hideControlsRunnable = Runnable {
-        if (controlsVisible && !coverFlipped) {
+        if (controlsVisible && !coverFlipped && !bookPickerOpen && CaptionManager.isSessionActive) {
             controlsVisible = false
             applyChromeVisibility()
         }
     }
     private val singleTapRunnable = Runnable {
-        if (!CaptionManager.locked) {
-            setControlsVisible(!controlsVisible)
+        if (!CaptionManager.locked && !bookPickerOpen) {
+            if (!CaptionManager.isSessionActive) {
+                if (CaptionManager.hasPlayableBooks) setBookPickerOpen(true)
+                else CaptionManager.triggerJumpToSource(this)
+            } else {
+                setControlsVisible(!controlsVisible)
+            }
         }
     }
 
@@ -135,7 +166,7 @@ class FloatingCaptionService : Service() {
                 return START_STICKY
             }
             ACTION_MARK_HEARD -> {
-                CaptionManager.onMarkHeard?.invoke()
+                CaptionManager.triggerMarkHeard()
                 return START_STICKY
             }
             else -> {
@@ -169,10 +200,30 @@ class FloatingCaptionService : Service() {
     }
 
     private fun attachEngineCallbacks() {
+        CaptionManager.onRequestBookPicker = {
+            mainHandler.post { setBookPickerOpen(true) }
+        }
+        CaptionManager.onCatalogChanged = {
+            mainHandler.post {
+                if (bookPickerOpen) {
+                    val pal = resolveBackdrop(active = true)
+                    populateBookPickerChips(pal)
+                    populateBookPickerList(pal)
+                    syncOverlaySizeAndPosition(snap = false)
+                }
+            }
+        }
         CaptionManager.onStateChanged = { animateLine ->
             mainHandler.post {
                 val isVert = CaptionManager.styleInfo(CaptionManager.settings.style).isVertical
-                if (builtVertical != isVert || builtShowCover != CaptionManager.showCover || builtBackdrop != CaptionManager.backdrop) {
+                val isIdle = !CaptionManager.isSessionActive
+                if (
+                    builtVertical != isVert ||
+                    builtShowCover != CaptionManager.effectiveShowCover ||
+                    builtBackdrop != CaptionManager.backdrop ||
+                    builtIdle != isIdle ||
+                    builtPickerOpen != bookPickerOpen
+                ) {
                     rebuildCardLayout(isVert)
                 }
                 syncOverlaySizeAndPosition(snap = false)
@@ -196,6 +247,7 @@ class FloatingCaptionService : Service() {
         CaptionManager.onLockChanged = { locked ->
             mainHandler.post {
                 if (locked) {
+                    if (bookPickerOpen) setBookPickerOpen(false)
                     if (coverFlipped) {
                         coverFlipped = false
                         applyFlipVisibility(animated = false)
@@ -211,9 +263,39 @@ class FloatingCaptionService : Service() {
     }
 
     private fun detachEngineCallbacks() {
+        CaptionManager.onRequestBookPicker = null
+        CaptionManager.onCatalogChanged = null
         CaptionManager.onStateChanged = null
         CaptionManager.onProgressChanged = null
         CaptionManager.onLockChanged = null
+    }
+
+    private fun setBookPickerOpen(open: Boolean) {
+        if (CaptionManager.locked && open) return
+        if (bookPickerOpen == open) return
+        bookPickerOpen = open
+        if (open) {
+            if (CaptionManager.catalogBooks.isEmpty()) {
+                ioScope.launch {
+                    val (books, cols) = CaptionManager.loadCatalogForCurrentCore()
+                    mainHandler.post { CaptionManager.applyLoadedCatalog(books, cols) }
+                }
+            }
+            pickerQuery = ""
+            if (pickerFilter is CaptionBookFilter.Collection) {
+                val cid = (pickerFilter as CaptionBookFilter.Collection).id
+                if (CaptionManager.catalogCollections.none { it.id == cid }) {
+                    pickerFilter = CaptionBookFilter.All
+                }
+            }
+            mainHandler.removeCallbacks(hideControlsRunnable)
+        }
+        applyLockFlag(CaptionManager.locked)
+        val isVert = CaptionManager.styleInfo(CaptionManager.settings.style).isVertical
+        rebuildCardLayout(isVert)
+        syncOverlaySizeAndPosition(snap = false)
+        refreshNativeCardChrome()
+        pushFullState(animateLine = false)
     }
 
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
@@ -382,12 +464,22 @@ class FloatingCaptionService : Service() {
         card.removeAllViews()
         chromeViews.clear()
         builtVertical = vertical
-        val showCover = CaptionManager.showCover
+        val isIdle = !CaptionManager.isSessionActive
+        builtIdle = isIdle
+        builtPickerOpen = bookPickerOpen
+        val showCover = CaptionManager.effectiveShowCover
         builtShowCover = showCover
         builtBackdrop = CaptionManager.backdrop
         coverFlipped = false
+        markTileView = null
+        jumpTileView = null
+        verticalMarkBtn = null
+        pickerListHost = null
+        pickerChipsHost = null
+        pickerChipsScroll = null
+        pickerCountText = null
 
-        val pal = resolveBackdrop(active = controlsVisible || coverFlipped)
+        val pal = resolveBackdrop(active = controlsVisible || coverFlipped || isIdle || bookPickerOpen)
         val dark = pal.darkSurface
         val borderCol = pal.border
         val ink = pal.ink
@@ -396,6 +488,58 @@ class FloatingCaptionService : Service() {
         val hairlineCol = pal.hairline
         val backBg = if (dark) Color.rgb(30, 32, 37) else Color.rgb(246, 246, 247)
         val tileBg = if (dark) Color.rgb(22, 23, 26) else Color.WHITE
+
+        if (bookPickerOpen) {
+            frontFaceView = null
+            backFaceView = null
+            flipStageView = null
+            coverImageView = null
+            coverFallbackTitle = null
+            coverFallbackBg = null
+            coverInsetFrame = null
+            kickerText = null
+            timeText = null
+            playBtn = null
+            prevBtn = null
+            nextBtn = null
+            speedBtn = null
+            progressTrack = null
+            progressFill = null
+            verticalHeaderCover = null
+            verticalHeaderTools = null
+            card.addView(
+                buildBookPickerView(pal),
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
+            )
+            applyChromeVisibility()
+            return
+        }
+
+        if (isIdle) {
+            frontFaceView = null
+            backFaceView = null
+            flipStageView = null
+            coverImageView = null
+            coverFallbackTitle = null
+            coverFallbackBg = null
+            coverInsetFrame = null
+            kickerText = null
+            timeText = null
+            playBtn = null
+            prevBtn = null
+            nextBtn = null
+            speedBtn = null
+            progressTrack = null
+            progressFill = null
+            verticalHeaderCover = null
+            verticalHeaderTools = null
+            card.addView(
+                buildIdleLaunchpadView(vertical, pal),
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
+            )
+            applyChromeVisibility()
+            return
+        }
 
         val webHost = FrameLayout(this)
         webHost.addView(wv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -442,6 +586,7 @@ class FloatingCaptionService : Service() {
                 }
                 titleCol.addView(titleTv)
                 titleCol.addView(subTv)
+                titleCol.setOnClickListener { setBookPickerOpen(true) }
                 chromeViews.add(titleCol)
                 coverRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 val closeBtn = makeIconButton("✕", muted, Color.TRANSPARENT, 24f, 11f) { closeOverlay() }
@@ -455,15 +600,26 @@ class FloatingCaptionService : Service() {
                     gravity = Gravity.CENTER_VERTICAL
                     visibility = View.GONE
                 }
+                val shelfToolBtn = makeDrawableIconButton(
+                    ShelfIconDrawable(ink, filled = bookPickerOpen),
+                    bg = pillBg,
+                    sizeDp = 26f,
+                    iconDp = 14f,
+                ) { setBookPickerOpen(true) }
+                toolsRow.addView(shelfToolBtn, LinearLayout.LayoutParams(0, dp(28f), 1f).apply {
+                    marginStart = dp(1.5f)
+                    marginEnd = dp(1.5f)
+                })
                 val toolActions: List<Pair<String, (View) -> Unit>> = listOf(
-                    t("摘") to { CaptionManager.onMarkHeard?.invoke() },
+                    t("摘") to { CaptionManager.triggerMarkHeard() },
                     t("锁") to { CaptionManager.updateLocked(true) },
-                    "⇄" to { toggleVerticalDockSide() },
                     "≡" to { v -> showBackdropMenu(v) },
                     "✕" to { toggleFlip() },
                 )
-                for ((label, action) in toolActions) {
+                for ((idx, pair) in toolActions.withIndex()) {
+                    val (label, action) = pair
                     val btn = makeIconButton(label, ink, pillBg, 26f, 10.5f) { v -> action(v) }
+                    if (idx == 0) verticalMarkBtn = btn
                     toolsRow.addView(btn, LinearLayout.LayoutParams(0, dp(28f), 1f).apply {
                         marginStart = dp(1.5f)
                         marginEnd = dp(1.5f)
@@ -488,6 +644,14 @@ class FloatingCaptionService : Service() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
                 }
+                topActions.addView(makeDrawableIconButton(
+                    ShelfIconDrawable(muted, filled = bookPickerOpen),
+                    bg = Color.TRANSPARENT,
+                    sizeDp = 24f,
+                    iconDp = 14f,
+                ) {
+                    setBookPickerOpen(true)
+                })
                 topActions.addView(makeIconButton("≡", muted, Color.TRANSPARENT, 24f, 11f) { v ->
                     resetControlsHideTimer()
                     showBackdropMenu(v)
@@ -519,9 +683,9 @@ class FloatingCaptionService : Service() {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(6f), 0, 0)
             }
-            val prev = makeIconButton("⏮", muted, Color.TRANSPARENT, 24f, 10.5f) { resetControlsHideTimer(); CaptionManager.onPrevious?.invoke() }
-            val play = makeIconButton("▶", ink, pillBg, 26f, 10.5f, circle = true) { resetControlsHideTimer(); CaptionManager.onTogglePlay?.invoke() }
-            val next = makeIconButton("⏭", muted, Color.TRANSPARENT, 24f, 10.5f) { resetControlsHideTimer(); CaptionManager.onNext?.invoke() }
+            val prev = makeIconButton("⏮", muted, Color.TRANSPARENT, 24f, 10.5f) { resetControlsHideTimer(); if (CaptionManager.isSessionActive) CaptionManager.onPrevious?.invoke() }
+            val play = makeIconButton("▶", ink, pillBg, 26f, 10.5f, circle = true) { resetControlsHideTimer(); CaptionManager.triggerPlayOrOpen(this) }
+            val next = makeIconButton("⏭", muted, Color.TRANSPARENT, 24f, 10.5f) { resetControlsHideTimer(); if (CaptionManager.isSessionActive) CaptionManager.onNext?.invoke() }
             foot.addView(prev)
             foot.addView(play, LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { marginStart = dp(2f); marginEnd = dp(2f) })
             foot.addView(next)
@@ -533,7 +697,9 @@ class FloatingCaptionService : Service() {
             } else {
                 speedBtn = null
             }
+            prevBtn = prev
             playBtn = play
+            nextBtn = next
             chromeViews.add(foot)
             col.addView(foot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             card.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -633,9 +799,18 @@ class FloatingCaptionService : Service() {
             setTextColor(muted)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setOnClickListener { setBookPickerOpen(true) }
         }
         kickerText = kicker
         topRow.addView(kicker, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(makeDrawableIconButton(
+            ShelfIconDrawable(muted, filled = bookPickerOpen),
+            bg = Color.TRANSPARENT,
+            sizeDp = 24f,
+            iconDp = 14f,
+        ) {
+            setBookPickerOpen(true)
+        })
         topRow.addView(makeIconButton("≡", muted, Color.TRANSPARENT, 24f, 11.5f) { v ->
             resetControlsHideTimer()
             showBackdropMenu(v)
@@ -654,9 +829,9 @@ class FloatingCaptionService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val prev = makeIconButton("⏮", muted, Color.TRANSPARENT, 28f, 12f) { resetControlsHideTimer(); CaptionManager.onPrevious?.invoke() }
-        val play = makeIconButton("▶", ink, pillBg, 30f, 11.5f, circle = true) { resetControlsHideTimer(); CaptionManager.onTogglePlay?.invoke() }
-        val next = makeIconButton("⏭", muted, Color.TRANSPARENT, 28f, 12f) { resetControlsHideTimer(); CaptionManager.onNext?.invoke() }
+        val prev = makeIconButton("⏮", muted, Color.TRANSPARENT, 28f, 12f) { resetControlsHideTimer(); if (CaptionManager.isSessionActive) CaptionManager.onPrevious?.invoke() }
+        val play = makeIconButton("▶", ink, pillBg, 30f, 11.5f, circle = true) { resetControlsHideTimer(); CaptionManager.triggerPlayOrOpen(this) }
+        val next = makeIconButton("⏭", muted, Color.TRANSPARENT, 28f, 12f) { resetControlsHideTimer(); if (CaptionManager.isSessionActive) CaptionManager.onNext?.invoke() }
         transport.addView(prev)
         transport.addView(play, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { marginStart = dp(4f); marginEnd = dp(4f) })
         transport.addView(next)
@@ -677,7 +852,9 @@ class FloatingCaptionService : Service() {
                 Gravity.CENTER_VERTICAL or Gravity.END,
             ),
         )
+        prevBtn = prev
         playBtn = play
+        nextBtn = next
         speedBtn = spd
         chromeViews.add(ctrlRow)
 
@@ -711,7 +888,8 @@ class FloatingCaptionService : Service() {
 
     private fun applyChromeVisibility() {
         val card = cardContainer ?: return
-        val show = !CaptionManager.locked && (controlsVisible || coverFlipped)
+        val alwaysShow = bookPickerOpen || !CaptionManager.isSessionActive
+        val show = !CaptionManager.locked && (controlsVisible || coverFlipped || alwaysShow)
         val pal = resolveBackdrop(active = show)
         card.background = GradientDrawable().apply {
             cornerRadius = dp(20f).toFloat()
@@ -725,6 +903,404 @@ class FloatingCaptionService : Service() {
         }
     }
 
+    private fun buildIdleLaunchpadView(vertical: Boolean, pal: BackdropPalette): LinearLayout {
+        val hasBooks = CaptionManager.hasPlayableBooks
+        val pillBg = GradientDrawable().apply {
+            cornerRadius = dp(16f).toFloat()
+            setColor(pal.pillBg)
+            setStroke(1, pal.border)
+        }
+        if (vertical) {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(10f), dp(10f), dp(10f), dp(12f))
+                val topBar = LinearLayout(this@FloatingCaptionService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                topBar.addView(makeIconButton("≡", pal.muted, Color.TRANSPARENT, 24f, 11f) { v -> showBackdropMenu(v) })
+                topBar.addView(makeIconButton("✕", pal.muted, Color.TRANSPARENT, 24f, 10.5f) { closeOverlay() })
+                addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26f)))
+                addView(View(this@FloatingCaptionService), LinearLayout.LayoutParams(1, 0, 1f))
+                addView(
+                    TextView(this@FloatingCaptionService).apply {
+                        text = if (hasBooks) t("暂未朗读") else t("暂无书籍")
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(pal.ink)
+                        gravity = Gravity.CENTER
+                    },
+                )
+                val cta = TextView(this@FloatingCaptionService).apply {
+                    text = if (hasBooks) t("选书听书") else t("打开书架")
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(pal.ink)
+                    gravity = Gravity.CENTER
+                    background = pillBg
+                    setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+                    setOnClickListener {
+                        if (hasBooks) setBookPickerOpen(true) else CaptionManager.triggerJumpToSource(this@FloatingCaptionService)
+                    }
+                }
+                addView(cta, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(10f)
+                })
+                addView(View(this@FloatingCaptionService), LinearLayout.LayoutParams(1, 0, 1f))
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16f), dp(10f), dp(14f), dp(12f))
+            val topBar = LinearLayout(this@FloatingCaptionService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            topBar.addView(
+                TextView(this@FloatingCaptionService).apply {
+                    text = t("悬浮书词")
+                    textSize = 11f
+                    setTextColor(pal.muted)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            topBar.addView(makeIconButton("≡", pal.muted, Color.TRANSPARENT, 24f, 11.5f) { v -> showBackdropMenu(v) })
+            topBar.addView(makeIconButton("✕", pal.muted, Color.TRANSPARENT, 22f, 10.5f) { closeOverlay() })
+            addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(22f)))
+
+            val hero = LinearLayout(this@FloatingCaptionService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val textCol = LinearLayout(this@FloatingCaptionService).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            textCol.addView(TextView(this@FloatingCaptionService).apply {
+                text = if (hasBooks) t("暂未朗读") else t("书架还没有可朗读的书")
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(pal.ink)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            textCol.addView(TextView(this@FloatingCaptionService).apply {
+                text = if (hasBooks) t("选一本书，直接开始后台伴听") else t("导入书籍后，即可在这里伴听")
+                textSize = 11f
+                setTextColor(pal.muted)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            hero.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10f)
+            })
+            val cta = TextView(this@FloatingCaptionService).apply {
+                text = if (hasBooks) "${t("选书听书")} ▾" else t("打开书架")
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(pal.ink)
+                gravity = Gravity.CENTER
+                background = pillBg
+                setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                setOnClickListener {
+                    if (hasBooks) setBookPickerOpen(true) else CaptionManager.triggerJumpToSource(this@FloatingCaptionService)
+                }
+            }
+            hero.addView(cta)
+            addView(hero, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = dp(4f)
+            })
+        }
+    }
+
+    private fun buildBookPickerView(pal: BackdropPalette): LinearLayout {
+        val container = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
+                if (event?.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    setBookPickerOpen(false)
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(12f), dp(14f), dp(10f))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(this).apply {
+            text = if (CaptionManager.isSessionActive) t("切换伴听书籍") else t("选择朗读书籍")
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(pal.ink)
+        }
+        val countTv = TextView(this).apply {
+            textSize = 10.5f
+            setTextColor(pal.muted)
+            setPadding(dp(6f), 0, 0, 0)
+        }
+        pickerCountText = countTv
+        header.addView(titleTv)
+        header.addView(countTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(makeIconButton("✕", pal.muted, Color.TRANSPARENT, 24f, 11f) { setBookPickerOpen(false) })
+        container.addView(header)
+
+        // Always-available search input when library is non-empty
+        if (CaptionManager.catalogBooks.isNotEmpty() || pickerQuery.isNotEmpty()) {
+            val searchBox = EditText(this).apply {
+                hint = t("搜索书名或作者…")
+                setText(pickerQuery)
+                textSize = 12f
+                setTextColor(pal.ink)
+                setHintTextColor(pal.muted)
+                isSingleLine = true
+                setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9f).toFloat()
+                    setColor(if (pal.darkSurface) Color.argb(26, 255, 255, 255) else Color.WHITE)
+                    setStroke(1, pal.border)
+                }
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                    override fun afterTextChanged(s: Editable?) {
+                        pickerQuery = s?.toString().orEmpty()
+                        populateBookPickerList(pal)
+                    }
+                })
+            }
+            container.addView(searchBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8f)
+            })
+        }
+
+        // Porcelain-capsule filter chips matching 笔记 & 生词本 (`ShelfFilterChip`)
+        val chipsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val chipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(1f), 0, dp(1f))
+        }
+        pickerChipsScroll = chipsScroll
+        pickerChipsHost = chipsRow
+        chipsScroll.addView(chipsRow)
+        container.addView(chipsScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8f)
+        })
+
+        // Scrollable book rows
+        val listScroll = ScrollView(this)
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pickerListHost = listCol
+        listScroll.addView(listCol)
+        container.addView(listScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            topMargin = dp(6f)
+        })
+
+        // Footer
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6f), 0, 0)
+        }
+        footer.addView(
+            TextView(this).apply {
+                text = t("点选即后台伴听")
+                textSize = 10f
+                setTextColor(pal.muted)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        footer.addView(TextView(this).apply {
+            text = "${t("打开书架")} ↗"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(pal.ink)
+            setOnClickListener {
+                setBookPickerOpen(false)
+                CaptionManager.triggerJumpToSource(this@FloatingCaptionService)
+            }
+        })
+        container.addView(footer)
+
+        populateBookPickerChips(pal)
+        populateBookPickerList(pal)
+        return container
+    }
+
+    private fun populateBookPickerChips(pal: BackdropPalette) {
+        val host = pickerChipsHost ?: return
+        val scroll = pickerChipsScroll
+        host.removeAllViews()
+        val all = CaptionManager.catalogBooks
+        val cols = CaptionManager.catalogCollections
+        if (all.isEmpty()) {
+            scroll?.visibility = View.GONE
+            return
+        }
+        scroll?.visibility = View.VISIBLE
+        val total = all.size
+        val readingCount = all.count { it.status == uniffi.yuyue_core.ReadingStatus.READING }
+        val audioCount = all.count { it.format == uniffi.yuyue_core.BookFormat.AUDIO }
+
+        val statusChips = mutableListOf<Triple<String, Int, CaptionBookFilter>>()
+        statusChips.add(Triple(t("全部"), total, CaptionBookFilter.All))
+        if (readingCount > 0) statusChips.add(Triple(t("在读"), readingCount, CaptionBookFilter.Reading))
+        if (audioCount > 0) statusChips.add(Triple(t("有声书"), audioCount, CaptionBookFilter.Audiobook))
+
+        val dark = pal.darkSurface
+        val selectedFill = if (dark) Color.rgb(36, 38, 46) else Color.WHITE
+        val selectedBorder = if (dark) Color.argb(24, 255, 255, 255) else Color.argb(26, 24, 24, 27)
+        val idleFill = if (dark) Color.argb(14, 255, 255, 255) else Color.argb(11, 42, 43, 46)
+        val countBadgeFill = if (dark) Color.argb(24, 255, 255, 255) else Color.rgb(241, 239, 234)
+        val countBadgeText = if (dark) Color.rgb(189, 185, 180) else Color.rgb(94, 91, 87)
+
+        fun addPorcelainChip(title: String, count: Int, f: CaptionBookFilter) {
+            val active = pickerFilter == f
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(11f), dp(4.5f), dp(8f), dp(4.5f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14f).toFloat()
+                    setColor(if (active) selectedFill else idleFill)
+                    if (active) setStroke(1, selectedBorder)
+                }
+                addView(TextView(this@FloatingCaptionService).apply {
+                    text = title
+                    textSize = 11f
+                    typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(if (active) pal.ink else pal.muted)
+                })
+                val badge = TextView(this@FloatingCaptionService).apply {
+                    text = count.toString()
+                    textSize = 9.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (active) countBadgeText else pal.muted)
+                    minWidth = dp(16f)
+                    setPadding(dp(5f), dp(1f), dp(5f), dp(1f))
+                    if (active) {
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(8f).toFloat()
+                            setColor(countBadgeFill)
+                        }
+                    }
+                }
+                addView(badge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(5f)
+                })
+                setOnClickListener {
+                    pickerFilter = if (active && f != CaptionBookFilter.All) CaptionBookFilter.All else f
+                    populateBookPickerChips(pal)
+                    populateBookPickerList(pal)
+                    syncOverlaySizeAndPosition(snap = false)
+                }
+            }
+            host.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(27f)).apply {
+                marginEnd = dp(6f)
+            })
+        }
+
+        for ((title, count, f) in statusChips) {
+            addPorcelainChip(title, count, f)
+        }
+        if (cols.isNotEmpty()) {
+            val divider = View(this).apply { setBackgroundColor(pal.hairline) }
+            host.addView(divider, LinearLayout.LayoutParams(1, dp(16f)).apply {
+                marginStart = dp(2f)
+                marginEnd = dp(8f)
+            })
+            for (col in cols) {
+                addPorcelainChip(col.name, col.count, CaptionBookFilter.Collection(col.id))
+            }
+        }
+    }
+
+    private fun populateBookPickerList(pal: BackdropPalette) {
+        val host = pickerListHost ?: return
+        host.removeAllViews()
+        val filtered = CaptionManager.filterCatalog(CaptionManager.catalogBooks, pickerFilter, pickerQuery)
+        pickerCountText?.text = t("%lld 本", filtered.size.toLong())
+        if (filtered.isEmpty()) {
+            host.addView(
+                TextView(this).apply {
+                    text = if (CaptionManager.catalogBooks.isEmpty()) t("书架还没有可朗读的书") else t("没有找到匹配的书籍")
+                    textSize = 11.5f
+                    setTextColor(pal.muted)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(24f), 0, dp(24f))
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+            )
+            return
+        }
+        val activeId = CaptionManager.activeBookId
+        for (book in filtered) {
+            val isActive = activeId == book.id
+            val isPlaying = isActive && CaptionManager.isPlaying
+            val (bgCol, inkCol, _) = CaptionManager.clothToneColors(book.title.ifBlank { book.id })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(7f), dp(6f), dp(8f), dp(6f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9f).toFloat()
+                    setColor(
+                        if (isActive) Color.argb(28, Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent))
+                        else Color.TRANSPARENT,
+                    )
+                    if (isActive) setStroke(1, Color.argb(90, Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent)))
+                }
+                setOnClickListener {
+                    setBookPickerOpen(false)
+                    CaptionManager.switchToBook(book.id, this@FloatingCaptionService)
+                }
+            }
+            val badge = TextView(this).apply {
+                text = book.title.take(2)
+                textSize = 8.5f
+                typeface = Typeface.SERIF
+                gravity = Gravity.CENTER
+                setTextColor(inkCol)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(4f).toFloat()
+                    setColor(bgCol)
+                }
+            }
+            row.addView(badge, LinearLayout.LayoutParams(dp(26f), dp(35f)).apply { marginEnd = dp(9f) })
+
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(TextView(this).apply {
+                text = if (isActive) "${book.title} · ${if (isPlaying) t("正在朗读") else t("已暂停")}" else book.title
+                textSize = 12f
+                typeface = if (isActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (isActive) pal.accent else pal.ink)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            col.addView(TextView(this).apply {
+                text = book.metaLabel()
+                textSize = 10f
+                setTextColor(pal.muted)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = if (isPlaying) "❚❚" else "▶"
+                textSize = 11f
+                setTextColor(if (isActive) pal.accent else pal.muted)
+                setPadding(dp(6f), 0, 0, 0)
+            })
+            host.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(3f)
+            })
+        }
+    }
+
     private fun showBackdropMenu(anchor: View) {
         val theme = if (isDarkUi()) android.R.style.Theme_DeviceDefault else android.R.style.Theme_DeviceDefault_Light
         val menu = PopupMenu(ContextThemeWrapper(this, theme), anchor)
@@ -735,7 +1311,7 @@ class FloatingCaptionService : Service() {
             }
         }
         menu.menu.setGroupCheckable(1, true, true)
-        val opSteps = listOf(0.55 to t("透度 · 清透 (55%)"), 0.72 to t("透度 · 均衡 (72%)"), 0.90 to t("透度 · 凝实 (90%)"))
+        val opSteps = listOf(0.55 to t("透明度 · 清透 (55%)"), 0.72 to t("透明度 · 均衡 (72%)"), 0.90 to t("透明度 · 凝实 (90%)"))
         opSteps.forEachIndexed { i, (op, label) ->
             val id = 100 + i
             menu.menu.add(2, id, id, label).apply {
@@ -891,12 +1467,13 @@ class FloatingCaptionService : Service() {
             rowCount = 2
         }
         val tiles: List<Pair<String, () -> Unit>> = listOf(
-            t("摘录") to { CaptionManager.onMarkHeard?.invoke() },
+            t("摘录") to { CaptionManager.triggerMarkHeard() },
+            t("换书") to { setBookPickerOpen(true) },
+            CaptionManager.shortJumpLabel to { CaptionManager.triggerJumpToSource(this) },
             t("穿透") to { CaptionManager.updateLocked(true) },
-            t("原书") to { CaptionManager.onJumpToSource?.invoke() },
-            t("样式") to { cycleStyle() },
         )
-        for ((label, action) in tiles) {
+        for ((idx, pair) in tiles.withIndex()) {
+            val (label, action) = pair
             val tv = TextView(this).apply {
                 text = label
                 textSize = 9.5f
@@ -909,6 +1486,8 @@ class FloatingCaptionService : Service() {
                 }
                 setOnClickListener { action() }
             }
+            if (idx == 0) markTileView = tv
+            if (idx == 2) jumpTileView = tv
             val glp = GridLayout.LayoutParams().apply {
                 width = 0
                 height = dp(33f)
@@ -933,6 +1512,93 @@ class FloatingCaptionService : Service() {
         }
         back.addView(hideBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         return back
+    }
+
+    /** Exact Yuyue main-UI shelf icon (`TabIcons.SHELF` / `tab-shelf-line.svg`, 24×24 viewBox). */
+    private class ShelfIconDrawable(
+        private val color: Int,
+        private val filled: Boolean = false,
+    ) : Drawable() {
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            this.color = this@ShelfIconDrawable.color
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            this.color = this@ShelfIconDrawable.color
+        }
+        private val rect1 = RectF()
+        private val rect2 = RectF()
+        private val leanPath = Path()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            val sx = w / 24f
+            val sy = h / 24f
+            val scale = minOf(sx, sy)
+            val ox = b.left + (w - 24f * scale) * 0.5f
+            val oy = b.top + (h - 24f * scale) * 0.5f
+
+            strokePaint.strokeWidth = 1.6f * scale
+            val r = 1.2f * scale
+            rect1.set(ox + 2.75f * scale, oy + 4.25f * scale, ox + 7.25f * scale, oy + 19.75f * scale)
+            rect2.set(ox + 8.75f * scale, oy + 6.75f * scale, ox + 13.25f * scale, oy + 19.75f * scale)
+            leanPath.reset()
+            leanPath.moveTo(ox + 17.67f * scale, oy + 19.75f * scale)
+            leanPath.lineTo(ox + 21.73f * scale, oy + 18.66f * scale)
+            leanPath.lineTo(ox + 18.31f * scale, oy + 5.91f * scale)
+            leanPath.lineTo(ox + 14.25f * scale, oy + 7.0f * scale)
+            leanPath.close()
+
+            if (filled) {
+                canvas.drawRoundRect(rect1, r, r, fillPaint)
+                canvas.drawRoundRect(rect2, r, r, fillPaint)
+                canvas.drawPath(leanPath, fillPaint)
+            }
+            canvas.drawRoundRect(rect1, r, r, strokePaint)
+            canvas.drawRoundRect(rect2, r, r, strokePaint)
+            canvas.drawPath(leanPath, strokePaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            strokePaint.alpha = alpha
+            fillPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            strokePaint.colorFilter = colorFilter
+            fillPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun makeDrawableIconButton(
+        drawable: Drawable,
+        bg: Int,
+        sizeDp: Float,
+        iconDp: Float,
+        onClick: (View) -> Unit,
+    ): FrameLayout = FrameLayout(this).apply {
+        if (bg != Color.TRANSPARENT) {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(7f).toFloat()
+                setColor(bg)
+            }
+        }
+        val iv = ImageView(this@FloatingCaptionService).apply {
+            setImageDrawable(drawable)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        addView(iv, FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER))
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        setOnClickListener { v -> onClick(v) }
     }
 
     private fun makeIconButton(
@@ -1062,8 +1728,17 @@ class FloatingCaptionService : Service() {
     }
 
     private fun refreshNativeCardChrome() {
-        val style = CaptionManager.settings.style
-        val activeLine = if (CaptionManager.line.text.isEmpty()) CaptionManager.sampleLine(style) else CaptionManager.line
+        if (bookPickerOpen) {
+            val pal = resolveBackdrop(active = true)
+            populateBookPickerChips(pal)
+            populateBookPickerList(pal)
+            return
+        }
+        if (!CaptionManager.isSessionActive) {
+            applyChromeVisibility()
+            return
+        }
+        val activeLine = CaptionManager.displayLine()
         val (coverPath, _) = CaptionManager.resolvedBookVisual(activeLine)
         val title = activeLine.bookTitle.ifBlank { t("语阅") }
         val (surfaceCol, titleInkCol, frameCol) = CaptionManager.clothToneColors(title)
@@ -1113,15 +1788,26 @@ class FloatingCaptionService : Service() {
             timeText?.text = activeLine.timeLabel.ifBlank { activeLine.seqLabel.ifBlank { t("竖笺") } }
         } else {
             kickerText?.text = listOf(activeLine.bookTitle, activeLine.chapterTitle).filter { it.isNotBlank() }.joinToString(" · ")
-                .ifBlank { t("桌面书词") }
+                .ifBlank { t("悬浮书词") }
             val hasTime = activeLine.timeLabel.isNotBlank()
             timeText?.text = if (hasTime) activeLine.timeLabel else activeLine.seqLabel.ifBlank { "${(CaptionManager.progress * 100).toInt()}%" }
         }
         applyChromeVisibility()
-        val playing = if (CaptionManager.isSessionActive) CaptionManager.isPlaying else true
+        val activeSession = CaptionManager.isSessionActive
+        val playing = activeSession && CaptionManager.isPlaying
         playBtn?.text = if (playing) "❚❚" else "▶"
+        prevBtn?.isEnabled = activeSession
+        prevBtn?.alpha = if (activeSession) 1f else 0.36f
+        nextBtn?.isEnabled = activeSession
+        nextBtn?.alpha = if (activeSession) 1f else 0.36f
+        val canMark = CaptionManager.canMarkHeard
+        markTileView?.isEnabled = canMark
+        markTileView?.alpha = if (canMark) 1f else 0.42f
+        verticalMarkBtn?.isEnabled = canMark
+        verticalMarkBtn?.alpha = if (canMark) 1f else 0.38f
+        jumpTileView?.text = CaptionManager.shortJumpLabel
         speedBtn?.text = CaptionManager.rateLabel(CaptionManager.playbackRate)
-        updateProgressBar(if (CaptionManager.isSessionActive) CaptionManager.progress else 0.44)
+        updateProgressBar(if (activeSession) CaptionManager.progress else 0.0)
     }
 
     private fun updateProgressBar(progress: Double) {
@@ -1217,9 +1903,9 @@ class FloatingCaptionService : Service() {
                         if (now - lastTapAt < 280) {
                             mainHandler.removeCallbacks(singleTapRunnable)
                             when (CaptionManager.settings.doubleClick) {
-                                CaptionDoubleClickAction.JUMP_TO_BOOK -> CaptionManager.onJumpToSource?.invoke()
-                                CaptionDoubleClickAction.MARK_HEARD -> CaptionManager.onMarkHeard?.invoke()
-                                CaptionDoubleClickAction.PLAY_PAUSE -> CaptionManager.onTogglePlay?.invoke()
+                                CaptionDoubleClickAction.JUMP_TO_BOOK -> CaptionManager.triggerJumpToSource(this)
+                                CaptionDoubleClickAction.MARK_HEARD -> CaptionManager.triggerMarkHeard()
+                                CaptionDoubleClickAction.PLAY_PAUSE -> CaptionManager.triggerPlayOrOpen(this)
                             }
                             lastTapAt = 0L
                         } else {
@@ -1243,13 +1929,27 @@ class FloatingCaptionService : Service() {
         val screenHDp = dm.heightPixels / d
         val style = CaptionManager.settings.style
         val isVert = CaptionManager.styleInfo(style).isVertical
-        val showCover = CaptionManager.showCover
-        val widthDp = if (isVert) {
-            if (showCover) 168.0 else 108.0
-        } else {
-            (screenWDp - 16.0).coerceAtMost(380.0)
+        val isIdle = !CaptionManager.isSessionActive
+        val showCover = CaptionManager.effectiveShowCover
+        val widthDp = when {
+            bookPickerOpen -> (screenWDp - 20.0).coerceAtMost(380.0)
+            isIdle && isVert -> 132.0
+            isVert -> if (showCover) 168.0 else 108.0
+            else -> (screenWDp - 16.0).coerceAtMost(380.0)
         }
         val heightDp = when {
+            bookPickerOpen -> {
+                val all = CaptionManager.catalogBooks
+                if (all.isEmpty()) {
+                    180.0
+                } else {
+                    val visibleCount = CaptionManager.filterCatalog(all, pickerFilter, pickerQuery).size
+                    val rowsH = if (visibleCount == 0) 76.0 else minOf(visibleCount, 5) * 52.0
+                    (176.0 + rowsH).coerceIn(220.0, minOf(384.0, screenHDp * 0.56))
+                }
+            }
+            isIdle && isVert -> 196.0
+            isIdle -> 116.0
             isVert -> 392.0
             showCover && style == CaptionStyleId.STAGE -> 182.0
             showCover && style == CaptionStyleId.DEPTH -> 172.0
@@ -1308,12 +2008,18 @@ class FloatingCaptionService : Service() {
         } else {
             lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         }
+        val pickerNeedsKeyboard = bookPickerOpen && CaptionManager.catalogBooks.isNotEmpty()
+        lp.flags = if (pickerNeedsKeyboard && !locked && !pauseFaded) {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
         runCatching { wm.updateViewLayout(root, lp) }
     }
 
     private fun pushFullState(animateLine: Boolean) {
-        if (!webLoaded) return
-        val demo = !CaptionManager.isSessionActive
+        if (!webLoaded || !CaptionManager.isSessionActive || bookPickerOpen) return
+        val activeSession = CaptionManager.isSessionActive
         val isVert = CaptionManager.styleInfo(CaptionManager.settings.style).isVertical
         val pal = resolveBackdrop(active = controlsVisible || coverFlipped)
         val json = CaptionManager.buildBridgeJson(
@@ -1321,11 +2027,12 @@ class FloatingCaptionService : Service() {
             lit = controlsVisible || coverFlipped,
             animateLine = animateLine,
             compact = true,
-            centered = !CaptionManager.showCover && !isVert,
-            overridePlaying = if (demo) true else null,
+            centered = !CaptionManager.effectiveShowCover && !isVert,
+            overrideProgress = if (activeSession) CaptionManager.progress else 0.0,
+            overridePlaying = activeSession && CaptionManager.isPlaying,
         )
         webView?.evaluateJavascript(
-            "window.yyCaption&&window.yyCaption.updateState($json);window.yyCaption&&window.yyCaption.setDemo(${if (demo) "true" else "false"});",
+            "window.yyCaption&&window.yyCaption.updateState($json);window.yyCaption&&window.yyCaption.setDemo(false);",
             null,
         )
     }
@@ -1333,7 +2040,7 @@ class FloatingCaptionService : Service() {
     private fun buildNotification(): Notification {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, t("桌面书词"), NotificationManager.IMPORTANCE_LOW).apply {
+            val ch = NotificationChannel(CHANNEL_ID, t("悬浮书词"), NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
             }
             nm.createNotificationChannel(ch)
@@ -1364,7 +2071,7 @@ class FloatingCaptionService : Service() {
         }
         builder
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(t("桌面书词"))
+            .setContentTitle(t("悬浮书词"))
             .setContentText(liveText)
             .setTicker(liveText)
             .setOngoing(true)
@@ -1420,6 +2127,13 @@ class FloatingCaptionService : Service() {
         builtVertical = null
         builtShowCover = null
         builtBackdrop = null
+        builtIdle = null
+        builtPickerOpen = null
+        bookPickerOpen = false
+        pickerListHost = null
+        pickerChipsHost = null
+        pickerChipsScroll = null
+        pickerCountText = null
         controlsVisible = false
         chromeViews.clear()
         webLoaded = false

@@ -119,3 +119,32 @@ if [ ! -d "$ORT_DIR" ]; then
   unzip -q "$ORT_TMP/ort.zip" "onnxruntime.xcframework/*" -d "$ROOT/apple/OnnxRuntime"
   echo "✓ $ORT_DIR"
 fi
+
+TC_DIR="$ROOT/apple/TranscribeCpp/TranscribeCpp.xcframework"
+if [ ! -d "$TC_DIR" ]; then
+  echo "▸ TranscribeCpp 0.6.0 XCFramework"
+  TC_URLS=(
+    "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip"
+    "https://github.com/inokoru/yuyue/releases/download/build-deps/TranscribeCpp.xcframework.zip"
+  )
+  TC_SHA="f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"
+  TC_TMP="$(mktemp -d)"
+  trap 'rm -rf "$TC_TMP"' EXIT
+  TC_OK=0
+  for url in "${TC_URLS[@]}"; do
+    if curl -fsSL --connect-timeout 15 --retry 2 -o "$TC_TMP/tc.zip" "$url" \
+      && echo "$TC_SHA  $TC_TMP/tc.zip" | shasum -a 256 -c - >/dev/null 2>&1; then
+      TC_OK=1
+      break
+    fi
+    echo "  mirror unavailable or checksum mismatch: $url" >&2
+  done
+  if [ "$TC_OK" -ne 1 ]; then
+    echo "failed to download verified TranscribeCpp 0.6.0 XCFramework" >&2
+    exit 1
+  fi
+  unzip -q "$TC_TMP/tc.zip" "TranscribeCpp.xcframework/*" -d "$ROOT/apple/TranscribeCpp"
+  rm -rf "$TC_TMP"
+  trap - EXIT
+  echo "✓ $TC_DIR"
+fi

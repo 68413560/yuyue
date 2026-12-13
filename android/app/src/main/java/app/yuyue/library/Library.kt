@@ -78,6 +78,57 @@ class Library(private val context: Context) {
             }
         }
     }
+
+    /**
+     * Starts or toggles playback for [bookID] headlessly in the background without opening
+     * or bringing forward the reader screen (used by floating Desktop Book-Lyrics Play button).
+     */
+    fun playInBackground(bookID: String, ensurePlaying: Boolean = true): Boolean {
+        when (val held = nowPlaying) {
+            is app.yuyue.reader.ReaderModel -> if (held.bookID == bookID) {
+                if (!ensurePlaying || !held.isPlaying) held.togglePlay()
+                return true
+            }
+            is app.yuyue.speech.AudiobookPlayer -> if (held.bookID == bookID) {
+                if (held.isPlaying) {
+                    if (!ensurePlaying) held.pause()
+                } else {
+                    held.play()
+                }
+                return true
+            }
+        }
+        val book = books.firstOrNull { it.id == bookID && it.available && !it.record && it.format != BookFormat.PODCAST }
+            ?: return false
+        return when (book.format) {
+            BookFormat.AUDIO -> {
+                stopOtherShelfPlayback(bookID)
+                val audio = app.yuyue.speech.AudiobookPlayer(context, this, book)
+                if (audio.recording == null) {
+                    audio.close()
+                    false
+                } else {
+                    nowPlaying = audio
+                    audio.play()
+                    true
+                }
+            }
+            BookFormat.PDF -> false
+            else -> {
+                stopOtherShelfPlayback(bookID)
+                val pager = app.yuyue.reader.ReaderPager(context, core, bookID)
+                val model = app.yuyue.reader.ReaderModel(this, bookID, pager, context)
+                if (model.detail == null || model.player == null) {
+                    model.close()
+                    false
+                } else {
+                    nowPlaying = model
+                    model.playFromSavedOrCurrent()
+                    true
+                }
+            }
+        }
+    }
     private val intents = mutableMapOf<String, OpenIntent>()
     val sync = app.yuyue.sync.Sync(context, core, this)
     /** 远程书库 filled in under 书库来源. */
@@ -127,6 +178,7 @@ class Library(private val context: Context) {
             collections = core.collections()
             app.yuyue.reader.Papers.load(core)
             _podcastHub?.reload(eagerTranscript = false)
+            app.yuyue.caption.CaptionManager.syncCatalog(books, collections)
         } catch (e: Exception) {
             alert = message(e)
         }
@@ -146,7 +198,7 @@ class Library(private val context: Context) {
     fun open(book: BookSummary, intent: OpenIntent? = null) {
         if (!book.available) {
             if (!sync.on) {
-                note(Toast.Icon.Download, t("《%@》在别的设备上", book.title), t("把同一个文件导入这台手机，进度和笔记就接上了"))
+                note(Toast.Icon.Download, t("《%@》在别的设备上", book.title), t("将同一文件导入本机后，进度和笔记会自动衔接"))
                 return
             }
             if (book.id in sync.downloadingBooks) return
@@ -177,7 +229,7 @@ class Library(private val context: Context) {
                 app.yuyue.sync.Sync.BookDownloadResult.Downloaded ->
                     note(Toast.Icon.Check, t("已下载《%@》", book.title), t("点一下即可打开"))
                 app.yuyue.sync.Sync.BookDownloadResult.NotFoundOnRemote ->
-                    note(Toast.Icon.Download, t("网盘里还没有《%@》的文件", book.title), t("请先在有这本书的设备上开启「书文件」同步，或手动导入文件"))
+                    note(Toast.Icon.Download, t("网盘里还没有《%@》的文件", book.title), t("请先在有这本书的设备上开启「书籍文件」同步，或手动导入文件"))
                 is app.yuyue.sync.Sync.BookDownloadResult.Failed ->
                     note(Toast.Icon.Error, t("下载《%@》失败", book.title), result.message)
                 app.yuyue.sync.Sync.BookDownloadResult.AlreadyDownloading,
@@ -304,7 +356,7 @@ class Library(private val context: Context) {
     fun delete(book: BookSummary) {
         val linked = runCatching { core.isLinkedBook(book.id) }.getOrDefault(false)
         run { core.deleteBook(book.id) }
-        val detail = if (linked) t("原文件不会被删除，笔记和进度都留着") else t("笔记和进度都留着")
+        val detail = if (linked) t("原文件不会被删除，笔记和进度均已保留") else t("笔记和进度均已保留")
         show(Toast(Toast.Icon.Delete, t("已删除《%@》", book.title), detail, danger = true) { run { core.restoreBook(book.id) } })
     }
 
@@ -316,7 +368,7 @@ class Library(private val context: Context) {
         if (books.size == 1) { delete(books[0]); return }
         val ids = books.map { it.id }
         run { for (id in ids) core.deleteBook(id) }
-        show(Toast(Toast.Icon.Delete, t("已删除 %lld 本书", books.size), t("笔记和进度都留着"), danger = true) {
+        show(Toast(Toast.Icon.Delete, t("已删除 %lld 本书", books.size), t("笔记和进度均已保留"), danger = true) {
             run { for (id in ids) core.restoreBook(id) }
         })
     }
@@ -333,7 +385,7 @@ class Library(private val context: Context) {
         notesChanged()
         val one = marks.singleOrNull()?.second
         val thoughts = marks.count { it.second.note != null }
-        val detail = one?.let { if (it.note == null) "“${it.text.take(16)}”" else t("想法也一起删了") }
+        val detail = one?.let { if (it.note == null) "“${it.text.take(16)}”" else t("关联想法已一并删除") }
             ?: if (thoughts > 0) t("其中包含 %lld 条想法", thoughts) else t("%lld 条划线", marks.size)
         show(Toast(Toast.Icon.Highlight, if (one == null) t("已删除 %lld 条", marks.size) else t("已删除划线"), detail, danger = true) {
             runCatching { core.restoreMarks(refs) }
@@ -995,22 +1047,22 @@ class Library(private val context: Context) {
             is CoreException.Unsupported -> t("不支持这种文件，目前能打开 EPUB、PDF、MOBI、AZW3、TXT 和 MD")
             is CoreException.Protected -> t("此书受 DRM 版权保护，暂无法打开")
             is CoreException.Empty -> t("这个文件是空的，里面没有内容")
-            is CoreException.TooLarge -> t("这本书太大了，读不进来")
+            is CoreException.TooLarge -> t("文件体积过大，暂无法导入")
             is CoreException.PasswordProtected -> t("此压缩包受密码保护，无法打开")
-            is CoreException.PermissionDenied -> t("读不到这个文件")
+            is CoreException.PermissionDenied -> t("没有权限读取该文件，请检查权限或重新选择")
             is CoreException.OutOfSpace -> t("磁盘空间不足，请清理空间后重新导入")
             is CoreException.BadBook -> t("无法读取此书，文件可能已损坏或格式不匹配")
             is CoreException.NotFound -> t("找不到此书文件，可能已被移动或删除。请从书架移除后重新导入。")
-            is CoreException.Io -> t("出错了（%@）", e.detail)
-            is CoreException.Db -> t("出错了（%@）", e.detail)
-            is CoreException.Invalid -> t("出错了（%@）", e.detail)
-            is java.net.UnknownHostException -> t("没有联网，连上网再试")
-            is java.net.SocketTimeoutException, is java.net.SocketException -> t("网断了，下载停在半路。连好网再点一次，会重新下")
+            is CoreException.Io -> t("读写文件失败，请确认文件可用后重试")
+            is CoreException.Db -> t("本地书库读写异常，请重启语阅后重试")
+            is CoreException.Invalid -> e.detail.ifBlank { t("文件格式或内容异常，无法处理") }
+            is java.net.UnknownHostException -> t("当前未连接网络，请联网后重试")
+            is java.net.SocketTimeoutException, is java.net.SocketException -> t("网络连接中断，下载未完成。恢复网络后请重试。")
             is java.io.IOException -> when {
                 outOfSpace(e) -> t("存储空间不足，请清理空间后重试")
-                else -> t("读写文件时出了问题，再试一次")
+                else -> t("文件读写失败，请重试")
             }
-            else -> e.localizedMessage ?: e.toString()
+            else -> t("操作未能完成，请稍后重试")
         }
 
         /** The disk is full, whichever layer said so. */

@@ -12,7 +12,7 @@ nonisolated enum CardVoiceError: LocalizedError {
         case .modelNotInstalled:
             String(localized: "本机声音卡模型尚未准备好，请先下载完成或改用系统声音")
         case .synthesisFailed:
-            String(localized: "本机声音卡这一句合成失败，请重试或换一个声音")
+            String(localized: "本机声音卡该句合成失败，请重试或切换其他声音")
         }
     }
 }

@@ -149,14 +149,28 @@ fun ListenSheet(model: ReaderModel, dismiss: () -> Unit) {
                 val ctx = LocalContext.current
                 val capOn = CaptionManager.overlayVisible
                 val capInfo = CaptionManager.styleInfo(CaptionManager.settings.style)
-                Tile(
-                    Icons.quote,
-                    t("悬浮书词"),
-                    if (capOn) t(capInfo.name) else t("关"),
-                    capOn,
-                    Modifier.fillMaxWidth(),
-                ) {
-                    CaptionManager.toggleOverlay(ctx)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Tile(
+                        Icons.quote,
+                        t("悬浮书词"),
+                        if (capOn) t(capInfo.name) else t("关"),
+                        capOn,
+                        Modifier.weight(1f),
+                    ) {
+                        CaptionManager.toggleOverlay(ctx)
+                    }
+                    if (SHADOWING_FEATURE_ENABLED) {
+                        Tile(
+                            Icons.waveform,
+                            t("跟读"),
+                            t("专注练句"),
+                            false,
+                            Modifier.weight(1f),
+                        ) {
+                            dismiss()
+                            model.shadowingRequest = buildBookStreamShadowingRequest(model, ctx)
+                        }
+                    }
                 }
             }
             }
@@ -218,16 +232,16 @@ private fun VoiceRow(
         Column(Modifier.weight(1f).clickable { openPicker() }) {
             val v = current
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(v?.let(Voices::title) ?: t("没有能读的声音"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(v?.let(Voices::title) ?: t("暂无可用声音"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (v is SystemVoice) {
                     Text(t("系统语音"), fontSize = 9.5.sp, color = YY.c.t2, modifier = Modifier.background(YY.c.card, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
                 }
             }
             val subText = when {
-                player.readyOfflineVoice != null -> t("离线声音「%@」已下好 · 点右侧换声音", Voices.title(player.readyOfflineVoice!!))
+                player.readyOfflineVoice != null -> t("离线声音「%@」已就绪 · 点击右侧切换声音", Voices.title(player.readyOfflineVoice!!))
                 (v is SystemVoice || (v as? app.yuyue.speech.CloudVoice)?.provider == app.yuyue.speech.CloudVoice.Provider.Free) &&
                     (kokoroState is app.yuyue.speech.KokoroModel.State.Downloading || liveState is app.yuyue.speech.LiveVoiceModel.State.Downloading) ->
-                    t("离线旁白下载中，下好后会提示你切换")
+                    t("离线旁白下载中，下载完成后将提示切换")
                 else ->
                     listOf(language, if (v?.isOffline == false) t("云端（已读内容本地缓存）") else t("本地离线")).filter { it.isNotEmpty() }.joinToString(" · ")
             }
@@ -257,7 +271,7 @@ private fun VoiceRow(
                     }
                     if (v is SystemVoice) {
                         if (!v.preview(sample(language), language)) {
-                            player.failure = t("系统朗读还没准备好，请稍后再试或检查文字转语音设置")
+                            player.failure = t("本机系统语音尚未就绪，请稍后重试或检查系统文字转语音设置")
                         }
                     } else {
                         previewing = true
@@ -275,7 +289,9 @@ private fun VoiceRow(
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Throwable) {
-                                player.failure = t("试听失败（%@）", e.message ?: e.toString())
+                                player.failure = (e as? app.yuyue.speech.CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() }
+                                    ?: (e as? SystemVoice.Failure)?.message?.takeIf { it.isNotBlank() }
+                                    ?: t("试听失败，请重试")
                             } finally {
                                 previewing = false
                             }

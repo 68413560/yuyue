@@ -433,7 +433,7 @@ final class AudiobookPlayer {
             try session.setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
             try session.setActive(true)
         } catch {
-            failure = String(localized: "无法播放音频（\(error.localizedDescription)）")
+            failure = String(localized: "音频播放受阻，请检查音量或播放设备后重试")
             return
         }
         #endif
@@ -573,7 +573,7 @@ final class AudiobookPlayer {
         observers = []
         if Self.remoteOwner === self { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
         releaseRemote()
-        CaptionEngine.shared.endPlayback(source: .audiobook)
+        CaptionEngine.shared.endPlayback(source: .audiobook, bookID: bookID)
         queue.removeAllItems()
         items = []
         itemsStart = 0
@@ -596,7 +596,7 @@ final class AudiobookPlayer {
         observers = []
         if Self.remoteOwner === self { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
         releaseRemote()
-        CaptionEngine.shared.endPlayback(source: .audiobook)
+        CaptionEngine.shared.endPlayback(source: .audiobook, bookID: bookID)
         queue.removeAllItems()
         items = []
         itemsStart = 0
@@ -831,7 +831,7 @@ final class AudiobookPlayer {
         if library.listening == bookID { library.listening = nil }
         sleep = .off
         updateNowPlaying()
-        CaptionEngine.shared.endPlayback(source: .audiobook)
+        CaptionEngine.shared.endPlayback(source: .audiobook, bookID: bookID)
     }
 
     /// Tracks the aligned sentence currently being listened to continuously (cleared on seek/jump
@@ -925,9 +925,18 @@ final class AudiobookPlayer {
         caption.onPrevious = { [weak self] in self?.skip(-15) }
         caption.onNext = { [weak self] in self?.skip(15) }
         caption.onMarkHeard = { [weak self] in self?.highlightHeard() }
-        caption.onJumpToSource = {
+        caption.onJumpToSource = { [weak self] in
+            guard let self else { return }
             #if os(macOS)
-            NSApp.activate(ignoringOtherApps: true)
+            if !OneWindowPerBook.bringToFront(self.bookID) {
+                CaptionEngine.shared.onOpenBook?(self.bookID)
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            #else
+            if self.library.presented != self.bookID {
+                self.library.presented = self.bookID
+            }
             #endif
         }
         caption.onChangeRate = { [weak self] r in self?.rate = Float(r) }

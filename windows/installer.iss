@@ -80,7 +80,7 @@ english.FileTypeM4b=M4B Audiobook
 english.FileTypeTxt=TXT Text Book
 english.FileTypeMd=Markdown Document
 english.FileTypeSnapshot=Yuyue Library Snapshot
-english.WebView2MissingPrompt=Microsoft Edge WebView2 Runtime was not detected (preinstalled on Windows 11; some Windows 10 systems require a one-time install).%nOpen the official Microsoft download page now?
+english.WebView2MissingPrompt=The system reading component (Microsoft Edge WebView2) was not detected (preinstalled on Windows 11; some Windows 10 systems require a one-time install).%nOpen the official Microsoft download page now?
 
 ; Simplified Chinese
 chinesesimplified.AppName=语阅
@@ -91,7 +91,7 @@ chinesesimplified.TaskDesktopIcon=创建桌面快捷方式
 chinesesimplified.GroupFileAssoc=文件关联：
 chinesesimplified.TaskAssocEpub=关联 .epub 电子书文件
 chinesesimplified.TaskAssocMobi=关联 .mobi / .azw3 电子书文件
-chinesesimplified.TaskAssocPdf=在“打开方式”中添加 .pdf 支持
+chinesesimplified.TaskAssocPdf=在「打开方式」中添加 .pdf 支持
 chinesesimplified.TaskAssocM4b=关联 .m4b 有声书文件
 chinesesimplified.FileTypeBook=语阅电子书
 chinesesimplified.FileTypeEpub=EPUB 电子书
@@ -101,7 +101,7 @@ chinesesimplified.FileTypeM4b=M4B 有声书
 chinesesimplified.FileTypeTxt=TXT 文本书
 chinesesimplified.FileTypeMd=Markdown 文档
 chinesesimplified.FileTypeSnapshot=语阅书库快照
-chinesesimplified.WebView2MissingPrompt=未检测到 Microsoft Edge WebView2 运行时（Windows 11 默认已自带，部分 Windows 10 需安装一次）。%n是否立即打开微软官方页面下载安装？
+chinesesimplified.WebView2MissingPrompt=未检测到系统阅读组件（Microsoft Edge WebView2，Windows 11 默认已自带，部分 Windows 10 需安装一次）。%n是否立即打开微软官方页面下载安装？
 
 ; Traditional Chinese
 chinesetraditional.AppName=語閱
@@ -122,7 +122,7 @@ chinesetraditional.FileTypeM4b=M4B 有聲書
 chinesetraditional.FileTypeTxt=TXT 純文字書
 chinesetraditional.FileTypeMd=Markdown 文件
 chinesetraditional.FileTypeSnapshot=語閱書庫快照
-chinesetraditional.WebView2MissingPrompt=未偵測到 Microsoft Edge WebView2 執行階段（Windows 11 預設已內建，部分 Windows 10 需安裝一次）。%n是否立即開啟微軟官方頁面下載安裝？
+chinesetraditional.WebView2MissingPrompt=未偵測到系統閱讀元件（Microsoft Edge WebView2，Windows 11 預設已內建，部分 Windows 10 需安裝一次）。%n是否立即開啟微軟官方頁面下載安裝？
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktopIcon}"; GroupDescription: "{cm:GroupShortcuts}"

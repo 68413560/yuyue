@@ -24,7 +24,7 @@ struct CompanionProvider: Hashable, Identifiable {
         var title: String {
             switch self {
             case .signIn: String(localized: "登录账号")
-            case .key: "API Key"
+            case .key: String(localized: "API 密钥")
             case .local: String(localized: "本机和局域网")
             }
         }
@@ -54,7 +54,7 @@ struct CompanionProvider: Hashable, Identifiable {
     static let catalog: [CompanionProvider] = [
         .init(id: "openrouter", title: "OpenRouter", group: .signIn, account: "OpenRouter", defaultModel: "openrouter/auto",
               defaultURL: URL(string: "https://openrouter.ai/api/v1/"), keyHint: "sk-or-…",
-              blurb: String(localized: "登录就能用，几百个模型一个账号")),
+              blurb: String(localized: "登录即可使用，一个账号支持数百款模型")),
         .init(id: "claude", title: "Claude", kind: .anthropic, account: "Anthropic", defaultModel: "claude-sonnet-4-5", defaultFastModel: "claude-haiku-4-5",
               defaultURL: URL(string: "https://api.anthropic.com/v1/"), keyHint: "sk-ant-…", aliases: "anthropic 克劳德"),
         .init(id: "openai", title: "OpenAI", account: "OpenAI", defaultModel: "gpt-5-mini", defaultFastModel: "gpt-5-mini",
@@ -83,7 +83,7 @@ struct CompanionProvider: Hashable, Identifiable {
               defaultURL: URL(string: "https://api.groq.com/openai/v1/"), keyHint: "gsk_…"),
         // On a phone "localhost" is the phone: the address is left to fill.
         .init(id: "magpie", title: "magpie", group: .local, defaultURL: local(3425, host: "127.0.0.1"),
-              keyHint: String(localized: "局域网里用才要填网关 Key"), aliases: "喜鹊 网关 gateway",
+              keyHint: String(localized: "局域网使用时需填写网关密钥"), aliases: "喜鹊 网关 gateway",
               blurb: String(localized: "连接本机或局域网中的 magpie 模型网关"), defaultKey: "magpie"),
         .init(id: "ollama", title: "Ollama", group: .local, defaultURL: local(11434), keyHint: String(localized: "不用填")),
         .init(id: "lmstudio", title: "LM Studio", group: .local, defaultURL: local(1234), keyHint: String(localized: "不用填")),
@@ -318,14 +318,29 @@ nonisolated enum CompanionError: LocalizedError, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .notReady: String(localized: "尚未配置书伴服务，请在「设置 · 书伴」中添加服务商")
+        case .notReady:
+            #if os(macOS)
+            String(localized: "尚未配置书伴服务，请在「设置 · 书伴」中添加服务商")
+            #else
+            String(localized: "尚未配置书伴服务，请在「我的 › 书伴」中添加服务商")
+            #endif
         case .unavailable(let why): why
-        case .badKey: String(localized: "Key 不对，去设置 · 书伴里重新填")
+        case .badKey:
+            #if os(macOS)
+            String(localized: "密钥无效或已过期，请在「设置 · 书伴」中重新填写")
+            #else
+            String(localized: "密钥无效或已过期，请在「我的 › 书伴」中重新填写")
+            #endif
         case .noCredit: String(localized: "账户余额不足，请检查服务商余额")
-        case .budgetExceeded(let detail): String(localized: "已达到今日用量上限（\(detail)），已自动暂停。可在「设置 · 书伴」中调整。")
+        case .budgetExceeded(let detail):
+            #if os(macOS)
+            String(localized: "已达到今日用量上限（\(detail)），已自动暂停。可在「设置 · 书伴」中调整。")
+            #else
+            String(localized: "已达到今日用量上限（\(detail)），已自动暂停。可在「我的 › 书伴」中调整。")
+            #endif
         case .busy: String(localized: "请求过于频繁，请稍后再试")
         case .status(let code, let message): message.map { String(localized: "服务器返回错误（\(code)）：\($0)") } ?? String(localized: "服务器返回错误（\(code)）")
-        case .empty: String(localized: "没有回答，换个问法试试")
+        case .empty: String(localized: "模型未返回内容，请调整提问方式后重试")
         case .noModel: String(localized: "未选择模型")
         case .toolsUnsupported(let detail): detail ?? String(localized: "当前模型不支持工具调用，已切换为纯文本方式")
         }
@@ -345,7 +360,7 @@ nonisolated enum CompanionUsage {
 
         var title: String {
             switch self {
-            case .drama: String(localized: "声剧认人")
+            case .drama: String(localized: "声剧角色识别")
             case .companion: String(localized: "书伴问答")
             case .polish: String(localized: "错字整理")
             case .recap: String(localized: "前情提要")
@@ -635,25 +650,25 @@ enum Companion {
 
     static var appleState: AppleState {
         #if targetEnvironment(simulator)
-        return .unsupported(String(localized: "模拟器用不了 Apple 智能，可以填一个 Key"))
+        return .unsupported(String(localized: "模拟器暂不支持 Apple 智能，可改用其他服务商密钥"))
         #else
         #if canImport(FoundationModels)
         if #available(macOS 26, iOS 26, *) {
             switch SystemLanguageModel.default.availability {
             case .available: return .available
-            case .unavailable(.deviceNotEligible): return .unsupported(String(localized: "这台设备用不了 Apple 智能，可以填一个 Key"))
+            case .unavailable(.deviceNotEligible): return .unsupported(String(localized: "当前设备不支持 Apple 智能，可改用其他服务商密钥"))
             case .unavailable(.appleIntelligenceNotEnabled):
                 #if os(macOS)
-                return .notEnabled(String(localized: "Apple 智能还没打开：系统设置 › Apple 智能"))
+                return .notEnabled(String(localized: "Apple 智能尚未开启：系统设置 › Apple 智能"))
                 #else
-                return .notEnabled(String(localized: "Apple 智能还没打开：设置 › Apple 智能"))
+                return .notEnabled(String(localized: "Apple 智能尚未开启：设置 › Apple 智能"))
                 #endif
-            case .unavailable(.modelNotReady): return .downloading(String(localized: "Apple 智能还在下载模型，过一会儿再试"))
-            case .unavailable: return .unsupported(String(localized: "Apple 智能现在用不了"))
+            case .unavailable(.modelNotReady): return .downloading(String(localized: "Apple 智能正在下载模型，请稍后重试"))
+            case .unavailable: return .unsupported(String(localized: "Apple 智能当前暂不可用"))
             }
         }
         #endif
-        return .unsupported(String(localized: "要 macOS 26 或 iOS 26 以上才有 Apple 智能，可以填一个 Key"))
+        return .unsupported(String(localized: "需要 macOS 26 或 iOS 26 及以上系统才能使用 Apple 智能，可改用其他服务商密钥"))
         #endif
     }
 
@@ -1079,11 +1094,11 @@ enum Companion {
 
     static func message(for error: Error) -> String {
         switch error {
-        case let e as CompanionError: e.errorDescription ?? String(localized: "出错了")
-        case let e as URLError where e.code == .notConnectedToInternet: String(localized: "没有联网")
+        case let e as CompanionError: e.errorDescription ?? String(localized: "请求未能完成，请稍后重试")
+        case let e as URLError where e.code == .notConnectedToInternet: String(localized: "当前未连接网络，请联网后重试")
         case let e as URLError where e.code == .timedOut: String(localized: "请求超时，请稍后重试")
         case let e as URLError where e.code == .cannotFindHost || e.code == .cannotConnectToHost: String(localized: "无法连接服务器，请检查接口地址与网络")
-        default: error.localizedDescription
+        default: Library.userMessage(for: error, fallback: String(localized: "请求未能完成，请稍后重试"))
         }
     }
 

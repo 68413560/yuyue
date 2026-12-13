@@ -169,22 +169,22 @@ public static class ReaderRecapAndSleepHelper
             var d = library.GetBookDetail(bookId);
             if (d.Sections.Length == 0)
             {
-                title = "读不到这本书的正文";
-                detail = "文件里没有解析出可读章节，可以尝试重新导入其他版本。";
+                title = "无法解析本书正文";
+                detail = "文件中未解析出可读章节，请尝试重新导入其他版本。";
                 return false;
             }
             return true;
         }
         catch (CoreException.NotFound)
         {
-            title = "找不到这本书的文件";
-            detail = "原书文件不在本机书库里了（若来自多端仅进度同步，请在本机重新导入同名电子书自动汇合进度）。";
+            title = "找不到此书文件";
+            detail = "原书文件不在本机书库中（若来自多端仅进度同步，请在本机重新导入同名电子书自动合并进度）。";
             return false;
         }
         catch (CoreException.Protected)
         {
-            title = "这本书受加密保护";
-            detail = "文件带有 DRM 数字版权保护，语阅无法直接解开阅读。请使用未加密的电子书文件。";
+            title = "此书受 DRM 版权保护";
+            detail = "文件带有 DRM 数字版权保护，暂无法打开。请使用未加密的电子书文件。";
             return false;
         }
         catch (CoreException.Unsupported)
@@ -195,44 +195,44 @@ public static class ReaderRecapAndSleepHelper
         }
         catch (CoreException.Empty)
         {
-            title = "这个文件是空的";
-            detail = "文件里没有内容。";
+            title = "文件内容为空";
+            detail = "这个文件是空的，里面没有内容。";
             return false;
         }
         catch (CoreException.TooLarge)
         {
-            title = "这本书太大了";
-            detail = "这本书太大了，读不进来";
+            title = "文件体积过大";
+            detail = "文件体积过大，暂无法导入。";
             return false;
         }
         catch (CoreException.PasswordProtected)
         {
-            title = "读不到这个文件";
-            detail = "此压缩包受密码保护，无法打开";
+            title = "文件受密码保护";
+            detail = "此文件受密码保护，无法打开。";
             return false;
         }
         catch (CoreException.PermissionDenied)
         {
-            title = "读不到这个文件";
-            detail = "没有权限读这个文件。";
+            title = "没有访问权限";
+            detail = "没有权限读取该文件，请检查权限后重试。";
             return false;
         }
         catch (CoreException.OutOfSpace)
         {
-            title = "读不到这个文件";
-            detail = "磁盘空间不足，请清理空间后重新导入";
+            title = "磁盘空间不足";
+            detail = "磁盘空间不足，请清理空间后重试。";
             return false;
         }
-        catch (CoreException.BadBook bad)
+        catch (CoreException.BadBook)
         {
-            title = "读不到这个文件";
-            detail = string.IsNullOrWhiteSpace(bad.detail) ? "文件可能已损坏或结构不完整。" : bad.detail;
+            title = "无法读取此文件";
+            detail = "无法读取此书，文件可能已损坏或格式不匹配。";
             return false;
         }
         catch (Exception ex)
         {
             title = "无法打开此书";
-            detail = ex.Message;
+            detail = UserErrorFormatter.Format(ex, "无法读取此书，文件可能已损坏或格式不受支持。");
             return false;
         }
     }
@@ -301,7 +301,7 @@ public static class ReaderRecapAndSleepHelper
         }
         catch (Exception ex)
         {
-            await YYChrome.ShowNoticeAsync(xamlRoot, dark, L10n.T("导入失败"), ex.Message, L10n.T("知道了"), library.Prefs.Tint);
+            await YYChrome.ShowNoticeAsync(xamlRoot, dark, L10n.T("导入失败"), UserErrorFormatter.Format(ex, "导入失败，请确认文件完整后重试"), L10n.T("知道了"), library.Prefs.Tint);
         }
     }
 
@@ -577,7 +577,7 @@ public static class ReaderRecapAndSleepHelper
         {
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            PlaceholderText = L10n.T("写一句短评（可以不写）"),
+            PlaceholderText = L10n.T("写一句短评（选填）"),
             Text = YYChrome.NormalizeNewlines(book.Comment),
             FontFamily = new FontFamily(YYFontFamily.Serif.WindowsFamily()),
             FontSize = 13.5,
@@ -588,7 +588,7 @@ public static class ReaderRecapAndSleepHelper
         var foot = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 4, 0, 0) };
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var notYetBtn = YYChrome.MakeDialogButton(L10n.T("还没读完"), () => dlgRef?.Hide(), dark, library.Prefs.Tint, "secondary", height: 38, stretch: true);
+        var notYetBtn = YYChrome.MakeDialogButton(L10n.T("暂未读完"), () => dlgRef?.Hide(), dark, library.Prefs.Tint, "secondary", height: 38, stretch: true);
         var confirmBtn = YYChrome.MakeDialogButton(L10n.T("记为读过"), () => { markFinished = true; dlgRef?.Hide(); }, dark, library.Prefs.Tint, "dark", height: 38, stretch: true);
         Grid.SetColumn(notYetBtn, 0);
         Grid.SetColumn(confirmBtn, 1);

@@ -282,6 +282,8 @@
 			</dict>
 		</dict>
 	</array>
+	<key>YYAirAppKey</key>
+	<string>$(YUYUE_AIR_APP_KEY)</string>
 	<key>YYGoogleClientID</key>
 	<string>$(GOOGLE_CLIENT_ID)</string>
 	<key>YuyueAppleTeamID</key>

@@ -207,7 +207,11 @@ import YuyueCore
             asking[bookID, default: 0] += 1
             defer { asking[bookID, default: 1] -= 1 }
             guard let config = Self.config else {
+                #if os(macOS)
                 stop(bookID, String(localized: "尚未配置大模型，请在「设置 · 书伴」中添加服务商"))
+                #else
+                stop(bookID, String(localized: "尚未配置大模型，请在「我的 › 书伴」中添加服务商"))
+                #endif
                 _ = await Self.submit(core, bookID: bookID, taskID: id, result: .returned)
                 return
             }
@@ -220,7 +224,11 @@ import YuyueCore
                 books[bookID]?.sentChars += user.count + text.count
                 result = .llm(text: text)
             } catch CompanionError.badKey {
-                stop(bookID, String(localized: "Key 不对，去设置 · 书伴里重新填"))
+                #if os(macOS)
+                stop(bookID, String(localized: "密钥无效或已过期，请在「设置 · 书伴」中重新填写"))
+                #else
+                stop(bookID, String(localized: "密钥无效或已过期，请在「我的 › 书伴」中重新填写"))
+                #endif
                 // Not the scene's fault: it's given out again once the key is fixed.
                 result = .returned
             } catch CompanionError.noCredit {
@@ -231,7 +239,7 @@ import YuyueCore
                 result = .returned
             } catch {
                 // Paused: handed back, to be asked again on 继续.
-                if Task.isCancelled { result = .returned } else { result = .failed(reason: error.localizedDescription) }
+                if Task.isCancelled { result = .returned } else { result = .failed(reason: Companion.message(for: error)) }
             }
             let progress = await Self.submit(core, bookID: bookID, taskID: id, result: result)
             if let progress { books[bookID]?.progress = progress }

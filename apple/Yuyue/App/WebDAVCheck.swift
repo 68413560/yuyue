@@ -296,8 +296,8 @@ struct WebDAVCheck: Equatable {
             c.steps[0].note = "\(Self.ms(clock.now - t0)) ms"
             let certInfo = peek.leafInfo
             let (stepTitle, stepNote): (String, String) = switch e.code {
-            case .serverCertificateHasBadDate: (String(localized: "证书已经过期"), String(localized: "已过期"))
-            case .serverCertificateNotYetValid: (String(localized: "证书还没生效"), String(localized: "未生效"))
+            case .serverCertificateHasBadDate: (String(localized: "证书已过期"), String(localized: "已过期"))
+            case .serverCertificateNotYetValid: (String(localized: "证书尚未生效"), String(localized: "未生效"))
             default: hadPinForHost
                 ? (String(localized: "服务器证书已变更"), String(localized: "指纹不一致"))
                 : (String(localized: "证书不受信任"), String(localized: "自签名或未知机构"))
@@ -310,24 +310,24 @@ struct WebDAVCheck: Equatable {
                 : String(localized: "群晖、Nextcloud 这类自己搭的服务器，装一张受信任的证书（如 Let's Encrypt），或在局域网使用 http:// 地址。")
             return stop(at: 1, stepTitle, stepNote, Fix(headline: headline, before: before, untrustedCert: certInfo))
         } catch let e as URLError where e.code == .appTransportSecurityRequiresSecureConnection {
-            return stop(at: 0, String(localized: "系统拦截了公网 http://"), "ATS", code: true, Fix(
+            return stop(at: 0, String(localized: "系统拦截了公网 http://"), String(localized: "系统安全限制"), code: true, Fix(
                 headline: String(localized: "iOS / macOS 仅允许局域网地址使用 http://。"),
                 before: String(localized: "局域网内请使用内网 IP（如 192.168.x.x）或 .local 域名；公网域名或公网 IP 请配置 "),
                 path: "https://",
                 after: String(localized: "（自签名证书可在下方核对指纹后单主机信任）。")))
         } catch let e as URLError {
             let (title, note): (String, String) = switch e.code {
-            case .notConnectedToInternet: (String(localized: "没有联网"), "")
+            case .notConnectedToInternet: (String(localized: "当前未连接网络"), "")
             case .timedOut: (String(localized: "无法连接服务器"), String(localized: "超时"))
-            case .cannotFindHost, .dnsLookupFailed: (String(localized: "找不到这个服务器"), host)
+            case .cannotFindHost, .dnsLookupFailed: (String(localized: "找不到此服务器"), host)
             default: (String(localized: "无法连接服务器"), "")
             }
             return stop(at: 0, title, note, Fix(
-                headline: e.code == .notConnectedToInternet ? String(localized: "联上网再试。") : String(localized: "看看地址对不对。"),
+                headline: e.code == .notConnectedToInternet ? String(localized: "请连接网络后重试。") : String(localized: "请检查服务器地址是否有误。"),
                 before: String(localized: "坚果云填 "), path: "https://dav.jianguoyun.com/dav/",
                 after: String(localized: "；局域网服务支持 http://（OpenList / AList 填到具体网盘目录，如 http://地址:5244/dav/百度网盘/），出门在外要用外网能到的地址。")))
         } catch {
-            return stop(at: 0, String(localized: "无法连接服务器"), "", Fix(headline: String(localized: "看看地址对不对。"), before: Library.message(for: error)))
+            return stop(at: 0, String(localized: "无法连接服务器"), "", Fix(headline: String(localized: "请检查服务器地址是否有误。"), before: Library.message(for: error)))
         }
         c.steps[0].mark = .ok
         c.steps[0].note = "\(Self.ms(clock.now - t0)) ms"
@@ -337,7 +337,7 @@ struct WebDAVCheck: Equatable {
             c.steps[1].mark = .warn
         } else if peek.matchedPin {
             c.steps[1].title = String(localized: "已信任自定义证书")
-            c.steps[1].note = peek.leafInfo?.shortFingerprint ?? String(localized: "已钉扎")
+            c.steps[1].note = peek.leafInfo?.shortFingerprint ?? String(localized: "已信任证书")
             c.steps[1].code = true
             c.steps[1].mark = .ok
         } else {
@@ -363,33 +363,33 @@ struct WebDAVCheck: Equatable {
             code = (response as? HTTPURLResponse)?.statusCode ?? 0
             propDetail = (200 ..< 300).contains(code) ? nil : PinnedTLS.extractServerDetail(data, response: response)
         } catch {
-            return stop(at: 2, String(localized: "登录时断了"), Sync.message(for: error), Fix(headline: String(localized: "网络不稳，再试一次。"), before: ""))
+            return stop(at: 2, String(localized: "登录连接中断"), Sync.message(for: error), Fix(headline: String(localized: "网络不稳定，请稍后重试。"), before: ""))
         }
         switch code {
         case 200 ..< 300:
             c.steps[2].mark = .ok
             c.steps[2].note = account.user.isEmpty ? String(localized: "匿名") : account.user
         case 401, 403:
-            return stop(at: 2, String(localized: "账号或密码不对"), "HTTP \(code)", code: true, jianguo
-                ? Fix(headline: String(localized: "坚果云要用应用密码，不是登录密码。"),
+            return stop(at: 2, String(localized: "账号或密码有误"), "HTTP \(code)", code: true, jianguo
+                ? Fix(headline: String(localized: "坚果云需使用应用密码，而非登录密码。"),
                       before: String(localized: "在网页版打开 "), path: String(localized: "账户信息 › 安全选项 › 第三方应用管理"),
                       after: String(localized: "，添加一个应用，把生成的密码粘贴到上面。"),
                       link: String(localized: "打开坚果云网页版"), url: URL(string: "https://www.jianguoyun.com/d/account#safe"))
-                : Fix(headline: String(localized: "再核对一遍账号、密码和权限。"),
-                      before: String(localized: "开了两步验证的服务（Nextcloud、群晖）要建一个"), path: String(localized: "应用密码"),
-                      after: String(localized: "来填；OpenList / AList 需在后台给该账号勾选「WebDAV 读取」和「WebDAV 管理」。"),
+                : Fix(headline: String(localized: "请核对账号、密码与目录权限。"),
+                      before: String(localized: "开启两步验证的服务（Nextcloud、群晖）需创建"), path: String(localized: "应用密码"),
+                      after: String(localized: "填入；OpenList / AList 需在后台为该账号勾选「WebDAV 读取」和「WebDAV 管理」。"),
                       serverDetail: propDetail))
         case 404, 405:
-            return stop(at: 2, String(localized: "这个地址不是 WebDAV 入口"), "PROPFIND \(code)", code: true, Fix(
-                headline: String(localized: "地址最后那段多半不对，或服务器拦截了 WebDAV 请求。"),
+            return stop(at: 2, String(localized: "路径不是有效的 WebDAV 目录"), "PROPFIND \(code)", code: true, Fix(
+                headline: String(localized: "地址末尾路径可能有误，或服务器拦截了 WebDAV 请求。"),
                 before: String(localized: "坚果云填 …/dav/；OpenList / AList 填 "),
                 path: String(localized: "…/dav/网盘挂载名/"),
-                after: String(localized: "（不能直接填网页首页）；Nextcloud 填 …/remote.php/dav/files/账号/；若有 Nginx/宝塔反代，请放行 PROPFIND / MKCOL / PUT。"),
+                after: String(localized: "（不能直接填网页首页）；Nextcloud 填 …/remote.php/dav/files/账号/；若有 Nginx/宝塔反向代理，请放行 WebDAV 读写请求。"),
                 serverDetail: propDetail))
         default:
-            return stop(at: 2, String(localized: "服务器回了 \(code)"), "HTTP \(code)", code: true, Fix(
-                headline: String(localized: "服务器那边出了问题。"),
-                before: String(localized: "过一会儿再试；一直这样的话，看看服务器的日志。"),
+            return stop(at: 2, String(localized: "服务器返回错误（\(code)）"), "HTTP \(code)", code: true, Fix(
+                headline: String(localized: "服务器返回异常响应。"),
+                before: String(localized: "请稍后重试；若问题持续，请查看服务器日志。"),
                 serverDetail: propDetail))
         }
         c.steps[3].mark = .running
@@ -421,9 +421,9 @@ struct WebDAVCheck: Equatable {
                     if !isLast && (mkCode == 301 || mkCode == 403) { continue }
                     switch mkCode {
                     case 507:
-                        return stop(at: 3, String(localized: "网盘满了"), "HTTP 507", code: true, Fix(
-                            headline: String(localized: "腾出点空间再试。"),
-                            before: String(localized: "语阅只放几个很小的同步文件，有几百 KB 就够。")))
+                        return stop(at: 3, String(localized: "网盘空间不足"), "HTTP 507", code: true, Fix(
+                            headline: String(localized: "请清理部分网盘空间后重试。"),
+                            before: String(localized: "语阅仅需存放少量同步文件，预留几百 KB 空间即可。")))
                     case 409:
                         return stop(at: 3, String(localized: "上级目录不存在"), "MKCOL 409", code: true, Fix(
                             headline: String(localized: "无法逐级创建这个文件夹路径。"),
@@ -474,31 +474,31 @@ struct WebDAVCheck: Equatable {
                 let putDetail = PinnedTLS.extractServerDetail(putData, response: putResp)
                 switch putCode {
                 case 507:
-                    return stop(at: 3, String(localized: "网盘满了"), "HTTP 507", code: true, Fix(
-                        headline: String(localized: "腾出点空间再试。"),
-                        before: String(localized: "语阅只放几个很小的同步文件，有几百 KB 就够。")))
+                    return stop(at: 3, String(localized: "网盘空间不足"), "HTTP 507", code: true, Fix(
+                        headline: String(localized: "请清理部分网盘空间后重试。"),
+                        before: String(localized: "语阅仅需存放少量同步文件，预留几百 KB 空间即可。")))
                 case 405:
                     return stop(at: 3, String(localized: "无法写入文件"), "PUT 405", code: true, Fix(
                         headline: String(localized: "服务器拒绝向此目录写入文件（HTTP 405）。"),
                         before: String(localized: "若用 OpenList / AList：① 地址需指向具体挂载的网盘子目录（不能直接写进 "),
                         path: "/dav/",
-                        after: String(localized: " 虚拟根目录）；② 后台账号需开启「WebDAV 管理」和上传权限；③ 若后端为百度网盘等网盘，查看 OpenList 日志确认是否底层写入失败；④ 若有反代，请放行 PUT。"),
+                        after: String(localized: " 虚拟根目录）；② 后台账号需开启「WebDAV 管理」和上传权限；③ 若后端为百度网盘等网盘，查看 OpenList 日志确认是否底层写入失败；④ 若有反向代理，请放行写入请求。"),
                         serverDetail: putDetail))
                 case 401, 403:
                     return stop(at: 3, String(localized: "文件夹没有写入权限"), "PUT \(putCode)", code: true, Fix(
-                        headline: String(localized: "这个账号对这个文件夹没有写的权限。"),
-                        before: String(localized: "换一个能写的文件夹，或者在网盘 / OpenList 后台给这个账号开启写入与「WebDAV 管理」权限。"),
+                        headline: String(localized: "当前账号对该文件夹没有写入权限。"),
+                        before: String(localized: "请更换可写入的文件夹，或在网盘 / OpenList 后台为该账号开启写入与「WebDAV 管理」权限。"),
                         serverDetail: putDetail))
                 default:
-                    return stop(at: 3, String(localized: "文件夹写不进去"), "PUT \(putCode)", code: true, Fix(
+                    return stop(at: 3, String(localized: "无法写入该目录"), "PUT \(putCode)", code: true, Fix(
                         headline: String(localized: "写入测试文件失败（HTTP \(putCode)）。"),
-                        before: String(localized: "检查目标目录是否可写，或查看服务器日志排查原因。"),
+                        before: String(localized: "请检查目标目录是否可写，或查看服务器日志排查原因。"),
                         serverDetail: putDetail))
                 }
             }
             _ = try? await session.data(for: folder.request(probeURL, "DELETE"), delegate: peek)
         } catch {
-            return stop(at: 3, String(localized: "目录无写入权限"), Sync.message(for: error), Fix(headline: String(localized: "网络不稳，再试一次。"), before: ""))
+            return stop(at: 3, String(localized: "目录无写入权限"), Sync.message(for: error), Fix(headline: String(localized: "网络不稳定，请稍后重试。"), before: ""))
         }
         c.steps[3].mark = .ok
         c.steps[3].note = "/" + account.folder.split(separator: "/").joined(separator: "/")

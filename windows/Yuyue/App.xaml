@@ -24,8 +24,19 @@
                     <SolidColorBrush x:Key="YYText2Brush" Color="#635F5B" />
                     <SolidColorBrush x:Key="YYText3Brush" Color="#8C8781" />
                     <SolidColorBrush x:Key="YYAccentBrush" Color="#8A653F" />
-                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#F2E7DB" />
-                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#D4B396" />
+                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#148A653F" />
+                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#388A653F" />
+                    <SolidColorBrush x:Key="YYAccentButtonBgBrush" Color="#ADFFFFFF" />
+                    <SolidColorBrush x:Key="YYAccentButtonFgBrush" Color="#7B5937" />
+                    <SolidColorBrush x:Key="YYAccentButtonBorderBrush" Color="#BFA07E" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBgBrush" Color="#178A653F" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBorderBrush" Color="#8A653F" />
+                    <SolidColorBrush x:Key="YYAccentButtonPressBgBrush" Color="#268A653F" />
+                    <SolidColorBrush x:Key="YYActiveButtonBgBrush" Color="#F0ECE4" />
+                    <SolidColorBrush x:Key="YYActiveButtonFgBrush" Color="#8E6F4E" />
+                    <SolidColorBrush x:Key="YYActiveButtonBorderBrush" Color="#2B504436" />
+                    <SolidColorBrush x:Key="YYActiveButtonHoverBgBrush" Color="#E8E2D7" />
+                    <SolidColorBrush x:Key="YYActiveButtonHoverBorderBrush" Color="#5C8A653F" />
                     <SolidColorBrush x:Key="YYDangerBrush" Color="#C2473A" />
                     <SolidColorBrush x:Key="YYOkBrush" Color="#3E9B6A" />
                     <SolidColorBrush x:Key="YYSidebarSelectedBrush" Color="#112A2B2E" />
@@ -165,8 +176,19 @@
                     <SolidColorBrush x:Key="YYText2Brush" Color="#A6A099" />
                     <SolidColorBrush x:Key="YYText3Brush" Color="#88837C" />
                     <SolidColorBrush x:Key="YYAccentBrush" Color="#A0754F" />
-                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#2E2721" />
-                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#5C4B3B" />
+                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#1CDBB790" />
+                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#38DBB790" />
+                    <SolidColorBrush x:Key="YYAccentButtonBgBrush" Color="#05FFFFFF" />
+                    <SolidColorBrush x:Key="YYAccentButtonFgBrush" Color="#DBB790" />
+                    <SolidColorBrush x:Key="YYAccentButtonBorderBrush" Color="#70DBB790" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBgBrush" Color="#1DDBB790" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBorderBrush" Color="#C7DBB790" />
+                    <SolidColorBrush x:Key="YYAccentButtonPressBgBrush" Color="#2EDBB790" />
+                    <SolidColorBrush x:Key="YYActiveButtonBgBrush" Color="#0FFFFFFF" />
+                    <SolidColorBrush x:Key="YYActiveButtonFgBrush" Color="#BEA07E" />
+                    <SolidColorBrush x:Key="YYActiveButtonBorderBrush" Color="#24FFFFFF" />
+                    <SolidColorBrush x:Key="YYActiveButtonHoverBgBrush" Color="#18FFFFFF" />
+                    <SolidColorBrush x:Key="YYActiveButtonHoverBorderBrush" Color="#47DBB790" />
                     <SolidColorBrush x:Key="YYDangerBrush" Color="#E5806F" />
                     <SolidColorBrush x:Key="YYOkBrush" Color="#5DBB88" />
                     <SolidColorBrush x:Key="YYSidebarSelectedBrush" Color="#16FFFFFF" />
@@ -1013,13 +1035,13 @@
                 </Setter>
             </Style>
 
-            <!-- Fluent 2 标准次要按钮（32px 高、6px 圆角、柔和边线 + 悬停微加深边线） -->
+            <!-- Fluent 2 标准次要按钮（32px 高、9px 圆角、柔和边线 + 悬停微加深边线） -->
             <Style x:Key="YYFluentButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource YYCardBrush}" />
                 <Setter Property="Foreground" Value="{ThemeResource YYText1Brush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource YYLineBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="CornerRadius" Value="9" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="Height" Value="32" />
@@ -1036,19 +1058,19 @@
                                         <VisualState x:Name="Normal" />
                                         <VisualState x:Name="PointerOver">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.07" />
-                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.07" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.03" />
-                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.03" />
+                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.45" Duration="0" />
+                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.38" Duration="0" />
                                             </Storyboard>
                                         </VisualState>
                                     </VisualStateGroup>
@@ -1094,16 +1116,16 @@
                 </Setter>
             </Style>
 
-            <!-- Fluent 2 柔和强调次级按钮（暖浅底 + 强调边线） -->
+            <!-- 柔和标签/状态次级按钮（细笔清框 .soft：极浅主题雾 + 淡主题边） -->
             <Style x:Key="YYFluentSoftAccentButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource YYAccentSoftBrush}" />
-                <Setter Property="Foreground" Value="{ThemeResource YYAccentBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource YYAccentButtonFgBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource YYAccentEdgeBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="CornerRadius" Value="9" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="FontSize" Value="12.5" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontWeight" Value="Medium" />
                 <Setter Property="Height" Value="32" />
                 <Setter Property="MinHeight" Value="32" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1118,17 +1140,19 @@
                                         <VisualState x:Name="Normal" />
                                         <VisualState x:Name="PointerOver">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.07" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.03" />
+                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.45" Duration="0" />
+                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.38" Duration="0" />
                                             </Storyboard>
                                         </VisualState>
                                     </VisualStateGroup>
@@ -1140,13 +1164,20 @@
                                     CornerRadius="{TemplateBinding CornerRadius}" />
                                 <Border
                                     x:Name="HoverOverlay"
-                                    Background="{ThemeResource YYSubtleHoverBrush}"
+                                    Background="{ThemeResource YYAccentButtonHoverBgBrush}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />
                                 <Border
                                     x:Name="PressOverlay"
-                                    Background="{ThemeResource YYSubtlePressBrush}"
+                                    Background="{ThemeResource YYAccentButtonPressBgBrush}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                                <Border
+                                    x:Name="HoverBorder"
+                                    BorderBrush="{ThemeResource YYAccentButtonBorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />
@@ -1167,16 +1198,97 @@
                 </Setter>
             </Style>
 
-            <!-- Fluent 2 主强调暖色按钮（32px 高、6px 圆角，悬停平滑加深/提亮且保持纯白文字） -->
+            <!-- 已展开/停驻入口按钮（哑光暖石纸垫 + 轻暖灰边，如展开状态的「常用规则」） -->
+            <Style x:Key="YYFluentActiveButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{ThemeResource YYActiveButtonBgBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource YYActiveButtonFgBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource YYActiveButtonBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="9" />
+                <Setter Property="Padding" Value="12,0" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontWeight" Value="Medium" />
+                <Setter Property="Height" Value="32" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="RootGrid" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.38" Duration="0" />
+                                            </Storyboard>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}" />
+                                <Border
+                                    x:Name="HoverOverlay"
+                                    Background="{ThemeResource YYActiveButtonHoverBgBrush}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                                <Border
+                                    x:Name="PressOverlay"
+                                    Background="{ThemeResource YYButtonPressOverlayBrush}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                                <Border
+                                    x:Name="HoverBorder"
+                                    BorderBrush="{ThemeResource YYActiveButtonHoverBorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                                <ContentPresenter
+                                    x:Name="ContentPresenter"
+                                    Margin="{TemplateBinding BorderThickness}"
+                                    Padding="{TemplateBinding Padding}"
+                                    Foreground="{TemplateBinding Foreground}"
+                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    ContentTransitions="{TemplateBinding ContentTransitions}"
+                                    AutomationProperties.AccessibilityView="Raw" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 主操作按钮（细笔清框：干爽纸心 + 细主题边框 + 悬停微染） -->
             <Style x:Key="YYFluentAccentButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="{ThemeResource YYAccentBrush}" />
-                <Setter Property="Foreground" Value="White" />
-                <Setter Property="BorderBrush" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Background" Value="{ThemeResource YYAccentButtonBgBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource YYAccentButtonFgBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource YYAccentButtonBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="9" />
                 <Setter Property="Padding" Value="14,0" />
                 <Setter Property="FontSize" Value="12.5" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontWeight" Value="Medium" />
                 <Setter Property="Height" Value="32" />
                 <Setter Property="MinHeight" Value="32" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1191,17 +1303,19 @@
                                         <VisualState x:Name="Normal" />
                                         <VisualState x:Name="PointerOver">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.07" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.03" />
+                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverBorder" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.45" Duration="0" />
+                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.38" Duration="0" />
                                             </Storyboard>
                                         </VisualState>
                                     </VisualStateGroup>
@@ -1213,13 +1327,20 @@
                                     CornerRadius="{TemplateBinding CornerRadius}" />
                                 <Border
                                     x:Name="HoverOverlay"
-                                    Background="{ThemeResource YYAccentHoverOverlayBrush}"
+                                    Background="{ThemeResource YYAccentButtonHoverBgBrush}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />
                                 <Border
                                     x:Name="PressOverlay"
-                                    Background="{ThemeResource YYAccentPressOverlayBrush}"
+                                    Background="{ThemeResource YYAccentButtonPressBgBrush}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Opacity="0"
+                                    IsHitTestVisible="False" />
+                                <Border
+                                    x:Name="HoverBorder"
+                                    BorderBrush="{ThemeResource YYAccentButtonHoverBorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />
@@ -1240,15 +1361,15 @@
                 </Setter>
             </Style>
 
-            <!-- 强调容器内嵌分段按钮（如 Split 导入主按钮与下拉箭头，透明常态 + 强调态悬停层） -->
+            <!-- 细笔清框容器内嵌分段按钮（如 Split 导入主按钮与下拉箭头，透明常态 + 主题微染悬停层） -->
             <Style x:Key="YYAccentOverlayButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="Transparent" />
-                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Foreground" Value="{ThemeResource YYAccentButtonFgBrush}" />
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="CornerRadius" Value="6" />
-                <Setter Property="Height" Value="32" />
-                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Height" Value="30" />
+                <Setter Property="MinHeight" Value="30" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                 <Setter Property="UseSystemFocusVisuals" Value="False" />
@@ -1261,17 +1382,17 @@
                                         <VisualState x:Name="Normal" />
                                         <VisualState x:Name="PointerOver">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.07" />
+                                                <DoubleAnimation Storyboard.TargetName="HoverOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.03" />
+                                                <DoubleAnimation Storyboard.TargetName="PressOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06" />
                                             </Storyboard>
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
                                             <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.45" Duration="0" />
+                                                <DoubleAnimation Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity" To="0.38" Duration="0" />
                                             </Storyboard>
                                         </VisualState>
                                     </VisualStateGroup>
@@ -1281,13 +1402,13 @@
                                     CornerRadius="{TemplateBinding CornerRadius}" />
                                 <Border
                                     x:Name="HoverOverlay"
-                                    Background="{ThemeResource YYAccentHoverOverlayBrush}"
+                                    Background="{ThemeResource YYAccentButtonHoverBgBrush}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />
                                 <Border
                                     x:Name="PressOverlay"
-                                    Background="{ThemeResource YYAccentPressOverlayBrush}"
+                                    Background="{ThemeResource YYAccentButtonPressBgBrush}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />

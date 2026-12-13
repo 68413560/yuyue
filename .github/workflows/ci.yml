@@ -200,7 +200,8 @@ jobs:
             apple/YuyueCore/YuyueCoreFFI.xcframework
             apple/YuyueCore/Sources/YuyueCore/yuyue_core.swift
             apple/OnnxRuntime/onnxruntime.xcframework
-          key: apple-core-v1-${{ runner.arch }}-${{ steps.core-inputs.outputs.digest }}
+            apple/TranscribeCpp/TranscribeCpp.xcframework
+          key: apple-core-v2-${{ runner.arch }}-${{ steps.core-inputs.outputs.digest }}
       - uses: Swatinem/rust-cache@v2
         if: steps.apple-core.outputs.cache-hit != 'true'
         with:

@@ -577,7 +577,7 @@ public sealed class CloudVoiceService
 
     public static string? ProviderBadge(CloudTtsProvider p) => p switch
     {
-        CloudTtsProvider.Edge or CloudTtsProvider.Free => "免 Key",
+        CloudTtsProvider.Edge or CloudTtsProvider.Free => "免密钥",
         CloudTtsProvider.Xiaomi => "限时免费",
         CloudTtsProvider.Volcengine or CloudTtsProvider.Fish or CloudTtsProvider.Azure or CloudTtsProvider.Deepgram => "含免费额度",
         CloudTtsProvider.VoiceStudio or CloudTtsProvider.Voicebox or CloudTtsProvider.MlxAudio or CloudTtsProvider.Speaches => "本机开源",
@@ -586,32 +586,32 @@ public sealed class CloudVoiceService
 
     public static string ProviderKeyHint(CloudTtsProvider p) => p switch
     {
-        CloudTtsProvider.Edge or CloudTtsProvider.Free => "免填 Key",
-        CloudTtsProvider.Volcengine => "AppID|Access Token 或单独填 Access Token",
-        CloudTtsProvider.Fish => "Fish Audio API Key",
+        CloudTtsProvider.Edge or CloudTtsProvider.Free => "免填密钥",
+        CloudTtsProvider.Volcengine => "AppID|Access Token 或单独填写 Access Token",
+        CloudTtsProvider.Fish => "Fish Audio API 密钥",
         CloudTtsProvider.Xiaomi or CloudTtsProvider.SiliconFlow or CloudTtsProvider.DashScope or CloudTtsProvider.OpenAi => "sk-…",
         CloudTtsProvider.MiniMax => "eyJ…",
         CloudTtsProvider.Azure => "资源的密钥 1",
         CloudTtsProvider.ElevenLabs => "sk_…",
         CloudTtsProvider.Deepgram => "Token…",
-        _ => "本机不用填",
+        _ => "本机无需填写",
     };
 
     public static string ProviderHelp(CloudTtsProvider p) => p switch
     {
-        CloudTtsProvider.Edge => "免注册免填 Key，直连微软 Edge 自然神经语音（晓晓、云希、Ava 等），已朗读句子自动缓存在本机。",
-        CloudTtsProvider.Free => "免注册免填 Key，直连百度翻译公共语音接口，已朗读句子自动缓存在本机；高频朗读建议下载本机离线模型。",
+        CloudTtsProvider.Edge => "免注册、免填密钥，直连微软 Edge 自然神经语音（晓晓、云希、Ava 等），已朗读句子自动缓存在本机。",
+        CloudTtsProvider.Free => "免注册、免填密钥，直连百度翻译公共语音接口，已朗读句子自动缓存在本机；高频朗读建议下载本机离线语音。",
         CloudTtsProvider.Volcengine => "火山引擎语音合成（豆包大模型音色），在控制台新建应用获取 AppID 与 Access Token。",
-        CloudTtsProvider.Fish => "fish.audio 控制台新建 API Key，默认使用最新 S3 Pro 引擎（可切 Drama 3 / S2.1 Pro 等），自动拉取自建音色、社区声音库与最新模型。",
-        CloudTtsProvider.Xiaomi => "platform.xiaomimimo.com 控制台新建 API Key，支持自然语言语气控制。",
+        CloudTtsProvider.Fish => "在 fish.audio 控制台新建 API 密钥，默认使用最新 S3 Pro 引擎（可切 Drama 3 / S2.1 Pro 等），自动拉取自建音色、社区声音库与最新模型。",
+        CloudTtsProvider.Xiaomi => "在 platform.xiaomimimo.com 控制台新建 API 密钥，支持自然语言语气控制。",
         CloudTtsProvider.SiliconFlow => "cloud.siliconflow.cn › API 密钥新建。内置 CosyVoice2 音色并支持控制台克隆音色。",
-        CloudTtsProvider.DashScope => "阿里云百炼控制台获取 API-KEY，千问3-TTS 按字计费，新开通含免费体验包。",
+        CloudTtsProvider.DashScope => "在阿里云百炼控制台获取 API 密钥，千问3-TTS 按字计费，新开通含免费体验包。",
         CloudTtsProvider.MiniMax => "platform.minimaxi.com › 接口密钥新建。支持高拟真呼吸感与情绪朗读。",
-        CloudTtsProvider.OpenAi => "platform.openai.com › API keys 里建一个。费用按字数算，走你的账号。",
+        CloudTtsProvider.OpenAi => "在 platform.openai.com › API keys 创建密钥。费用按字数计算，由你的账号直接结算。",
         CloudTtsProvider.Azure => "在 Azure 门户创建「语音」资源，复制密钥和区域（如 eastasia），含免费额度。",
-        CloudTtsProvider.ElevenLabs => "elevenlabs.io › 个人资料 › API Keys。额度按字数算。",
-        CloudTtsProvider.Deepgram => "console.deepgram.com 新建 API Key，Aura-2 英文极速低延迟，注册含免费体验金。",
-        CloudTtsProvider.VoiceStudio => "在本机启动 VoiceStudio（默认端口 3900），语阅会自动连上你在里面保存的克隆音色。",
+        CloudTtsProvider.ElevenLabs => "在 elevenlabs.io › 个人资料 › API Keys 创建密钥，额度按字数计算。",
+        CloudTtsProvider.Deepgram => "在 console.deepgram.com 新建 API 密钥，Aura-2 英文极速低延迟，注册含免费体验金。",
+        CloudTtsProvider.VoiceStudio => "在本机启动 VoiceStudio（默认端口 3900），语阅会自动连接你在其中保存的克隆音色。",
         CloudTtsProvider.Voicebox => "在本机启动 Voicebox（默认端口 17493），直接复用其本地多引擎音色，完全离线。",
         CloudTtsProvider.MlxAudio => "连接运行 mlx-audio.server 的局域网或本机（默认端口 8000）。",
         CloudTtsProvider.Speaches => "通过 Docker 部署 Speaches（默认端口 8000），适合本机或家里 NAS 局域网共享。",
@@ -1103,7 +1103,7 @@ public sealed class CloudVoiceService
     {
         string extracted = ExtractFishReferenceId(rawInput);
         if (string.IsNullOrEmpty(extracted))
-            return (false, null, "请输入有效的 reference_id 或 Fish Audio 音色链接");
+            return (false, null, "请输入有效的音色 ID 或 Fish Audio 音色链接");
 
         string cleanCustomName = (customName ?? "").Trim();
         string origin = FishOriginForProvider(provider);
@@ -1135,7 +1135,7 @@ public sealed class CloudVoiceService
                     if (parsed is not null)
                     {
                         if (parsed.RejectedNonTts)
-                            return (false, null, $"该 ID 不是 {pName} 语音朗读（TTS）音色");
+                            return (false, null, $"该 ID 不是有效的 {pName} 朗读音色");
                         resolvedId = parsed.Id;
                         if (string.IsNullOrEmpty(resolvedName) && !string.IsNullOrEmpty(parsed.Title))
                             resolvedName = parsed.Title;
@@ -1143,13 +1143,13 @@ public sealed class CloudVoiceService
                 }
                 else if (code == 404 && isOfficialFish && string.IsNullOrEmpty(cleanCustomName))
                 {
-                    return (false, null, $"未在 {pName} 音色库找到该 reference_id，请核对 ID；若为私有音色可填写名称后直接添加");
+                    return (false, null, $"未在 {pName} 音色库找到该音色 ID，请核对 ID；若为私有音色可填写名称后直接添加");
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 if (isOfficialFish && string.IsNullOrEmpty(cleanCustomName))
-                    return (false, null, ex.Message);
+                    return (false, null, UserErrorFormatter.Format(ex, "查询音色信息失败，请检查网络后重试"));
             }
         }
 
@@ -1170,7 +1170,7 @@ public sealed class CloudVoiceService
 
         string apiKey = GetApiKey(provider);
         if (provider == CloudTtsProvider.Fish && string.IsNullOrWhiteSpace(apiKey))
-            return (false, 0, 0, prev, "请先填写 Fish Audio API Key");
+            return (false, 0, 0, prev, "请先填写 Fish Audio API 密钥");
 
         string origin = FishOriginForProvider(provider);
         string pName = ProviderDisplayName(provider, _library.Prefs);
@@ -1219,7 +1219,7 @@ public sealed class CloudVoiceService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (false, 0, 0, prev, ex.Message);
+            return (false, 0, 0, prev, UserErrorFormatter.Format(ex, "加载音色列表失败，请稍后重试"));
         }
     }
 
@@ -1235,7 +1235,7 @@ public sealed class CloudVoiceService
 
         string apiKey = GetApiKey(provider);
         if (provider == CloudTtsProvider.Fish && string.IsNullOrWhiteSpace(apiKey))
-            return (false, new List<CloudVoiceEntry>(), 0, 1, false, "请先填写 Fish Audio API Key");
+            return (false, new List<CloudVoiceEntry>(), 0, 1, false, "请先填写 Fish Audio API 密钥");
 
         string origin = FishOriginForProvider(provider);
         string pName = ProviderDisplayName(provider, _library.Prefs);
@@ -1261,7 +1261,7 @@ public sealed class CloudVoiceService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (false, new List<CloudVoiceEntry>(), 0, targetPage, false, ex.Message);
+            return (false, new List<CloudVoiceEntry>(), 0, targetPage, false, UserErrorFormatter.Format(ex, "搜索音色失败，请稍后重试"));
         }
     }
 
@@ -1381,7 +1381,6 @@ public sealed class CloudVoiceService
     public static readonly (string Id, string Name, string Locale, string Gender)[] FishBuiltinVoices =
     [
         ("default", "Fish Audio · 默认自然旁白", "", "female"),
-        ("7f92f8afb8ec43bf81429cc1c9199cb1", "丁真 · 社区热榜示例", "zh-CN", "male"),
         ("54a5170264694bfc8e9ad98df7bd89c3", "温柔电台女声", "zh-CN", "female"),
     ];
 
@@ -1666,7 +1665,7 @@ public sealed class CloudVoiceService
         string apiKey = GetApiKey(provider);
         string name = ProviderDisplayName(provider, _library.Prefs);
         if (NeedsKey(provider) && string.IsNullOrEmpty(apiKey))
-            return (false, 0, $"请先填写 {name} API Key");
+            return (false, 0, $"请先填写 {name} API 密钥");
 
         try
         {
@@ -1687,7 +1686,7 @@ public sealed class CloudVoiceService
                     byte[]? probe = await FetchFreeOnlineWavAsync("zh_baidu", "你好，我来给你读这本书。", "zh-CN", ct);
                     if (probe is null || !IsValidRiffWav(probe))
                         return (false, 0, "在线公共线路当前繁忙，请稍后再试或下载本地离线模型");
-                    return (true, FreeBuiltinVoices.Length, $"已连通免 Key 百度在线语音（{FreeBuiltinVoices.Length} 个音色可用）");
+                    return (true, FreeBuiltinVoices.Length, $"已连通免密钥百度在线语音（{FreeBuiltinVoices.Length} 个音色可用）");
                 }
 
                 case CloudTtsProvider.Volcengine:
@@ -1916,7 +1915,7 @@ public sealed class CloudVoiceService
         }
         catch (Exception ex)
         {
-            return (false, 0, $"连接失败：{ex.Message}");
+            return (false, 0, UserErrorFormatter.Format(ex, "连接失败，请检查网络或配置后重试"));
         }
     }
 
@@ -1963,7 +1962,7 @@ public sealed class CloudVoiceService
             {
                 var owned = await GetAsync(BuildFishModelQueryUrl(origin, ownedPage, FishCommunityPageSize, "created_at", selfOnly: true));
                 if (owned.Code is 401 or 403)
-                    return (false, rows, [], communityMeta, owned.Err ?? $"{providerName} API Key 无效");
+                    return (false, rows, [], communityMeta, owned.Err ?? $"{providerName} API 密钥无效");
                 if (owned.Err is null)
                 {
                     anyReachable = true;
@@ -1979,7 +1978,7 @@ public sealed class CloudVoiceService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                if (ownedPage == 1) lastError = ex.Message;
+                if (ownedPage == 1) lastError = UserErrorFormatter.Format(ex, "拉取音色列表失败，请稍后重试");
                 break;
             }
         }
@@ -1992,7 +1991,7 @@ public sealed class CloudVoiceService
             {
                 var comm = await GetAsync(BuildFishModelQueryUrl(origin, 1, FishCommunityPageSize, sort));
                 if (comm.Code is 401 or 403)
-                    return (false, rows, [], communityMeta, comm.Err ?? $"{providerName} API Key 无效");
+                    return (false, rows, [], communityMeta, comm.Err ?? $"{providerName} API 密钥无效");
                 if (comm.Err is null)
                 {
                     anyReachable = true;
@@ -2017,7 +2016,7 @@ public sealed class CloudVoiceService
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                lastError ??= ex.Message;
+                lastError ??= UserErrorFormatter.Format(ex, "拉取社区音色失败，请稍后重试");
             }
         }
 
@@ -2030,7 +2029,7 @@ public sealed class CloudVoiceService
                 if (mod.Code is 401 or 403)
                 {
                     if (!anyReachable)
-                        return (false, rows, [], communityMeta, mod.Err ?? $"{providerName} API Key 无效");
+                        return (false, rows, [], communityMeta, mod.Err ?? $"{providerName} API 密钥无效");
                     break;
                 }
                 if (mod.Err is null)
@@ -2216,7 +2215,7 @@ public sealed class CloudVoiceService
                 response_format = "mp3",
             }), Encoding.UTF8, "application/json");
             using var resp = await Http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync("微软 Edge", resp));
+            if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync("微软 Edge", resp));
             return await resp.Content.ReadAsByteArrayAsync(ct);
         }
 
@@ -2243,7 +2242,7 @@ public sealed class CloudVoiceService
             {
                 byte[]? freeWav = await FetchFreeOnlineWavAsync(voiceId, plain, language, ct);
                 if (freeWav is null || freeWav.Length <= 44)
-                    throw new InvalidOperationException("在线公共线路当前繁忙，请稍后再试或切换其他声音");
+                    throw new UserFacingException("在线公共线路当前繁忙，请稍后再试或切换其他声音");
                 return freeWav;
             }
 
@@ -2251,7 +2250,7 @@ public sealed class CloudVoiceService
             {
                 var (appId, token) = ResolveVolcengineCredentials(apiKey);
                 if (string.IsNullOrEmpty(appId) || string.IsNullOrEmpty(token))
-                    throw new InvalidOperationException("请先填写火山引擎 AppID 与 Access Token");
+                    throw new UserFacingException("请先填写火山引擎 AppID 与 Access Token");
                 string volcVoiceId = NormalizeVolcengineVoiceId(voiceId);
                 var body = new
                 {
@@ -2264,17 +2263,17 @@ public sealed class CloudVoiceService
                 req.Headers.TryAddWithoutValidation("Authorization", $"Bearer;{token}");
                 req.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync("火山豆包", resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync("火山豆包", resp));
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
                 if (doc.RootElement.TryGetProperty("code", out var cProp) && cProp.ValueKind == JsonValueKind.Number && cProp.GetInt32() is int apiCode && apiCode != 3000)
                 {
                     string apiMsg = doc.RootElement.TryGetProperty("message", out var mp) ? mp.GetString() ?? "" : "";
                     if (apiCode is 3001 or 3003)
-                        throw new InvalidOperationException("火山引擎 AppID 或 Access Token 无效");
-                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(apiMsg) ? $"火山豆包返回错误 ({apiCode})" : $"火山豆包返回错误 ({apiCode})：{apiMsg}");
+                        throw new UserFacingException("火山引擎 AppID 或 Access Token 无效");
+                    throw new UserFacingException(string.IsNullOrWhiteSpace(apiMsg) ? $"火山豆包返回错误（{apiCode}）" : $"火山豆包返回错误（{apiCode}）：{apiMsg}");
                 }
                 string b64 = doc.RootElement.TryGetProperty("data", out var dp) ? dp.GetString() ?? "" : "";
-                if (string.IsNullOrEmpty(b64)) throw new InvalidOperationException("火山豆包返回空音频数据");
+                if (string.IsNullOrEmpty(b64)) throw new UserFacingException("火山豆包未返回音频数据，请稍后重试");
                 return Convert.FromBase64String(b64);
             }
 
@@ -2304,7 +2303,7 @@ public sealed class CloudVoiceService
                     audio = new { format = "wav", voice = voiceId },
                 }), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 string json = await resp.Content.ReadAsStringAsync(ct);
                 using var doc = JsonDocument.Parse(json);
                 string? b64 = doc.RootElement
@@ -2313,7 +2312,7 @@ public sealed class CloudVoiceService
                     .GetProperty("audio")
                     .GetProperty("data")
                     .GetString();
-                if (string.IsNullOrWhiteSpace(b64)) throw new InvalidOperationException("小米 MiMo 返回空音频数据");
+                if (string.IsNullOrWhiteSpace(b64)) throw new UserFacingException("小米 MiMo 未返回音频数据，请稍后重试");
                 return Convert.FromBase64String(b64);
             }
 
@@ -2330,7 +2329,7 @@ public sealed class CloudVoiceService
                     response_format = "wav",
                 }), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 return await resp.Content.ReadAsByteArrayAsync(ct);
             }
 
@@ -2344,7 +2343,7 @@ public sealed class CloudVoiceService
                     input = new { text = plain, voice = voiceId },
                 }), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 string json = await resp.Content.ReadAsStringAsync(ct);
                 using var doc = JsonDocument.Parse(json);
                 var audioObj = doc.RootElement.GetProperty("output").GetProperty("audio");
@@ -2355,7 +2354,7 @@ public sealed class CloudVoiceService
                     string secureUrl = audioUrl.Replace("http://", "https://", StringComparison.OrdinalIgnoreCase);
                     return await Http.GetByteArrayAsync(secureUrl, ct);
                 }
-                throw new InvalidOperationException("阿里云百炼返回空音频数据");
+                throw new UserFacingException("阿里云百炼未返回音频数据，请稍后重试");
             }
 
             case CloudTtsProvider.MiniMax:
@@ -2382,13 +2381,13 @@ public sealed class CloudVoiceService
                     output_format = "hex",
                 }), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 string json = await resp.Content.ReadAsStringAsync(ct);
                 ValidateMiniMaxBaseResp(json, name);
                 using var doc = JsonDocument.Parse(json);
                 string audioStr = (doc.RootElement.GetProperty("data").GetProperty("audio").GetString() ?? "").Trim();
                 if (string.IsNullOrEmpty(audioStr))
-                    throw new InvalidOperationException("MiniMax 返回空音频数据");
+                    throw new UserFacingException("MiniMax 未返回音频数据，请稍后重试");
                 byte[] mmBytes;
                 if (audioStr.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                     audioStr.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
@@ -2397,17 +2396,17 @@ public sealed class CloudVoiceService
                         (mmUri.Scheme != Uri.UriSchemeHttps && mmUri.Scheme != Uri.UriSchemeHttp) ||
                         string.IsNullOrWhiteSpace(mmUri.Host))
                     {
-                        throw new InvalidOperationException("MiniMax 返回的音频地址无效");
+                        throw new UserFacingException("MiniMax 返回的音频地址无效");
                     }
                     mmBytes = await Http.GetByteArrayAsync(mmUri, ct);
                 }
                 else
                 {
                     try { mmBytes = Convert.FromHexString(audioStr); }
-                    catch (FormatException) { throw new InvalidOperationException("MiniMax 返回的音频编码格式无效"); }
+                    catch (FormatException) { throw new UserFacingException("MiniMax 返回的音频编码格式无效"); }
                 }
                 if (mmBytes.Length == 0)
-                    throw new InvalidOperationException("MiniMax 返回空音频数据");
+                    throw new UserFacingException("MiniMax 未返回音频数据，请稍后重试");
                 return mmBytes;
             }
 
@@ -2420,14 +2419,14 @@ public sealed class CloudVoiceService
                     : new { model = "gpt-4o-mini-tts", voice = voiceId, input = plain, response_format = "wav", instructions = act.Instruction };
                 req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 return await resp.Content.ReadAsByteArrayAsync(ct);
             }
 
             case CloudTtsProvider.Azure:
             {
                 string region = _library.Prefs.CloudVoiceAzureRegion.Trim();
-                if (string.IsNullOrEmpty(region)) throw new InvalidOperationException("未配置 Azure 区域");
+                if (string.IsNullOrEmpty(region)) throw new UserFacingException("请先填写 Azure 服务区域");
                 string xmlLang = ResolveXmlLang(voiceId, language);
                 string inner = BuildAzureSsmlInner(plain, parts, xmlLang, act);
                 string ssml = $"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xmlns:mstts='https://www.w3.org/2001/mstts' xml:lang='{EscapeXml(xmlLang)}'><voice name='{EscapeXml(voiceId)}'>{inner}</voice></speak>";
@@ -2438,7 +2437,7 @@ public sealed class CloudVoiceService
                 req.Headers.UserAgent.ParseAdd("Yuyue");
                 req.Content = new StringContent(ssml, Encoding.UTF8, "application/ssml+xml");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 return await resp.Content.ReadAsByteArrayAsync(ct);
             }
 
@@ -2452,7 +2451,7 @@ public sealed class CloudVoiceService
                 req.Headers.Add("xi-api-key", apiKey);
                 req.Content = new StringContent(JsonSerializer.Serialize(new { text = inputText, model_id = modelId }), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 byte[] pcm = await resp.Content.ReadAsByteArrayAsync(ct);
                 return WrapPcm16MonoInWav(pcm, 24_000);
             }
@@ -2464,7 +2463,7 @@ public sealed class CloudVoiceService
                 req.Headers.TryAddWithoutValidation("Authorization", $"Token {apiKey}");
                 req.Content = new StringContent(JsonSerializer.Serialize(new { text = plain }), Encoding.UTF8, "application/json");
                 using var resp = await Http.SendAsync(req, ct);
-                if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                 return await resp.Content.ReadAsByteArrayAsync(ct);
             }
 
@@ -2473,7 +2472,7 @@ public sealed class CloudVoiceService
                 string rawUrl = GetSavedUrl(provider);
                 string? endpoint = SpeechEndpoint(rawUrl);
                 if (string.IsNullOrEmpty(endpoint))
-                    throw new InvalidOperationException($"尚未填写 {name} 的服务地址");
+                    throw new UserFacingException($"尚未填写 {name} 的服务地址");
 
                 if (IsFishTtsEndpoint(rawUrl))
                 {
@@ -2504,10 +2503,10 @@ public sealed class CloudVoiceService
 
                 HttpResponseMessage resp;
                 try { resp = await LocalHttp.SendAsync(req, ct); }
-                catch { throw new InvalidOperationException($"无法连接 {name}，请确认本地语音服务已启动"); }
+                catch { throw new UserFacingException($"无法连接 {name}，请确认本地语音服务已启动"); }
                 using (resp)
                 {
-                    if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(name, resp));
+                    if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(name, resp));
                     return await resp.Content.ReadAsByteArrayAsync(ct);
                 }
             }
@@ -2539,11 +2538,11 @@ public sealed class CloudVoiceService
         }
         catch when (isLocal)
         {
-            throw new InvalidOperationException($"无法连接 {providerName}，请确认语音服务已启动");
+            throw new UserFacingException($"无法连接 {providerName}，请确认语音服务已启动");
         }
         using (resp)
         {
-            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException(await FormatHttpErrorAsync(providerName, resp));
+            if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync(providerName, resp));
             return await resp.Content.ReadAsByteArrayAsync(ct);
         }
     }
@@ -3018,9 +3017,9 @@ public sealed class CloudVoiceService
             sc.GetInt32() is int status && status != 0)
         {
             string msg = br.TryGetProperty("status_msg", out var sm) ? sm.GetString() ?? "" : "";
-            if (status is 1004 or 2049) throw new InvalidOperationException($"{providerName} API Key 无效 ({status})");
-            if (status is 1008 or 1026) throw new InvalidOperationException($"{providerName} 账户余额不足 ({status})");
-            throw new InvalidOperationException($"{providerName} 返回错误 ({status})：{msg}");
+            if (status is 1004 or 2049) throw new UserFacingException($"{providerName} API 密钥无效");
+            if (status is 1008 or 1026) throw new UserFacingException($"{providerName} 账户余额不足");
+            throw new UserFacingException(string.IsNullOrWhiteSpace(msg) ? $"{providerName} 返回错误（{status}）" : $"{providerName} 返回错误（{status}）：{msg}");
         }
     }
 
@@ -3152,15 +3151,43 @@ public sealed class CloudVoiceService
         int code = (int)resp.StatusCode;
         string? errorCode = null;
         string? detailStatus = null;
+        string? serverMessage = null;
         try
         {
             using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object &&
-                err.TryGetProperty("code", out var ec) && ec.ValueKind == JsonValueKind.String)
-                errorCode = ec.GetString();
-            if (doc.RootElement.TryGetProperty("detail", out var det) && det.ValueKind == JsonValueKind.Object &&
-                det.TryGetProperty("status", out var ds) && ds.ValueKind == JsonValueKind.String)
-                detailStatus = ds.GetString();
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                if (doc.RootElement.TryGetProperty("error", out var err))
+                {
+                    if (err.ValueKind == JsonValueKind.Object)
+                    {
+                        if (err.TryGetProperty("code", out var ec) && ec.ValueKind == JsonValueKind.String)
+                            errorCode = ec.GetString();
+                        if (err.TryGetProperty("message", out var em) && em.ValueKind == JsonValueKind.String)
+                            serverMessage = em.GetString()?.Trim();
+                    }
+                    else if (err.ValueKind == JsonValueKind.String)
+                    {
+                        serverMessage = err.GetString()?.Trim();
+                    }
+                }
+                if (doc.RootElement.TryGetProperty("detail", out var det))
+                {
+                    if (det.ValueKind == JsonValueKind.Object)
+                    {
+                        if (det.TryGetProperty("status", out var ds) && ds.ValueKind == JsonValueKind.String)
+                            detailStatus = ds.GetString();
+                        if (string.IsNullOrEmpty(serverMessage) && det.TryGetProperty("message", out var dm) && dm.ValueKind == JsonValueKind.String)
+                            serverMessage = dm.GetString()?.Trim();
+                    }
+                    else if (string.IsNullOrEmpty(serverMessage) && det.ValueKind == JsonValueKind.String)
+                    {
+                        serverMessage = det.GetString()?.Trim();
+                    }
+                }
+                if (string.IsNullOrEmpty(serverMessage) && doc.RootElement.TryGetProperty("message", out var tm) && tm.ValueKind == JsonValueKind.String)
+                    serverMessage = tm.GetString()?.Trim();
+            }
         }
         catch { }
 
@@ -3168,14 +3195,18 @@ public sealed class CloudVoiceService
         {
             if (string.Equals(detailStatus, "quota_exceeded", StringComparison.OrdinalIgnoreCase))
                 return $"{provider} 账户额度已用尽";
-            return $"{provider} API Key 无效或无权限 ({code})";
+            return $"{provider} API 密钥无效或无权限";
         }
-        if (code == 402) return $"{provider} 账户余额不足 (402)";
+        if (code == 402) return $"{provider} 账户余额不足";
         if (code == 429)
             return string.Equals(errorCode, "insufficient_quota", StringComparison.OrdinalIgnoreCase)
-                ? $"{provider} 额度已用尽 (429)"
-                : $"{provider} 请求过于频繁，请稍后再试 (429)";
-        string shortBody = body.Length > 140 ? body[..140] + "…" : body;
-        return $"{provider} 服务返回错误 ({code})：{shortBody}";
+                ? $"{provider} 账户额度已用尽"
+                : $"{provider} 请求过于频繁，请稍后再试";
+        if (!string.IsNullOrWhiteSpace(serverMessage))
+        {
+            string shortMsg = serverMessage.Length > 140 ? serverMessage[..140] + "…" : serverMessage;
+            return $"{provider} 返回错误（状态码 {code}）：{shortMsg}";
+        }
+        return $"{provider} 服务返回错误（状态码 {code}）";
     }
 }

@@ -253,7 +253,7 @@ enum ReaderToolbarPrefs {
 }
 
 #if os(iOS)
-// MARK: - 自定义阅读栏 (Telegram Two-Section List)
+// MARK: - 自定义阅读栏 (Two-Section List)
 
 /// Sheet wrapper presented directly from `PhoneReaderMoreSheet` inside the reader.
 struct PhoneReaderToolbarSheet: View {
@@ -269,7 +269,7 @@ struct PhoneReaderToolbarSheet: View {
     }
 }
 
-/// Telegram-style two-section customizer for the mobile reader toolbar:
+/// Two-section customizer for the mobile reader toolbar:
 /// - Sticky 1:1 warm-paper live preview pinned above the scrolling list
 /// - Section 1: 显示在顶栏 (red − remove, vertical ≡ drag handle reorder, pinned locked 更多)
 /// - Section 2: 底栏单手快捷位 (single-row native Menu picker + conditional 左手侧/右手侧)
@@ -588,11 +588,11 @@ struct PhoneReaderToolbarSettings: View {
                         HStack(spacing: 4) {
                             Text(config.thumb?.title ?? String(localized: "关闭"))
                                 .font(YYUI.font(12, .medium))
-                                .foregroundStyle(config.thumb != nil && !eink ? tint.accent : YYColor.t2)
+                                .foregroundStyle(config.thumb != nil ? YYColor.t1 : YYColor.t2)
                                 .lineLimit(1)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(config.thumb != nil && !eink ? tint.accent.opacity(0.78) : YYColor.t3)
+                                .foregroundStyle(YYColor.t3)
                         }
                         .padding(.vertical, 4)
                         .contentShape(.rect)

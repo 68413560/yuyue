@@ -196,7 +196,7 @@ struct PhoneSourceForm: View {
         if !text.contains("://") { text = "http://" + text }
         if kind == .webdav, !text.hasSuffix("/") { text += "/" }
         guard let url = URL(string: text), url.host() != nil else {
-            problem = String(localized: "地址不对，像这样：http://192.168.1.8:8080/opds")
+            problem = String(localized: "地址格式有误，例如：http://192.168.1.8:8080/opds")
             return
         }
         let pin = activePin
@@ -331,13 +331,11 @@ struct PhoneRemoteBrowser: View {
                     } label: {
                         Text(c.title)
                             .font(YYUI.font(10.5, on ? .semibold : .regular))
-                            .foregroundStyle(on ? tint.onBlack : YYColor.t2)
+                            .foregroundStyle(on ? YYPillLift.primaryInk(tint: tint, scheme: scheme) : YYColor.t2)
                             .padding(.horizontal, YYUI.s(11))
                             .frame(height: YYUI.s(28))
-                            .background(on ? AnyShapeStyle(tint.black) : AnyShapeStyle(YYColor.card), in: .capsule)
-                            .overlay(Capsule().strokeBorder(on ? .clear : YYColor.line, lineWidth: 0.5))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(YYPillChrome(role: on ? .selected : .secondary))
                 }
             }
             .padding(.horizontal, YYUI.s(16))
@@ -492,7 +490,7 @@ struct PhoneRemoteBrowser: View {
             Button {
                 Task {
                     do { try await library.sources.take(entry, from: source, into: library) } catch is CancellationError {} catch {
-                        library.alert = String(localized: "《\(entry.title)》没有下载下来：\(remoteErrorMessage(error))")
+                        library.alert = String(localized: "《\(entry.title)》下载失败：\(remoteErrorMessage(error))")
                     }
                 }
             } label: {

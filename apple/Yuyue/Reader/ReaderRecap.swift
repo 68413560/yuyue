@@ -58,7 +58,7 @@ struct RecapTopPill: View {
                 Text("前情提要")
                     .font(.yy(size: Self.titleSize, weight: .medium))
                     .foregroundStyle(paper.ink)
-                Text("\(recap.days)天前")
+                Text("\(recap.days) 天前")
                     .font(.yy(size: Self.daysSize))
                     .monospacedDigit()
                     .foregroundStyle(paper.ink2)

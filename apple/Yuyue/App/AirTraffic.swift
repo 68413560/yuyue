@@ -47,7 +47,7 @@ private final class PostHogAirTrafficSink: AirTrafficSink {
 enum AirTraffic {
     static let prefKey = "analytics.enabled"
 
-    private static let appKey = "ak_production_Qs0hTAYx4hLMr8ZINF6vA5UkGx06nSplVhloydvhOyg"
+    private static var appKey: String { Feedback.appKey }
     private static let trafficHost = "https://apps.air.build/traffic"
 
     private static let postHogSink = PostHogAirTrafficSink()
@@ -72,6 +72,11 @@ enum AirTraffic {
     static func start() {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
         if ready && sink === postHogSink { return }
+        guard !appKey.isEmpty else {
+            enabled = false
+            ready = false
+            return
+        }
         let current = UserDefaults.standard.object(forKey: prefKey) as? Bool ?? true
         enabled = current
         lastScreen = nil

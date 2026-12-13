@@ -79,6 +79,7 @@ import app.yuyue.design.YYSegments
 import app.yuyue.design.YYSheetDragHandle
 import app.yuyue.design.pressable
 import app.yuyue.design.rememberPref
+import app.yuyue.reader.OfflineVoiceMicButton
 import app.yuyue.reader.ReaderModel
 import app.yuyue.shelf.BookCover
 import app.yuyue.t
@@ -414,8 +415,8 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                     )
                 } else {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(26.dp).background(YY.tint.accentSoft, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.sparkle, null, tint = YY.tint.accent, modifier = Modifier.size(14.dp))
+                        Box(Modifier.size(26.dp).background(YY.c.inset, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.sparkle, null, tint = YY.c.t2, modifier = Modifier.size(14.dp))
                         }
                         Text(t("书伴"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
                     }
@@ -454,7 +455,7 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                             Icon(
                                 if (companion.scope.isWhole) Icons.book else Icons.bookClosed,
                                 null,
-                                tint = if (companion.scope.isWhole) YY.c.warn else YY.tint.accent,
+                                tint = if (companion.scope.isWhole) YY.c.warn else YY.c.t2,
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
@@ -480,7 +481,7 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                             )
                             for ((itemScope, labels, icon) in scopeItems) {
                                 val selected = companion.scope == itemScope
-                                val activeTint = if (itemScope.isWhole) YY.c.warn else YY.tint.accent
+                                val activeTint = if (itemScope.isWhole) YY.c.warn else YY.c.t1
                                 DropdownMenuItem(
                                     leadingIcon = {
                                         Icon(
@@ -539,11 +540,12 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                     if (companion.strictTextOnly) {
                         Box(
                             Modifier.height(26.dp)
-                                .background(YY.tint.accentSoft, CircleShape)
+                                .background(YY.c.inset, CircleShape)
+                                .border(0.5.dp, YY.c.line, CircleShape)
                                 .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(t("只据原文"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = YY.tint.accent)
+                            Text(t("只据原文"), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = YY.c.t2)
                         }
                     }
 
@@ -586,7 +588,7 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                             color = YY.c.t2,
                         )
                         Text(
-                            summary.sections.take(6).joinToString("、") { if (it.full) it.label else "${it.label}（部分）" },
+                            summary.sections.take(6).joinToString(t("、")) { if (it.full) it.label else t("%@（部分）", it.label) },
                             fontSize = 11.5.sp,
                             color = YY.c.t3,
                         )
@@ -621,12 +623,12 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                 if (summary != null && summary.needsLegacyConfirm && !companion.scope.isWhole) {
                     Row(
                         Modifier.fillMaxWidth()
-                            .background(YY.tint.accentSoft.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .background(YY.c.inset, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.clockwise, null, tint = YY.tint.accent, modifier = Modifier.size(14.dp))
+                        Icon(Icons.clockwise, null, tint = YY.c.t2, modifier = Modifier.size(14.dp))
                         Text(
                             t("检测到旧版阅读断点，尚未计入已读范围"),
                             fontSize = 12.sp,
@@ -650,7 +652,7 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                     Column(
                         Modifier.fillMaxWidth()
                             .background(YY.c.card, RoundedCornerShape(12.dp))
-                            .border(0.7.dp, YY.tint.accent.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                            .border(0.5.dp, YY.c.line, RoundedCornerShape(12.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -659,12 +661,12 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.quote, null, tint = YY.tint.accent, modifier = Modifier.size(13.dp))
+                            Icon(Icons.quote, null, tint = YY.c.t2, modifier = Modifier.size(13.dp))
                             Text(
                                 preview.sectionLabel ?: preview.page?.let { t("第 %lld 页", it) } ?: t("原文出处"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = YY.tint.accent,
+                                color = YY.c.t1,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
@@ -674,18 +676,21 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                                     t("回听这一句"),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = YY.tint.accent,
+                                    color = YY.c.t2,
                                     modifier = Modifier.clickable { companion.replaySourceAudio(preview) }.padding(horizontal = 4.dp),
                                 )
+                                val bp = app.yuyue.design.currentButtonPalette()
+                                val jumpShape = RoundedCornerShape(9.dp)
                                 Box(
                                     Modifier.height(26.dp)
-                                        .background(YY.tint.black, CircleShape)
-                                        .clip(CircleShape)
+                                        .clip(jumpShape)
+                                        .background(bp.dryFill, jumpShape)
+                                        .border(bp.mainBorderDp.dp, bp.stroke, jumpShape)
                                         .clickable { companion.jumpToSource(preview) }
-                                        .padding(horizontal = 11.dp),
+                                        .padding(horizontal = 10.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(t("到原文"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = YY.tint.onBlack)
+                                    Text(t("到原文"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = bp.ink)
                                 }
                             }
                             Box(
@@ -1136,6 +1141,16 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                             }
                         }
 
+                        OfflineVoiceMicButton(
+                            dataDir = model.library.dataDir,
+                            language = model.detail?.summary?.language?.takeIf { it.isNotBlank() } ?: "auto",
+                            compact = true,
+                        ) { spoken ->
+                            val cur = draft.text
+                            val next = if (cur.isBlank()) spoken else if (cur.endsWith(" ") || cur.endsWith("\n")) cur + spoken else "$cur $spoken"
+                            draft = TextFieldValue(next, TextRange(next.length))
+                        }
+
                         if (companion.busy) {
                             Box(
                                 Modifier.size(32.dp)
@@ -1156,11 +1171,11 @@ fun CompanionSheet(model: ReaderModel, settings: () -> Unit, dismiss: () -> Unit
                                 Modifier.size(32.dp)
                                     .alpha(sendAlpha)
                                     .clip(CircleShape)
-                                    .background(YY.tint.accent, CircleShape)
+                                    .background(YY.c.t1, CircleShape)
                                     .clickable(enabled = canSubmit, onClickLabel = t("发送")) { submitDraft() },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.send, t("发送"), tint = Color.White, modifier = Modifier.size(15.dp))
+                                Icon(Icons.send, t("发送"), tint = YY.c.card, modifier = Modifier.size(15.dp))
                             }
                         }
                     }

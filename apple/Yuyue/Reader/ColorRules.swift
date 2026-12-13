@@ -152,8 +152,8 @@ struct QuickRegexSymbol: Identifiable, Sendable {
 
 private let QUICK_REGEX_SYMBOLS: [QuickRegexSymbol] = [
     .init(insert: "|", label: String(localized: "或"), cursorOffset: 0),
-    .init(insert: "()", label: String(localized: "捕获组"), cursorOffset: -1),
-    .init(insert: "[]", label: String(localized: "字符集"), cursorOffset: -1),
+    .init(insert: "()", label: String(localized: "分组"), cursorOffset: -1),
+    .init(insert: "[]", label: String(localized: "候选字符"), cursorOffset: -1),
     .init(insert: ".*?", label: String(localized: "任意字"), cursorOffset: 0),
     .init(insert: "\\d+", label: String(localized: "数字"), cursorOffset: 0),
     .init(insert: "^", label: String(localized: "段首"), cursorOffset: 0),
@@ -625,7 +625,7 @@ struct ColorRulesView: View {
 
             YYGroup {
                 if rules.isEmpty {
-                    Text(bookID != nil && scope == .book ? String(localized: "这本书还没有自己的规则") : String(localized: "还没有用于全部书的规则"))
+                    Text(bookID != nil && scope == .book ? String(localized: "本书暂无专属规则") : String(localized: "暂无用于全部书的规则"))
                         .font(YYUI.font(11.5))
                         .foregroundStyle(YYColor.t3)
                         .frame(minHeight: YYUI.s(44))
@@ -671,7 +671,7 @@ struct ColorRulesView: View {
                     }
                     if bookID != nil, scope == .book, !shared.isEmpty {
                         Button { scope = .all } label: {
-                            YYRow(String(localized: "全部书的 \(shared.count) 条也在生效"), icon: "square.stack.3d.up", value: String(localized: "看看"), chevron: true)
+                            YYRow(String(localized: "全部书的 \(shared.count) 条也在生效"), icon: "square.stack.3d.up", value: String(localized: "查看"), chevron: true)
                         }
                         .buttonStyle(.plain)
                     }
@@ -1034,7 +1034,7 @@ struct ColorRulesView: View {
                     selection: $scope,
                     counts: [.book: mine.count, .all: shared.count]
                 )
-                .padding(.horizontal, YYUI.s(12))
+                .padding(.horizontal, YYUI.s(14))
                 .padding(.bottom, YYUI.s(10))
             } else {
                 Text("作用于全部书")
@@ -1129,7 +1129,7 @@ struct ColorRulesView: View {
                     macShowsCommon = true
                 }
             }
-            .buttonStyle(YYButtonStyle(kind: macShowsCommon ? .main : .raised, wide: true))
+            .buttonStyle(YYButtonStyle(kind: macShowsCommon ? .active : .raised, wide: true))
             .padding(.horizontal, YYUI.s(14))
             .padding(.vertical, YYUI.s(11))
             .background(YYColor.bg)
@@ -1162,17 +1162,7 @@ struct ColorRulesView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: YYUI.s(8))
-                Button(action: done) {
-                    Image(systemName: "xmark")
-                        .font(YYUI.font(10, .bold))
-                        .foregroundStyle(YYColor.t2)
-                        .frame(width: YYUI.s(26), height: YYUI.s(26))
-                        .background(YYColor.inset, in: .circle)
-                        .contentShape(Circle().inset(by: -6))
-                }
-                .buttonStyle(YYPressStyle(scale: 0.94))
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("关闭")
+                YYSheetCloseButton(action: done)
             }
             .frame(height: YYUI.s(50))
             .padding(.horizontal, YYUI.s(18))
@@ -1227,17 +1217,7 @@ struct ColorRulesView: View {
                     .foregroundStyle(YYColor.t1)
                     .lineLimit(1)
                 Spacer(minLength: YYUI.s(8))
-                Button(action: done) {
-                    Image(systemName: "xmark")
-                        .font(YYUI.font(10, .bold))
-                        .foregroundStyle(YYColor.t2)
-                        .frame(width: YYUI.s(26), height: YYUI.s(26))
-                        .background(YYColor.inset, in: .circle)
-                        .contentShape(Circle().inset(by: -6))
-                }
-                .buttonStyle(YYPressStyle(scale: 0.94))
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("关闭")
+                YYSheetCloseButton(action: done)
             }
             .frame(height: YYUI.s(50))
             .padding(.horizontal, YYUI.s(18))
@@ -2104,10 +2084,10 @@ private struct ColorRuleEditorForm: View {
                         RegexPatternControls(pattern: $draft.rule.pattern)
                         #endif
                         if draft.rule.pattern.contains("(") {
-                            YYRow(title: String(localized: "仅着色括号内第 1 组 ( )")) {
+                            YYRow(title: String(localized: "仅着色第一对括号内的文字")) {
                                 YYSwitch(
                                     isOn: Binding(get: { !draft.rule.includeDelimiters }, set: { draft.rule.includeDelimiters = !$0 }),
-                                    label: String(localized: "仅着色括号内第 1 组")
+                                    label: String(localized: "仅着色第一对括号内的文字")
                                 )
                             }
                         }
@@ -2277,7 +2257,7 @@ private struct ColorRuleEditorForm: View {
                 TextField(
                     String(localized: "词句"),
                     text: $draft.pendingTermInput,
-                    prompt: Text(terms.isEmpty ? String(localized: "输入词句后回车，支持添加多个") : String(localized: "继续添加同色词句")).foregroundStyle(YYColor.t3)
+                    prompt: Text(terms.isEmpty ? String(localized: "输入词句后点「添加」，支持添加多个") : String(localized: "继续添加同色词句")).foregroundStyle(YYColor.t3)
                 )
                 .textFieldStyle(.plain)
                 .font(YYUI.font(11.5))
@@ -2716,7 +2696,7 @@ struct SelectionColorRuleSheet: View {
             Rectangle().fill(YYColor.line).frame(height: 0.5)
 
             if isMultiParagraph {
-                YYSheetFooter(primaryTitle: String(localized: "好了"), onPrimary: done)
+                YYSheetFooter(primaryTitle: String(localized: "完成"), onPrimary: done)
             } else {
                 YYSheetFooter(
                     extraTitle: String(localized: "更多设置"),
@@ -2735,7 +2715,7 @@ struct SelectionColorRuleSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         #endif
-        .yyNotice(String(localized: "没能改好"), message: failure ?? "",
+        .yyNotice(String(localized: "保存失败"), message: failure ?? "",
                   isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }))
         .onAppear {
             previewDark = scheme == .dark

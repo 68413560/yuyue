@@ -276,10 +276,10 @@ class DramaSynth(private val context: android.content.Context, private val libra
             // Core reads `roles/book/{id}` directly as single source of truth.
             // 声纹: each voice's print, once, so the voices in one scene are kept apart.
             SpeakerPrint.ensure(library.dataDir)
-            // 回听's transcriber (about 240 MB): only needed for cloud/studio verification, not Live layer.
-            if (app.yuyue.reader.DramaWork.cloudCast && !Listener.installed(library.dataDir) &&
+            // 回听's transcriber: only needed for cloud/studio verification, not Live layer.
+            if (app.yuyue.reader.DramaWork.cloudCast && !Listener.preferredInstalled(library.dataDir, language) &&
                 !(context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered) {
-                try { Listener.ensure(library.dataDir) {} } catch (_: java.io.IOException) {}
+                try { Listener.ensurePreferred(library.dataDir, language) {} } catch (_: java.io.IOException) {}
             }
             // 声音素材库, when this book's play has room tones or sounds.
             if (runCatching { core.dramaSound(book) }.getOrNull()?.let { it.beds || it.spots } == true) SoundLibrary.ensure(core, library.dataDir, debugSounds)
@@ -337,8 +337,8 @@ class DramaSynth(private val context: android.content.Context, private val libra
         SfxMaker.make(library.core, context.cacheDir, description, seconds)?.let { DramaResult.Sound(it.toList()) } ?: DramaResult.Returned
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
-    } catch (e: Exception) {
-        DramaResult.Failed(e.message ?: e.toString())
+    } catch (_: Exception) {
+        DramaResult.Failed(app.yuyue.t("语音合成未能完成，请重试"))
     }
 
     fun stop(book: String) {
@@ -350,7 +350,7 @@ class DramaSynth(private val context: android.content.Context, private val libra
     }
 
     private suspend fun make(book: String, clip: ClipAsk, language: String, fallback: String): DramaResult {
-        val voice = Voices.find(clip.voice, book) ?: Voices.find(fallback, book) ?: return DramaResult.Failed("no voice")
+        val voice = Voices.find(clip.voice, book) ?: Voices.find(fallback, book) ?: return DramaResult.Failed(app.yuyue.t("未找到可用音色，请在人物声音中重新选择"))
         // The book's reading marks out of the text; a cloud voice is told them, and how to act.
         val parts = library.core.dramaSpokenParts(clip.text)
         val plain = parts.joinToString("") { it.text }
@@ -367,7 +367,7 @@ class DramaSynth(private val context: android.content.Context, private val libra
             if (speech == null) {
                 // A voice that said nothing for words failed (the core makes it again, or has
                 // another voice read it); only a lone dash is a clip of no length.
-                if (plain.any { it.isLetterOrDigit() }) return DramaResult.Failed("the voice gave nothing")
+                if (plain.any { it.isLetterOrDigit() }) return DramaResult.Failed(app.yuyue.t("语音合成未能完成，请重试"))
                 return DramaResult.Clip(MadeClip(clip.key, 0.0, emptyList()), ClipCheck(0f, 0u, 1f, false, 0f, 0f, 0f, 0u))
             }
             val tunedSpeech = applyClipTuning(book, clip, speech)
@@ -378,13 +378,13 @@ class DramaSynth(private val context: android.content.Context, private val libra
             val sim = if (voice is CardVoice) 1f else {
                 SpeakerPrint.print(library.core, library.dataDir, at48.toFloatArray(), 48_000)?.let { library.core.speakerSimilarity(voice.id, it.toList()) } ?: 1f
             }
-            val heard = if (voice is CardVoice) plain else (Listener.text(library.dataDir, at48.toFloatArray(), 48_000, language) ?: plain)
+            val heard = if (voice is CardVoice) plain else (Listener.textPreferred(library.dataDir, at48.toFloatArray(), 48_000, language) ?: plain)
             val check = library.core.dramaMeasureClip(plain, heard, at48, 48_000u, sim, language.startsWith("zh"))
             DramaResult.Clip(MadeClip(clip.key, tunedSpeech.seconds, emptyList()), check)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            DramaResult.Failed(e.message ?: e.toString())
+            DramaResult.Failed((e as? CloudVoice.Failure)?.message?.takeIf { it.isNotBlank() } ?: app.yuyue.t("语音合成未能完成，请重试"))
         }
     }
 

@@ -196,6 +196,8 @@ class SystemVoice private constructor(
     internal val localeTag: String?
         get() = voice?.locale?.let(SpokenLanguage::localeTag)?.takeIf { it.isNotEmpty() }
 
+    class Failure(message: String) : IllegalStateException(message)
+
     companion object {
         const val DEFAULT_ID = "system.default"
 
@@ -875,7 +877,7 @@ class SystemVoice private constructor(
                     putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
                 }
                 if (engine.synthesizeToFile(text, params, file, id) == TextToSpeech.ERROR) {
-                    return ChunkResult.Failed(t("系统朗读启动失败"))
+                    return ChunkResult.Failed(t("系统语音启动失败，请稍后重试或切换其他声音"))
                 }
                 var outcome: AttemptOutcome? = null
                 while (outcome == null) {
@@ -901,14 +903,9 @@ class SystemVoice private constructor(
                         if (speech != null && speech.samples.isNotEmpty()) ChunkResult.Ok(speech) else ChunkResult.Empty
                     }
                     is AttemptOutcome.Error -> {
-                        val msg = if (resolved.code != null) {
-                            t("系统朗读合成失败（%lld）", resolved.code.toLong())
-                        } else {
-                            t("系统朗读合成失败")
-                        }
-                        ChunkResult.Failed(msg)
+                        ChunkResult.Failed(t("系统语音合成失败，请稍后重试或切换其他声音"))
                     }
-                    is AttemptOutcome.Stopped -> ChunkResult.Failed(t("系统朗读合成失败"))
+                    is AttemptOutcome.Stopped -> ChunkResult.Failed(t("系统语音合成失败，请稍后重试或切换其他声音"))
                 }
             } catch (e: CancellationException) {
                 cancelled = true
@@ -951,7 +948,7 @@ class SystemVoice private constructor(
                     if (!rebindEngine()) {
                         needsRebind = true
                         if (attemptIdx == 0) continue
-                        throw IllegalStateException(t("这台手机的文字转语音没准备好"))
+                        throw Failure(t("本机系统语音尚未就绪，请稍后重试"))
                     }
                 } else if (!awaitReady()) {
                     needsRebind = true
@@ -960,7 +957,7 @@ class SystemVoice private constructor(
                     } else if (attemptIdx == 0) {
                         continue
                     } else {
-                        throw IllegalStateException(t("这台手机的文字转语音没准备好"))
+                        throw Failure(t("本机系统语音尚未就绪，请稍后重试"))
                     }
                 }
                 val engine = synchronized(stateLock) { tts }
@@ -968,7 +965,7 @@ class SystemVoice private constructor(
                 if (engine == null) {
                     needsRebind = true
                     if (attemptIdx == 0) continue
-                    throw IllegalStateException(t("这台手机的文字转语音没准备好"))
+                    throw Failure(t("本机系统语音尚未就绪，请稍后重试"))
                 }
                 when (val result = synthesizeOnceLocked(engine, text, voice, language, speechRate, speechPitch)) {
                     is ChunkResult.Ok -> {
@@ -995,7 +992,7 @@ class SystemVoice private constructor(
                             return result.partial
                         }
                         needsRebind = true
-                        lastError = t("系统朗读超时了")
+                        lastError = t("系统语音合成超时，请重试或切换其他声音")
                     }
                     is ChunkResult.Failed -> {
                         needsRebind = true
@@ -1007,7 +1004,7 @@ class SystemVoice private constructor(
                     }
                 }
             }
-            throw IllegalStateException(lastError ?: t("系统朗读合成失败"))
+            throw Failure(lastError ?: t("系统语音合成失败，请稍后重试或切换其他声音"))
         }
 
         suspend fun render(

@@ -167,9 +167,13 @@ pub struct Notes {
 
 #[uniffi::export]
 pub fn parse_update(json: String) -> Result<UpdateInfo> {
-    let u: UpdateInfo = serde_json::from_str(&json).map_err(|e| CoreError::Invalid { detail: e.to_string() })?;
+    let u: UpdateInfo = serde_json::from_str(&json).map_err(|_| CoreError::Invalid {
+        detail: crate::i18n::tr("未能解析更新信息，请稍后重试", "Couldn't parse update info. Try again later."),
+    })?;
     if u.version.is_empty() {
-        return Err(CoreError::Invalid { detail: "update.json has no version".into() });
+        return Err(CoreError::Invalid {
+            detail: crate::i18n::tr("更新信息缺少版本号，请稍后重试", "Update info is missing a version number. Try again later."),
+        });
     }
     Ok(u)
 }

@@ -13,8 +13,15 @@ class WebSearchAndTranslateTest {
     fun translateOrbMappingCoversEveryProviderKind() {
         assertEquals(TranslateOrbSource.MICROSOFT_EDGE, TranslateOrbSource.of(TranslateProviderKind.MICROSOFT_EDGE))
         assertEquals(TranslateOrbSource.GOOGLE_FREE, TranslateOrbSource.of(TranslateProviderKind.GOOGLE_FREE))
+        assertEquals(TranslateOrbSource.BILIBILI_TRANSLATE, TranslateOrbSource.of(TranslateProviderKind.BILIBILI_TRANSLATE))
+        assertEquals(TranslateOrbSource.MY_MEMORY, TranslateOrbSource.of(TranslateProviderKind.MY_MEMORY))
         assertEquals(TranslateOrbSource.LINGVA, TranslateOrbSource.of(TranslateProviderKind.LINGVA))
+        assertEquals(TranslateOrbSource.ZHIPU_FREE, TranslateOrbSource.of(TranslateProviderKind.ZHIPU_FREE))
+        assertEquals(TranslateOrbSource.SILICON_FLOW_FREE, TranslateOrbSource.of(TranslateProviderKind.SILICON_FLOW_FREE))
+        assertEquals(TranslateOrbSource.XIAOMI_MIMO, TranslateOrbSource.of(TranslateProviderKind.XIAOMI_MIMO))
         assertEquals(TranslateOrbSource.TENCENT_TMT, TranslateOrbSource.of(TranslateProviderKind.TENCENT_TMT))
+        assertEquals(TranslateOrbSource.VOLCENGINE_MT, TranslateOrbSource.of(TranslateProviderKind.VOLCENGINE_MT))
+        assertEquals(TranslateOrbSource.BAIDU_FANYI, TranslateOrbSource.of(TranslateProviderKind.BAIDU_FANYI))
         assertEquals(TranslateOrbSource.DEEPL_FREE, TranslateOrbSource.of(TranslateProviderKind.DEEP_L_FREE))
         assertEquals(TranslateOrbSource.CUSTOM_HTTP, TranslateOrbSource.of(TranslateProviderKind.CUSTOM_HTTP))
     }

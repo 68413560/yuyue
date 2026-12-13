@@ -13,6 +13,7 @@ struct PhoneSearch: View {
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     /// Regular width (iPhone Duo open, iPad): the results at most 720 wide, in the middle.
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var scheme
     private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
 
     enum Scope: Hashable { case all, books, chapters, lines, notes, words }
@@ -187,22 +188,25 @@ struct PhoneSearch: View {
 
     private func chip(_ value: Scope, _ title: String, _ count: Int?, capped: Bool = false) -> some View {
         let on = scope == value
+        let border = scheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10)
+        let idleFill = scheme == .dark ? Color.white.opacity(0.06) : YYColor.inset.opacity(0.85)
         return Button { scope = value } label: {
             HStack(spacing: YYUI.s(4)) {
                 Text(title)
                 if let count, count > 0 {
-                    Text(capped ? "\(count.formatted())+" : count.formatted()).monospacedDigit().foregroundStyle(on ? tint.onBlack.opacity(0.55) : YYColor.t3)
+                    Text(capped ? "\(count.formatted())+" : count.formatted()).monospacedDigit().foregroundStyle(on ? YYColor.t2 : YYColor.t3)
                 }
             }
             .font(YYUI.font(10.5, on ? .semibold : .regular))
-            .foregroundStyle(on ? tint.onBlack : YYColor.t2)
+            .foregroundStyle(on ? YYColor.t1 : YYColor.t2)
             .padding(.horizontal, YYUI.s(11))
             .frame(height: YYUI.s(28))
-            .background(on ? AnyShapeStyle(tint.black) : AnyShapeStyle(YYColor.card), in: .capsule)
-            .overlay(Capsule().strokeBorder(on ? .clear : YYColor.line, lineWidth: 0.5))
+            .background(on ? YYColor.card : idleFill, in: .capsule)
+            .overlay(Capsule().strokeBorder(on ? border : Color.clear, lineWidth: 0.5))
+            .contentShape(.capsule)
             .animation(YYMotion.quick, value: on)
         }
-        .buttonStyle(YYPressStyle(scale: 0.97))
+        .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -280,11 +284,11 @@ struct PhoneSearch: View {
             HStack(spacing: YYUI.s(10)) {
                 Image(systemName: "sparkle")
                     .font(YYUI.font(14, .semibold))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                     .frame(width: YYUI.s(32), height: YYUI.s(32))
-                    .background(tint.accentSoft, in: .rect(cornerRadius: YYUI.s(10)))
+                    .background(YYColor.inset, in: .rect(cornerRadius: YYUI.s(10)))
                 VStack(alignment: .leading, spacing: YYUI.s(1)) {
-                    Text("问书伴“\(q)”").font(YYUI.font(12, .semibold)).foregroundStyle(tint.accent).lineLimit(1)
+                    Text("问书伴“\(q)”").font(YYUI.font(12, .semibold)).foregroundStyle(YYColor.t1).lineLimit(1)
                     Text("只用《\(book.title)》里你读过的部分回答，带出处").font(YYUI.font(10)).foregroundStyle(YYColor.t3).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -415,7 +419,7 @@ struct PhoneSearch: View {
                 Text(hit(note))
                     .font(.custom("Kaiti SC", size: YYUI.s(12)))
                     .lineSpacing(YYUI.s(12) * 0.7)
-                    .foregroundStyle(tint.accent).lineLimit(2)
+                    .foregroundStyle(YYColor.t1.opacity(0.92)).lineLimit(2)
                     .padding(.leading, YYUI.s(9))
                     .overlay(alignment: .leading) { Rectangle().fill(tint.accent).frame(width: 1.5) }
                     .padding(.top, YYUI.s(1))

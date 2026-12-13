@@ -42,7 +42,7 @@ function copyForUi(): Copy {
       collapse: 'Collapse',
       stop: 'Stop',
       retry: 'Retry',
-      expand: 'Chapter summary',
+      expand: 'Show chapter summary',
     };
   }
   if (ui === 'zh-Hant') {
@@ -81,6 +81,7 @@ let currentState: ChapterSummaryState | null = null;
 let cardEl: HTMLElement | null = null;
 let lastMode: 'none' | 'pill' | 'card' = 'none';
 let lastRenderKey = '';
+let lastUi = '';
 
 function contentEl(): HTMLElement {
   return (document.getElementById('yy-content') || document.body) as HTMLElement;
@@ -134,6 +135,7 @@ function removeCard(): boolean {
   cardEl = null;
   lastMode = 'none';
   lastRenderKey = '';
+  lastUi = '';
   if (existing && existing.parentNode) {
     existing.parentNode.removeChild(existing);
     return true;
@@ -177,7 +179,14 @@ export function remountChapterSummary(): void {
   cardEl = null;
   lastMode = 'none';
   lastRenderKey = '';
+  lastUi = '';
   render();
+}
+
+/** Updates rendered summary card labels when the interface language changes. */
+export function refreshUi(): boolean {
+  if (!currentState || !currentState.enabled) return false;
+  return render();
 }
 
 function render(): boolean {
@@ -190,16 +199,18 @@ function render(): boolean {
   const loading = !!currentState.loading;
   const error = (currentState.error || '').trim();
   const collapsed = !!currentState.collapsed && !loading && !error;
+  const ui = document.documentElement.getAttribute('data-yy-ui') || 'zh';
   const copy = copyForUi();
 
   const wantPill = (!text && !loading && !error) || (!!text && collapsed);
   const nextMode: 'pill' | 'card' = wantPill ? 'pill' : 'card';
 
   const el = ensureMounted(content);
+  el.setAttribute('aria-label', copy.title);
   const prevHeight = el.offsetHeight;
 
   // Fast streaming path: update body text in-place without rebuilding DOM nodes.
-  if (nextMode === 'card' && lastMode === 'card' && loading && text) {
+  if (nextMode === 'card' && lastMode === 'card' && loading && text && ui === lastUi) {
     const body = el.querySelector('.yy-ch-sum-text') as HTMLElement | null;
     if (body && el.getAttribute('data-yy-sum-state') === 'streaming') {
       if (body.textContent !== text) body.textContent = text;
@@ -207,12 +218,13 @@ function render(): boolean {
     }
   }
 
-  const renderKey = `${nextMode}|${loading ? 1 : 0}|${collapsed ? 1 : 0}|${error}|${text}|${copy.title}`;
+  const renderKey = `${ui}|${nextMode}|${loading ? 1 : 0}|${collapsed ? 1 : 0}|${error}|${text}|${copy.title}`;
   if (renderKey === lastRenderKey && el.childNodes.length > 0) {
     return false;
   }
   lastRenderKey = renderKey;
   lastMode = nextMode;
+  lastUi = ui;
 
   el.textContent = '';
 

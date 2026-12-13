@@ -90,6 +90,7 @@ import java.time.temporal.TemporalAdjusters
 /** A page under 我的: the Mac's settings pages, then what only the phone has. */
 enum class MePage {
     General, Appearance, BottomNav, Reading, ReaderToolbar, Foreign, Listening, VoiceSource, VoiceSourceSettings, Companion, CompanionService, CompanionModels,
+    Tools, ToolsTranslate, ToolsSearch,
     Sync, NoteExport, NoteTarget, Storage, Snapshot, History,
     Feedback, Update, EInk, Sources, Stats, About, Privacy, Licences, Wifi,
 }
@@ -144,6 +145,9 @@ fun MeScreen(library: Library, pop: Int = 0, isForeground: Boolean = true) {
                 MePage.Companion -> app.yuyue.companion.CompanionSettings { open(MePage.CompanionService, it) }
                 MePage.CompanionService -> app.yuyue.companion.ServicePage(route.arg ?: "", { open(MePage.CompanionModels, route.arg ?: "") }, back)
                 MePage.CompanionModels -> app.yuyue.companion.ModelsPage(route.arg ?: "", back)
+                MePage.Tools -> ToolsPage(library, push)
+                MePage.ToolsTranslate -> ToolsTranslatePage(library.core) { push(MePage.Companion) }
+                MePage.ToolsSearch -> ToolsSearchPage(library.core)
                 MePage.Sync -> SyncPage(library.sync)
                 MePage.NoteExport -> app.yuyue.notes.NoteExportPage { open(MePage.NoteTarget, it.key) }
                 MePage.NoteTarget -> app.yuyue.notes.NoteExport.Target.entries.firstOrNull { it.key == route.arg }?.let { app.yuyue.notes.NoteTargetPage(it) }
@@ -249,6 +253,9 @@ internal val MePage.title: String
         MePage.Foreign -> t("外文")
         MePage.Listening, MePage.VoiceSource, MePage.VoiceSourceSettings -> t("朗读")
         MePage.Companion, MePage.CompanionService, MePage.CompanionModels -> t("书伴")
+        MePage.Tools -> t("工具")
+        MePage.ToolsTranslate -> t("多引擎翻译")
+        MePage.ToolsSearch -> t("搜索引擎")
         MePage.Sync -> t("同步")
         MePage.NoteExport, MePage.NoteTarget -> t("笔记导出")
         MePage.Storage -> t("存储")
@@ -277,6 +284,9 @@ internal val MePage.icon: ImageVector
         MePage.Foreign -> Icons.globe
         MePage.Listening, MePage.VoiceSource, MePage.VoiceSourceSettings -> Icons.headphones
         MePage.Companion, MePage.CompanionService, MePage.CompanionModels -> Icons.textBubble
+        MePage.Tools -> Icons.grid
+        MePage.ToolsTranslate -> Icons.translate
+        MePage.ToolsSearch -> Icons.search
         MePage.Sync -> Icons.icloud
         MePage.NoteExport, MePage.NoteTarget -> Icons.share
         MePage.Storage -> Icons.storage
@@ -344,6 +354,7 @@ private fun Main(library: Library, push: (MePage) -> Unit) {
             }
             Group(t("连接")) {
                 link(MePage.Companion, current?.provider?.title ?: t("未连接"), push)
+                link(MePage.Tools, null, push)
                 val sync = library.sync
                 val place = when (sync.method) {
                     "drive" -> "Google Drive"
@@ -358,7 +369,7 @@ private fun Main(library: Library, push: (MePage) -> Unit) {
                 val on = app.yuyue.notes.NoteExport.Target.entries.filter { app.yuyue.notes.NoteExport.isSetUp(it) }.map { it.title }
                 link(MePage.NoteExport, if (on.isEmpty()) t("未连接") else on.joinToString(" · "), push)
             }
-            Group(t("这台手机")) {
+            Group(t("本机")) {
                 link(MePage.Storage, used?.let { Formatter.formatShortFileSize(context, it) }, push)
                 link(MePage.Snapshot, lastSnapshot?.let { day(it) } ?: t("换设备、备份"), push)
                 val n = SettingsLog.changedToday
@@ -565,11 +576,18 @@ internal fun AppearancePage(push: (MePage) -> Unit = {}) {
                         Text(t("主题色"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.t1)
                         Text(t("用于按钮、开关与进度标记"), style = YY.font(10f), color = YY.c.t2)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(YY.s(6))) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(YY.s(8))) {
                         for (tint in YYTints.All) {
                             val on = tint.id == tintID
+                            val swatchColor = tint.light.accent
                             Column(Modifier.clickable { tintID = tint.id }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(YY.s(5))) {
-                                Box(Modifier.size(YY.s(27)).border(2.dp, if (on) tint.light.accent else Color.Transparent, CircleShape).padding(YY.s(2.5f)).background(tint.light.accent, CircleShape))
+                                Box(
+                                    Modifier
+                                        .size(YY.s(26))
+                                        .border(2.dp, if (on) swatchColor else Color.Transparent, CircleShape)
+                                        .padding(YY.s(2.5f))
+                                        .background(swatchColor, CircleShape),
+                                )
                                 Text(t(tint.name), style = YY.font(10f, if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) YY.c.t1 else YY.c.t2, maxLines = 1)
                             }
                         }
@@ -608,7 +626,7 @@ internal fun AppearancePage(push: (MePage) -> Unit = {}) {
                             SettingSwitch(followSystemScale, { followSystemScale = it })
                         }
                     }
-                    TelegramTextSizeSlider(
+                    TickedTextSizeSlider(
                         selectedIndex = activeStopIndex,
                         dimmed = followSystemScale,
                     ) { idx ->
@@ -798,19 +816,19 @@ private fun TextPage(text: String) {
 private val PRIVACY: String
     get() = t("语阅没有账号、没有广告，也不做跨应用追踪。你的书、进度、笔记、划线和搜索词都只留在本地设备。") + "\n\n" +
         t("匿名使用统计：默认开启，仅记录功能使用形态（如导入格式、界面浏览、朗读与音频功能使用），不关联个人身份，绝不收集书名、作者、文件名、笔记、划线、搜索词、网址或邮箱；随时可以在「我的 › 关于」关闭。") + "\n\n" +
-        t("书、进度、笔记和生词都存在这台设备上。打开同步时，它们只在你的设备和你自己选的网盘（WebDAV，Google Drive 即将支持）之间传，语阅看不到。") + "\n\n" +
-        t("免费在线语音会把当前要读的句子发给在线语音服务；书伴、自行配置的云端声音和笔记导出只在你选用并填了自己的 Key 时联网，提问、要读的句子或笔记直接发给你选的服务商；Key 只存在这台设备上，加密保存。") + "\n\n" +
+        t("书籍、进度、笔记和生词均保存在本机。开启同步时，数据仅在你的设备与自行选择的网盘（WebDAV、Google Drive 或 S3 对象存储）之间传输，语阅不会经过或存储你的数据。") + "\n\n" +
+        t("百度在线语音与微软 Edge 语音会将当前朗读的句子发送至对应语音服务；主动使用在线多引擎翻译时，仅将选中文本发往所选翻译引擎；试听页每日名句按需拉取一言接口；书伴、自行配置的云端语音和笔记导出仅在你启用并填写个人密钥时联网，提问、朗读文本或笔记直接发往你选择的服务商；密钥仅加密保存在本机。") + "\n\n" +
         t("本地模型与声音包：对齐模型、离线语音模型、开源字体和内置声音包会在你需要时从 GitHub Releases、魔搭（ModelScope）或 Hugging Face 下载，运行全在这台设备上完成，原文与录音不出本机。") + "\n\n" +
         t("问题反馈：只有在你主动提交反馈时才会联网，正文和截图仅发给开发者，不会公开，也不收集邮箱。") + "\n\n" +
         t("检查更新：从 GitHub 下载安装的版本每天从 GitHub 取一个小文件，看有没有新版本，不带任何关于你和设备的信息；在我的 › 关于 › 检查更新里能关掉。App Store 和 Google Play 的版本不查，由商店更新。")
 
 private val LICENCES: String
     get() = t("语阅用到了这些开源项目，感谢它们的作者：") + "\n\n" +
-        "UniFFI (MPL-2.0) · rusqlite / SQLite (MIT / Public Domain) · serde, serde_json, regex, encoding_rs, chardetng, zip, html5ever, roxmltree, ICU4X, blake3, percent-encoding, thiserror, aho-corasick, base64, flate2, getrandom, lewton, markup5ever_rcdom, ripemd (MIT / Apache-2.0) · rars, rust-lzo1x (MIT) · foliate-js (MIT) · zhconv (GPL-2.0-or-later) · OpenCC dictionaries (Apache-2.0) · ECDICT (MIT) · pinyin, pypinyin (MIT) · ONNX Runtime (MIT) · OkHttp, JNA (Apache-2.0) · AndroidX, Jetpack Compose, Media3, kotlinx.coroutines, Haze, AndroidLiquidGlass / Backdrop (Apache-2.0) · Sparkle (MIT) · PdfPig (Apache-2.0) · Simple Icons (CC0 1.0) · Kokoro-82M-v1.1-zh (Apache-2.0) · ZipVoice weights (CC-BY-NC 4.0) · Vocos (MIT) · voices-1, sounds-1 (CC0 1.0) · Meta MMS (CC-BY-NC 4.0) · 3D-Speaker CAM++ (Apache-2.0) · SenseVoice (FunASR Model License)" + "\n\n" +
+        "UniFFI (MPL-2.0) · rusqlite / SQLite (MIT / Public Domain) · serde, serde_json, regex, encoding_rs, chardetng, zip, html5ever, roxmltree, ICU4X, blake3, percent-encoding, thiserror, aho-corasick, base64, flate2, getrandom, lewton, markup5ever_rcdom, ripemd (MIT / Apache-2.0) · rars, rust-lzo1x (MIT) · foliate-js (MIT) · zhconv (GPL-2.0-or-later) · OpenCC dictionaries (Apache-2.0) · ECDICT (MIT) · pinyin, pypinyin (MIT) · ONNX Runtime, transcribe.cpp / ggml (MIT) · OkHttp, JNA (Apache-2.0) · AndroidX, Jetpack Compose, Media3, kotlinx.coroutines, Haze, AndroidLiquidGlass / Backdrop (Apache-2.0) · Sparkle (MIT) · PdfPig (Apache-2.0) · Simple Icons (CC0 1.0) · Kokoro-82M-v1.1-zh (Apache-2.0) · Cohere Transcribe 2.0 Nano / Full (Apache-2.0) · Silero VAD v6.2 (MIT) · NVIDIA Sortformer v2.1 (NVIDIA Open Model License) · ZipVoice weights (CC-BY-NC 4.0) · Vocos (MIT) · voices-1, sounds-1 (CC0 1.0) · Meta MMS (CC-BY-NC 4.0) · 3D-Speaker CAM++ (Apache-2.0) · SenseVoice (FunASR Model License)" + "\n\n" +
         t("完整的许可文本随源代码一起发布。")
 
 @Composable
-private fun TelegramTextSizeSlider(
+private fun TickedTextSizeSlider(
     selectedIndex: Int,
     dimmed: Boolean = false,
     onSelect: (Int) -> Unit,

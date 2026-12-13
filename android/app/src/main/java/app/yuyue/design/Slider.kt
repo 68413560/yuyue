@@ -145,8 +145,8 @@ fun RateMenu(rate: Float, rates: List<Float>, pick: (Float) -> Unit) {
             for (r in choices) {
                 val on = abs(rate - r) < 0.05f
                 DropdownMenuItem(
-                    text = { Text(rateLabel(r), style = YY.font(11.5f, if (on) FontWeight.SemiBold else FontWeight.Normal, tnum = true), color = if (on) YY.tint.accent else YY.c.t1) },
-                    trailingIcon = { if (on) Icon(Icons.check, null, tint = YY.tint.accent, modifier = Modifier.size(YY.s(13))) },
+                    text = { Text(rateLabel(r), style = YY.font(11.5f, if (on) FontWeight.SemiBold else FontWeight.Normal, tnum = true), color = YY.c.t1) },
+                    trailingIcon = { if (on) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(13))) },
                     onClick = { open = false; pick(r) },
                 )
             }

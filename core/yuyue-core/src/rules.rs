@@ -484,14 +484,14 @@ impl YuyueCore {
         vec![
             item(
                 ("网址水印", "Web addresses"),
-                ("删掉夹在正文里的网址", "Remove web addresses left in the text"),
+                ("移除夹在正文中的网址", "Remove web addresses left in the text"),
                 template(r"(?i)(https?://)?(www\.|m\.|wap\.)[a-z0-9\-.]+\.[a-z]{2,6}(/\S*)?", "", true),
             ),
-            item(("站点广告", "Site ads"), ("删掉【……最新章节……】一类的括号广告", "Remove bracketed site ads like 【…最新章节…】"), template(r"[【\[(（][^】\])）]*(最新章节|首发|无弹窗|手机阅读|请记住|本书网址)[^】\])）]*[】\])）]", "", true)),
-            item(("“本章完”", "“End of chapter”"), ("删掉章节末尾的（本章完）", "Remove （本章完） at the end of chapters"), template(r"[（(]本章完[)）]", "", true)),
-            item(("作者的话", "Author's notes"), ("删掉以 PS： 开头的作者附言", "Remove author's notes starting with PS:"), template(r"^\s*[Pp][Ss][:：].*$", "", true)),
-            item(("求票求收藏", "Vote begging"), ("删掉求月票、求推荐、求收藏的句子", "Remove lines asking for votes, recommendations or follows"), template(r"^.*求(月票|推荐票?|收藏|订阅|打赏).*$", "", true)),
-            item(("多余的空格", "Extra spaces"), ("几个空格并成一个", "Turn runs of spaces into one"), template(r"[ \u{3000}]{2,}", " ", true)),
+            item(("站点广告", "Site ads"), ("移除【……最新章节……】一类的括号广告", "Remove bracketed site ads like 【…最新章节…】"), template(r"[【\[(（][^】\])）]*(最新章节|首发|无弹窗|手机阅读|请记住|本书网址)[^】\])）]*[】\])）]", "", true)),
+            item(("“本章完”", "“End of chapter”"), ("移除章节末尾的（本章完）", "Remove （本章完） at the end of chapters"), template(r"[（(]本章完[)）]", "", true)),
+            item(("作者的话", "Author's notes"), ("移除以 PS：开头的作者附言", "Remove author's notes starting with PS:"), template(r"^\s*[Pp][Ss][:：].*$", "", true)),
+            item(("求票求收藏", "Vote begging"), ("移除求月票、求推荐、求收藏的句子", "Remove lines asking for votes, recommendations or follows"), template(r"^.*求(月票|推荐票?|收藏|订阅|打赏).*$", "", true)),
+            item(("多余的空格", "Extra spaces"), ("将连续多个空格合并为一个", "Turn runs of spaces into one"), template(r"[ \u{3000}]{2,}", " ", true)),
         ]
     }
 

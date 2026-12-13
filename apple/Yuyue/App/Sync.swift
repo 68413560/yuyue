@@ -629,7 +629,7 @@ final class Sync {
         /// Prefix inside the bucket where devices meet.
         var prefix = "yuyue"
         var addressing: S3Addressing = .auto
-        /// Optional custom `User-Agent` header (e.g. `S3Drive/1.0`); empty uses default.
+        /// Optional custom `User-Agent` header (e.g. `MyClient/1.0`); empty uses default.
         var userAgent = ""
 
         var coreConfig: S3Config {
@@ -1169,7 +1169,7 @@ final class Sync {
     static func message(for error: Error) -> String {
         switch error {
         case SyncError.status(401), SyncError.status(403), SyncError.webdavStatus(401, _, _), SyncError.webdavStatus(403, _, _):
-            String(localized: "账号或密码不对")
+            String(localized: "账号或密码有误")
         case SyncError.status(404), SyncError.webdavStatus(404, _, _):
             String(localized: "服务器上没有这个地址")
         case SyncError.webdavStatus(405, let method, _):
@@ -1183,9 +1183,9 @@ final class Sync {
         case SyncError.status(507), SyncError.webdavStatus(507, _, _):
             String(localized: "网盘空间不足（HTTP 507）")
         case SyncError.webdavStatus(let code, _, let detail):
-            if let detail, !detail.isEmpty { String(localized: "服务器回了 \(code)：\(detail)") }
-            else { String(localized: "服务器回了 \(code)") }
-        case SyncError.status(let code): String(localized: "服务器回了 \(code)")
+            if let detail, !detail.isEmpty { String(localized: "服务器返回错误（\(code)）：\(detail)") }
+            else { String(localized: "服务器返回错误（\(code)），请稍后重试") }
+        case SyncError.status(let code): String(localized: "服务器返回错误（\(code)），请稍后重试")
         case SyncError.s3(let status, let code, _):
             switch code {
             case "InvalidAccessKeyId", "SignatureDoesNotMatch": String(localized: "AccessKey 不正确或签名不匹配")
@@ -1193,19 +1193,19 @@ final class Sync {
             case "AccessDenied": String(localized: "没有这个存储桶的访问权限")
             case "RequestTimeTooSkewed": String(localized: "设备时间偏差过大，请校准系统时间")
             case "PermanentRedirect", "AuthorizationHeaderMalformed": String(localized: "区域或寻址方式不匹配")
-            default: status == 401 || status == 403 ? String(localized: "AccessKey 或权限不对") : String(localized: "服务器返回错误（\(status)）")
+            default: status == 401 || status == 403 ? String(localized: "AccessKey 无效或权限不足") : String(localized: "服务器返回错误（\(status)）")
             }
-        case SyncError.noFolder: String(localized: "找不到同步用的文件夹，重新选一下")
-        case SyncError.signedOut: String(localized: "Google 账号要重新登录一下")
-        case SyncError.signInFailed: String(localized: "Google 没让登录，再试一次")
-        case SyncError.notRegistered: String(localized: "这个版本还没开通 Google Drive")
-        case let e as ASWebAuthenticationSessionError where e.code == .canceledLogin: String(localized: "没有登录")
-        case is CancellationError: String(localized: "没有登录")
+        case SyncError.noFolder: String(localized: "未找到同步文件夹，请重新选择")
+        case SyncError.signedOut: String(localized: "Google 账号授权已失效，请重新登录")
+        case SyncError.signInFailed: String(localized: "Google 登录未通过，请重试")
+        case SyncError.notRegistered: String(localized: "当前版本暂未支持 Google Drive 同步")
+        case let e as ASWebAuthenticationSessionError where e.code == .canceledLogin: String(localized: "已取消登录")
+        case is CancellationError: String(localized: "已取消登录")
         case let e as URLError where e.code == .appTransportSecurityRequiresSecureConnection:
-            String(localized: "公网 http:// 受系统限制，局域网可用 http://，公网请用 https://")
+            String(localized: "公网 http:// 受系统安全限制，局域网可用 http://，公网请用 https://")
         case let e as URLError where WebDAVCheck.certificateCodes.contains(e.code):
-            String(localized: "服务器证书不受信任，点「查一查」查看证书指纹")
-        case let e as URLError where e.code == .notConnectedToInternet: String(localized: "没有联网")
+            String(localized: "服务器证书不受信任，请点击「立即检查」核对证书指纹")
+        case let e as URLError where e.code == .notConnectedToInternet: String(localized: "当前未连接网络")
         case let e as URLError where e.code == .timedOut: String(localized: "连接超时")
         case let e as URLError where e.code == .cannotFindHost || e.code == .cannotConnectToHost: String(localized: "无法连接服务器")
         default: Library.message(for: error)

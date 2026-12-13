@@ -177,7 +177,7 @@ public sealed class CompanionUsageLedger
         if (used + Math.Max(0, chars) > limit)
         {
             throw new BudgetExceededException(
-                $"已达到今日云端朗读上限（{FormatCount(limit)}字），已自动暂停。可在「设置 · 书伴」中调整。",
+                $"已达到今日云端朗读上限（{FormatCount(limit)} 字），已自动暂停。可在「设置 · 书伴」中调整。",
                 isTts: true);
         }
     }

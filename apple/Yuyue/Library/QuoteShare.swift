@@ -193,18 +193,8 @@ struct QuoteShareSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("分享书摘").font(.yy(size: 14, weight: .bold)).foregroundStyle(YYColor.t1)
-                Spacer()
-                Button(action: done) {
-                    Image(systemName: "xmark").font(.yy(size: 10, weight: .bold)).foregroundStyle(YYColor.t2)
-                        .accessibilityLabel(Text("关闭"))
-                        .frame(width: 24, height: 24).background(YYColor.inset, in: .circle)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 18).padding(.top, 16)
+            YYSheetHeader(title: String(localized: "分享书摘"), close: done)
+                .padding(.horizontal, 18).padding(.top, 16)
 
             card
                 .clipShape(.rect(cornerRadius: 6))

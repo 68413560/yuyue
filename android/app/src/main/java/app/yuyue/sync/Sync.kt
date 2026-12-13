@@ -876,33 +876,33 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
         }
 
         fun message(e: Throwable): String = when {
-            e is SignedOut -> t("Google 账号要重新登录")
+            e is SignedOut -> t("Google 账号授权已失效，请重新登录")
             e is S3Error -> when (e.code) {
-                "InvalidAccessKeyId", "SignatureDoesNotMatch" -> t("AccessKey 不正确或签名不匹配")
+                "InvalidAccessKeyId", "SignatureDoesNotMatch" -> t("访问密钥无效或签名不匹配")
                 "NoSuchBucket" -> t("找不到这个存储桶")
                 "AccessDenied" -> t("没有这个存储桶的访问权限")
                 "RequestTimeTooSkewed" -> t("设备时间偏差过大，请校准系统时间")
                 "PermanentRedirect", "AuthorizationHeaderMalformed" -> t("区域或寻址方式不匹配")
                 else -> when (e.status) {
-                    401 -> t("AccessKey 或权限不对（若服务端校验客户端标识，请填写 User-Agent）")
-                    403 -> t("AccessKey 或权限不对")
+                    401 -> t("访问密钥或权限无效（若服务端校验客户端标识，请填写 User-Agent）")
+                    403 -> t("访问密钥或权限无效")
                     else -> t("服务器返回错误（%lld）", e.status)
                 }
             }
-            e is Status && (e.code == 401 || e.code == 403) -> t("账号或密码不对")
-            e is Status && e.code == 404 -> t("服务器上没有这个地址")
+            e is Status && (e.code == 401 || e.code == 403) -> t("账号或密码有误")
+            e is Status && e.code == 404 -> t("服务器上不存在该路径")
             e is Status && e.code == 405 -> when (e.method) {
-                WebDAVMethod.PROPFIND -> t("这个地址不是 WebDAV 入口（HTTP 405），检查路径末尾如 /dav/")
-                WebDAVMethod.MKCOL, WebDAVMethod.PUT -> t("服务器拒绝写入（HTTP 405），检查目录路径与 WebDAV 写入权限")
-                else -> t("服务器拒绝此操作（HTTP 405），检查 WebDAV 路径与权限")
+                WebDAVMethod.PROPFIND -> t("此地址不是有效的 WebDAV 入口（HTTP 405），请检查路径末尾如 /dav/")
+                WebDAVMethod.MKCOL, WebDAVMethod.PUT -> t("服务器拒绝写入（HTTP 405），请检查目录路径与 WebDAV 写入权限")
+                else -> t("服务器拒绝此操作（HTTP 405），请检查 WebDAV 路径与权限")
             }
             e is Status && e.code == 507 -> t("网盘空间不足（HTTP 507）")
-            e is Status -> if (!e.detail.isNullOrBlank()) t("服务器回了 %lld：%@", e.code, e.detail) else t("服务器回了 %lld", e.code)
+            e is Status -> if (!e.detail.isNullOrBlank()) t("服务器返回错误（%lld）：%@", e.code, e.detail) else t("服务器返回错误（%lld）", e.code)
             PinnedTls.classifySslFailure(e) != null -> when (PinnedTls.classifySslFailure(e)) {
-                CertFailureKind.EXPIRED -> t("服务器证书已过期，点「查一查」查看证书")
-                CertFailureKind.NOT_YET_VALID -> t("服务器证书尚未生效，点「查一查」查看证书")
-                CertFailureKind.HOSTNAME_MISMATCH -> t("服务器证书域名不匹配，点「查一查」查看证书指纹")
-                else -> t("服务器证书不受信任，点「查一查」查看证书指纹")
+                CertFailureKind.EXPIRED -> t("服务器证书已过期，请点击「立即检查」查看证书")
+                CertFailureKind.NOT_YET_VALID -> t("服务器证书尚未生效，请点击「立即检查」查看证书")
+                CertFailureKind.HOSTNAME_MISMATCH -> t("服务器证书域名不匹配，请点击「立即检查」核对证书指纹")
+                else -> t("服务器证书不受信任，请点击「立即检查」核对证书指纹")
             }
             e is UnknownHostException || e is ConnectException -> t("无法连接服务器")
             e is SocketTimeoutException -> t("连接超时")

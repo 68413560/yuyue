@@ -546,13 +546,13 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
             App.AppendCrashLog(
                 _library.DataDir,
                 "READER_INIT",
-                $"book={_bookId} section={_currentSection} udf={ReaderWebViewHost.ActiveSharedUserDataDir ?? "(none)"}",
+                $"book={_bookId} section={_currentSection} udf={ReaderWebViewHost.ActiveSharedUserDataDir ?? "(none)"} diag={(ex as WebView2InitException)?.DiagnosticDetail ?? ""}",
                 ex);
 
             if (ex is WebView2InitException { IsMissingRuntime: true })
             {
                 ShowReaderAlert(
-                    ex.Message,
+                    UserErrorFormatter.Format(ex, "未检测到系统阅读组件（Microsoft Edge WebView2），请先安装后重启语阅"),
                     L10n.Tr("下载安装", "Install"),
                     () =>
                     {
@@ -570,7 +570,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
             else
             {
                 ShowReaderAlert(
-                    L10n.Tr($"阅读引擎初始化失败：{ex.Message}", $"Reader engine failed to initialize: {ex.Message}"),
+                    UserErrorFormatter.Format(ex, "阅读页面加载失败，请点击「重试」或重启语阅"),
                     L10n.Tr("重试", "Retry"),
                     () =>
                     {
@@ -846,6 +846,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
 
         LeftPaneCloseBtn.Content = YYIcons.Make("xmark", 11.5, fg2);
         RefreshDeleteMarkButtonVisual(pDark, overlappingOnly: _editingMark is null && _overlappingSelectionMark is not null);
+        WordShadowBtn.Content = YYIcons.Make("waveform", 12.5, fg2);
         WordSpeakBtn.Content = YYIcons.Make("speaker", 13, fg2);
         ListenOnlyIcon.Content = YYIcons.Make("headphones", 15, accent);
 
@@ -2188,7 +2189,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
             if (daysAway >= 1 && (_currentSection > _detail.Start || curSent > 20))
             {
                 _recapPosition = new Position(_currentSection, (uint)Math.Max(0, curSent));
-                RecapTopPillLabel.Text = L10n.T($"前情提要 · {daysAway}天前");
+                RecapTopPillLabel.Text = L10n.T($"前情提要 · {daysAway} 天前");
                 RecapTopPillBtn.Visibility = Visibility.Visible;
                 ApplyPaperAndChrome();
             }
@@ -2457,10 +2458,10 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
                             currentSettings: _settings,
                             onDeleted: deleted =>
                             {
-                                ShowReaderAlert($"已删除“{deleted.Name}”", "撤销", () =>
+                                ShowReaderAlert($"已删除「{deleted.Name}」", "撤销", () =>
                                 {
                                     try { _library.RestoreCustomPaper(deleted.Id); } catch { }
-                                    ShowReaderAlert($"已恢复“{deleted.Name}”");
+                                    ShowReaderAlert($"已恢复「{deleted.Name}」");
                                 });
                             });
                         if (edited is not null)
@@ -2470,7 +2471,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
                             PushSettingsToReader(save: true);
                         }
                     };
-                    var delPaperMi = new MenuFlyoutItem { Text = L10n.T("删除…"), Foreground = ThemeHelper.Brush(p.Danger) };
+                    var delPaperMi = new MenuFlyoutItem { Text = L10n.T("删除"), Foreground = ThemeHelper.Brush(p.Danger) };
                     delPaperMi.Click += (_, _) =>
                     {
                         flyoutRef?.Hide();
@@ -2479,10 +2480,10 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
                         try { _library.Core.DeleteCustomPaper(deletedId); } catch { }
                         PaperAppearance.Forget(_library, deletedId);
                         PushSettingsToReader(save: false);
-                        ShowReaderAlert($"已删除“{deletedName}”", "撤销", () =>
+                        ShowReaderAlert($"已删除「{deletedName}」", "撤销", () =>
                         {
                             try { _library.RestoreCustomPaper(deletedId); } catch { }
-                            ShowReaderAlert($"已恢复“{deletedName}”");
+                            ShowReaderAlert($"已恢复「{deletedName}」");
                         });
                     };
                     cpMenu.Items.Add(editPaperMi);
@@ -3178,6 +3179,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         DisposeFloatingBar();
         DisposeRestReminder();
         DisposeProgressNav();
+        CloseShadowingOverlay();
         try { _translateCts?.Cancel(); _translateCts?.Dispose(); } catch { }
         try { _sentenceTransCts?.Cancel(); _sentenceTransCts?.Dispose(); } catch { }
         CancelCompanionTurn();

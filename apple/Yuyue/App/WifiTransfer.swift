@@ -53,7 +53,7 @@ final class WifiTransfer {
         do {
             made = try port.map { try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: $0)!) } ?? NWListener(using: parameters)
         } catch {
-            if port != nil { listen(on: nil) } else { problem = String(localized: "无法启动 Wi‑Fi 传书：\(error.localizedDescription)") }
+            if port != nil { listen(on: nil) } else { problem = String(localized: "无法启动 Wi‑Fi 传书，请检查 Wi‑Fi 与本地网络权限后重试") }
             return
         }
         made.stateUpdateHandler = { [weak self] state in
@@ -366,8 +366,8 @@ extension WifiTransfer {
             "drop": String(localized: "将文件拖拽到此处，或点击选择文件"),
             "many": String(localized: "支持一次选择多个文件"),
             "sending": String(localized: "正在传输"),
-            "gone": String(localized: "与手机的连接已断开。请回到语阅的「Wi‑Fi 传书」页面，传输将自动从断点继续。"),
-            "awake": String(localized: "传输过程中请保持手机上的传书页面常亮。"),
+            "gone": String(localized: "与设备的连接已断开。请回到语阅的「Wi‑Fi 传书」页面，传输将自动从断点继续。"),
+            "awake": String(localized: "传输过程中请保持当前设备上的传书页面常亮。"),
             "files": js(String(localized: "%d 个文件")),
             "done": js(String(localized: "已加入书架")),
             "queued": js(String(localized: "排队中")),

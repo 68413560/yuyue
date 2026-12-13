@@ -281,8 +281,9 @@ enum Voices {
             } catch {
                 PreviewState.shared.ended(voice.id)
                 guard !Task.isCancelled else { return }
-                PreviewState.shared.failed(voice.id, message: error.localizedDescription)
-                failed(error.localizedDescription)
+                let msg = Library.userMessage(for: error, fallback: String(localized: "试听失败，请重试或切换其他声音"))
+                PreviewState.shared.failed(voice.id, message: msg)
+                failed(msg)
             }
         }
     }

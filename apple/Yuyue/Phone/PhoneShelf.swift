@@ -877,7 +877,7 @@ struct PhoneShelf: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if selecting {
             ToolbarItem(placement: .topBarLeading) {
-                Button(selected.count == shown.count ? String(localized: "全不选") : String(localized: "全选")) {
+                Button(selected.count == shown.count ? String(localized: "取消全选") : String(localized: "全选")) {
                     selected = selected.count == shown.count ? [] : Set(shown.map(\.id))
                 }
             }
@@ -977,7 +977,7 @@ struct PhoneShelf: View {
                 Text(text).font(.subheadline).foregroundStyle(YYColor.t2).multilineTextAlignment(.center)
                 if library.books.isEmpty {
                     Button("导入书") { importerShown = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(YYButtonStyle(kind: .main, size: .regular))
                         .padding(.top, 4)
                 }
             }
@@ -990,13 +990,13 @@ struct PhoneShelf: View {
     private var audiobookEmpty: some View {
         VStack(spacing: 16) {
             PodcastGlyphView(glyph: .waveform, size: 22, lineWidth: 1.55)
-                .foregroundStyle(tint.accent)
+                .foregroundStyle(YYColor.t2)
                 .frame(width: 52, height: 52)
-                .background(PodcastStyle.rowTintWash(tint, scheme), in: Circle())
-                .overlay(Circle().strokeBorder(PodcastStyle.accentRing(tint, scheme), lineWidth: 0.5))
+                .background(YYColor.card, in: Circle())
+                .overlay(Circle().strokeBorder(PodcastStyle.pillBorder(scheme), lineWidth: 0.5))
 
             VStack(spacing: 6) {
-                Text("还没有有声书")
+                Text("暂无有声书")
                     .font(PodcastStyle.songti(18))
                     .foregroundStyle(YYColor.t1)
                 Text("导入 M4B、MP3、M4A 音频文件，或将录音与书架里的电子书合成，听读同步翻页。")
@@ -1095,14 +1095,12 @@ struct PhoneShelf: View {
         Button(action: action) {
             Text(title)
                 .font(.yy(size: 15, weight: .semibold))
-                .foregroundStyle(filled ? tint.onBlack : tint.accent)
+                .foregroundStyle(filled ? YYPillLift.primaryInk(tint: tint, scheme: scheme) : YYColor.t1)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
-                .background(filled ? tint.black : tint.accentSoft, in: .capsule)
-                .contentShape(.capsule)
         }
-        .buttonStyle(YYPressStyle(scale: 0.96))
+        .buttonStyle(YYPillChrome(role: filled ? .primary : .secondary))
     }
 
     // MARK: Books
@@ -1281,7 +1279,7 @@ struct PhoneShelf: View {
         Section {
             Button("编辑信息", systemImage: "pencil") { editing = book }
             Button("加入合集", systemImage: "tray.full") { picking = book }
-            Button("删除…", systemImage: "trash", role: .destructive) { confirming = YYConfirm(title: String(localized: "删除《\(book.title)》？"), message: String(localized: "书会移到已删除，30 天内可以在存储里撤销。"), button: String(localized: "删除")) { library.delete(book) } }
+            Button("删除…", systemImage: "trash", role: .destructive) { confirming = YYConfirm(title: String(localized: "删除《\(book.title)》？"), message: String(localized: "书籍将移入「最近删除」，30 天内可在「我的 › 存储」中恢复。"), button: String(localized: "删除")) { library.delete(book) } }
         }
     }
 
@@ -1294,7 +1292,7 @@ struct PhoneShelf: View {
     private func open(_ book: BookSummary, _ intent: Library.OpenIntent?) {
         guard book.available else {
             guard library.sync.isOn else {
-                library.note(icon: "icloud.and.arrow.down", String(localized: "《\(book.title)》在别的设备上"), String(localized: "把同一个文件导入这台手机，进度和笔记就接上了"))
+                library.note(icon: "icloud.and.arrow.down", String(localized: "《\(book.title)》在其他设备上"), String(localized: "将同一文件导入当前设备后，阅读进度与笔记将自动衔接"))
                 return
             }
             guard !library.sync.downloadingBooks.contains(book.id) else { return }
@@ -1346,7 +1344,7 @@ struct PhoneShelf: View {
                     : String(localized: "删除这 \(books.count) 本书？")
                 confirming = YYConfirm(
                     title: title,
-                    message: String(localized: "书会移到已删除，30 天内可以在存储里撤销。"),
+                    message: String(localized: "书籍将移入「最近删除」，30 天内可在「我的 › 存储」中恢复。"),
                     button: String(localized: "删除")
                 ) {
                     library.delete(books)

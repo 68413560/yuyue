@@ -72,6 +72,10 @@ final class ReaderModel {
     var translateMode: TranslateMode = .off
     /// Last active translation style remembered for one-tap toolbar toggle.
     var lastActiveTranslateMode: TranslateMode = .bilingual
+    /// Inline failure notice surfaced inside the reader's More sheet when a mode switch fails.
+    var translateNotice: String?
+    /// True while `PhoneReaderMoreSheet` is presented so translation errors show inline without a duplicate top toast.
+    var moreSheetOpen = false
     var translateShown: Bool { translateMode != .off }
     /// In-memory paragraph translation cache per section (populated by `translateParagraphs` or disk warmup)
     /// so Desktop Book-Lyrics can show bilingual translations without blocking playback.
@@ -162,6 +166,38 @@ final class ReaderModel {
     func expandListenBar() {
         playerTucked = false
         chromeShown = true
+    }
+
+    /// Active focused shadowing practice session launched from 听书 / 选段 / 查词.
+    var shadowingRequest: ShadowingPracticeRequest?
+
+    func openBookShadowingStream() {
+        dismissCards()
+        if let req = ShadowingPracticeRequest.forBookStream(model: self) {
+            shadowingRequest = req
+        } else {
+            show(Library.Toast(icon: "waveform.and.mic", title: String(localized: "当前章节暂无可跟读的句子"), detail: ""))
+        }
+    }
+
+    func openSelectionShadowing(
+        _ rawText: String,
+        contextSentence: String? = nil,
+        initialWordInfo: ShadowingWordInfo? = nil,
+        forceWord: Bool = false,
+        section: UInt32? = nil
+    ) {
+        dismissCards()
+        if let req = ShadowingPracticeRequest.forBookSelection(
+            model: self,
+            rawText: rawText,
+            contextSentence: contextSentence,
+            initialWordInfo: initialWordInfo,
+            forceWord: forceWord,
+            section: section
+        ) {
+            shadowingRequest = req
+        }
     }
 
     /// Opens the in-sheet quick coloring flow for a freshly selected passage.
@@ -437,7 +473,7 @@ final class ReaderModel {
                 self?.pager.clearInk()
                 self?.pager.clearFlag()
                 self?.setListening(false)
-                CaptionEngine.shared.endPlayback(source: .book)
+                CaptionEngine.shared.endPlayback(source: .book, bookID: self?.bookID)
             }
             player.onSleep = { [weak self] spot in self?.fellAsleep(at: spot) }
             player.onMarkHeard = { [weak self] spot in self?.markHeard(spot) }
@@ -1168,6 +1204,42 @@ final class ReaderModel {
         }
     }
 
+    /// Starts playback from the active spot, pager position, or saved reading progress — works even
+    /// when this model is running headlessly in the background without an attached reader window.
+    func playFromSavedOrCurrent() {
+        guard let player else { return }
+        if player.state == .playing || player.state == .loading { return }
+        if player.state == .paused, !pausedOffSpot, player.spot != nil, pager.current == nil {
+            followFrom = .distantPast
+            pausedOffSpot = false
+            player.resume()
+            return
+        }
+        guard let position = resolvedPlayStartPosition() else { return }
+        followFrom = .distantPast
+        pausedOffSpot = false
+        player.play(from: narratedStart(position))
+    }
+
+    /// Ensures a headless model adopted by a freshly opened reader window opens directly on the
+    /// active spoken sentence instead of the stale initial position.
+    func syncPagerToActivePlaybackIfNeeded() {
+        guard let spot = player?.spot ?? lastSpokenSpot else { return }
+        if pager.current == nil || pager.current?.section != spot.section {
+            pager.open(section: spot.section, target: .sentence(spot.sentence, align: .third))
+        }
+    }
+
+    private func resolvedPlayStartPosition() -> Position? {
+        if let spot = player?.spot { return spot.position }
+        if let pos = pager.position { return pos }
+        if let section { return Position(section: section, sentence: UInt32(max(0, sentence))) }
+        if let saved { return saved }
+        if let mine = try? core.progress(bookId: bookID) { return mine.position }
+        if let latest = try? core.latestProgress(bookId: bookID) { return latest.position }
+        return detail.map { Position(section: $0.start, sentence: 0) }
+    }
+
     /// Pauses; or reads on from what's on screen. Paused on a sentence that is still on the
     /// page, it carries on from there (or replays from start when paused at sentence end).
     func togglePlay() {
@@ -1175,12 +1247,12 @@ final class ReaderModel {
         switch player.state {
         case .playing, .loading:
             player.pause()
-        case .paused where !pausedOffSpot && player.spot.map(isOnScreen) == true:
+        case .paused where !pausedOffSpot && (player.spot.map(isOnScreen) == true || (pager.current == nil && player.spot != nil)):
             followFrom = .distantPast
             pausedOffSpot = false
             player.resume()
         case .paused, .stopped:
-            guard let position = pager.position else { return }
+            guard let position = resolvedPlayStartPosition() else { return }
             followFrom = .distantPast
             pausedOffSpot = false
             player.play(from: narratedStart(position))
@@ -1192,7 +1264,7 @@ final class ReaderModel {
     func stepSentence(forward: Bool) {
         guard let player else { return }
         guard let spot = player.spot else {
-            if player.stepMode, let position = pager.position {
+            if player.stepMode, let position = resolvedPlayStartPosition() {
                 followFrom = .distantPast
                 pausedOffSpot = false
                 lastSpokenSpot = nil
@@ -1200,7 +1272,7 @@ final class ReaderModel {
             }
             return
         }
-        let useScreen = player.state == .paused && !player.pausedAtSentenceEnd && (pausedOffSpot || !isOnScreen(spot))
+        let useScreen = pager.current != nil && player.state == .paused && !player.pausedAtSentenceEnd && (pausedOffSpot || !isOnScreen(spot))
         followFrom = .distantPast
         pausedOffSpot = false
         lastSpokenSpot = nil
@@ -1273,7 +1345,12 @@ final class ReaderModel {
         lastSpokenSpot = spot
         if spotChanged || playing { pausedOffSpot = false }
         if playing { sleepHeard() }
-        if spot.section == section, sentence != spot.sentence { sentence = spot.sentence }
+        if pager.current == nil {
+            if section != spot.section { section = spot.section }
+            if sentence != spot.sentence { sentence = spot.sentence }
+        } else if spot.section == section, sentence != spot.sentence {
+            sentence = spot.sentence
+        }
         let spoken = Position(section: spot.section, sentence: UInt32(max(0, spot.sentence)))
         if spot.section == pager.current?.section { pager.setSpokenPosition(spoken) }
         if playing || opened {
@@ -1358,13 +1435,21 @@ final class ReaderModel {
         }
         caption.onJumpToSource = { [weak self] in
             guard let self else { return }
-            #if os(macOS)
-            NSApp.activate(ignoringOtherApps: true)
-            #endif
             self.followFrom = .distantPast
             if let cur = self.player?.spot ?? self.lastSpokenSpot {
                 self.pager.show(section: cur.section, target: .sentence(cur.sentence, align: .third), animated: true)
             }
+            #if os(macOS)
+            if !OneWindowPerBook.bringToFront(self.bookID) {
+                CaptionEngine.shared.onOpenBook?(self.bookID)
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            #else
+            if self.library?.presented != self.bookID {
+                self.library?.presented = self.bookID
+            }
+            #endif
         }
         caption.onChangeRate = { [weak self] r in
             self?.player?.rate = Float(r)

@@ -43,7 +43,7 @@ struct PhonePdfView: View {
             .yyToastMotion(value: model.toast?.id)
             .confirmationDialog(tappedMark.map { "“\($0.text.prefix(24))”" } ?? "", isPresented: Binding(get: { tappedMark != nil }, set: { if !$0 { tappedMark = nil } }), titleVisibility: .visible) {
                 if let mark = tappedMark {
-                    Button(mark.note == nil ? String(localized: "写想法") : String(localized: "改想法")) { model.writing = mark }
+                    Button(mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法")) { model.writing = mark }
                     ForEach(MarkStyle.colours + MarkStyle.lines, id: \.self) { style in
                         if style != mark.style { Button("换成\(style.name)") { model.setStyle(style, of: mark) } }
                     }
@@ -154,7 +154,7 @@ struct PhonePdfView: View {
         HStack(spacing: 0) {
             barButton(String(localized: "划线"), "highlighter") { model.mark(selection) }
             barButton(String(localized: "写想法"), "pencil") { model.writeNote(on: selection) }
-            barButton(String(localized: "从这听"), "speaker.wave.2") {
+            barButton(String(localized: "从此处朗读"), "speaker.wave.2") {
                 if let at = model.sentence(at: selection) { model.read(from: at.page, sentence: at.sentence) }
             }
             barButton(String(localized: "复制"), "doc.on.doc") {
@@ -424,7 +424,7 @@ private struct PhonePdfToc: View {
     private var notesBody: some View {
         if model.marks.isEmpty {
             VStack(spacing: YYUI.s(5)) {
-                Text("还没有划线").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t2)
+                Text("暂无划线").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t2)
                 Text("选中文字即可划线或写想法").font(YYUI.font(10.5)).foregroundStyle(YYColor.t3)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -464,7 +464,7 @@ private struct PhonePdfToc: View {
                 if let note = mark.note, !note.isEmpty {
                     Text(note)
                         .font(.custom("Kaiti SC", size: 12.5).italic())
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t1.opacity(0.92))
                         .padding(.leading, 10)
                         .overlay(alignment: .leading) { Rectangle().fill(tint.accent).frame(width: 1.5) }
                         .multilineTextAlignment(.leading)
@@ -478,7 +478,7 @@ private struct PhonePdfToc: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button(mark.note == nil ? String(localized: "写想法") : String(localized: "改想法")) {
+            Button(mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法")) {
                 close()
                 model.writing = mark
             }
@@ -564,7 +564,7 @@ private struct PhonePdfSearch: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 36)
             } else if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(model.hits.isEmpty ? String(localized: "没找到") : model.hits.count >= 300 ? String(localized: "300 多处") : String(localized: "\(model.hits.count) 处"))
+                Text(model.hits.isEmpty ? String(localized: "未找到匹配内容") : model.hits.count >= 300 ? String(localized: "300 多处") : String(localized: "\(model.hits.count) 处"))
                     .font(YYUI.font(11)).monospacedDigit().foregroundStyle(YYColor.t3)
                     .padding(.horizontal, YYUI.s(18))
                 ScrollView {

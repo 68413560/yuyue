@@ -152,7 +152,7 @@ internal fun UndoToastPlate(
     val eink = if (app.yuyue.design.Prefs.isReady) app.yuyue.design.rememberPref("eink.on", false).value else false
     val b = button.coerceIn(0f, 1f)
     val hasDetail = detail.isNotBlank()
-    val shape = if (hasDetail) RoundedCornerShape(YY.s(20)) else CircleShape
+    val shape = RoundedCornerShape(YY.s(20))
     val isError = error || icon == Library.Toast.Icon.Error
     val isDownload = !danger && !isError && icon == Library.Toast.Icon.Download
     Row(
@@ -188,13 +188,13 @@ internal fun UndoToastPlate(
             modifier = Modifier
                 .padding(
                     start = YY.s(10),
-                    top = if (hasDetail) YY.s(8) else 4.dp,
-                    bottom = if (hasDetail) YY.s(8) else 4.dp,
+                    top = if (hasDetail) YY.s(8) else YY.s(7),
+                    bottom = if (hasDetail) YY.s(8) else YY.s(7),
                 )
                 .weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(YY.s(1.5f)),
         ) {
-            Text(title, style = YY.font(13f, FontWeight.Medium), color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = YY.font(13f, FontWeight.Medium), color = YY.c.t1, maxLines = if (hasDetail) 1 else 2, overflow = TextOverflow.Ellipsis)
             if (hasDetail) {
                 Text(detail, style = YY.font(11.5f), color = YY.c.t2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

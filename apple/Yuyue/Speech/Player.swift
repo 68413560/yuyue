@@ -903,7 +903,7 @@ final class Player {
     private func thermalChanged() {
         thermalState = ProcessInfo.processInfo.thermalState
         if thermalState == .critical, state == .playing || state == .loading {
-            thermalNotice = String(localized: "设备有点热，已放慢后台预合成；可暂歇或手动换声音")
+            thermalNotice = String(localized: "设备温度偏高，已放缓后台语音准备；可稍作暂停或切换其他声音")
         } else if thermalState != .critical {
             thermalNotice = nil
         }
@@ -970,7 +970,7 @@ final class Player {
                 let language = self.language(of: spot.section)
                 if self.thermalState == .critical {
                     if self.thermalNotice == nil {
-                        self.thermalNotice = String(localized: "设备有点热，已放慢后台预合成；可暂歇或手动换声音")
+                        self.thermalNotice = String(localized: "设备温度偏高，已放缓后台语音准备；可稍作暂停或切换其他声音")
                     }
                 } else if self.thermalNotice != nil {
                     self.thermalNotice = nil
@@ -1029,7 +1029,7 @@ final class Player {
                         }
                     } catch {
                         if error is CancellationError || Task.isCancelled || self.renderToken != token { return }
-                        self.failed(String(localized: "朗读出错了（\(error.localizedDescription)）"))
+                        self.failed(Self.failureMessage(for: error))
                         return
                     }
                     if speech != nil, !self.ttsTrackedForRun {
@@ -1054,7 +1054,7 @@ final class Player {
                         }
                     } catch {
                         if error is CancellationError || Task.isCancelled || self.renderToken != token { return }
-                        self.failed(String(localized: "朗读出错了（\(error.localizedDescription)）"))
+                        self.failed(Self.failureMessage(for: error))
                         return
                     }
                     if let segPlan {
@@ -1071,7 +1071,7 @@ final class Player {
                             }
                         } catch {
                             if error is CancellationError || Task.isCancelled || self.renderToken != token { return }
-                            self.failed(String(localized: "朗读出错了（\(error.localizedDescription)）"))
+                            self.failed(Self.failureMessage(for: error))
                             return
                         }
                     } else {
@@ -1080,12 +1080,16 @@ final class Player {
                             chosenVoice = try customScriptVoice ?? self.resolveVoiceForPlayback(for: language)
                         } catch {
                             if error is CancellationError || Task.isCancelled || self.renderToken != token { return }
-                            self.failed(error.localizedDescription)
+                            self.failed(Self.failureMessage(for: error))
                             return
                         }
                         guard let voice = chosenVoice else {
                             let name = Locale.current.localizedString(forLanguageCode: language) ?? language
-                            self.failed(String(localized: "这台设备还没有\(name)声音。在设置的“辅助功能 › 朗读内容”里可以下载一个。"))
+                            #if os(macOS)
+                            self.failed(String(localized: "当前设备尚未安装\(name)系统语音，可在「系统设置 › 辅助功能 › 朗读内容」中下载。"))
+                            #else
+                            self.failed(String(localized: "当前设备尚未安装\(name)系统语音，可在「设置 › 辅助功能 › 朗读内容」中下载。"))
+                            #endif
                             return
                         }
                         self.buffering = Buffering(voice: voice)
@@ -1103,7 +1107,7 @@ final class Player {
                             // Another voice chosen, or a jump: this sentence was called off, nothing failed.
                             if error is CancellationError || Task.isCancelled || self.renderToken != token { return }
                             // 不静默切换成其他声音，明确停下并告知用户原因，由用户决定重试或换声音。
-                            self.failed(String(localized: "朗读出错了（\(error.localizedDescription)）"))
+                            self.failed(Self.failureMessage(for: error))
                             return
                         }
                     }
@@ -1545,7 +1549,7 @@ final class Player {
             try session.setCategory(.playback, mode: .spokenAudio, policy: .longFormAudio)
             try session.setActive(true)
         } catch {
-            failed(String(localized: "无法播放音频（\(error.localizedDescription)）"))
+            failed(String(localized: "音频播放受阻，请检查音量或播放设备后重试"))
             return false
         }
         #endif
@@ -1555,7 +1559,7 @@ final class Player {
             try engine.start()
             return true
         } catch {
-            failed(String(localized: "无法播放音频（\(error.localizedDescription)）"))
+            failed(String(localized: "音频播放受阻，请检查音量或播放设备后重试"))
             return false
         }
     }
@@ -1646,11 +1650,18 @@ final class Player {
         canonicalLanguage(language)
     }
 
+    private static func failureMessage(for error: Error) -> String {
+        if let saved = error as? SavedVoiceError, let desc = saved.errorDescription {
+            return desc
+        }
+        return Library.userMessage(for: error, fallback: String(localized: "朗读暂时中断，请重试或切换其他声音"))
+    }
+
     private enum SavedVoiceError: LocalizedError {
         case unavailable
 
         var errorDescription: String? {
-            String(localized: "你之前选的声音当前不可用或不支持这一章语言，请重新选择声音")
+            String(localized: "当前所选声音暂不可用或不支持本章语言，请重新选择声音")
         }
     }
 

@@ -12,6 +12,11 @@ DIST="$ROOT/dist"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 # Rust 会把源文件的绝对路径编进程序，换掉，发布文件里就没有本机的用户名和目录。
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=~ --remap-path-prefix=$ROOT=."
+# AirTraffic / AirFeedback 密钥：可由环境变量 YUYUE_AIR_APP_KEY 或 ~/.config/yuyue/air-app-key 注入（留空则构建默认关闭遥测与直连反馈）。
+if [ -z "${YUYUE_AIR_APP_KEY:-}" ] && [ -f "$HOME/.config/yuyue/air-app-key" ]; then
+  YUYUE_AIR_APP_KEY="$(tr -d '\r\n' < "$HOME/.config/yuyue/air-app-key")"
+fi
+export YUYUE_AIR_APP_KEY="${YUYUE_AIR_APP_KEY:-}"
 
 want=("$@")
 [ ${#want[@]} -eq 0 ] && want=(mac ios android)
@@ -44,8 +49,12 @@ fi
 apple_build() { # destination derived-data-folder [settings…]
   local destination="$1" derived="$2"
   shift 2
+  local extra=()
+  if [ -n "${YUYUE_AIR_APP_KEY:-}" ]; then
+    extra+=("YUYUE_AIR_APP_KEY=$YUYUE_AIR_APP_KEY")
+  fi
   xcodebuild -project "$ROOT/apple/Yuyue.xcodeproj" -scheme Yuyue -configuration Release \
-    -destination "$destination" -derivedDataPath "$derived" "$@" build -quiet
+    -destination "$destination" -derivedDataPath "$derived" ${extra[@]+"${extra[@]}"} "$@" build -quiet
 }
 
 mac_dmg() { # arch derived-data-folder
@@ -86,7 +95,9 @@ fi
 
 if wants android; then
   "$ROOT/android/build-core.sh"
-  (cd "$ROOT/android" && ./gradlew --quiet :app:assembleRelease -PsplitApks)
+  gradle_extra=()
+  [ -n "${YUYUE_AIR_APP_KEY:-}" ] && gradle_extra+=("-PairAppKey=$YUYUE_AIR_APP_KEY")
+  (cd "$ROOT/android" && ./gradlew --quiet :app:assembleRelease -PsplitApks ${gradle_extra[@]+"${gradle_extra[@]}"})
   suffix=""
   if [ ! -f "$ROOT/android/keystore.properties" ]; then
     suffix="-test"
@@ -105,7 +116,9 @@ if wants android; then
   done
 elif wants android-arm64; then
   "$ROOT/android/build-core.sh" --arm64
-  (cd "$ROOT/android" && ./gradlew --quiet :app:assembleRelease -Pabi=arm64-v8a)
+  gradle_extra=()
+  [ -n "${YUYUE_AIR_APP_KEY:-}" ] && gradle_extra+=("-PairAppKey=$YUYUE_AIR_APP_KEY")
+  (cd "$ROOT/android" && ./gradlew --quiet :app:assembleRelease -Pabi=arm64-v8a ${gradle_extra[@]+"${gradle_extra[@]}"})
   suffix=""
   if [ ! -f "$ROOT/android/keystore.properties" ]; then
     suffix="-test"

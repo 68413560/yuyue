@@ -159,34 +159,20 @@ class CompanionCommandTest {
     }
 
     @Test
-    fun selectionTranslationPlanHandlesJapaneseKanjiAndScriptsCorrectly() {
-        val jpMixed = app.yuyue.reader.selectionTranslationPlan("熾烈な", "ja", uiChinese = true, uiTraditional = false)
-        assertEquals("ja", jpMixed.sourceLang)
-        assertEquals("zh", jpMixed.targetLang)
-        assertEquals("简体中文", jpMixed.targetLabel)
+    fun coreTranslateDetectTargetLangHandlesScriptsAndUiLanguage() {
+        val coreAvailable = try {
+            uniffi.yuyue_core.compareVersions("0.1.0", "0.1.0") == 0
+        } catch (_: Throwable) {
+            false
+        }
+        org.junit.Assume.assumeTrue("Native yuyue_core library not loaded", coreAvailable)
 
-        val jpNoMeta = app.yuyue.reader.selectionTranslationPlan("熾烈な", null, uiChinese = true, uiTraditional = false)
-        assertEquals("ja", jpNoMeta.sourceLang)
-        assertEquals("zh", jpNoMeta.targetLang)
-
-        val jpPureKanji = app.yuyue.reader.selectionTranslationPlan("熾烈", "ja-JP", uiChinese = true, uiTraditional = true)
-        assertEquals("ja", jpPureKanji.sourceLang)
-        assertEquals("zh", jpPureKanji.targetLang)
-        assertEquals("繁體中文", jpPureKanji.targetLabel)
-
-        val jpEnUi = app.yuyue.reader.selectionTranslationPlan("熾烈な", "ja", uiChinese = false, uiTraditional = false)
-        assertEquals("ja", jpEnUi.sourceLang)
-        assertEquals("en", jpEnUi.targetLang)
-        assertEquals("English", jpEnUi.targetLabel)
-
-        val zhSource = app.yuyue.reader.selectionTranslationPlan("背影是散文", "zh-CN", uiChinese = true, uiTraditional = false)
-        assertEquals("zh", zhSource.sourceLang)
-        assertEquals("en", zhSource.targetLang)
-        assertEquals("English", zhSource.targetLabel)
-
-        val enInZhBook = app.yuyue.reader.selectionTranslationPlan("Hello", "zh", uiChinese = true, uiTraditional = false)
-        assertEquals("en", enInZhBook.sourceLang)
-        assertEquals("zh", enInZhBook.targetLang)
+        assertEquals("zh-Hans", uniffi.yuyue_core.translateDetectTargetLang("熾烈な", "ja", uiChinese = true, uiTraditional = false))
+        assertEquals("zh-Hant", uniffi.yuyue_core.translateDetectTargetLang("熾烈な", null, uiChinese = true, uiTraditional = true))
+        assertEquals("en", uniffi.yuyue_core.translateDetectTargetLang("熾烈な", "ja", uiChinese = false, uiTraditional = false))
+        assertEquals("en", uniffi.yuyue_core.translateDetectTargetLang("背影是散文", "zh-CN", uiChinese = true, uiTraditional = false))
+        assertEquals("zh-Hans", uniffi.yuyue_core.translateDetectTargetLang("Hello", "zh", uiChinese = true, uiTraditional = false))
+        assertEquals("zh-Hans", uniffi.yuyue_core.translateDetectTargetLang("안녕하세요", "ko", uiChinese = true, uiTraditional = false))
     }
 
     @Test

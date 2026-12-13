@@ -304,14 +304,14 @@ private fun PdfNotesTab(model: PdfModel, onDismiss: () -> Unit) {
                             Modifier
                                 .width(2.dp)
                                 .height(18.dp)
-                                .background(YY.tint.accent, RoundedCornerShape(1.dp)),
+                                .background(YY.c.line, RoundedCornerShape(1.dp)),
                         )
                         Text(
                             note,
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
                             fontStyle = FontStyle.Italic,
-                            color = YY.tint.accent,
+                            color = YY.c.t1.copy(alpha = 0.92f),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),

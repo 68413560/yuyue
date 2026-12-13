@@ -116,7 +116,7 @@ public static class AudiobookImporter
                 }
                 if (locked)
                 {
-                    throw new InvalidOperationException("这份有声书带有 DRM 数字版权保护（如 Audible .aax 或受保护的 .m4b/.m4p），语阅无法直接播放。请导入无加密保护的音频文件。");
+                    throw new UserFacingException("这份有声书带有 DRM 数字版权保护（如 Audible .aax 或受保护的 .m4b/.m4p），语阅无法直接播放。请导入无加密保护的音频文件。");
                 }
             }
 
@@ -126,7 +126,7 @@ public static class AudiobookImporter
                 .ToArray();
 
             if (valid.Length == 0)
-                throw new InvalidOperationException("未在所选路径或压缩包中找到受支持的音频文件（支持 .m4b / .mp3 / .m4a / .flac / .ogg / .opus / .wav）。");
+                throw new UserFacingException("未在所选路径或压缩包中找到受支持的音频文件（支持 .m4b / .mp3 / .m4a / .flac / .ogg / .opus / .wav）。");
 
             return library.Core.SortAudioFiles(valid);
         }
@@ -605,7 +605,7 @@ public static class AudiobookImporter
         {
             root.Children.Add(new TextBlock
             {
-                Text = "“第 2 集”已自动排在“第 10 集”前面；若顺序不对可点右侧 ↑↓ 调整。",
+                Text = "「第 2 集」已自动排在「第 10 集」前面；若顺序有误，可点击右侧 ↑↓ 调整。",
                 FontSize = 10.5,
                 Foreground = ThemeHelper.Brush(p.T3),
             });

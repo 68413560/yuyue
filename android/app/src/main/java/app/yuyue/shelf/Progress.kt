@@ -68,10 +68,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yuyue.design.Icons
+import app.yuyue.design.LocalEInkOn
+import app.yuyue.design.LocalTint
 import app.yuyue.design.YYSheetDragHandle
 import app.yuyue.design.YY
 import app.yuyue.design.pressScale
 import app.yuyue.design.rememberPref
+import app.yuyue.design.yyButtonPalette
 import app.yuyue.library.BookSort
 import app.yuyue.library.ChapterRow
 import app.yuyue.library.Library
@@ -322,9 +325,9 @@ private fun Standing(book: BookSummary, rows: List<ChapterRow>, current: Chapter
         ReadingStatus.WANT -> Text(wantLine(book, rows), fontSize = 11.5.sp, color = YY.c.t3)
         else -> if (book.record) {
             val timeText = if (book.status == ReadingStatus.READING && book.startedAt != null) {
-                t("%@开始", dayText(book.startedAt!!))
+                t("%@ 开始", dayText(book.startedAt!!))
             } else {
-                agoText(book.addedAt) + t("加的")
+                t("%@ 加入", agoText(book.addedAt))
             }
             Text(timeText, fontSize = 11.5.sp, color = YY.c.t3, style = YY.tnum)
             book.comment?.takeIf { it.isNotEmpty() }?.let {
@@ -336,7 +339,7 @@ private fun Standing(book: BookSummary, rows: List<ChapterRow>, current: Chapter
                     withStyle(SpanStyle(color = YY.c.t3)) { append(t("读到 ")) }
                     withStyle(SpanStyle(color = YY.c.t1, fontWeight = FontWeight.Medium)) { append(whereLine(book, current)) }
                 }, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(book.percent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = YY.tint.accent, style = YY.tnum, modifier = Modifier.padding(start = 4.dp))
+                Text(book.percent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t2, style = YY.tnum, modifier = Modifier.padding(start = 4.dp))
             }
             ChapterBar(rows, book.progress, Modifier.padding(top = 6.dp))
         }
@@ -352,7 +355,7 @@ private fun whereLine(book: BookSummary, current: ChapterRow?): String {
 
 /** 共 3 章 · 约 7 小时 — 昨天加的 */
 private fun wantLine(book: BookSummary, rows: List<ChapterRow>): String {
-    if (book.record) return agoText(book.addedAt) + t("加的")
+    if (book.record) return t("%@ 加入", agoText(book.addedAt))
     val parts = buildList {
         if (rows.isNotEmpty()) add(t("共 %lld 章", rows.size))
         if (book.readMinutes > 0u) add(t("约 %@", hoursText(book.readMinutes.toInt())))
@@ -372,7 +375,7 @@ private fun Bottom(
 ) {
     val left = if (book.record) "" else when (book.status) {
         ReadingStatus.READING, ReadingStatus.PAUSED, ReadingStatus.DROPPED -> if (book.progress > 0) book.remaining else ""
-        ReadingStatus.WANT -> agoText(book.addedAt) + t("加的")
+        ReadingStatus.WANT -> t("%@ 加入", agoText(book.addedAt))
         ReadingStatus.FINISHED -> ""
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -438,8 +441,8 @@ internal fun DeleteRecordDialog(library: Library, book: BookSummary, dismiss: ()
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = YY.c.card,
-        title = { Text(t("删除《%@》", book.title), color = YY.c.t1) },
-        text = { Text(if (book.record) t("评分、短评与阅读记录将一并删除。") else t("留下记录的话，评分、短评和读到哪都还在“书”里。"), color = YY.c.t2) },
+        title = { Text(t("删除《%@》？", book.title), color = YY.c.t1) },
+        text = { Text(if (book.record) t("评分、短评与阅读记录将一并删除。") else t("若保留阅读记录，评分、短评与阅读进度仍会保存在「进度」中。"), color = YY.c.t2) },
         confirmButton = {
             Column(horizontalAlignment = Alignment.End) {
                 if (!book.record) TextButton({ dismiss(); library.keepRecordOnly(book) }) { Text(t("仅删除文件，保留阅读记录"), color = YY.c.t1) }
@@ -477,20 +480,27 @@ internal fun ChapterBar(rows: List<ChapterRow>, progress: Double, modifier: Modi
  *  Rounded squares, not pills. */
 @Composable
 internal fun RecordButton(title: String, main: Boolean, compact: Boolean = false, big: Boolean = false, modifier: Modifier = Modifier, icon: ImageVector? = null, action: () -> Unit) {
-    val tint = YY.tint
-    val height = if (big) 44.dp else if (compact) 28.dp else 32.dp
-    val radius = if (big) 12.dp else if (compact) 9.dp else 10.dp
+    val p = yyButtonPalette(LocalTint.current.id, YY.dark, LocalEInkOn.current)
+    val height = if (big) 40.dp else if (compact) 26.dp else 32.dp
+    val radius = if (big) 11.dp else if (compact) 8.dp else 9.dp
     val shape = RoundedCornerShape(radius)
     val press = remember { MutableInteractionSource() }
+    val bg = when {
+        main && compact -> Color.Transparent
+        main -> p.dryFill
+        else -> Color.Transparent
+    }
+    val edge = if (main) p.stroke else p.neutralStrokeSoft
+    val bw = if (main) p.mainBorderDp.dp else 1.dp
     Row(
-        modifier.pressScale(press, 0.97f).heightIn(min = height).clip(shape).background(if (main) tint.black else YY.c.pill)
-            .border(0.5.dp, if (main) tint.edge else YY.c.pillLine, shape).clickable(press, null, onClick = action)
+        modifier.pressScale(press, 0.975f).heightIn(min = height).clip(shape).background(bg)
+            .border(bw, edge, shape).clickable(press, null, onClick = action)
             .padding(horizontal = if (big) 18.dp else if (compact) 10.dp else 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
-        val color = if (main) tint.onBlack else YY.c.t1
+        val color = if (main) p.ink else YY.c.t2
         if (icon != null) Icon(icon, null, tint = color, modifier = Modifier.size(15.dp))
-        if (title.isNotEmpty()) Text(title, fontSize = if (big) 14.5.sp else if (compact) 12.sp else 13.sp, fontWeight = if (main) FontWeight.SemiBold else FontWeight.Normal, color = color, style = YY.tnum, maxLines = 1)
+        if (title.isNotEmpty()) Text(title, fontSize = if (big) 13.5.sp else if (compact) 12.sp else 12.5.sp, fontWeight = FontWeight.Medium, color = color, style = YY.tnum, maxLines = 1)
     }
 }
 

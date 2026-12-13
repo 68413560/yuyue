@@ -384,7 +384,12 @@ impl YuyueCore {
         zip.by_name(HEADER)
             .map_err(|_| CoreError::Invalid { detail: crate::i18n::tr("不是有效的语阅快照文件", "This isn't a Yuyue snapshot") })?
             .read_to_string(&mut text)?;
-        let header: Header = serde_json::from_str(&text)?;
+        let header: Header = serde_json::from_str(&text).map_err(|_| CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "快照文件已损坏或格式无效，请重新导出后再试",
+                "This snapshot is damaged or invalid. Export a new one and try again.",
+            ),
+        })?;
         if header.format != FORMAT {
             return Err(CoreError::Invalid { detail: crate::i18n::tr("不是有效的语阅快照文件", "This isn't a Yuyue snapshot") });
         }
@@ -529,7 +534,12 @@ impl YuyueCore {
         let mut zip = ZipArchive::new(File::open(&path)?).map_err(|_| not_one())?;
         let mut text = String::new();
         zip.by_name(ABOUT).map_err(|_| not_one())?.read_to_string(&mut text)?;
-        let about: SnapshotAbout = serde_json::from_str(&text)?;
+        let about: SnapshotAbout = serde_json::from_str(&text).map_err(|_| CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "快照文件已损坏或格式无效，请重新导出后再试",
+                "This snapshot is damaged or invalid. Export a new one and try again.",
+            ),
+        })?;
         Ok(SnapshotAbout { bytes, ..about })
     }
 

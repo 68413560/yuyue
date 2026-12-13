@@ -456,7 +456,7 @@ public static class PageTurnSoundUi
             }
             catch (Exception ex)
             {
-                errorMsg = $"{L10n.T("录音处理失败")}：{ex.Message}";
+                errorMsg = UserErrorFormatter.Format(ex, "录音处理失败，请重试");
             }
             finally
             {
@@ -505,7 +505,7 @@ public static class PageTurnSoundUi
             catch (Exception ex)
             {
                 DisposeCapture();
-                errorMsg = $"{L10n.T("无法打开麦克风")}：{ex.Message}";
+                errorMsg = UserErrorFormatter.Format(ex, "无法打开麦克风，请检查系统麦克风权限");
                 RebuildDialogBody();
             }
         }
@@ -538,7 +538,7 @@ public static class PageTurnSoundUi
             }
             catch (Exception ex)
             {
-                errorMsg = $"{L10n.T("导入失败")}：{ex.Message}";
+                errorMsg = UserErrorFormatter.Format(ex, "导入音效失败，请更换常见音频格式后重试");
             }
             finally
             {

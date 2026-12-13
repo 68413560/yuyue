@@ -940,7 +940,7 @@ internal static class WindowsFontPicker
             if (string.Equals(id, "publisher", StringComparison.OrdinalIgnoreCase)) return L10n.T("随书自带 · 多字体");
             string kind = KindLabel(library.Fonts.GetFontKind(id));
             if (library.Fonts.FindPack(id) is not null) return $"{L10n.T("开源")} · {kind}";
-            if (id.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return $"{L10n.T("你添加的")} · {kind}";
+            if (id.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return $"{L10n.T("手动导入")} · {kind}";
             if (id.StartsWith("local:", StringComparison.OrdinalIgnoreCase)) return $"{L10n.T("这台电脑")} · {kind}";
             return $"{L10n.T("自带")} · {kind}";
         }
@@ -956,7 +956,7 @@ internal static class WindowsFontPicker
                 int mb = Math.Max(1, (int)Math.Round(totalBytes / 1_000_000.0));
                 return $"{kind} · {L10n.T("开源")}（{pack.License}）· {mb} MB";
             }
-            if (id.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return $"{kind} · {L10n.T("你添加的")}";
+            if (id.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return $"{kind} · {L10n.T("手动导入")}";
             if (id.StartsWith("local:", StringComparison.OrdinalIgnoreCase)) return $"{kind} · {L10n.T("这台电脑上的")}";
             return $"{kind} · {L10n.T("语阅自带")}";
         }
@@ -1514,7 +1514,7 @@ internal static class WindowsFontPicker
             }
             catch (Exception ex)
             {
-                ownerWindow.ShowToast($"导入字体失败：{ex.Message}");
+                ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "导入字体失败，请确认字体文件完整后重试"));
             }
         };
 

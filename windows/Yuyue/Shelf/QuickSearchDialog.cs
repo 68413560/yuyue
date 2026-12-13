@@ -90,17 +90,13 @@ public static class QuickSearchDialog
                 var (btn, _, openHint) = items[i];
                 if (i == selectedIdx)
                 {
-                    btn.Background = ThemeHelper.Brush(i == 0
-                        ? Windows.UI.Color.FromArgb(dark ? (byte)36 : (byte)24, tint.Accent.R, tint.Accent.G, tint.Accent.B)
-                        : p.Inset);
+                    btn.Background = ThemeHelper.Brush(p.Inset);
                     if (openHint is not null) openHint.Visibility = Visibility.Visible;
                     btn.StartBringIntoView();
                 }
                 else
                 {
-                    btn.Background = i == 0
-                        ? ThemeHelper.Brush(Windows.UI.Color.FromArgb(dark ? (byte)18 : (byte)12, tint.Accent.R, tint.Accent.G, tint.Accent.B))
-                        : new SolidColorBrush(Colors.Transparent);
+                    btn.Background = new SolidColorBrush(Colors.Transparent);
                     if (openHint is not null) openHint.Visibility = Visibility.Collapsed;
                 }
             }
@@ -110,7 +106,7 @@ public static class QuickSearchDialog
         {
             CornerRadius = new CornerRadius(5),
             Background = ThemeHelper.Brush(p.Card),
-            BorderBrush = ThemeHelper.Brush(tint.Edge),
+            BorderBrush = ThemeHelper.Brush(p.Line),
             BorderThickness = new Thickness(0.5),
             Padding = new Thickness(6, 1.5, 6, 1.5),
             Margin = new Thickness(6, 0, 0, 0),
@@ -120,8 +116,8 @@ public static class QuickSearchDialog
             {
                 Text = L10n.T("↩ 打开"),
                 FontSize = 10,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = ThemeHelper.Brush(tint.Accent),
+                FontWeight = FontWeights.Medium,
+                Foreground = ThemeHelper.Brush(p.T2),
             },
         };
 
@@ -260,16 +256,16 @@ public static class QuickSearchDialog
                 Width = 30,
                 Height = 30,
                 CornerRadius = new CornerRadius(9),
-                Background = ThemeHelper.Brush(tint.Soft),
-                Child = YYIcons.Make("sparkle", 13.5, ThemeHelper.Brush(tint.Accent)),
+                Background = ThemeHelper.Brush(p.Inset),
+                Child = YYIcons.Make("sparkle", 13.5, ThemeHelper.Brush(p.T2)),
             });
             var askMeta = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
             askMeta.Children.Add(new TextBlock
             {
-                Text = string.IsNullOrEmpty(q) ? "问书伴" : $"问书伴：“{q}”",
+                Text = string.IsNullOrEmpty(q) ? "问书伴" : $"问书伴：「{q}」",
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = ThemeHelper.Brush(tint.Accent),
+                Foreground = ThemeHelper.Brush(p.T1),
                 MaxLines = 1,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
@@ -296,7 +292,7 @@ public static class QuickSearchDialog
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Background = ThemeHelper.Brush(Windows.UI.Color.FromArgb(dark ? (byte)18 : (byte)12, tint.Accent.R, tint.Accent.G, tint.Accent.B)),
+                Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(8, 6, 10, 6),
@@ -327,7 +323,7 @@ public static class QuickSearchDialog
 
                     int pct = (int)Math.Round(Math.Clamp(b.Progress, 0f, 1f) * 100);
                     string statusNote = !b.Available && !b.Record
-                        ? L10n.T("在别的设备上")
+                        ? L10n.T("仅在其他设备")
                         : b.Record
                             ? L10n.T($"纸书 · {BookRecordPageBuilder.StatusDisplayName(b.Status)}")
                             : b.Status switch
@@ -506,7 +502,7 @@ public static class QuickSearchDialog
                     sp.Children.Add(mkTb);
                     if (!string.IsNullOrWhiteSpace(m.Note))
                     {
-                        var ntTb = L10n.Skip(BuildHighlightedBlock(m.Note, q, 11.5, FontWeights.Normal, tint.Accent, tint.Accent));
+                        var ntTb = L10n.Skip(BuildHighlightedBlock(m.Note, q, 11.5, FontWeights.Normal, p.T2, tint.Accent));
                         ntTb.FontFamily = kaiti;
                         ntTb.MaxLines = 1;
                         sp.Children.Add(ntTb);

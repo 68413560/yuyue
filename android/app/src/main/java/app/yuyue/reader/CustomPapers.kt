@@ -656,6 +656,9 @@ internal object PaperImageProcessor {
 
 private val paperImageCache = LruCache<String, ImageBitmap>(48)
 
+private fun cachedPaperBitmap(path: String, maxPixel: Int): ImageBitmap? =
+    paperImageCache.get("$path|$maxPixel")
+
 private fun loadPaperBitmap(path: String, maxPixel: Int): ImageBitmap? {
     val key = "$path|$maxPixel"
     paperImageCache.get(key)?.let { return it }
@@ -683,7 +686,13 @@ internal fun PaperImageLayer(
 ) {
     if (file.isNullOrEmpty()) return
     val path = remember(file, Papers.version) { Papers.imagePath(file) } ?: return
-    val bitmap = remember(path, maxPixel) { loadPaperBitmap(path, maxPixel) } ?: return
+    val cached = remember(path, maxPixel) { cachedPaperBitmap(path, maxPixel) }
+    var decoded by remember(path, maxPixel) { mutableStateOf(cached) }
+    LaunchedEffect(path, maxPixel) {
+        if (decoded != null) return@LaunchedEffect
+        decoded = withContext(Dispatchers.IO) { loadPaperBitmap(path, maxPixel) }
+    }
+    val bitmap = decoded ?: return
     val alpha = opacity.toFloat().coerceIn(0.05f, 1f)
     when (mode) {
         PaperImageMode.COVER -> Image(bitmap, null, modifier.alpha(alpha), contentScale = ContentScale.Crop)
@@ -756,7 +765,7 @@ fun PaperRow(model: ReaderModel, edit: (CustomPaper) -> Unit) {
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         PaperTile(
-                            customTokens(mine),
+                            Papers.tokens(mine.id) ?: customTokens(mine),
                             mine.texture,
                             mine.name,
                             choice == mine.id,
@@ -842,35 +851,103 @@ internal fun PaperTile(
     }
 }
 
+/** Pre-rendered repeating tile cache for `TextureLayer` (matching Apple `PaperTextureView`).
+ *  Renders each `(texture, dark, scale)` once into a small tileable bitmap instead of issuing
+ *  tens of thousands of physical-pixel `drawRect`/`drawLine` calls on every Compose draw frame. */
+internal object PaperTextureTiles {
+    const val TILE_DP = 120
+    private const val LINEN_STEP_DP = 3f
+
+    internal data class Key(val texture: PaperTexture, val dark: Boolean, val scaleHalf: Int)
+
+    private val cache = LruCache<Key, ShaderBrush>(12)
+
+    internal fun quantizeScaleHalf(density: Float): Int {
+        val clamped = if (density.isFinite()) density.coerceIn(1f, 3f) else 2f
+        return (clamped * 2f).roundToInt().coerceIn(2, 6)
+    }
+
+    internal fun tilePixelSide(scaleHalf: Int): Int = TILE_DP * scaleHalf / 2
+
+    fun brush(texture: PaperTexture, dark: Boolean, density: Float): ShaderBrush? {
+        if (texture == PaperTexture.NONE) return null
+        val scaleHalf = quantizeScaleHalf(density)
+        val key = Key(texture, dark, scaleHalf)
+        cache.get(key)?.let { return it }
+        val built = renderBrush(texture, dark, scaleHalf) ?: return null
+        cache.put(key, built)
+        return built
+    }
+
+    private fun renderBrush(texture: PaperTexture, dark: Boolean, scaleHalf: Int): ShaderBrush? {
+        val scale = scaleHalf / 2f
+        val pxSide = tilePixelSide(scaleHalf)
+        val bmp = runCatching { Bitmap.createBitmap(pxSide, pxSide, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
+        val canvas = android.graphics.Canvas(bmp)
+        canvas.scale(scale, scale)
+        val paint = android.graphics.Paint().apply { isAntiAlias = false }
+        val w = TILE_DP.toFloat()
+        val h = TILE_DP.toFloat()
+        val r = Random(7)
+        when (texture) {
+            PaperTexture.GRAIN -> {
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.color = (if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.09f)).toArgb()
+                val count = (w * h / 7f).toInt()
+                repeat(count) {
+                    val x = r.nextFloat() * w
+                    val y = r.nextFloat() * h
+                    canvas.drawRect(x, y, x + 0.8f, y + 0.8f, paint)
+                }
+            }
+            PaperTexture.XUAN -> {
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = 0.6f
+                paint.isAntiAlias = true
+                paint.color = Color(0.5f, 0.44f, 0.32f, if (dark) 0.16f else 0.11f).toArgb()
+                val count = (w * h / 90f).toInt()
+                repeat(count) {
+                    val x = r.nextFloat() * w
+                    val y = r.nextFloat() * h
+                    val len = 6f + r.nextFloat() * 22f
+                    val dy = (r.nextFloat() - 0.5f) * 2f
+                    canvas.drawLine(x, y, x + len, y + dy, paint)
+                    // Wrap fibres crossing the right edge so the repeated tile has no visible seam.
+                    if (x + len > w) {
+                        canvas.drawLine(x - w, y, x + len - w, y + dy, paint)
+                    }
+                }
+            }
+            PaperTexture.LINEN -> {
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.color = Color.Gray.copy(alpha = 0.09f).toArgb()
+                var x = 0f
+                while (x < w - 0.01f) {
+                    canvas.drawRect(x, 0f, x + 0.6f, h, paint)
+                    x += LINEN_STEP_DP
+                }
+                var y = 0f
+                while (y < h - 0.01f) {
+                    canvas.drawRect(0f, y, w, y + 0.6f, paint)
+                    y += LINEN_STEP_DP
+                }
+            }
+            PaperTexture.NONE -> {
+                bmp.recycle()
+                return null
+            }
+        }
+        return ShaderBrush(ImageShader(bmp.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+    }
+}
+
 /** 纹理 drawn natively, to look like the page's (reader.css `data-yy-texture`). */
 @Composable
 internal fun TextureLayer(texture: PaperTexture, dark: Boolean, modifier: Modifier) {
     if (texture == PaperTexture.NONE) return
-    Canvas(modifier) {
-        val r = Random(7)
-        when (texture) {
-            PaperTexture.GRAIN -> {
-                val dot = if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.09f)
-                repeat((size.width * size.height / 7f).toInt()) { drawRect(dot, Offset(r.nextFloat() * size.width, r.nextFloat() * size.height), Size(1.2f, 1.2f)) }
-            }
-            PaperTexture.XUAN -> {
-                val fibre = Color(0.5f, 0.44f, 0.32f, if (dark) 0.16f else 0.11f)
-                repeat((size.width * size.height / 90f).toInt()) {
-                    val x = r.nextFloat() * size.width
-                    val y = r.nextFloat() * size.height
-                    drawLine(fibre, Offset(x, y), Offset(x + 8f + r.nextFloat() * 30f, y + (r.nextFloat() - 0.5f) * 3f), 0.9f)
-                }
-            }
-            PaperTexture.LINEN -> {
-                val thread = Color.Gray.copy(alpha = 0.09f)
-                var x = 0f
-                while (x < size.width) { drawRect(thread, Offset(x, 0f), Size(0.9f, size.height)); x += 4.5f }
-                var y = 0f
-                while (y < size.height) { drawRect(thread, Offset(0f, y), Size(size.width, 0.9f)); y += 4.5f }
-            }
-            PaperTexture.NONE -> Unit
-        }
-    }
+    val density = LocalDensity.current.density
+    val brush = remember(texture, dark, density) { PaperTextureTiles.brush(texture, dark, density) } ?: return
+    Canvas(modifier) { drawRect(brush) }
 }
 
 /** 调纸: 白天 or 夜里, six made colours for it, 微调 within bounds

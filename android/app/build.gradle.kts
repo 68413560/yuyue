@@ -34,6 +34,18 @@ android {
         }
         // 检查更新: the APK from GitHub updates itself; Google Play's (`-Pplay`) leaves it to the store.
         buildConfigField("boolean", "SELF_UPDATE", (!isPlay).toString())
+        // AirTraffic / AirFeedback app key: injected via -PairAppKey, local.properties (airAppKey), or YUYUE_AIR_APP_KEY.
+        val localProps = Properties().apply {
+            val f = rootProject.file("local.properties")
+            if (f.exists()) f.inputStream().use { load(it) }
+        }
+        val airAppKey = (
+            (project.findProperty("airAppKey") as String?)
+                ?: localProps.getProperty("airAppKey")
+                ?: System.getenv("YUYUE_AIR_APP_KEY")
+                ?: ""
+        ).trim().replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "AIR_APP_KEY", "\"$airAppKey\"")
     }
 
     if (splitApks) {

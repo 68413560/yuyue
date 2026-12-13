@@ -1,22 +1,63 @@
 #if os(macOS)
 import AppKit
 import SwiftUI
-import Translation
 import UniformTypeIdentifiers
 import YuyueCore
 
-/// Which search engine or translation provider the right inspector column of 设置 · 外文 shows.
+extension Notification.Name {
+    static let openToolsSettings = Notification.Name("yuyue.openToolsSettings")
+}
+
+/// Active tool module & selected engine inside 设置 · 工具 (extensible Hub -> subpages).
 @MainActor @Observable
-final class ForeignFocus {
+final class ToolsFocus {
+    enum Module: Equatable, Hashable {
+        case translate
+        case search
+        case caption
+    }
+
     enum Target: Equatable, Hashable {
         case search(String)
         case translate(String)
     }
 
-    static let shared = ForeignFocus()
+    static let shared = ToolsFocus()
+    var module: Module?
     var selected: Target?
     var tick = 0
     var pingStates: [String: TranslatePingState] = [:]
+    @ObservationIgnored private var pendingOpenModule: Module?
+
+    func open(_ m: Module) {
+        if module != m { selected = nil }
+        module = m
+    }
+
+    func close() {
+        module = nil
+        selected = nil
+    }
+
+    func openTools(module m: Module, openSettings: (() -> Void)? = nil) {
+        pendingOpenModule = m
+        UserDefaults.standard.set(SettingsPage.tools.rawValue, forKey: "settings.page")
+        if let openSettings {
+            openSettings()
+        } else if let open = MacMenuBar.openSettings {
+            open()
+        } else {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
+        NotificationCenter.default.post(name: .openToolsSettings, object: nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func consumePendingOpenModule() -> Module? {
+        guard let m = pendingOpenModule else { return nil }
+        pendingOpenModule = nil
+        return m
+    }
 
     func ping(_ provider: TranslateProviderConfig) {
         let id = provider.id
@@ -49,15 +90,15 @@ final class ForeignFocus {
     }
 }
 
-/// Right inspector column for 设置 · 外文: shows the clicked engine's `PanelCard` editor (with
-/// `‹ 样张` to jump back), or the default difficult-word sample + selection-bar preview.
-struct ForeignInspector: View {
+/// Right inspector column for 设置 · 工具: clicked engine editor, or contextual overview/preview.
+struct ToolsInspector: View {
     let core: YuyueCore
-    let paper: YYPaper
-    private var focus: ForeignFocus { .shared }
+    @State private var rev = 0
+    private var focus: ToolsFocus { .shared }
 
     var body: some View {
         let _ = focus.tick
+        let _ = rev
         Group {
             switch focus.selected {
             case .search(let id):
@@ -71,13 +112,306 @@ struct ForeignInspector: View {
                 }
                 .id("translate-\(id)")
             case nil:
-                defaultSample
+                switch focus.module {
+                case .translate:
+                    translateGuide
+                case .search:
+                    ForeignSelectionPreviewSection(core: core)
+                case .caption:
+                    MacCaptionSettingsInspector()
+                case nil:
+                    VStack(alignment: .leading, spacing: 0) {
+                        translateGuide
+                        ForeignSelectionPreviewSection(core: core)
+                    }
+                }
             }
         }
         .transition(.opacity.combined(with: .offset(y: 3)))
+        .onReceive(NotificationCenter.default.publisher(for: .translateSettingsChanged)) { _ in rev &+= 1 }
+        .onReceive(NotificationCenter.default.publisher(for: .webSearchChanged)) { _ in rev &+= 1 }
     }
 
-    private var defaultSample: some View {
+    private var translateGuide: some View {
+        let providers = (try? core.translateProviders()) ?? []
+        let enabled = providers.filter(\.enabled)
+        let langs = translateSupportedLanguages()
+        let prefs = TranslateLanguageHelper.loadPrefs(core: core)
+        let primaryLabel = TranslateLanguageHelper.label(for: prefs.primaryTarget, in: langs)
+        let secondaryLabel = TranslateLanguageHelper.label(for: prefs.secondaryTarget, in: langs)
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("多引擎翻译").font(.yy(size: 12.5, weight: .semibold)).foregroundStyle(YYColor.t1)
+                    Spacer(minLength: 8)
+                    Text(String(localized: "已开启 \(enabled.count) 个"))
+                        .font(.yy(size: 11).monospacedDigit())
+                        .foregroundStyle(YYColor.t3)
+                }
+                PanelCard {
+                    PanelRow {
+                        Text("自动互译方向")
+                    } trailing: {
+                        Text("\(primaryLabel) ⇄ \(secondaryLabel)")
+                            .font(.yy(size: 11.5, weight: .medium))
+                            .foregroundStyle(YYColor.t2)
+                    }
+                    PanelRow {
+                        Text("划词并发引擎")
+                    } trailing: {
+                        HStack(spacing: 4) {
+                            ForEach(enabled.prefix(5), id: \.id) { p in
+                                TranslateBrandOrb(source: .provider(p.kind), size: 18)
+                            }
+                            if enabled.isEmpty {
+                                Text("未开启")
+                                    .font(.yy(size: 11.5))
+                                    .foregroundStyle(YYColor.t3)
+                            }
+                        }
+                    }
+                }
+                PanelHint(String(localized: "点击左侧任意引擎可在右侧编辑模型、接口地址或本机 API 密钥，也可拖拽行调整展示优先级。"))
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
+
+            Rectangle().fill(YYColor.line).frame(height: 0.5)
+        }
+    }
+}
+
+/// 设置 · 工具: extensible Hub for cross-book reading tools (multi-engine translation, web search, and future modules).
+struct ToolsSettings: View {
+    let library: Library
+    @State private var rev = 0
+    private var focus: ToolsFocus { .shared }
+
+    var body: some View {
+        let _ = focus.tick
+        let _ = rev
+        Group {
+            switch focus.module {
+            case .translate:
+                translateSubpage
+            case .search:
+                searchSubpage
+            case .caption:
+                captionSubpage
+            case nil:
+                hubList
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .translateSettingsChanged)) { _ in rev &+= 1 }
+        .onReceive(NotificationCenter.default.publisher(for: .webSearchChanged)) { _ in rev &+= 1 }
+    }
+
+    private var hubList: some View {
+        let providers = (try? library.core.translateProviders()) ?? []
+        let enabledTranslate = providers.filter(\.enabled).count
+        let langs = translateSupportedLanguages()
+        let prefs = TranslateLanguageHelper.loadPrefs(core: library.core)
+        let langPair = "\(TranslateLanguageHelper.label(for: prefs.primaryTarget, in: langs)) ⇄ \(TranslateLanguageHelper.label(for: prefs.secondaryTarget, in: langs))"
+        let searchEngines = (try? library.core.webSearchEngines()) ?? []
+        let enabledSearch = searchEngines.filter(\.enabled).count
+
+        return VStack(alignment: .leading, spacing: 12) {
+            SettingsHeading(String(localized: "查译与检索"))
+            SettingsCard {
+                toolHubRow(
+                    symbol: "translate",
+                    tint: Color(hex: "#FB7299"),
+                    title: String(localized: "多引擎翻译"),
+                    detail: String(localized: "微软、Google、bilibili 翻译与免费大模型并发互译"),
+                    status: String(localized: "已开启 \(enabledTranslate) 个 · \(langPair)")
+                ) {
+                    withAnimation(YYMotion.standard) { focus.open(.translate) }
+                }
+                .settingsAnchor(.toolsTranslate)
+
+                toolHubRow(
+                    symbol: "magnifyingglass",
+                    tint: Color(hex: "#4285F4"),
+                    title: String(localized: "搜索引擎"),
+                    detail: String(localized: "选词栏品牌圆点快捷搜索，中英文书通用"),
+                    status: String(localized: "已开启 \(enabledSearch) 个")
+                ) {
+                    withAnimation(YYMotion.standard) { focus.open(.search) }
+                }
+                .settingsAnchor(.toolsSearch)
+            }
+            SettingsHeading(String(localized: "桌面与悬浮"))
+            SettingsCard {
+                CaptionSettingsNavRow(macCardStyle: true) {
+                    withAnimation(YYMotion.standard) { focus.open(.caption) }
+                }
+            }
+            .settingsAnchor(.toolsCaption, card: true)
+            SettingsNote(String(localized: "工具引擎列表与排序会跨设备同步；API 密钥仅保存在这台 Mac 上，不同步、不上传。"))
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func toolHubRow(
+        symbol: String,
+        tint: Color,
+        title: String,
+        detail: String,
+        status: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(tint.opacity(0.14))
+                        .frame(width: 30, height: 30)
+                    Image(systemName: symbol)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.yy(size: 13, weight: .medium))
+                        .foregroundStyle(YYColor.t1)
+                    Text(detail)
+                        .font(.yy(size: 11))
+                        .foregroundStyle(YYColor.t3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(status)
+                    .font(.yy(size: 11).monospacedDigit())
+                    .foregroundStyle(YYColor.t3)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(YYColor.t3)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var translateSubpage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                SquareBackButton(help: String(localized: "回到工具")) {
+                    withAnimation(YYMotion.standard) { focus.close() }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("多引擎翻译")
+                        .font(.yy(size: 15.5, weight: .semibold))
+                        .foregroundStyle(YYColor.t1)
+                    Text("多引擎并发翻译、目标语言偏好与免费引擎")
+                        .font(.yy(size: 11.5))
+                        .foregroundStyle(YYColor.t2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button("全部检查") {
+                    let list = (try? library.core.translateProviders()) ?? []
+                    focus.pingAll(list)
+                }
+                .font(.yy(size: 11.5, weight: .medium))
+            }
+            .padding(.trailing, 6)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    TranslateSettingsSection(core: library.core)
+                        .settingsAnchor(.toolsTranslate, card: true)
+                    SettingsNote(String(localized: "API 密钥仅保存在这台 Mac 上，不同步、不上传。"))
+                }
+                .padding(.bottom, 20)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.trailing, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var searchSubpage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                SquareBackButton(help: String(localized: "回到工具")) {
+                    withAnimation(YYMotion.standard) { focus.close() }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("搜索引擎")
+                        .font(.yy(size: 15.5, weight: .semibold))
+                        .foregroundStyle(YYColor.t1)
+                    Text("选词栏品牌圆点快捷搜索，悬停可拖拽排序")
+                        .font(.yy(size: 11.5))
+                        .foregroundStyle(YYColor.t2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+            }
+            .padding(.trailing, 6)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    WebSearchSettingsSection(core: library.core)
+                        .settingsAnchor(.toolsSearch, card: true)
+                    SettingsNote(String(localized: "搜索引擎列表与顺序会跨设备同步；点击行可在右侧编辑。"))
+                }
+                .padding(.bottom, 20)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.trailing, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var captionSubpage: some View {
+        let engine = CaptionEngine.shared
+        let _ = engine.stateRevision
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                SquareBackButton(help: String(localized: "回到工具")) {
+                    withAnimation(YYMotion.standard) { focus.close() }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("桌面书词")
+                        .font(.yy(size: 15.5, weight: .semibold))
+                        .foregroundStyle(YYColor.t1)
+                    Text(engine.triggerModeSubtitle)
+                        .font(.yy(size: 11.5))
+                        .foregroundStyle(YYColor.t2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    Text(engine.settings.enabled ? String(localized: "已开启") : String(localized: "已关闭"))
+                        .font(.yy(size: 11.5))
+                        .foregroundStyle(YYColor.t2)
+                    SettingsSwitch(isOn: Binding(
+                        get: { engine.settings.enabled },
+                        set: { on in engine.setEnabledFromUI(on) }
+                    ))
+                }
+            }
+            .padding(.trailing, 6)
+
+            ScrollView {
+                CaptionSettingsSections(isMac: true)
+                    .padding(.bottom, 20)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.trailing, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Right inspector column for 设置 · 外文: difficult-word gloss sample.
+struct ForeignInspector: View {
+    let paper: YYPaper
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
@@ -91,13 +425,11 @@ struct ForeignInspector: View {
             .padding(.bottom, 14)
 
             Rectangle().fill(YYColor.line).frame(height: 0.5)
-
-            ForeignSelectionPreviewSection(core: core)
         }
     }
 }
 
-/// 设置 · 外文: looking a word up, difficult-word glosses, custom search engines, and multi-engine translation.
+/// 设置 · 外文: looking a word up, MDict dictionaries, difficult-word glosses, and vocabulary marks.
 struct ForeignSettings: View {
     let library: Library
     @AppStorage(ForeignPrefs.speakKey) private var speak = true
@@ -152,28 +484,6 @@ struct ForeignSettings: View {
                 .settingsAnchor(.foreignMarkVocab)
             }
             .onChange(of: mark) { NotificationCenter.default.post(name: .vocabChanged, object: nil) }
-            SettingsHeading(String(localized: "搜索引擎查词"), note: String(localized: "悬停可拖拽排序"))
-            WebSearchSettingsSection(core: library.core)
-                .settingsAnchor(.foreignWebSearch, card: true)
-            SettingsNote(String(localized: "搜索引擎列表与顺序会跨设备同步；点击行可在右侧编辑。"))
-            HStack(alignment: .firstTextBaseline) {
-                Text("多引擎翻译")
-                    .font(.yy(size: 11.5, weight: .semibold))
-                    .foregroundStyle(YYColor.t2)
-                Spacer(minLength: 8)
-                Button("全部检查") {
-                    let list = (try? library.core.translateProviders()) ?? []
-                    ForeignFocus.shared.pingAll(list)
-                }
-                .font(.yy(size: 11.5, weight: .medium))
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
-            .padding(.top, 6)
-            .padding(.bottom, -6)
-            TranslateSettingsSection(core: library.core, isPhone: false)
-                .settingsAnchor(.foreignAITranslate, card: true)
-            SettingsNote(String(localized: "API 密钥仅保存在这台 Mac 上，不同步、不上传。"))
             Spacer(minLength: 0)
         }
     }

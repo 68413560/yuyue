@@ -421,7 +421,7 @@
                 <Border
                     x:Name="SelectionCard"
                     Visibility="Collapsed"
-                    MinWidth="336"
+                    MinWidth="368"
                     MaxWidth="520"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Top"
@@ -505,26 +505,21 @@
 
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="SelectionThoughtBtn" Grid.Column="0" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="想法" FontSize="11.5" Click="AddThought_Click" />
-                            <Button Grid.Column="2" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="从这听" FontSize="11.5" Click="SpeakFromSelection_Click" />
-                            <Button Grid.Column="4" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="问书伴" FontSize="11.5" Foreground="{ThemeResource YYAccentBrush}" Click="AskSelection_Click" />
-                            <Button Grid.Column="6" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="翻译" FontSize="11.5" Click="TranslateSelection_Click" />
-                            <Button x:Name="SelectionColorBtn" Grid.Column="8" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="着色" FontSize="11.5" Click="ColorSelection_Click" />
-                            <Button x:Name="SelectionCopyBtn" Grid.Column="8" Visibility="Collapsed" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="复制" FontSize="11.5" Click="CopySelection_Click" />
+                            <Button x:Name="SelectionThoughtBtn" Grid.Column="0" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="想法" FontSize="11.5" Click="AddThought_Click" />
+                            <Button Grid.Column="1" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="从此处朗读" FontSize="11.5" Click="SpeakFromSelection_Click" />
+                            <Button Grid.Column="2" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="问书伴" FontSize="11.5" Click="AskSelection_Click" />
+                            <Button Grid.Column="3" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="翻译" FontSize="11.5" Click="TranslateSelection_Click" />
+                            <Button x:Name="SelectionCopyBtn" Grid.Column="4" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="复制" FontSize="11.5" Click="CopySelection_Click" />
                             <Button
                                 x:Name="SelectionExpandBtn"
-                                Grid.Column="9"
+                                Grid.Column="5"
                                 Width="26"
                                 Height="26"
                                 MinWidth="26"
@@ -541,13 +536,18 @@
 
                         <StackPanel x:Name="SelectionExtraRow" Visibility="Collapsed" Spacing="6">
                             <Border Height="1" Background="{ThemeResource YYLineBrush}" />
-                            <Grid ColumnSpacing="8">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="30" />
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="复制" FontSize="11.5" Click="CopySelection_Click" />
-                                <Button Grid.Column="1" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="分享" FontSize="11.5" Click="ShareSelection_Click" />
+                                <Button x:Name="SelectionColorBtn" Grid.Column="0" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="着色" FontSize="11.5" Click="ColorSelection_Click" />
+                                <Button x:Name="SelectionShareBtn" Grid.Column="1" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="分享" FontSize="11.5" Click="ShareSelection_Click" />
+                                <Button x:Name="SelectionShadowBtn" Grid.Column="2" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="4,4" MinHeight="28" Content="跟读" FontSize="11.5" Visibility="Collapsed" Click="ShadowSelection_Click" />
                             </Grid>
                             <ContentPresenter x:Name="SelectionWebSearchDrawer" Visibility="Collapsed" />
                         </StackPanel>
@@ -579,6 +579,7 @@
                                 <TextBlock x:Name="WordPhoneticText" FontSize="11.5" Foreground="{ThemeResource YYText2Brush}" MaxLines="1" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button x:Name="WordShadowBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="26" Height="26" Padding="0" Visibility="Collapsed" ToolTipService.ToolTip="跟读这个词" Click="WordShadow_Click" />
                                 <Button x:Name="WordSpeakBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="26" Height="26" Padding="0" ToolTipService.ToolTip="再读一遍" Click="WordSpeak_Click" />
                                 <Button x:Name="WordSaveBtn" Style="{StaticResource YYFluentButtonStyle}" Height="Auto" MinHeight="24" FontSize="11" Padding="8,3" Content="加入生词本" Click="WordSave_Click" />
                             </StackPanel>
@@ -747,7 +748,7 @@
                                 MinHeight="30"
                                 Padding="0"
                                 CornerRadius="0,7,7,0"
-                                ToolTipService.ToolTip="留在这里"
+                                ToolTipService.ToolTip="保持当前位置"
                                 Click="ReturnPillDismiss_Click" />
                         </StackPanel>
                     </Border>
@@ -883,6 +884,7 @@
                                 <Button
                                     x:Name="FloatPlayPauseBtn"
                                     Style="{StaticResource YYFluentAccentButtonStyle}"
+                                    BorderThickness="0"
                                     Width="42"
                                     Height="32"
                                     MinWidth="42"
@@ -1078,7 +1080,7 @@
                 <!-- 左：播控按钮组 -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <Button x:Name="TtsPrevBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="28" Height="28" Padding="0" ToolTipService.ToolTip="上一句" Click="TtsPrev_Click" />
-                    <Button x:Name="TtsPlayPauseBtn" Style="{StaticResource YYFluentAccentButtonStyle}" Width="34" Height="26" MinHeight="26" Padding="0" CornerRadius="13" ToolTipService.ToolTip="播放 / 暂停 (空格)" Click="TtsPlayPause_Click" />
+                    <Button x:Name="TtsPlayPauseBtn" Style="{StaticResource YYFluentAccentButtonStyle}" BorderThickness="0" Width="34" Height="26" MinHeight="26" Padding="0" CornerRadius="13" ToolTipService.ToolTip="播放 / 暂停 (空格)" Click="TtsPlayPause_Click" />
                     <Button x:Name="TtsNextBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="28" Height="28" Padding="0" ToolTipService.ToolTip="下一句" Click="TtsNext_Click" />
                     <Button
                         x:Name="TtsVoiceBtn"
@@ -1117,7 +1119,7 @@
                     <Button x:Name="TtsRateBtn" Style="{StaticResource YYTextActionButtonStyle}" Content="1.0×" FontSize="11.5" MinHeight="26" ToolTipService.ToolTip="朗读倍速" />
                     <Button x:Name="TtsVolumeBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="Auto" MinWidth="28" Padding="6,0" ToolTipService.ToolTip="音量：跟随系统" />
                     <Button x:Name="TtsSleepBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="Auto" MinWidth="28" Padding="6,0" ToolTipService.ToolTip="定时" Click="TtsSleepBtn_Click" />
-                    <Button x:Name="TtsPureBtn" Style="{StaticResource YYToolbarIconButtonStyle}" ToolTipService.ToolTip="隐藏原文" Click="TtsPureListen_Click" />
+                    <Button x:Name="TtsPureBtn" Style="{StaticResource YYToolbarIconButtonStyle}" ToolTipService.ToolTip="纯听模式" Click="TtsPureListen_Click" />
                     <Button x:Name="TtsPipBtn" Style="{StaticResource YYToolbarIconButtonStyle}" ToolTipService.ToolTip="弹出置顶迷你听书浮窗" Click="TtsOpenMiniPlayer_Click" />
                     <Button x:Name="TtsStopBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="26" Height="26" Padding="0" ToolTipService.ToolTip="关闭听书条" Click="TtsStop_Click" />
                 </StackPanel>
@@ -1215,6 +1217,13 @@
             HorizontalAlignment="Left"
             Margin="-3,10,0,0"
             HideIdleHairline="True"
+            Visibility="Collapsed" />
+
+        <!-- 统一专注跟读练习浮层 -->
+        <Grid
+            x:Name="ShadowingOverlayHost"
+            Grid.Column="0"
+            Grid.ColumnSpan="2"
             Visibility="Collapsed" />
 
         <!-- 阅读窗口护眼柔光与亮度遮罩（覆盖整页含左侧栏，不拦截鼠标） -->

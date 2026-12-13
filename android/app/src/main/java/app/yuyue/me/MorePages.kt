@@ -39,6 +39,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import app.yuyue.caption.CaptionSettingsRow
+import app.yuyue.caption.CaptionSettingsSheet
 import app.yuyue.companion.CompanionConfig
 import app.yuyue.companion.CompanionProvider
 import app.yuyue.design.ButtonKind
@@ -55,7 +57,7 @@ import app.yuyue.design.YYSegments
 import app.yuyue.design.rememberPref
 import app.yuyue.library.Library
 import app.yuyue.reader.ForeignPrefs
-import app.yuyue.reader.TranslateSettingsSection
+import app.yuyue.reader.ToolsTranslateContent
 import app.yuyue.reader.WebSearchSettingsSection
 import app.yuyue.shelf.BookCover
 import app.yuyue.t
@@ -83,8 +85,7 @@ private fun TwoLines(title: String, detail: String?, modifier: Modifier = Modifi
 
 // MARK: 外文
 
-/** 外文, as the Mac's: saying a word aloud, 难词注释, the 生词 marks,
- *  and translation. */
+/** 外文, as the Mac's: saying a word aloud, MDict dictionaries, 难词注释, and 生词 marks. */
 @Composable
 fun ForeignPage(core: uniffi.yuyue_core.YuyueCore) {
     var speak by rememberPref(ForeignPrefs.SPEAK, true)
@@ -94,7 +95,7 @@ fun ForeignPage(core: uniffi.yuyue_core.YuyueCore) {
     var level by rememberPref(ForeignPrefs.LEVEL, 3)
     var glossVocab by rememberPref(ForeignPrefs.GLOSS_VOCAB, false)
     YYPage {
-        SettingsLead(t("查词、难词注释、生词与离线翻译"))
+        SettingsLead(t("查词、MDict 词典、难词注释与生词"))
         YYLabel(t("查词"))
         YYGroup {
             row { YYRow(t("查词时自动发音"), trailing = { Toggle(speak, { speak = it }) }) }
@@ -129,7 +130,7 @@ fun ForeignPage(core: uniffi.yuyue_core.YuyueCore) {
                         val serif = FontFamily.Serif
                         Text("It is a truth universally ", style = YY.font(12f, family = serif), color = YY.c.t1)
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("公认", style = YY.font(9f), color = if (gloss && !glossVocab && level <= 4) YY.c.t2 else YY.c.card.copy(alpha = 0f))
+                            Text(t("公认"), style = YY.font(9f), color = if (gloss && !glossVocab && level <= 4) YY.c.t2 else YY.c.card.copy(alpha = 0f))
                             Text("acknowledged", style = YY.font(12f, family = serif), color = YY.c.t1)
                         }
                         Text(", that a…", style = YY.font(12f, family = serif), color = YY.c.t1, maxLines = 1)
@@ -154,12 +155,79 @@ fun ForeignPage(core: uniffi.yuyue_core.YuyueCore) {
             }
         }
         YYNote(t("「在学」生词在所有书中以虚线标出，标为「已掌握」后不再标记。"))
-        YYLabel(t("搜索引擎查词"))
+    }
+}
+
+// MARK: 工具
+
+/** 工具: extensible Hub for multi-engine translation, web search engines, desktop book-lyrics, and future tools. */
+@Composable
+fun ToolsPage(library: Library, push: (MePage) -> Unit) {
+    val core = library.core
+    var translateCount by remember { mutableIntStateOf(0) }
+    var searchCount by remember { mutableIntStateOf(0) }
+    var captionOpen by remember { mutableStateOf(false) }
+    var captionTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(core) {
+        withContext(Dispatchers.IO) {
+            translateCount = runCatching { core.translateProviders().count { it.enabled } }.getOrDefault(0)
+            searchCount = runCatching { core.webSearchEngines().count { it.enabled } }.getOrDefault(0)
+        }
+    }
+    YYPage {
+        SettingsLead(t("多引擎翻译、搜索引擎、悬浮书词与扩展工具"))
+        YYLabel(t("查译与检索"))
+        YYGroup {
+            row {
+                YYRow(
+                    title = t("多引擎翻译"),
+                    icon = Icons.translate,
+                    value = t("已开启 %lld 个", translateCount),
+                    chevron = true,
+                ) { push(MePage.ToolsTranslate) }
+            }
+            row {
+                YYRow(
+                    title = t("搜索引擎"),
+                    icon = Icons.search,
+                    value = t("已开启 %lld 个", searchCount),
+                    chevron = true,
+                ) { push(MePage.ToolsSearch) }
+            }
+        }
+        YYLabel(t("悬浮伴听"))
+        YYGroup {
+            row { CaptionSettingsRow(library, captionTick) { captionOpen = true } }
+        }
+        YYNote(t("工具引擎列表与顺序会跨设备同步；API 密钥仅保存在本机加密存储，不会同步到云端。"))
+    }
+    if (captionOpen) {
+        CaptionSettingsSheet(library) {
+            captionOpen = false
+            captionTick++
+        }
+    }
+}
+
+/** 工具 › 多引擎翻译（与阅读页翻译弹窗设置复用同一内容）。 */
+@Composable
+fun ToolsTranslatePage(
+    core: uniffi.yuyue_core.YuyueCore,
+    openCompanionSettings: () -> Unit,
+) {
+    YYPage {
+        SettingsLead(t("配置多引擎并发翻译、首选目标语言与书伴 AI 精翻"))
+        ToolsTranslateContent(core, openCompanionSettings)
+    }
+}
+
+/** 工具 › 搜索引擎。 */
+@Composable
+fun ToolsSearchPage(core: uniffi.yuyue_core.YuyueCore) {
+    YYPage {
+        SettingsLead(t("选词栏品牌圆点快捷搜索，中英文书通用"))
         WebSearchSettingsSection(core)
-        YYNote(t("支持 {q}、%s 或 @ 占位符，自定义引擎列表跨设备同步。"))
-        YYLabel(t("多引擎翻译"))
-        TranslateSettingsSection(core)
-        YYNote(t("默认内置免费多引擎翻译；API 密钥仅保存在本机，不会同步到云端。"))
+        YYNote(t("支持 {q}、%s 或 @ 查询占位符，自定义引擎列表跨设备同步。"))
     }
 }
 
@@ -172,7 +240,7 @@ internal val GLOSS_LEVELS = listOf(2 to "四级", 3 to "六级", 4 to "考研", 
 
 private class Usage(
     val total: Long, val free: Long, val books: List<Pair<String, Long>>, val deleted: List<uniffi.yuyue_core.BookSummary>, val deletedBytes: Long,
-    val audio: Long, val voiceModel: Long, val aligner: Long, val fonts: Long, val companion: Long, val sectionCacheClearable: Long,
+    val audio: Long, val voiceModel: Long, val aligner: Long, val cohere: Long, val fonts: Long, val companion: Long, val sectionCacheClearable: Long,
 )
 
 private fun bytes(f: File): Long = if (f.isFile) f.length() else f.listFiles()?.sumOf(::bytes) ?: 0
@@ -218,10 +286,14 @@ private fun measure(library: Library): Usage {
     val deletedBytes = totalSizes.filterKeys { it in deletedIds }.values.sum()
     val alignerFile = app.yuyue.speech.Aligner.file(library.dataDir)
     val aligner = bytes(alignerFile) + bytes(File(alignerFile.parentFile, ".${alignerFile.name}.part"))
-    val voiceModel = maxOf(0L, bytes(File(library.dataDir, "models")) - aligner)
+    val modelsDir = File(library.dataDir, "models")
+    val cohere = app.yuyue.speech.CohereListener.allManagedModelFiles.sumOf { name ->
+        bytes(File(modelsDir, name)) + bytes(File(modelsDir, ".$name.part"))
+    }
+    val voiceModel = maxOf(0L, bytes(File(library.dataDir, "models")) - aligner - cohere)
     return Usage(
         bytes(library.dataDir), StatFs(library.dataDir.path).availableBytes, kept.sortedByDescending { it.second }, deleted, deletedBytes,
-        audio = bytes(File(library.dataDir, "audiobooks")), voiceModel = voiceModel, aligner = aligner,
+        audio = bytes(File(library.dataDir, "audiobooks")), voiceModel = voiceModel, aligner = aligner, cohere = cohere,
         fonts = bytes(File(library.dataDir, "fonts")),
         companion = bytes(File(library.dataDir, "companion")),
         sectionCacheClearable = sectionCacheClearable,
@@ -255,25 +327,28 @@ fun StoragePage(library: Library) {
     val audio = u?.audio ?: 0
     val voiceModel = u?.voiceModel ?: 0
     val aligner = u?.aligner ?: 0
+    val cohere = u?.cohere ?: 0
     val fonts = u?.fonts ?: 0
     val deletedBytes = u?.deletedBytes ?: 0
-    // As the Mac's bar: books, layout cache, recordings, voice models, aligner, fonts, what's deleted, the rest; the empty ones left out.
+    // As the Mac's bar: books, layout cache, recordings, voice models, aligner, cohere ASR, fonts, what's deleted, the rest; the empty ones left out.
     val parts = listOf(
-        t("书文件") to bookBytes,
+        t("书籍文件") to bookBytes,
         t("排版缓存") to sectionCache,
         t("有声书录音") to audio,
         t("朗读模型") to voiceModel,
+        t("识别模型") to cohere,
         t("对齐模型") to aligner,
         t("字体") to fonts,
         t("已删除") to deletedBytes,
-        t("其他") to maxOf(0L, (u?.total ?: 0L) - bookBytes - sectionCache - audio - voiceModel - aligner - fonts - deletedBytes),
+        t("其他") to maxOf(0L, (u?.total ?: 0L) - bookBytes - sectionCache - audio - voiceModel - cohere - aligner - fonts - deletedBytes),
     ).filterIndexed { i, p -> i == 0 || p.second > 0 }
     val fill = YY.tint.fill
     val colors = mapOf(
-        t("书文件") to fill,
+        t("书籍文件") to fill,
         t("排版缓存") to YY.c.t2.copy(alpha = 0.55f),
         t("有声书录音") to fill.copy(alpha = 0.6f),
         t("朗读模型") to YY.c.t2,
+        t("识别模型") to fill.copy(alpha = 0.48f),
         t("对齐模型") to YY.c.t3,
         t("字体") to fill.copy(alpha = 0.35f),
         t("已删除") to YY.c.danger.copy(alpha = 0.7f),
@@ -341,6 +416,13 @@ fun StoragePage(library: Library) {
                 row { DestructiveRow(t("移除")) { asking = "model" } }
             }
         }
+        if (cohere > 0) {
+            Spacer(Modifier.height(YY.s(12)))
+            YYGroup {
+                row { DetailRow(t("Cohere 2.0 离线识别模型 · %@", size(cohere)), t("用于播客字幕、说话人分离、静音降噪与有声书转写；移除后可在朗读设置重新下载")) }
+                row { DestructiveRow(t("移除")) { asking = "cohere" } }
+            }
+        }
         Spacer(Modifier.height(YY.s(12)))
         YYGroup {
             row { DetailRow(t("阅读排版缓存 · %@", size(u?.sectionCacheClearable ?: 0)), t("仅清理章节排版与分句缓存，不影响书籍原文件、进度和笔记，下次打开自动重建")) }
@@ -385,11 +467,22 @@ fun StoragePage(library: Library) {
                 app.yuyue.speech.KokoroVoice.Engine.close()
                 val modelsDir = File(library.dataDir, "models")
                 val alignerName = app.yuyue.speech.Aligner.file(library.dataDir).name
+                val cohereNames = app.yuyue.speech.CohereListener.allManagedModelFiles
+                    .flatMap { listOf(it, ".$it.part") }
+                    .toSet()
                 modelsDir.listFiles()?.forEach { f ->
-                    if (f.name != alignerName && f.name != ".$alignerName.part") f.deleteRecursively()
+                    if (f.name != alignerName && f.name != ".$alignerName.part" && f.name !in cohereNames) {
+                        f.deleteRecursively()
+                    }
                 }
                 app.yuyue.speech.KokoroModel.refresh(library.dataDir)
                 app.yuyue.speech.LiveVoiceModel.refresh(library.dataDir)
+                version++
+            }) { asking = null }
+            "cohere" -> ConfirmDialog(t("移除离线语音识别模型？"), t("已生成的播客字幕与有声书文字版不受影响；移除后可随时重新下载。"), t("移除"), {
+                app.yuyue.speech.CohereListener.deleteModel(library.dataDir)
+                app.yuyue.speech.CohereListener.deleteVad(library.dataDir)
+                app.yuyue.speech.CohereListener.deleteDiarize(library.dataDir)
                 version++
             }) { asking = null }
             "model" -> ConfirmDialog(t("移除语音对齐模型？"), t("已合成的有声书不受影响；下次合成时将重新下载（约 300 MB）。"), t("移除"), {
@@ -466,7 +559,7 @@ private fun MDictList(core: uniffi.yuyue_core.YuyueCore) {
                         }
                     }
                 }
-                result.exceptionOrNull()?.let { failed = it.message }
+                result.exceptionOrNull()?.let { failed = Library.message(it) }
                 reload()
             }
             importing = null

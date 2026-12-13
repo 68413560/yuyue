@@ -245,10 +245,11 @@ struct PhonePodcasts: View {
                 }
             } label: {
                 PodcastGlyphView(glyph: .plus, size: 16, lineWidth: 1.55)
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                     .frame(width: 38, height: 38)
-                    .background(Circle().fill(PodcastStyle.rowTintWash(tint, scheme)))
-                    .overlay(Circle().strokeBorder(PodcastStyle.accentRing(tint, scheme), lineWidth: 0.5))
+                    .background(Circle().fill(YYColor.card))
+                    .overlay(Circle().strokeBorder(PodcastStyle.pillBorder(scheme), lineWidth: 0.5))
+                    .shadow(color: PodcastStyle.pillShadow(scheme), radius: 2, y: 1)
                     .contentShape(Circle().inset(by: -3))
             }
             .accessibilityLabel(String(localized: "新建或添加播客"))
@@ -280,6 +281,8 @@ struct PhonePodcasts: View {
         showMark: Bool
     ) -> some View {
         let on = showFilter == target
+        let activeBorder = scheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10)
+        let idleFill = scheme == .dark ? Color.white.opacity(0.06) : YYColor.inset.opacity(0.85)
         return Button {
             withAnimation(YYMotion.quick) {
                 showFilter = on && target != .all ? .all : target
@@ -291,20 +294,20 @@ struct PhonePodcasts: View {
                 }
                 Text(title)
                     .font(.yy(size: 12, weight: on ? .semibold : .medium))
-                    .foregroundStyle(on ? tint.accent : YYColor.t2)
+                    .foregroundStyle(on ? YYColor.t1 : YYColor.t2)
                     .lineLimit(1)
             }
             .padding(.leading, showMark ? 6 : 12)
             .padding(.trailing, 11)
             .frame(height: 32)
-            .background(Capsule().fill(on ? PodcastStyle.rowTintWash(tint, scheme) : YYColor.card))
+            .background(Capsule().fill(on ? YYColor.card : idleFill))
             .overlay(
                 Capsule().strokeBorder(
-                    on ? PodcastStyle.accentRing(tint, scheme) : PodcastStyle.pillBorder(scheme),
+                    on ? activeBorder : Color.clear,
                     lineWidth: 0.5
                 )
             )
-            .shadow(color: on ? .clear : PodcastStyle.pillShadow(scheme), radius: 2, y: 1)
+            .shadow(color: on ? PodcastStyle.pillShadow(scheme) : .clear, radius: 2, y: 1)
             .contentShape(Capsule())
         }
         .buttonStyle(YYPressStyle(scale: 0.97))
@@ -395,8 +398,8 @@ struct PhonePodcasts: View {
 
                 HStack(spacing: 8) {
                     Text(String(localized: "防剧透锁 · 仅基于已读进度"))
-                        .font(.yy(size: 11, weight: .medium))
-                        .foregroundStyle(tint.accent)
+                        .font(.yy(size: 11))
+                        .foregroundStyle(YYColor.t3)
                     Spacer(minLength: 6)
                     PodcastPaperPill(title: String(localized: "生成一期"), accent: true, height: 24, horizontalPadding: 10, action: startBrew)
                 }
@@ -591,7 +594,7 @@ struct PhonePodcasts: View {
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(2)
                     HStack(spacing: 5) {
-                        Text(item.accent).foregroundStyle(tint.accent)
+                        Text(item.accent).foregroundStyle(YYColor.t2)
                         Text("·").foregroundStyle(YYColor.t3)
                         Text(item.tail).foregroundStyle(YYColor.t3)
                     }
@@ -637,7 +640,7 @@ struct PhonePodcasts: View {
                     .foregroundStyle(isCur ? tint.accent : YYColor.t1)
                     .lineLimit(2)
                 HStack(spacing: 5) {
-                    Text(accentMeta).foregroundStyle(tint.accent)
+                    Text(accentMeta).foregroundStyle(YYColor.t2)
                     Text("·").foregroundStyle(YYColor.t3)
                     Text(PodcastFormat.compactDuration(item.durationSec)).monospacedDigit().foregroundStyle(YYColor.t3)
                 }
@@ -717,7 +720,7 @@ struct PhonePodcasts: View {
                         } else {
                             PodcastPaperPill(
                                 title: busy ? String(localized: "订阅中") : String(localized: "订阅"),
-                                accent: true,
+                                accent: false,
                                 height: 24,
                                 horizontalPadding: 10
                             ) {
@@ -1004,8 +1007,8 @@ private struct PhonePodcastTabletopCard: View {
                         }
                     } else if let kind = issue.studioKind {
                         Text("\(kind.title) · 不剧透锁")
-                            .font(.yy(size: 11, weight: .medium))
-                            .foregroundStyle(tint.accent)
+                            .font(.yy(size: 11))
+                            .foregroundStyle(YYColor.t3)
                     } else {
                         Text(String(localized: "原声 · 书摘与插话就绪"))
                             .font(.yy(size: 11, weight: .medium))

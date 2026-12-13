@@ -1093,7 +1093,11 @@ pub(crate) fn build_coverage_summary(core: &YuyueCore, book_id: &str, ui_lang: &
         let mut out = Vec::with_capacity(cov.branches.len());
         for b in &cov.branches {
             let dev_name = if b.node.device.is_empty() {
-                if ui_lang == "en" { "Unknown device".into() } else { "未知设备".into() }
+                match ui_lang {
+                    "en" => "Unknown device".into(),
+                    "zh-Hant" => "未知裝置".into(),
+                    _ => "未知设备".into(),
+                }
             } else {
                 store
                     .get(&format!("device/{}", b.node.device), "name")
@@ -1103,7 +1107,11 @@ pub(crate) fn build_coverage_summary(core: &YuyueCore, book_id: &str, ui_lang: &
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| {
                         if b.node.device == me {
-                            if ui_lang == "en" { "This device".into() } else { "本设备".into() }
+                            match ui_lang {
+                                "en" => "This device".into(),
+                                "zh-Hant" => "本裝置".into(),
+                                _ => "本设备".into(),
+                            }
                         } else {
                             b.node.device.clone()
                         }

@@ -99,22 +99,45 @@ public sealed class NoteExportService
         return sb.ToString();
     }
 
+    private static string? TryExtractJsonMessage(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        string trimmed = raw.Trim();
+        if (!trimmed.StartsWith('{')) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            foreach (string key in new[] { "message", "msg", "error" })
+            {
+                if (doc.RootElement.TryGetProperty(key, out var prop) && prop.ValueKind == JsonValueKind.String)
+                {
+                    string? s = prop.GetString()?.Trim();
+                    if (!string.IsNullOrEmpty(s))
+                        return s.Length > 140 ? s[..140] : s;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
     internal static string FormatHttpError(string service, HttpStatusCode status, string? detail = null) => status switch
     {
-        HttpStatusCode.Unauthorized => $"{service} 令牌无效或已过期（401），请重新生成并粘贴 Token",
-        HttpStatusCode.Forbidden => $"{service} 没有目标页面的访问权限（403），请确认已完成授权",
-        HttpStatusCode.NotFound => $"{service} 目标页面或接口不存在（404），请检查页面链接及授权状态",
-        HttpStatusCode.TooManyRequests => $"{service} 请求过于频繁已被限流（429），请稍等片刻后重试",
-        _ => string.IsNullOrWhiteSpace(detail)
-            ? $"{service} 请求失败（HTTP {(int)status}）"
-            : $"{service} 请求失败（HTTP {(int)status}）：{(detail.Length > 140 ? detail[..140] : detail)}",
+        HttpStatusCode.Unauthorized => $"{service} 访问令牌无效或已过期，请重新生成并填写",
+        HttpStatusCode.Forbidden => $"{service} 没有目标页面的访问权限，请确认已完成授权",
+        HttpStatusCode.NotFound => $"{service} 目标页面或接口不存在，请检查页面链接及授权状态",
+        HttpStatusCode.TooManyRequests => $"{service} 请求过于频繁，请稍后重试",
+        _ => TryExtractJsonMessage(detail) is { Length: > 0 } msg
+            ? $"{service} 返回错误（状态码 {(int)status}）：{msg}"
+            : $"{service} 请求失败（状态码 {(int)status}）",
     };
 
     public async Task<(bool Ok, string PageTitle, string Message)> VerifyNotionAsync(string token, string pageUrlOrId, CancellationToken ct = default)
     {
         string tok = token.Trim();
         if (tok.Length < 20 || (!tok.StartsWith("ntn_", StringComparison.Ordinal) && !tok.StartsWith("secret_", StringComparison.Ordinal)))
-            return (false, "", "Notion Token 需以 ntn_ 或 secret_ 开头");
+            return (false, "", "Notion 访问令牌需以 ntn_ 或 secret_ 开头");
 
         string? pageId = ExtractNotionPageId(pageUrlOrId);
         if (string.IsNullOrEmpty(pageId))
@@ -132,7 +155,7 @@ public sealed class NoteExportService
             using var pageReq = MakeNotionRequest(HttpMethod.Get, $"https://api.notion.com/v1/pages/{pageId}", tok);
             using var pageResp = await Http.SendAsync(pageReq, ct);
             if (pageResp.StatusCode == HttpStatusCode.NotFound)
-                return (false, "", "未找到该页面（404）：请在 Notion 页面右上角「··· → Connections」里授权你的 Integration");
+                return (false, "", "未找到该页面，请在 Notion 页面右上角「··· → Connections」中授权对应的集成");
             if (!pageResp.IsSuccessStatusCode)
                 return (false, "", FormatHttpError("Notion", pageResp.StatusCode));
 
@@ -142,14 +165,14 @@ public sealed class NoteExportService
         }
         catch (Exception ex)
         {
-            return (false, "", $"连接失败：{ex.Message}");
+            return (false, "", UserErrorFormatter.Format(ex, "连接 Notion 失败，请检查网络或配置后重试"));
         }
     }
 
     public async Task<(bool Ok, string UserName, string Message)> VerifyXinzhiAsync(string token, CancellationToken ct = default)
     {
         string tok = token.Trim();
-        if (string.IsNullOrEmpty(tok)) return (false, "", "请粘贴新枝 CLI Token");
+        if (string.IsNullOrEmpty(tok)) return (false, "", "请粘贴新枝访问令牌");
 
         try
         {
@@ -172,7 +195,7 @@ public sealed class NoteExportService
         }
         catch (Exception ex)
         {
-            return (false, "", $"连接失败：{ex.Message}");
+            return (false, "", UserErrorFormatter.Format(ex, "连接新枝失败，请检查网络或访问令牌后重试"));
         }
     }
 
@@ -185,7 +208,7 @@ public sealed class NoteExportService
     {
         string dir = _library.Prefs.ObsidianFolder;
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
-            throw new InvalidOperationException("请先在「设置 → 笔记导出」中选择 Obsidian 文件夹");
+            throw new UserFacingException("请先在「设置 · 笔记导出」中选择 Obsidian 文件夹");
 
         var targets = singleBook is not null ? [singleBook] : _library.GetKeptBooks();
         int booksDone = 0, marksDone = 0;
@@ -209,7 +232,7 @@ public sealed class NoteExportService
         string token = _library.Secrets.Get("export.notion.token").Trim();
         string? rootPageId = ExtractNotionPageId(_library.Prefs.NotionPageId);
         if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(rootPageId))
-            throw new InvalidOperationException("请先在「设置 → 笔记导出」中配置 Notion Token 与目标页面");
+            throw new UserFacingException("请先在「设置 · 笔记导出」中配置 Notion 访问令牌与目标页面");
 
         var sentMap = GetSentMap("notion");
         var targets = singleBook is not null ? [singleBook] : _library.GetKeptBooks();
@@ -268,7 +291,7 @@ public sealed class NoteExportService
     {
         string url = _library.Secrets.Get("export.flomo.url").Trim();
         if (!ValidateFlomoWebhook(url))
-            throw new InvalidOperationException("请先在「设置 → 笔记导出」中填写有效的 flomo Webhook 地址");
+            throw new UserFacingException("请先在「设置 · 笔记导出」中填写有效的 flomo 专属写入链接");
 
         var sentMap = GetSentMap("flomo");
         var targets = singleBook is not null ? [singleBook] : _library.GetKeptBooks();
@@ -296,10 +319,15 @@ public sealed class NoteExportService
                 using var resp = await Http.SendAsync(req, ct);
                 string json = await resp.Content.ReadAsStringAsync(ct);
                 if (!resp.IsSuccessStatusCode)
-                    throw new InvalidOperationException(FormatHttpError("flomo", resp.StatusCode, json));
+                    throw new UserFacingException(FormatHttpError("flomo", resp.StatusCode, json));
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("code", out var cp) && cp.GetInt32() != 0)
-                    throw new InvalidOperationException("flomo 返回错误：" + json);
+                {
+                    string? flomoMsg = TryExtractJsonMessage(json);
+                    throw new UserFacingException(string.IsNullOrWhiteSpace(flomoMsg)
+                        ? L10n.T("flomo 返回异常，请检查写入链接后重试")
+                        : $"{L10n.T("flomo 返回错误：")}{flomoMsg}");
+                }
 
                 sentMap[m.Id] = ComputeMarkHash(m);
                 marksDone++;
@@ -316,7 +344,7 @@ public sealed class NoteExportService
     {
         string token = _library.Secrets.Get("export.xinzhi.token").Trim();
         if (string.IsNullOrEmpty(token))
-            throw new InvalidOperationException("请先在「设置 → 笔记导出」中连接新枝账号");
+            throw new UserFacingException("请先在「设置 · 笔记导出」中连接新枝账号");
 
         var sentMap = GetSentMap("xinzhi");
         var targets = singleBook is not null ? [singleBook] : _library.GetKeptBooks();
@@ -349,7 +377,7 @@ public sealed class NoteExportService
                 if (!resp.IsSuccessStatusCode)
                 {
                     string errBody = await resp.Content.ReadAsStringAsync(ct);
-                    throw new InvalidOperationException(FormatHttpError("新枝", resp.StatusCode, errBody));
+                    throw new UserFacingException(FormatHttpError("新枝", resp.StatusCode, errBody));
                 }
 
                 sentMap[m.Id] = ComputeMarkHash(m);
@@ -529,7 +557,7 @@ public sealed class NoteExportService
         using var resp = await Http.SendAsync(req, ct);
         string body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException(FormatHttpError("Notion", resp.StatusCode, body));
+            throw new UserFacingException(FormatHttpError("Notion", resp.StatusCode, body));
         using var doc = JsonDocument.Parse(body);
         return doc.RootElement.GetProperty("id").GetString()!;
     }
@@ -544,7 +572,7 @@ public sealed class NoteExportService
         if (!resp.IsSuccessStatusCode)
         {
             string errBody = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException(FormatHttpError("Notion", resp.StatusCode, errBody));
+            throw new UserFacingException(FormatHttpError("Notion", resp.StatusCode, errBody));
         }
         return true;
     }

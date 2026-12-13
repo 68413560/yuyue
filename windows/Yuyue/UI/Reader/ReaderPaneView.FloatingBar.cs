@@ -431,6 +431,7 @@ public sealed partial class ReaderPaneView
 
         var tc = ThemeHelper.TintColors(_library.Prefs.Tint, pDark);
         FloatPlayPauseBtn.Background = ThemeHelper.Brush(tc.Accent);
+        FloatPlayPauseBtn.BorderThickness = new Thickness(0);
         double lum = 0.2126 * tc.Accent.R + 0.7152 * tc.Accent.G + 0.0722 * tc.Accent.B;
         Color iconColor = lum > 175 ? Color.FromArgb(255, 11, 17, 23) : Colors.White;
         FloatPlayPauseBtn.Content = YYIcons.Make(playing ? "pause" : "play", 13.5, ThemeHelper.Brush(iconColor), filled: true);
@@ -960,8 +961,8 @@ public sealed partial class ReaderPaneView
         }
 
         stack.Children.Add(MakeToggleRow(
-            "逐句精听模式",
-            "每句读完自动停下，点正文任意句直达",
+            "逐句模式",
+            "每句读完自动暂停，点击正文任意句直达",
             _audio.StepBySentence,
             on =>
             {
@@ -1013,6 +1014,8 @@ public sealed partial class ReaderPaneView
             return btn;
         }
 
+        if (OfflineVoiceControls.ShadowingFeatureEnabled)
+            stack.Children.Add(MakeActionRow("waveform", "跟读", fg1, OpenBookShadowingStream));
         stack.Children.Add(MakeActionRow("text-quote", "桌面书词", fg1, () => App.CurrentApp?.ToggleDesktopCaption()));
         stack.Children.Add(MakeActionRow("pip", "弹出迷你听书浮窗", fg1, OpenMiniPlayer));
 

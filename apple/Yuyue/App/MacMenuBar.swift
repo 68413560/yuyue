@@ -30,13 +30,13 @@ final class MacMenuBar: NSObject, NSMenuDelegate {
         if on, item == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             item.button?.image = MenuBarIcon.still
-            item.button?.toolTip = String(localized: "语阅 · 播客")
+            item.button?.toolTip = String(localized: "语阅")
             let menu = NSMenu()
             menu.delegate = self
             item.menu = menu
             self.item = item
         } else if on, let item {
-            item.button?.toolTip = String(localized: "语阅 · 播客")
+            item.button?.toolTip = String(localized: "语阅")
         } else if !on, let item {
             NSStatusBar.system.removeStatusItem(item)
             self.item = nil
@@ -128,6 +128,37 @@ final class MacMenuBar: NSObject, NSMenuDelegate {
         menu.addItem(action(caption.shouldDisplayOverlay ? String(localized: "隐藏桌面书词 (⌥⇧D)") : String(localized: "显示桌面书词 (⌥⇧D)")) {
             caption.toggleEnabledFromUI()
         })
+        if !caption.catalogBooks.isEmpty {
+            let switchItem = NSMenuItem(
+                title: caption.isSessionActive ? String(localized: "切换朗读书籍") : String(localized: "选书开始伴听"),
+                action: nil,
+                keyEquivalent: ""
+            )
+            let sub = NSMenu()
+            for book in caption.catalogBooks.prefix(12) {
+                let isCurrent = caption.activeBookID == book.id
+                let itemTitle = book.author.isEmpty ? book.title : "\(book.title) · \(book.author)"
+                let entry = action(itemTitle) {
+                    if !caption.shouldDisplayOverlay {
+                        caption.toggleEnabledFromUI()
+                    }
+                    caption.switchToBook(book.id)
+                }
+                entry.state = isCurrent ? .on : .off
+                sub.addItem(entry)
+            }
+            if caption.catalogBooks.count > 12 {
+                sub.addItem(.separator())
+                sub.addItem(action(String(localized: "在浮窗中搜索全部书单…")) {
+                    if !caption.shouldDisplayOverlay {
+                        caption.toggleEnabledFromUI()
+                    }
+                    caption.onRequestBookPicker?()
+                })
+            }
+            switchItem.submenu = sub
+            menu.addItem(switchItem)
+        }
         let lockItem = action(caption.locked ? String(localized: "解锁鼠标穿透 (⌥⇧L)") : String(localized: "锁定鼠标穿透 (⌥⇧L)")) {
             caption.locked.toggle()
         }
@@ -143,7 +174,7 @@ final class MacMenuBar: NSObject, NSMenuDelegate {
                 caption.triggerMarkHeard()
             })
             menu.addItem(action(String(localized: "跳回原书定位 (⌥⇧B)")) {
-                caption.onJumpToSource?()
+                caption.triggerJumpToSource()
             })
         }
         menu.addItem(action(String(localized: "桌面书词设置…")) {

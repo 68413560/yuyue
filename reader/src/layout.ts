@@ -453,12 +453,17 @@ function scrollTo(x: number, y: number, animated: boolean): void {
 
 const maxY = (): number => Math.max(0, scroller().scrollHeight - state.H);
 
-/** Scrolled mode: scrolls to offset y (clamped to the document); returns the offset. Whole pixels:
- *  that is where the engines land, so a step computed from targetY while a smooth scroll runs
- *  matches one computed after it (a line within half a pixel of the band's edge would otherwise
- *  count as in on one and out on the other). */
-function scrollToY(y: number, animated: boolean): number {
-  y = Math.round(Math.max(0, Math.min(maxY(), y)));
+/** Scrolled mode: scrolls to offset y (clamped to the document, or to the active chapter band
+ *  when `clampToChapter` is true so chapter-local jumps never land inside neighbor preview strips);
+ *  returns the offset. Whole pixels: that is where the engines land, so a step computed from
+ *  targetY while a smooth scroll runs matches one computed after it (a line within half a pixel of
+ *  the band's edge would otherwise count as in on one and out on the other). */
+function scrollToY(y: number, animated: boolean, clampToChapter = false): number {
+  const min = clampToChapter ? continuous.start() : 0;
+  const max = clampToChapter && continuous.hasNext()
+    ? Math.max(min, Math.min(maxY(), continuous.end() - 2))
+    : maxY();
+  y = Math.round(Math.max(min, Math.min(max, y)));
   const moving = smooth(animated) && Math.abs(y - window.pageYOffset) > 0.5;
   scrollTo(0, y, animated);
   targetY = moving ? y : null;
@@ -473,7 +478,7 @@ export function scrollToPage(p: number, animated: boolean): number {
     else scrollTo(p * state.W, 0, animated);
     targetPage = smooth(animated) && p !== currentPage() ? p : null;
   } else {
-    scrollToY(continuous.start() + p * state.H, animated);
+    scrollToY(continuous.start() + p * state.H, animated, true);
   }
   return p;
 }
@@ -604,7 +609,7 @@ function scrollToRect(r: ClientRect, el: Node, animated: boolean, align: Align):
   const p = pageOfRect(r);
   if (mode() === 'paginated') return scrollToPage(p, animated);
   const y = r.top + window.pageYOffset;
-  scrollToY(align === 'top' ? y - halfLeading(el, r) - band().top : y - state.H / 3, animated);
+  scrollToY(align === 'top' ? y - halfLeading(el, r) - band().top : y - state.H / 3, animated, true);
   return p;
 }
 
@@ -931,7 +936,7 @@ export function restoreAnchor(a: Anchor | null): number {
   }
   if (mode() === 'paginated') return scrollToPage(pageOfRect(r), false);
   const y = r.top + window.pageYOffset - band().top;
-  scrollToY(a.dy != null ? y - a.dy : y - halfLeading(a.node, r), false);
+  scrollToY(a.dy != null ? y - a.dy : y - halfLeading(a.node, r), false, true);
   return currentPage();
 }
 

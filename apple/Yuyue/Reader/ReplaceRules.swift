@@ -410,7 +410,7 @@ struct ReplaceRulesView: View {
 
             YYGroup {
                 if rules.isEmpty {
-                    Text(scope == .book ? String(localized: "这本书还没有自己的规则") : String(localized: "还没有用于全部书的规则"))
+                    Text(scope == .book ? String(localized: "本书暂无专属规则") : String(localized: "暂无用于全部书的规则"))
                         .font(YYUI.font(11.5))
                         .foregroundStyle(YYColor.t3)
                         .frame(minHeight: YYUI.s(44))
@@ -467,7 +467,7 @@ struct ReplaceRulesView: View {
                     }
                     if scope == .book, !shared.isEmpty {
                         Button { scope = .all } label: {
-                            YYRow(String(localized: "全部书的 \(shared.count) 条也在生效"), icon: "square.stack.3d.up", value: String(localized: "看看"), chevron: true)
+                            YYRow(String(localized: "全部书的 \(shared.count) 条也在生效"), icon: "square.stack.3d.up", value: String(localized: "查看"), chevron: true)
                         }
                         .buttonStyle(.plain)
                     }
@@ -789,7 +789,7 @@ struct ReplaceRulesView: View {
                 selection: $scope,
                 counts: [.book: mine.count, .all: shared.count]
             )
-            .padding(.horizontal, YYUI.s(12))
+            .padding(.horizontal, YYUI.s(14))
             .padding(.bottom, YYUI.s(10))
 
             ScrollView {
@@ -877,7 +877,7 @@ struct ReplaceRulesView: View {
                     macShowsCommon = true
                 }
             }
-            .buttonStyle(YYButtonStyle(kind: macShowsCommon ? .main : .raised, wide: true))
+            .buttonStyle(YYButtonStyle(kind: macShowsCommon ? .active : .raised, wide: true))
             .padding(.horizontal, YYUI.s(14))
             .padding(.vertical, YYUI.s(11))
             .background(YYColor.bg)
@@ -909,17 +909,7 @@ struct ReplaceRulesView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: YYUI.s(8))
-                Button(action: done) {
-                    Image(systemName: "xmark")
-                        .font(YYUI.font(10, .bold))
-                        .foregroundStyle(YYColor.t2)
-                        .frame(width: YYUI.s(26), height: YYUI.s(26))
-                        .background(YYColor.inset, in: .circle)
-                        .contentShape(Circle().inset(by: -6))
-                }
-                .buttonStyle(YYPressStyle(scale: 0.94))
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("关闭")
+                YYSheetCloseButton(action: done)
             }
             .frame(height: YYUI.s(50))
             .padding(.horizontal, YYUI.s(18))
@@ -981,17 +971,7 @@ struct ReplaceRulesView: View {
                     }
                 }
                 Spacer(minLength: YYUI.s(8))
-                Button(action: done) {
-                    Image(systemName: "xmark")
-                        .font(YYUI.font(10, .bold))
-                        .foregroundStyle(YYColor.t2)
-                        .frame(width: YYUI.s(26), height: YYUI.s(26))
-                        .background(YYColor.inset, in: .circle)
-                        .contentShape(Circle().inset(by: -6))
-                }
-                .buttonStyle(YYPressStyle(scale: 0.94))
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("关闭")
+                YYSheetCloseButton(action: done)
             }
             .frame(height: YYUI.s(50))
             .padding(.horizontal, YYUI.s(18))
@@ -1143,10 +1123,9 @@ private struct ReplaceRuleBadge: View {
     let dark: Bool
 
     var body: some View {
-        let tint = YYTint.standard
         let paperBg = dark ? Color(hex: "#25262B") : Color(hex: "#FAF8F3")
         let isDelete = rule.replace.isEmpty && !rule.speechOnly
-        let accent = isDelete ? YYColor.t2 : tint.accent
+        let accent = YYColor.t2
 
         ZStack {
             if rule.speechOnly {
@@ -1169,12 +1148,12 @@ private struct ReplaceRuleBadge: View {
         }
         .frame(width: YYUI.s(34), height: YYUI.s(26))
         .background(
-            rule.speechOnly ? tint.accentSoft : paperBg,
+            rule.speechOnly ? YYColor.inset : paperBg,
             in: RoundedRectangle(cornerRadius: 7, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(rule.speechOnly ? tint.edge : YYColor.line, lineWidth: 0.5)
+                .strokeBorder(YYColor.line, lineWidth: 0.5)
         )
         .opacity(rule.enabled ? 1 : 0.45)
     }
@@ -1532,14 +1511,14 @@ private struct ReplaceRuleEditorForm: View {
                     line(String(localized: "替换前"), before(first))
                     line(String(localized: "替换后"), after(first))
                     if draft.rule.speechOnly {
-                        Text("屏幕上还是改前的样子，只有朗读按改后的读")
+                        Text("正文显示保持原样，仅在朗读时按替换后内容发声")
                             .font(YYUI.font(10))
                             .foregroundStyle(YYColor.t3)
                             .padding(.top, YYUI.s(1))
                     }
                 } else {
                     Text(draft.rule.find.isEmpty
-                         ? String(localized: "写好要查找的字，这里马上显示改前改后")
+                         ? String(localized: "填写查找内容后，此处将实时预览替换前后效果")
                          : String(localized: "这本书里暂未找到匹配内容"))
                         .font(YYUI.font(11))
                         .foregroundStyle(YYColor.t3)

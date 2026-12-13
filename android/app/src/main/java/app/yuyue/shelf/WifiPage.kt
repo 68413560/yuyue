@@ -92,7 +92,7 @@ fun WifiPage(library: Library) {
             Row(Modifier.padding(top = YY.s(11)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(6))) {
                 Box(Modifier.size(YY.s(6)).background(if (transfer.client == null) YY.c.t3 else YY.c.ok, CircleShape))
                 Text(
-                    transfer.client?.let { if (it.isEmpty()) t("已连上一台电脑") else t("已连上一台电脑 · %@", it) } ?: t("电脑和这台手机连同一个 Wi‑Fi"),
+                    transfer.client?.let { if (it.isEmpty()) t("已连接一台电脑") else t("已连接一台电脑 · %@", it) } ?: t("请将电脑与本机连接至同一 Wi‑Fi"),
                     style = YY.font(10.5f), color = YY.c.t2,
                 )
             }

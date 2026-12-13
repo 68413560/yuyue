@@ -247,8 +247,8 @@ private fun BookTime(book: BookSummary, read: Int, listen: Int) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YY.s(2))) {
             Row(horizontalArrangement = Arrangement.spacedBy(YY.s(8)), verticalAlignment = Alignment.CenterVertically) {
                 Text(book.title, style = YY.font(11.5f, FontWeight.SemiBold), color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                val line = if (book.status == ReadingStatus.FINISHED) book.finishedAt?.let { t("%@读完", monthDay(date(it))) } ?: t("已读完")
-                else t("%@ · %@", book.percent, book.remaining.replace(t("还剩"), t("还要")))
+                val line = if (book.status == ReadingStatus.FINISHED) book.finishedAt?.let { t("%@ 读完", monthDay(date(it))) } ?: t("已读完")
+                else t("%@ · %@", book.percent, book.remaining)
                 Text(line, style = YY.font(10.5f, tnum = true), color = YY.c.t2, maxLines = 1)
             }
             Text(listOfNotNull(if (read > 0) t("读 ") + duration(read) else null, if (listen > 0) t("听 ") + duration(listen) else null).joinToString(" · "), style = YY.font(10f, tnum = true), color = YY.c.t3, maxLines = 1)
@@ -274,7 +274,7 @@ private fun How(modifier: Modifier) {
             Icon(Icons.info, null, tint = YY.c.t1, modifier = Modifier.size(YY.s(13)))
             Text(t("统计说明"), style = YY.font(11.5f, FontWeight.SemiBold), color = YY.c.t1)
         }
-        for (line in listOf(t("只在翻页、滚动或朗读的时候计时。"), t("一页停了 5 分钟没翻，或者锁屏又没在听，就停表。"), t("倍速按实际时间算：1.5× 听 1 小时，记 1 小时。"))) {
+        for (line in listOf(t("仅在翻页、滚动或朗读时计时。"), t("单页停留超过 5 分钟未翻页，或锁屏且未在听书时，将自动暂停计时。"), t("倍速朗读按实际经过时间记录：例如 1.5× 速听 1 小时，计为 1 小时。"))) {
             Row(Modifier.padding(vertical = YY.s(2)), horizontalArrangement = Arrangement.spacedBy(YY.s(6))) {
                 Box(Modifier.padding(top = YY.s(6)).size(3.dp).background(YY.c.t3, CircleShape))
                 Text(line, style = YY.font(10.5f), color = YY.c.t2)

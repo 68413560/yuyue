@@ -1,13 +1,8 @@
 package app.yuyue.reader
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ResolveInfo
 import android.speech.tts.TextToSpeech
 import android.view.MotionEvent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,14 +24,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -61,22 +50,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yuyue.companion.Companion
 import app.yuyue.companion.CompanionConfig
-import app.yuyue.design.ButtonKind
-import app.yuyue.design.YYSheetDragHandle
-import app.yuyue.design.ButtonSize
 import app.yuyue.design.Icons
 import app.yuyue.design.Prefs
 import app.yuyue.design.YY
-import app.yuyue.design.YYButton
-import app.yuyue.design.YYSheetHeader
 import app.yuyue.library.Library
 import app.yuyue.t
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
-import kotlin.coroutines.resume
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -615,6 +597,35 @@ private fun WordCardBody(
                     Text(it, fontSize = 11.5.sp, color = YY.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline())
                 }
             }
+            if (SHADOWING_FEATURE_ENABLED) {
+                val shadowCtx = LocalContext.current
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = t("跟读这个词")) {
+                        val info = ShadowingWordInfo(
+                            phonetic = lookup.definition?.phonetic,
+                            meaning = lookup.definition?.line,
+                        )
+                        val word = lookup.definition?.headword ?: lookup.word
+                        val ctxText = lookup.context
+                        val sec = lookup.section
+                        model.closeLookup()
+                        model.shadowingRequest = buildBookSelectionShadowingRequest(
+                            model = model,
+                            context = shadowCtx,
+                            rawText = word,
+                            contextSentence = ctxText,
+                            initialWordInfo = info,
+                            forceWord = true,
+                            section = sec,
+                        )
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(28.dp).background(YY.c.inset, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.waveform, t("跟读这个词"), tint = YY.c.t1, modifier = Modifier.size(13.dp))
+                    }
+                }
+            }
             Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = t("再读一遍")) { model.say(lookup.word) }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(28.dp).background(YY.c.inset, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.speakerWave, t("再读一遍"), tint = YY.c.t1, modifier = Modifier.size(14.dp))
@@ -668,20 +679,25 @@ private fun WordCardBody(
                 if (n == 1) t("%@ · 本书只出现这一次", from) else if (n > 1) t("%@ · 本书出现 %lld 次", from, n) else from,
                 fontSize = 10.5.sp, color = YY.c.t3, style = YY.tnum, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
+            val bp = app.yuyue.design.currentButtonPalette()
+            val btnShape = RoundedCornerShape(9.dp)
             if (lookup.html != null) {
                 Box(
-                    Modifier.heightIn(min = 32.dp).background(YY.c.inset, CircleShape).clip(CircleShape).clickable(onClick = onToggleFull).padding(horizontal = 12.dp, vertical = 5.dp),
+                    Modifier.heightIn(min = 32.dp).clip(btnShape).background(bp.dryFill, btnShape).border(1.dp, bp.neutralStroke, btnShape).clickable(onClick = onToggleFull).padding(horizontal = 11.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(if (full) t("收起释义") else t("完整释义"), fontSize = 11.5.sp, color = YY.c.t1, maxLines = 1)
                 }
             }
             Row(
-                Modifier.heightIn(min = 32.dp).background(if (lookup.kept) YY.c.inset else tint.black, CircleShape).clip(CircleShape).clickable { model.keep(!lookup.kept) }.padding(horizontal = 12.dp, vertical = 5.dp),
+                Modifier.heightIn(min = 32.dp).clip(btnShape)
+                    .background(if (lookup.kept) bp.stone else bp.dryFill, btnShape)
+                    .border(if (lookup.kept) 1.dp else bp.mainBorderDp.dp, if (lookup.kept) bp.neutralStroke else bp.stroke, btnShape)
+                    .clickable { model.keep(!lookup.kept) }.padding(horizontal = 11.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(if (lookup.kept) Icons.check else Icons.add, null, tint = if (lookup.kept) YY.c.t1 else tint.onBlack, modifier = Modifier.size(13.dp))
-                Text(if (lookup.kept) t("在生词本里") else t("加入生词本"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (lookup.kept) YY.c.t1 else tint.onBlack, maxLines = 1)
+                Icon(if (lookup.kept) Icons.check else Icons.add, null, tint = if (lookup.kept) YY.c.t1 else bp.ink, modifier = Modifier.size(13.dp))
+                Text(if (lookup.kept) t("已加入生词本") else t("加入生词本"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (lookup.kept) YY.c.t1 else bp.ink, maxLines = 1)
             }
         }
     }
@@ -752,7 +768,7 @@ fun ReaderModel.keep(on: Boolean) {
     try {
         if (on) {
             core.addWord(l.headword, l.definition?.phonetic, l.definition?.line, bookID, l.section.toUInt(), maxOf(0, l.start.s).toUInt(), l.context)
-            show(Library.Toast(Library.Toast.Icon.Check, t("加入了生词本"), l.headword))
+            show(Library.Toast(Library.Toast.Icon.Check, t("已加入生词本"), l.headword))
         } else {
             core.deleteWord(l.headword)
         }
@@ -786,9 +802,12 @@ enum class TranslateMode(val key: String) {
 
 fun ReaderModel.setTranslateMode(mode: TranslateMode) {
     if (mode != TranslateMode.OFF && !isForeign && CompanionConfig.current?.isReady != true && enabledTranslateProviders(core).isEmpty()) {
-        show(Library.Toast(Library.Toast.Icon.Error, t("先在「设置 · 外文」里启用翻译引擎，或配置书伴模型"), ""))
+        val msg = t("先在「设置 · 工具」里启用翻译引擎，或配置书伴模型")
+        translateNotice = msg
+        if (!moreSheetOpen) show(Library.Toast(Library.Toast.Icon.Error, msg, ""))
         return
     }
+    translateNotice = null
     translateMode = mode
     if (mode != TranslateMode.OFF) lastActiveTranslateMode = mode
     Prefs.set("translateMode.$bookID", mode.key)
@@ -799,21 +818,37 @@ fun ReaderModel.setTranslateShown(on: Boolean) {
     setTranslateMode(if (on) (if (lastActiveTranslateMode == TranslateMode.OFF) TranslateMode.BILINGUAL else lastActiveTranslateMode) else TranslateMode.OFF)
 }
 
+fun ReaderModel.chineseMtTargetLang(): String {
+    val sec = TranslateLanguageHelper.loadPrefs(core).secondaryTarget.trim()
+    return if (sec.isEmpty() || sec.lowercase().startsWith("zh")) "en" else sec
+}
+
 private suspend fun ReaderModel.translateParagraphs(section: Int, texts: List<String>): Pair<List<String?>, String> {
     if (texts.isEmpty()) return emptyList<String?>() to "zh-Hans"
     val target = ParagraphTranslation.target(texts, detail?.summary?.language, app.yuyue.L10n.chinese)
     val preferred = TranslatePrefs.bilingualEngine
+    val providers = withContext(Dispatchers.IO) { enabledTranslateProviders(core) }
+    val cfg = CompanionConfig.current
+    val chosenProvider = providers.firstOrNull { it.id == preferred }
+
+    // On Chinese books: Companion AI (explicitly selected, or in "auto" when ready) performs 文言译白话;
+    // an explicit MT engine (or "auto" without Companion AI) translates to the user's secondary target language (default English).
+    val useChineseMt = target == ParagraphTranslation.Target.ZhModern &&
+        preferred != "companion_ai" &&
+        (chosenProvider != null || (cfg?.isReady != true && providers.isNotEmpty()))
+    val effectiveLang = if (useChineseMt) withContext(Dispatchers.IO) { chineseMtTargetLang() } else target.htmlLang
+    val effectiveCacheTag = if (useChineseMt) "mt-$effectiveLang" else target.cacheTag
+
     val safeSuffix = preferred.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.let { if (it.isEmpty() || it == "auto") "" else "-$it" }
-    val cacheFile = java.io.File(library.dataDir, "translations/$bookID/s$section-${target.cacheTag}$safeSuffix.json")
+    val cacheFile = java.io.File(library.dataDir, "translations/$bookID/s$section-$effectiveCacheTag$safeSuffix.json")
     val cache = ParagraphTranslation.loadCache(cacheFile)
     val missing = texts.map { it.trim() }.filter { it.isNotEmpty() && cache[it] == null }.distinct()
     if (missing.isEmpty()) {
         translateFailure = null
-        return texts.map { cache[it.trim()] } to target.htmlLang
+        translateNotice = null
+        return texts.map { cache[it.trim()] } to effectiveLang
     }
 
-    val providers = withContext(Dispatchers.IO) { enabledTranslateProviders(core) }
-    val cfg = CompanionConfig.current
     var lastError: String? = null
 
     suspend fun runCompanion(): Boolean {
@@ -845,7 +880,7 @@ private suspend fun ReaderModel.translateParagraphs(section: Int, texts: List<St
 
     suspend fun runProviders(list: List<uniffi.yuyue_core.TranslateProviderConfig>): Boolean {
         for (provider in list) {
-            val (results, err) = TranslateHttpClient.translateBatch(provider, missing, target.htmlLang)
+            val (results, err) = TranslateHttpClient.translateBatch(provider, missing, effectiveLang)
             var wrote = false
             for ((src, dst) in missing.zip(results)) {
                 if (!dst.isNullOrEmpty()) {
@@ -864,16 +899,23 @@ private suspend fun ReaderModel.translateParagraphs(section: Int, texts: List<St
 
     var succeeded = false
     when {
-        preferred == "companion_ai" -> succeeded = runCompanion()
-        providers.any { it.id == preferred } -> {
-            val chosen = providers.first { it.id == preferred }
-            succeeded = runProviders(listOf(chosen))
+        preferred == "companion_ai" -> {
+            succeeded = runCompanion()
+            if (!succeeded && cfg?.isReady != true) {
+                lastError = t("请先在「设置 · 书伴」中配置模型")
+            }
+        }
+        chosenProvider != null -> {
+            succeeded = runProviders(listOf(chosenProvider))
+        }
+        useChineseMt -> {
+            succeeded = runProviders(providers)
         }
         else -> {
             if (target == ParagraphTranslation.Target.ZhModern) {
                 succeeded = runCompanion()
                 if (!succeeded && cfg?.isReady != true) {
-                    lastError = t("文言译白话需要先在「设置 · 书伴」中配置模型")
+                    lastError = t("先在「设置 · 工具」里启用翻译引擎，或配置书伴模型")
                 }
             } else {
                 succeeded = runProviders(providers)
@@ -885,10 +927,11 @@ private suspend fun ReaderModel.translateParagraphs(section: Int, texts: List<St
     val mapped = texts.map { cache[it.trim()] }
     if (mapped.any { it != null }) {
         translateFailure = null
-        return mapped to target.htmlLang
+        translateNotice = null
+        return mapped to effectiveLang
     }
-    translateFailure = lastError ?: t("翻译失败，请检查网络或在「设置 · 外文」中切换引擎")
-    return List(texts.size) { null } to target.htmlLang
+    translateFailure = lastError ?: t("翻译失败，请检查网络或在「设置 · 工具」中切换引擎")
+    return List(texts.size) { null } to effectiveLang
 }
 
 /** Turns on what a book's translation & foreign tools need: 译文对照, 点词, 生词, and 难词注释. */
@@ -897,15 +940,16 @@ fun ReaderModel.setUpForeign() {
     pager.translator = { section, texts -> translateParagraphs(section, texts) }
     pager.onTranslateFailed = {
         setTranslateShown(false)
-        val msg = translateFailure ?: t("翻译失败，请检查网络或在「设置 · 外文」中切换引擎")
-        show(Library.Toast(Library.Toast.Icon.Error, msg, ""))
+        val msg = translateFailure ?: t("翻译失败，请检查网络或在「设置 · 工具」中切换引擎")
+        translateNotice = msg
+        if (!moreSheetOpen) show(Library.Toast(Library.Toast.Icon.Error, msg, ""))
     }
     val savedRaw = Prefs.string("translateMode.$bookID", "")
     val savedMode = savedRaw.takeIf { it.isNotEmpty() }?.let { TranslateMode.of(it) }?.takeIf { it != TranslateMode.OFF }
     if (savedMode != null) {
         val hasFree = enabledTranslateProviders(core).isNotEmpty()
         val aiReady = CompanionConfig.current?.isReady == true
-        if ((isForeign && hasFree) || aiReady) setTranslateMode(savedMode)
+        if (hasFree || aiReady) setTranslateMode(savedMode)
     }
     pager.foreignSection = this::isForeignSection
     if (!isForeign) return
@@ -1085,116 +1129,4 @@ private class DictEntryWebView(
 @Composable
 fun TranslateSheet(model: ReaderModel, text: String, recheck: Int, openSettings: () -> Unit, dismiss: () -> Unit) {
     MultiTranslateSheet(model = model, initialText = text, recheck = recheck, openSettings = openSettings, dismiss = dismiss)
-}
-
-internal data class SelectionTranslationPlan(
-    val sourceLang: String,
-    val targetLang: String,
-    val targetLabel: String,
-)
-
-internal fun selectionTranslationPlan(
-    text: String,
-    bookLanguage: String?,
-    uiChinese: Boolean,
-    uiTraditional: Boolean,
-): SelectionTranslationPlan {
-    val prefix = bookLanguage?.substringBefore('-')?.substringBefore('_')?.lowercase()
-        ?.takeIf { it.isNotEmpty() && it != "und" }
-    var hasHan = false
-    var hasKana = false
-    var hasHangul = false
-    var i = 0
-    while (i < text.length) {
-        val cp = text.codePointAt(i)
-        if (cp in 0x3040..0x30FF || cp in 0xFF65..0xFF9F) hasKana = true
-        when (Character.UnicodeScript.of(cp)) {
-            Character.UnicodeScript.HAN -> hasHan = true
-            Character.UnicodeScript.HANGUL -> hasHangul = true
-            else -> {}
-        }
-        i += Character.charCount(cp)
-    }
-    val isChineseSource = hasHan && !hasKana && !hasHangul && prefix != "ja" && prefix != "ko"
-    val sourceLang = when {
-        hasKana -> "ja"
-        hasHangul -> "ko"
-        isChineseSource -> "zh"
-        prefix != null && prefix != "zh" -> prefix
-        else -> "en"
-    }
-    val chineseLabel = if (uiTraditional) "繁體中文" else "简体中文"
-    val targetChinese = !isChineseSource && (uiChinese || sourceLang == "en")
-    return SelectionTranslationPlan(
-        sourceLang = sourceLang,
-        targetLang = if (targetChinese) "zh" else "en",
-        targetLabel = if (targetChinese) chineseLabel else "English",
-    )
-}
-
-@androidx.annotation.RequiresApi(31)
-internal object SystemTranslator {
-    suspend fun translate(context: Context, text: String, bookLanguage: String?, targetLangOverride: String? = null): String? = withContext(Dispatchers.IO) {
-        val manager = context.getSystemService(android.view.translation.TranslationManager::class.java) ?: return@withContext null
-        val plan = selectionTranslationPlan(
-            text = text,
-            bookLanguage = bookLanguage,
-            uiChinese = app.yuyue.L10n.chinese,
-            uiTraditional = app.yuyue.L10n.traditional,
-        )
-        val srcLang = plan.sourceLang
-        val dstLang = targetLangOverride
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?.substringBefore('-')
-            ?.lowercase()
-            ?: plan.targetLang
-        val cap = runCatching {
-            manager.getOnDeviceTranslationCapabilities(
-                android.view.translation.TranslationSpec.DATA_FORMAT_TEXT,
-                android.view.translation.TranslationSpec.DATA_FORMAT_TEXT,
-            )
-        }.getOrNull()?.firstOrNull {
-            it.state == android.view.translation.TranslationCapability.STATE_ON_DEVICE &&
-                it.sourceSpec.locale.language == srcLang &&
-                it.targetSpec.locale.language == dstLang
-        } ?: return@withContext null
-
-        val exec = java.util.concurrent.Executors.newSingleThreadExecutor()
-        var translator: android.view.translation.Translator? = null
-        try {
-            translator = suspendCancellableCoroutine { cont ->
-                val ctx = android.view.translation.TranslationContext.Builder(cap.sourceSpec, cap.targetSpec).build()
-                manager.createOnDeviceTranslator(ctx, exec) { t ->
-                    if (cont.isActive) cont.resume(t) else t.destroy()
-                }
-            }
-            val t = translator ?: return@withContext null
-            val req = android.view.translation.TranslationRequest.Builder()
-                .setTranslationRequestValues(listOf(android.view.translation.TranslationRequestValue.forText(text)))
-                .build()
-            suspendCancellableCoroutine<String?> { cont ->
-                val signal = android.os.CancellationSignal()
-                cont.invokeOnCancellation { signal.cancel() }
-                t.translate(req, signal, exec) { res ->
-                    if (!cont.isActive) return@translate
-                    if (res.translationStatus == android.view.translation.TranslationResponse.TRANSLATION_STATUS_SUCCESS) {
-                        val values = res.translationResponseValues
-                        val out = (0 until values.size()).mapNotNull { i ->
-                            val v = values.valueAt(i)
-                            if (v.statusCode == android.view.translation.TranslationResponseValue.STATUS_SUCCESS) v.text?.toString() else null
-                        }.joinToString("\n").trim().ifEmpty { null }
-                        cont.resume(out)
-                    } else {
-                        cont.resume(null)
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            null
-        } finally {
-            runCatching { translator?.destroy() }
-            exec.shutdown()
-        }
-    }
 }

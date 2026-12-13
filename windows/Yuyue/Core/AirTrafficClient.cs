@@ -20,7 +20,7 @@ namespace Yuyue.Core;
 public sealed class AirTrafficClient : IDisposable
 {
     internal const string DefaultTrafficHost = "https://apps.air.build/traffic";
-    private const string DefaultApiKey = "ak_production_Qs0hTAYx4hLMr8ZINF6vA5UkGx06nSplVhloydvhOyg";
+    private static string DefaultApiKey => AirFeedbackClient.AppKey;
     private const string LibName = "yuyue-windows";
     private const string PlatformName = "windows";
     private const int MaxQueueCapacity = 64;
@@ -137,7 +137,7 @@ public sealed class AirTrafficClient : IDisposable
     {
         get
         {
-            lock (_gate) return _enabled && !_disposed;
+            lock (_gate) return _enabled && !_disposed && !string.IsNullOrEmpty(_apiKey);
         }
     }
 

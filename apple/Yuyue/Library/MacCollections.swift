@@ -262,13 +262,15 @@ struct CollectionWall: View {
     }
 
     private var sortMenu: some View {
-        Menu {
-            Picker("排序", selection: $sort) {
-                ForEach(Sort.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
+        YYPaperDropdown(
+            entries: Sort.allCases.map { item in
+                .option(id: "\(item)", title: item.title, selected: sort == item) {
+                    sort = item
+                }
+            },
+            align: .trailing,
+            minWidth: 148
+        ) {
             HStack(spacing: 4) {
                 Text(sort.title)
                 Image(systemName: "chevron.up.chevron.down").font(.yy(size: 9, weight: .semibold))
@@ -277,9 +279,6 @@ struct CollectionWall: View {
             .foregroundStyle(YYColor.t2)
             .contentShape(.rect)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
     }
 
@@ -294,7 +293,7 @@ struct CollectionWall: View {
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(tone.wellBorder, lineWidth: 0.5) }
             VStack(spacing: 6) {
-                Text("还没有合集")
+                Text("暂无合集")
                     .font(PodcastStyle.songti(17))
                     .foregroundStyle(YYColor.t1)
                 Text("按主题、心境或阅读计划创建合集，整理你的书籍。")
@@ -311,7 +310,7 @@ struct CollectionWall: View {
 
     private var filteredEmpty: some View {
         VStack(spacing: 8) {
-            Text(query.isEmpty ? String(localized: "还没有固定到侧栏的合集") : String(localized: "没有找到“\(query)”相关的合集"))
+            Text(query.isEmpty ? String(localized: "暂无固定到侧栏的合集") : String(localized: "未找到「\(query)」相关的合集"))
                 .font(.yy(size: 12.5))
                 .foregroundStyle(YYColor.t2)
             if !query.isEmpty {
@@ -464,7 +463,7 @@ struct CollectionWall: View {
 
     private func subtitle(for c: BookCollection) -> String {
         let n = Int(c.count)
-        guard n > 0 else { return String(localized: "还没有书") }
+        guard n > 0 else { return String(localized: "暂无书籍") }
         if c.usedAt > 0 {
             let when = ShortAgo.short(Date(timeIntervalSince1970: Double(c.usedAt) / 1000))
             return String(localized: "\(n) 本") + " · " + when

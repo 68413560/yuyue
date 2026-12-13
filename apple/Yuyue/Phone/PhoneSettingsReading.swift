@@ -1,6 +1,5 @@
 #if os(iOS)
 import SwiftUI
-@preconcurrency import Translation
 import UIKit
 import YuyueCore
 
@@ -201,7 +200,7 @@ struct PhoneAppearance: View {
                         Text("应用图标")
                             .font(YYUI.font(11.5, .medium))
                             .foregroundStyle(YYColor.t1)
-                        Text("点击即可更换主屏幕图标")
+                        Text("轻点即可更换主屏幕图标")
                             .font(YYUI.font(10))
                             .foregroundStyle(YYColor.t2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -394,8 +393,9 @@ struct PhoneAppearance: View {
         let on = tintID == t.id
         return Button { tintID = t.id } label: {
             VStack(spacing: YYUI.s(5)) {
-                Circle().fill(t.accent)
-                    .frame(width: YYUI.s(22), height: YYUI.s(22)).padding(YYUI.s(2.5))
+                Circle()
+                    .fill(t.accent)
+                    .frame(width: YYUI.s(21), height: YYUI.s(21)).padding(YYUI.s(2.5))
                     .overlay(Circle().strokeBorder(on ? t.accent : .clear, lineWidth: 2))
                 Text(t.name).font(YYUI.font(10, on ? .semibold : .regular))
                     .foregroundStyle(on ? YYColor.t1 : YYColor.t2)
@@ -919,7 +919,7 @@ struct PhoneForeign: View {
 
     var body: some View {
         YYPage {
-            PhoneSettingsLead(String(localized: "查词、难词注释、生词与离线翻译"))
+            PhoneSettingsLead(String(localized: "查词、MDict 词典、难词注释与生词"))
             groupLabel(String(localized: "查词")).padding(.top, YYUI.s(16))
             YYGroup {
                 YYRow(title: String(localized: "查词时自动发音")) { YYSwitch(isOn: $speak, label: String(localized: "查词时自动发音")) }
@@ -982,13 +982,6 @@ struct PhoneForeign: View {
                 .padding(.vertical, YYUI.s(8))
             }
             YYNote(String(localized: "「在学」生词在所有书中以虚线标出，标为「已掌握」后不再标记。"))
-                .padding(.bottom, YYUI.s(14))
-            groupLabel(String(localized: "搜索引擎查词"))
-            WebSearchSettingsSection(core: library.core)
-                .padding(.bottom, YYUI.s(14))
-            groupLabel(String(localized: "多引擎翻译"))
-            TranslateSettingsSection(core: library.core, isPhone: true)
-            YYNote(String(localized: "默认启用免费多引擎翻译；API 密钥仅保存在本机，不会同步到云端。"))
         }
         .navigationTitle("外文")
         .navigationBarTitleDisplayMode(.inline)
@@ -1024,6 +1017,101 @@ struct PhoneForeign: View {
     }
 }
 
+// MARK: - 工具
+
+/// 工具: extensible Hub for multi-engine translation, web search engines, and future reading tools.
+struct PhoneTools: View {
+    let library: Library
+    @State private var translateCount = 0
+    @State private var searchCount = 0
+
+    var body: some View {
+        YYPage {
+            PhoneSettingsLead(String(localized: "多引擎翻译、搜索引擎、悬浮书词与扩展工具"))
+            PhoneSettingsHeading(String(localized: "查译与检索")).padding(.top, YYUI.s(6))
+            YYGroup {
+                NavigationLink {
+                    PhoneTranslateSettings(core: library.core)
+                } label: {
+                    YYRow(
+                        String(localized: "多引擎翻译"),
+                        icon: "translate",
+                        value: String(localized: "已开启 \(translateCount) 个"),
+                        chevron: true
+                    )
+                    .frame(minHeight: YYUI.s(38))
+                }
+                .buttonStyle(.plain)
+
+                NavigationLink {
+                    PhoneWebSearchSettings(core: library.core)
+                } label: {
+                    YYRow(
+                        String(localized: "搜索引擎"),
+                        icon: "magnifyingglass",
+                        value: String(localized: "已开启 \(searchCount) 个"),
+                        chevron: true
+                    )
+                    .frame(minHeight: YYUI.s(38))
+                }
+                .buttonStyle(.plain)
+            }
+            PhoneSettingsHeading(String(localized: "桌面与悬浮"))
+            YYGroup {
+                NavigationLink {
+                    PhoneCaptionSettingsPage()
+                } label: {
+                    CaptionSettingsNavRow(macCardStyle: false)
+                }
+                .buttonStyle(.plain)
+            }
+            YYNote(String(localized: "支持 17 款同步书词样式与跨 App 画中画悬浮书词；翻译与搜索引擎列表跨设备同步，API 密钥仅保存在本机。"))
+        }
+        .navigationTitle("工具")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: reload)
+        .onReceive(NotificationCenter.default.publisher(for: .translateSettingsChanged)) { _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .webSearchChanged)) { _ in reload() }
+    }
+
+    private func reload() {
+        translateCount = ((try? library.core.translateProviders()) ?? []).filter(\.enabled).count
+        searchCount = ((try? library.core.webSearchEngines()) ?? []).filter(\.enabled).count
+    }
+}
+
+/// 工具 › 多引擎翻译（同时直接复用于阅读页翻译弹窗的设置入口）。
+struct PhoneTranslateSettings: View {
+    let core: YuyueCore
+
+    var body: some View {
+        YYPage {
+            PhoneSettingsLead(String(localized: "配置多引擎并发翻译、首选目标语言与书伴 AI 精翻"))
+            TranslateSettingsSection(core: core)
+                .padding(.top, YYUI.s(12))
+            YYNote(String(localized: "默认启用免费多引擎翻译；API 密钥仅保存在本机，不会同步到云端。"))
+        }
+        .navigationTitle("多引擎翻译")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 工具 › 搜索引擎。
+struct PhoneWebSearchSettings: View {
+    let core: YuyueCore
+
+    var body: some View {
+        YYPage {
+            PhoneSettingsLead(String(localized: "选词栏品牌圆点快捷搜索，中英文书通用"))
+            WebSearchSettingsSection(core: core)
+                .padding(.top, YYUI.s(12))
+            YYNote(String(localized: "支持 {q}、%s 或 @ 查询占位符，自定义引擎列表跨设备同步。"))
+        }
+        .navigationTitle("搜索引擎")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 // MARK: - 通用
 
 /// 通用, as the Mac's: what opening 语阅 does, and how books come in — 书库来源 and Wi‑Fi 传书
@@ -1032,8 +1120,11 @@ struct PhoneGeneral: View {
     let library: Library
     @AppStorage("general.reopenLast") private var reopenLast = true
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
+    @Environment(\.colorScheme) private var scheme
 
     @State private var language = AppLanguage.chosen
+    @State private var langMenuOpen = false
+    @State private var langTriggerRect: CGRect = .zero
     @State private var pendingLanguage: AppLanguage?
 
     private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
@@ -1074,6 +1165,30 @@ struct PhoneGeneral: View {
                 .buttonStyle(.plain)
             }
         }
+        .coordinateSpace(name: "phoneGeneral")
+        .overlay {
+            if langMenuOpen {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .contentShape(.rect)
+                    .onTapGesture {
+                        withAnimation(YYMotion.quick) { langMenuOpen = false }
+                    }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if langMenuOpen {
+                LanguagePaperDropdownMenu(selected: language) { picked in
+                    withAnimation(YYMotion.quick) { langMenuOpen = false }
+                    pickLanguage(picked)
+                }
+                .offset(
+                    x: max(12, langTriggerRect.maxX - LanguagePaperDropdownMenu.menuWidth),
+                    y: langTriggerRect.maxY + 6
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
+            }
+        }
         .alert(
             pendingLanguage.map(AppLanguage.restartPromptTitle(for:)) ?? "",
             isPresented: Binding(
@@ -1082,7 +1197,7 @@ struct PhoneGeneral: View {
             ),
             presenting: pendingLanguage
         ) { pending in
-            Button("确定", role: .destructive) {
+            Button("知道了") {
                 language = pending
                 AppLanguage.choose(pending)
                 pendingLanguage = nil
@@ -1094,17 +1209,18 @@ struct PhoneGeneral: View {
             Text({
                 switch pending.effective {
                 case .en:
-                    String(localized: "下次打开语阅换成 English。想现在就换：从后台划掉语阅，再打开。")
+                    String(localized: "下次启动语阅时将切换为 English。如需立即生效，请在多任务界面关闭语阅后重新打开。")
                 case .zhHant:
-                    String(localized: "下次打开语阅换成繁體中文。想现在就换：从后台划掉语阅，再打开。")
+                    String(localized: "下次启动语阅时将切换为繁體中文。如需立即生效，请在多任务界面关闭语阅后重新打开。")
                 default:
-                    String(localized: "下次打开语阅换成简体中文。想现在就换：从后台划掉语阅，再打开。")
+                    String(localized: "下次启动语阅时将切换为简体中文。如需立即生效，请在多任务界面关闭语阅后重新打开。")
                 }
             }())
         }
         .navigationTitle("通用")
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: language)
+        .onDisappear { langMenuOpen = false }
     }
 
     private func pickLanguage(_ picked: AppLanguage) {
@@ -1117,7 +1233,7 @@ struct PhoneGeneral: View {
         }
     }
 
-    /// 设置 › 通用 › 语言.
+    /// 设置 › 通用 › 语言: warm-paper seal trigger matching macOS's `MacLanguageCard`.
     private var languageRow: some View {
         HStack(alignment: .center, spacing: YYUI.s(10)) {
             VStack(alignment: .leading, spacing: YYUI.s(1.5)) {
@@ -1129,38 +1245,52 @@ struct PhoneGeneral: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: YYUI.s(8))
-            Menu {
-                languageItem(.zh, title: "简体中文")
-                languageItem(.zhHant, title: "繁體中文")
-                languageItem(.en, title: "English")
-                Divider()
-                languageItem(.system, title: String(localized: "跟随系统（\(AppLanguage.systemDisplayName)）"))
+            Button {
+                withAnimation(YYMotion.quick) { langMenuOpen.toggle() }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    LanguageSealBadge(language: language, onTrigger: true, tint: tint)
                     Text(language.displayName)
                         .font(.yy(size: 12.5, weight: .medium))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
                     if language == .system {
                         Text(AppLanguage.systemDisplayName)
-                            .font(.yy(size: 11))
+                            .font(.yy(size: 10.5, weight: .medium))
                             .foregroundStyle(YYColor.t2)
                             .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(systemTagFill, in: .capsule)
                     }
+                    Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.yy(size: 9.5, weight: .semibold))
                         .foregroundStyle(YYColor.t3)
                 }
+                .padding(.leading, 6)
+                .padding(.trailing, 10)
+                .padding(.vertical, 4)
+                .frame(minWidth: 196, minHeight: 34)
+                .fixedSize(horizontal: true, vertical: false)
+                .background(triggerFill, in: .rect(cornerRadius: 9, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(triggerBorder, lineWidth: langMenuOpen ? 1 : 0.5)
+                }
+                .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.03), radius: 1.5, y: 1)
+                .contentShape(.rect(cornerRadius: 9, style: .continuous))
             }
+            .buttonStyle(YYPressStyle(scale: 0.98))
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("phoneGeneral"))
+            } action: { rect in
+                langTriggerRect = rect
+            }
+            .animation(YYMotion.quick, value: langMenuOpen)
         }
         .padding(.vertical, YYUI.s(8))
         .frame(minHeight: YYUI.s(42))
-    }
-
-    @ViewBuilder private func languageItem(_ l: AppLanguage, title: String) -> some View {
-        Button { pickLanguage(l) } label: {
-            if language == l { Label(title, systemImage: "checkmark") } else { Text(title) }
-        }
     }
 
     private var languageSubtitle: String {
@@ -1178,6 +1308,22 @@ struct PhoneGeneral: View {
             }
         }
         return String(localized: "切换需重新打开语阅")
+    }
+
+    private var triggerFill: Color {
+        if scheme == .dark {
+            return langMenuOpen ? Color(yy: YYRGBA(48, 50, 55)) : YYColor.inset
+        }
+        return langMenuOpen ? YYColor.card : YYColor.bg
+    }
+
+    private var triggerBorder: Color {
+        if langMenuOpen { return tint.edge }
+        return scheme == .dark ? Color.white.opacity(0.10) : Color(yy: YYRGBA(80, 65, 45, 0.14))
+    }
+
+    private var systemTagFill: Color {
+        scheme == .dark ? Color.white.opacity(0.09) : Color(yy: YYRGBA(42, 43, 46, 0.06))
     }
 }
 

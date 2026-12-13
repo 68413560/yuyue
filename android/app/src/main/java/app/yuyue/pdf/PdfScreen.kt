@@ -290,7 +290,7 @@ class PdfModel(private val library: Library, val bookID: String, private val con
             runCatching { fd?.close() }
             fd = null
             failure = when {
-                safPermissionDenied -> t("原文件权限已失效或已被移走，请重新授权监听文件夹。")
+                safPermissionDenied -> t("原文件权限已失效或已被移走，请重新授权自动导入文件夹。")
                 e is java.io.FileNotFoundException || (ext == null && (file == null || !file.exists())) ->
                     t("找不到此书文件，可能已被移动或删除。请从书架移除后重新导入。")
                 e is SecurityException -> t("此 PDF 受密码保护，无法打开")
@@ -361,7 +361,7 @@ class PdfModel(private val library: Library, val bookID: String, private val con
                         source = app.yuyue.caption.CaptionSourceKind.PDF,
                         bookId = bookID,
                         bookTitle = title,
-                        chapterTitle = t("第 %d 页", spot.section + 1),
+                        chapterTitle = t("第 %lld 页", (spot.section + 1).toLong()),
                         text = lineText,
                         prevText = spans.getOrNull(spot.sentence - 1)?.text.orEmpty().trim(),
                         nextText = spans.getOrNull(spot.sentence + 1)?.text.orEmpty().trim(),
@@ -378,7 +378,7 @@ class PdfModel(private val library: Library, val bookID: String, private val con
         player?.onStop = {
             readingLine = null
             if (library.listening == bookID) library.listening = null
-            app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.PDF)
+            app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.PDF, bookId = bookID)
         }
 
         if (failure == null && pageCount > 0) {

@@ -137,7 +137,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
                     {
                         var secRows = _pairedMap.Rows.Where(r => r.Section == _currentSection).ToArray();
                         var unread = secRows.Where(r => r.By == SyncBy.Unread).Select(r => (int)r.Sentence).ToArray();
-                        _ = _pager.Current.SetUnreadAsync(unread.Length > 0 ? unread : null, unread.Length > 0 ? L10n.Tr("原声略过", "Unread in audio") : null);
+                        _ = _pager.Current.SetUnreadAsync(unread.Length > 0 ? unread : null, unread.Length > 0 ? L10n.Tr("录音略过", "Unread in audio") : null);
                         var unsure = secRows.Where(r => r.By == SyncBy.Spread || r.Conf < 90).Select(r => (int)r.Sentence).OrderBy(x => x).ToArray();
                         _ = unsure.Length > 0 ? _pager.Current.SetFlagAsync(unsure[0], unsure[^1]) : _pager.Current.SetFlagAsync(null);
                     }
@@ -480,6 +480,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
     }
 
     public void TriggerListen() => StartListenFromCurrentPage();
+    public void TriggerToggleListen() => ToggleListenPlayback();
 
     private void StartListenFromCurrentPage()
     {
@@ -562,8 +563,14 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
         else StartListenFromCurrentPage();
     }
 
-    private void UpdateTtsPlayPauseButton() =>
+    private void UpdateTtsPlayPauseButton()
+    {
+        bool pDark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        var tc = ThemeHelper.TintColors(_library.Prefs.Tint, pDark);
+        TtsPlayPauseBtn.Background = ThemeHelper.Brush(tc.Fill);
+        TtsPlayPauseBtn.BorderThickness = new Thickness(0);
         TtsPlayPauseBtn.Content = YYIcons.Make(_audio?.IsPlaying == true ? "pause" : "play", 12, ThemeHelper.Brush(Colors.White), filled: true);
+    }
 
     private void SyncReaderStepMode()
     {
@@ -1319,13 +1326,14 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             Grid.SetColumn(meta, 1);
             row.Children.Add(meta);
 
+            var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
             var previewInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            previewInner.Children.Add(YYIcons.Make(isPlaying ? "stop" : "play", 10, ThemeHelper.Brush(isPlaying ? Colors.White : p.T1), filled: true));
+            previewInner.Children.Add(YYIcons.Make(isPlaying ? "stop" : "play", 10, ThemeHelper.Brush(isPlaying ? bp.Ink : p.T1), filled: true));
             previewInner.Children.Add(L10n.Skip(new TextBlock
             {
                 Text = L10n.T(isPlaying ? "停止" : "试听"),
                 FontSize = 11,
-                Foreground = ThemeHelper.Brush(isPlaying ? Colors.White : p.T1),
+                Foreground = ThemeHelper.Brush(isPlaying ? bp.Ink : p.T1),
                 VerticalAlignment = VerticalAlignment.Center,
             }));
             var previewBtn = new Button
@@ -1508,7 +1516,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
                 {
                     listStack.Children.Add(new TextBlock
                     {
-                        Text = L10n.T("未找到匹配的 Fish 音色，也可点上方「+ reference_id」直接添加"),
+                        Text = L10n.T("未找到匹配的 Fish 音色，也可点击上方「+ 音色 ID」直接添加"),
                         FontSize = 12,
                         Foreground = ThemeHelper.Brush(p.T3),
                         HorizontalAlignment = HorizontalAlignment.Center,
@@ -1632,7 +1640,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
                 hintGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 hintGrid.Children.Add(new TextBlock
                 {
-                    Text = L10n.T("当前仅启用系统自带合成音，可一键恢复免 Key 在线语音"),
+                    Text = L10n.T("当前仅启用系统自带合成音，可一键恢复免密钥在线语音"),
                     FontSize = 11.5,
                     Foreground = ThemeHelper.Brush(p.T2),
                     TextWrapping = TextWrapping.Wrap,
@@ -1882,7 +1890,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
 
         var fishHintTb = new TextBlock
         {
-            Text = L10n.T("在上方输入关键词点「在线搜 Fish」可检索全部社区音色，或直接添加 reference_id"),
+            Text = L10n.T("在上方输入关键词点击「搜索 Fish 音色」可检索社区音色，或直接添加音色 ID"),
             FontSize = 11,
             Foreground = ThemeHelper.Brush(p.T3),
             VerticalAlignment = VerticalAlignment.Center,
@@ -1898,7 +1906,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             MinHeight = 26,
             Padding = new Thickness(10, 0, 10, 0),
             FontSize = 11,
-            Content = L10n.T("在线搜 Fish"),
+            Content = L10n.T("搜索 Fish 音色"),
         };
         fishOnlineSearchBtn.Click += async (_, _) =>
         {
@@ -1915,7 +1923,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             MinHeight = 26,
             Padding = new Thickness(10, 0, 10, 0),
             FontSize = 11,
-            Content = L10n.T("+ reference_id"),
+            Content = L10n.T("+ 音色 ID"),
         };
         Grid.SetColumn(fishQuickAddToggleBtn, 2);
         fishActionRow.Children.Add(fishQuickAddToggleBtn);
@@ -1938,7 +1946,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
         var fishQuickRefBox = new TextBox
         {
             Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
-            PlaceholderText = L10n.T("粘贴 reference_id 或 fish.audio/m/…"),
+            PlaceholderText = L10n.T("粘贴音色 ID 或 fish.audio 音色链接"),
         };
         var fishQuickNameBox = new TextBox
         {
@@ -1997,7 +2005,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             {
                 if (dialogOpen)
                 {
-                    fishQuickStatusTb.Text = ex.Message;
+                    fishQuickStatusTb.Text = UserErrorFormatter.Format(ex, "添加音色失败，请检查音色 ID 或网络后重试");
                     fishQuickStatusTb.Foreground = ThemeHelper.Brush(p.Danger);
                 }
             }
@@ -2389,7 +2397,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             _ = RefreshSectionOverlaysAsync();
             if (_rightPaneOpen) RenderRightPane();
             ShowReaderAlert(
-                isNew ? L10n.T("划下了刚听到的这句") : L10n.T("这句已经划过了"),
+                isNew ? L10n.T("已标注刚听到的句子") : L10n.T("该句已有划线"),
                 isNew ? L10n.T("撤销") : null,
                 isNew
                     ? () =>

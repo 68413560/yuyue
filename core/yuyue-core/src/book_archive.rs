@@ -181,8 +181,8 @@ fn scan_archive(zip: &mut ZipArchive<BufReader<File>>) -> Result<ScanOutcome> {
     if books.len() > MAX_BOOKS {
         return Err(CoreError::Invalid {
             detail: tr(
-                "压缩包里的书太多，请分成几个 ZIP 再导入",
-                "Split this ZIP into smaller archives and try again.",
+                "压缩包内的书籍数量过多，请拆分为多个压缩包后再导入",
+                "Too many books in this archive. Split it into smaller archives and try again.",
             ),
         });
     }
@@ -202,12 +202,12 @@ fn plan_books(zip: &mut ZipArchive<BufReader<File>>) -> Result<BookArchiveEntrie
     for item in books {
         let failure = if item.encrypted {
             tr(
-                "这个压缩包设了密码，打不开",
-                "This ZIP is password-protected.",
+                "此压缩包受密码保护，暂无法打开",
+                "This archive is password-protected.",
             )
         } else if item.size > MAX_BOOK_BYTES || item.size > remaining {
             tr(
-                "解压后的文件太大，无法导入",
+                "解压后的文件体积过大，暂无法导入",
                 "The extracted file is too large to import.",
             )
         } else {
@@ -254,27 +254,30 @@ fn unzip_books(path: &Path, into: &Path) -> Result<BookArchive> {
                 Err(error) => result.failures.push(BookArchiveFailure {
                     name: item.name,
                     reason: match error {
-                        CoreError::Io { detail } => detail,
-                        CoreError::Empty => tr("这个文件是空的，里面没有内容", "This file is empty."),
+                        CoreError::Io { .. } => tr(
+                            "无法读取压缩包中的该文件，请确认文件完整后重试",
+                            "Couldn't read this file from the archive. Check that it isn't damaged and try again.",
+                        ),
+                        CoreError::Empty => tr("该文件内容为空，无法导入", "This file is empty."),
                         CoreError::TooLarge => tr(
-                            "解压后的文件太大，无法导入",
+                            "解压后的文件体积过大，暂无法导入",
                             "The extracted file is too large to import.",
                         ),
                         CoreError::PasswordProtected => tr(
-                            "这个压缩包设了密码，打不开",
-                            "This ZIP is password-protected.",
+                            "此压缩包受密码保护，暂无法打开",
+                            "This archive is password-protected.",
                         ),
                         CoreError::PermissionDenied => tr(
-                            "没有权限读这个文件",
-                            "No permission to read this file.",
+                            "没有权限读取该文件，请检查权限或重新选择",
+                            "No permission to read this file. Check permissions or choose it again.",
                         ),
                         CoreError::OutOfSpace => tr(
                             "磁盘空间不足，请清理空间后重新导入",
-                            "The disk is full. Free some space, then import.",
+                            "Not enough disk space. Free some space and try importing again.",
                         ),
                         _ => tr(
-                            "无法从压缩包读取这个文件",
-                            "This file could not be read from the ZIP.",
+                            "无法读取压缩包中的该文件，请确认文件完整后重试",
+                            "Couldn't read this file from the archive. Check that it isn't damaged and try again.",
                         ),
                     },
                 }),
@@ -339,8 +342,8 @@ fn find_entry(
         }
     }
     Err(CoreError::not_found(tr(
-        "压缩包里找不到这本书了，可能已被修改或删除。",
-        "This book is no longer inside the ZIP archive.",
+        "压缩包内未找到此书，原文件可能已被修改或移除",
+        "This book was not found in the archive. The original file may have been modified or removed.",
     )))
 }
 

@@ -422,7 +422,11 @@ final class BookCompanion {
         guard config.isReady || customTransport != nil else {
             // Keep question & selection intact so user can configure and retry directly.
             turns[index].failed = if config.isUnconfiguredFallback {
-                String(localized: "还没配置 AI 模型，请先去设置 · 书伴添加服务商")
+                #if os(macOS)
+                String(localized: "尚未配置 AI 模型，请先前往「设置 · 书伴」添加服务商")
+                #else
+                String(localized: "尚未配置 AI 模型，请先前往「我的 › 书伴」添加服务商")
+                #endif
             } else if config.provider == .apple {
                 Companion.appleAvailability ?? CompanionError.notReady.errorDescription
             } else {
@@ -2171,7 +2175,7 @@ nonisolated struct CompanionCommand: Identifiable, Hashable, Sendable {
                 id: "settings",
                 name: "settings",
                 title: String(localized: "书伴设置"),
-                subtitle: String(localized: "配置服务商与 API Key"),
+                subtitle: String(localized: "配置服务商与 API 密钥"),
                 icon: "gearshape",
                 category: .control,
                 action: .settings,

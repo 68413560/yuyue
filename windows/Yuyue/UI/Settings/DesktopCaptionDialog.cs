@@ -22,7 +22,9 @@ internal static class DesktopCaptionDialog
     public static async Task ShowAsync(XamlRoot xamlRoot, LibraryService library, bool dark)
     {
         var service = DesktopCaptionService.Shared;
+        service.RefreshCatalog();
         var p = ThemeHelper.Palette(dark);
+        var accent = service.AppAccent(dark);
         bool lightPreview = !dark;
         bool dialogClosed = false;
         bool syncing = false;
@@ -34,11 +36,53 @@ internal static class DesktopCaptionDialog
         };
         bool previewReady = false;
 
+        Color PreviewSceneBg(bool light) =>
+            light ? Color.FromArgb(255, 233, 238, 244) : Color.FromArgb(255, 19, 22, 29);
+
+        Color PreviewCardBorder(CaptionBackdropPreset preset, bool sysDark) => preset switch
+        {
+            CaptionBackdropPreset.Paper => Color.FromArgb(42, 124, 90, 56),
+            CaptionBackdropPreset.Pine => Color.FromArgb(40, 214, 236, 224),
+            CaptionBackdropPreset.Indigo => Color.FromArgb(40, 186, 216, 255),
+            CaptionBackdropPreset.Obsidian => Color.FromArgb(32, 255, 255, 255),
+            _ => sysDark ? Color.FromArgb(32, 255, 255, 255) : Color.FromArgb(24, 24, 24, 27),
+        };
+
+        var root = new StackPanel { Spacing = 14, Width = 580 };
+
+        // Live 样张 container showing chosen backdrop material & opacity over day/night desktop scene
+        var previewCard = new Border
+        {
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(10, 6, 10, 6),
+            BorderThickness = new Thickness(1),
+            Child = previewWeb,
+        };
+        var previewFrame = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(10),
+            BorderThickness = new Thickness(1),
+            BorderBrush = ThemeHelper.Brush(p.Line),
+            Background = new SolidColorBrush(PreviewSceneBg(lightPreview)),
+            Child = previewCard,
+        };
+
+        void SyncPreviewSurface()
+        {
+            bool sysDark = !lightPreview;
+            previewFrame.Background = new SolidColorBrush(PreviewSceneBg(lightPreview));
+            previewCard.Background = new SolidColorBrush(DesktopCaptionService.BackdropSurfaceColor(service.Backdrop, sysDark, service.BackdropOpacity));
+            previewCard.BorderBrush = new SolidColorBrush(PreviewCardBorder(service.Backdrop, sysDark));
+        }
+
         async Task RefreshPreviewAsync()
         {
+            SyncPreviewSurface();
             if (!previewReady || dialogClosed) return;
+            bool backdropDark = DesktopCaptionService.IsBackdropDark(service.Backdrop, systemDark: !lightPreview);
             string json = service.BuildBridgeJson(
-                lightBg: lightPreview,
+                lightBg: !backdropDark,
                 lit: false,
                 previewMode: true,
                 overridePlaying: true);
@@ -50,34 +94,19 @@ internal static class DesktopCaptionDialog
             catch { }
         }
 
-        Color PreviewCardBg(bool light) =>
-            light ? Colors.White : Color.FromArgb(255, 22, 23, 26);
-
-        var root = new StackPanel { Spacing = 14, Width = 580 };
-
-        // Live 样张 container matching DesktopCaptionWindow card palette
-        var previewFrame = new Border
-        {
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(10),
-            BorderThickness = new Thickness(1),
-            BorderBrush = ThemeHelper.Brush(p.Line),
-            Background = new SolidColorBrush(PreviewCardBg(lightPreview)),
-            Child = previewWeb,
-        };
+        SyncPreviewSurface();
         root.Children.Add(previewFrame);
 
         var previewActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var toggleBgBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Content = L10n.T(lightPreview ? "浅色卡片" : "深色卡片"),
+            Content = L10n.T(lightPreview ? "日间桌面" : "夜间桌面"),
         };
         toggleBgBtn.Click += (_, _) =>
         {
             lightPreview = !lightPreview;
-            toggleBgBtn.Content = L10n.T(lightPreview ? "浅色卡片" : "深色卡片");
-            previewFrame.Background = new SolidColorBrush(PreviewCardBg(lightPreview));
+            toggleBgBtn.Content = L10n.T(lightPreview ? "日间桌面" : "夜间桌面");
             _ = RefreshPreviewAsync();
         };
         var floatBtn = new Button
@@ -95,6 +124,281 @@ internal static class DesktopCaptionDialog
         previewActions.Children.Add(floatBtn);
         previewActions.Children.Add(resetBtn);
         root.Children.Add(previewActions);
+
+        // Section 0: Companion active book + inline Book & Booklist Switcher
+        bool pickerExpanded = false;
+        string pickerQuery = "";
+        var pickerFilter = CaptionBookFilter.All;
+
+        var activeBookTitle = new TextBlock
+        {
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ThemeHelper.Brush(p.T1),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var activeBookSub = new TextBlock
+        {
+            FontSize = 11,
+            Foreground = ThemeHelper.Brush(p.T3),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var togglePickerBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+        };
+        var pickerBody = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
+        var pickerChips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var pickerChipsScroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = pickerChips,
+        };
+        var pickerList = new StackPanel { Spacing = 4 };
+        var pickerSearch = new TextBox { PlaceholderText = L10n.T("搜索书名或作者…"), FontSize = 12 };
+
+        void SyncActiveBookHeader()
+        {
+            activeBookTitle.Text = service.IsSessionActive ? service.Line.BookTitle : L10n.T("暂未朗读");
+            activeBookSub.Text = service.IsSessionActive
+                ? (service.IsPlaying ? L10n.T("正在后台伴听") : L10n.T("已暂停伴听"))
+                : L10n.T("从书单挑一本书，直接开始后台伴听");
+            togglePickerBtn.Content = pickerExpanded
+                ? L10n.T("收起书单")
+                : (service.IsSessionActive ? L10n.T("换书") : L10n.T("选书听书"));
+        }
+
+        void PopulateDialogPicker()
+        {
+            var allBooks = service.CatalogBooks;
+            var collections = service.CatalogCollections;
+            int total = allBooks.Count;
+            int readingCount = allBooks.Count(b => b.Status == ReadingStatus.Reading);
+            int audioCount = allBooks.Count(b => b.Format == BookFormat.Audio);
+
+            pickerSearch.Visibility = (total > 0 || !string.IsNullOrEmpty(pickerQuery))
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            pickerChips.Children.Clear();
+            pickerChipsScroll.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            if (total > 0)
+            {
+                var statusChips = new List<(string Label, int Count, CaptionBookFilter Filter)>
+                {
+                    (L10n.T("全部"), total, CaptionBookFilter.All),
+                };
+                if (readingCount > 0) statusChips.Add((L10n.T("在读"), readingCount, CaptionBookFilter.Reading));
+                if (audioCount > 0) statusChips.Add((L10n.T("有声书"), audioCount, CaptionBookFilter.Audiobook));
+
+                var selectedBorder = dark ? Color.FromArgb(24, 255, 255, 255) : p.Line;
+                var idleFill = dark ? Color.FromArgb(12, 255, 255, 255) : Color.FromArgb(11, 42, 43, 46);
+                var countBadgeBg = dark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(255, 241, 239, 234);
+                var countBadgeFg = dark ? Color.FromArgb(255, 189, 185, 180) : Color.FromArgb(255, 94, 91, 87);
+
+                void AddPorcelainChip(string label, int count, CaptionBookFilter flt)
+                {
+                    bool active = pickerFilter == flt;
+                    var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+                    tabRow.Children.Add(new TextBlock
+                    {
+                        Text = label,
+                        FontSize = 11.5,
+                        FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                        Foreground = ThemeHelper.Brush(active ? p.T1 : p.T2),
+                        VerticalAlignment = VerticalAlignment.Center,
+                    });
+                    tabRow.Children.Add(new Border
+                    {
+                        MinWidth = 17,
+                        MinHeight = 16,
+                        Padding = new Thickness(5, 0, 5, 0),
+                        CornerRadius = new CornerRadius(8),
+                        Background = active ? new SolidColorBrush(countBadgeBg) : new SolidColorBrush(Colors.Transparent),
+                        Child = new TextBlock
+                        {
+                            Text = count.ToString(),
+                            FontSize = 10,
+                            FontWeight = active ? FontWeights.Medium : FontWeights.Normal,
+                            Foreground = new SolidColorBrush(active ? countBadgeFg : p.T3),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                        },
+                    });
+                    var chip = new Button
+                    {
+                        Height = 27,
+                        MinHeight = 27,
+                        Padding = new Thickness(12, 0, 8, 0),
+                        CornerRadius = new CornerRadius(14),
+                        Background = active ? ThemeHelper.Brush(p.Card) : new SolidColorBrush(idleFill),
+                        BorderBrush = active ? new SolidColorBrush(selectedBorder) : new SolidColorBrush(Colors.Transparent),
+                        BorderThickness = new Thickness(active ? 0.75 : 0),
+                        UseSystemFocusVisuals = false,
+                        Content = tabRow,
+                    };
+                    chip.Click += (_, _) =>
+                    {
+                        pickerFilter = active && flt != CaptionBookFilter.All ? CaptionBookFilter.All : flt;
+                        PopulateDialogPicker();
+                    };
+                    pickerChips.Children.Add(chip);
+                }
+
+                foreach (var (label, count, flt) in statusChips)
+                    AddPorcelainChip(label, count, flt);
+
+                if (collections.Count > 0)
+                {
+                    pickerChips.Children.Add(new Border
+                    {
+                        Width = 1,
+                        Height = 16,
+                        Margin = new Thickness(2, 0, 2, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Background = ThemeHelper.Brush(p.Line),
+                    });
+                    foreach (var col in collections)
+                        AddPorcelainChip(col.Name, col.Count, CaptionBookFilter.ForCollection(col.Id));
+                }
+            }
+
+            pickerList.Children.Clear();
+            var filtered = DesktopCaptionService.FilterCatalog(allBooks, pickerFilter, pickerQuery);
+            if (filtered.Count == 0)
+            {
+                pickerList.Children.Add(new TextBlock
+                {
+                    Text = allBooks.Count == 0 ? L10n.T("书架还没有可朗读的书") : L10n.T("没有找到匹配的书籍"),
+                    FontSize = 11.5,
+                    Foreground = ThemeHelper.Brush(p.T3),
+                    Margin = new Thickness(0, 8, 0, 8),
+                });
+                return;
+            }
+            string? activeId = service.ActiveBookId;
+            foreach (var b in filtered)
+            {
+                var book = b;
+                bool isActive = !string.IsNullOrEmpty(activeId) && string.Equals(activeId, book.Id, StringComparison.Ordinal);
+                bool isPlaying = isActive && service.IsPlaying;
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var col = new StackPanel { Spacing = 1 };
+                col.Children.Add(new TextBlock
+                {
+                    Text = isActive ? $"{book.Title} · {(isPlaying ? L10n.T("正在朗读") : L10n.T("已暂停"))}" : book.Title,
+                    FontSize = 12,
+                    FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = isActive ? new SolidColorBrush(accent) : ThemeHelper.Brush(p.T1),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                col.Children.Add(new TextBlock
+                {
+                    Text = book.MetaLabel(),
+                    FontSize = 10.5,
+                    Foreground = ThemeHelper.Brush(p.T3),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                row.Children.Add(col);
+                var glyph = new TextBlock
+                {
+                    Text = isPlaying ? "❚❚" : "▶",
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = isActive ? new SolidColorBrush(accent) : ThemeHelper.Brush(p.T2),
+                };
+                Grid.SetColumn(glyph, 1);
+                row.Children.Add(glyph);
+
+                var btn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(8, 5, 8, 5),
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(isActive ? Color.FromArgb(22, accent.R, accent.G, accent.B) : Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Content = row,
+                };
+                btn.Click += (_, _) =>
+                {
+                    service.SwitchToBook(book.Id);
+                    if (service.Settings.Enabled && !App.CurrentApp.IsDesktopCaptionOpen)
+                        App.CurrentApp.ShowDesktopCaption();
+                    pickerExpanded = false;
+                    pickerBody.Visibility = Visibility.Collapsed;
+                    SyncActiveBookHeader();
+                    _ = RefreshPreviewAsync();
+                };
+                pickerList.Children.Add(btn);
+            }
+        }
+
+        pickerSearch.TextChanged += (_, _) =>
+        {
+            pickerQuery = pickerSearch.Text ?? "";
+            PopulateDialogPicker();
+        };
+        pickerBody.Children.Add(pickerSearch);
+        pickerBody.Children.Add(pickerChipsScroll);
+        pickerBody.Children.Add(new ScrollViewer
+        {
+            MaxHeight = 200,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = pickerList,
+        });
+
+        togglePickerBtn.Click += (_, _) =>
+        {
+            pickerExpanded = !pickerExpanded;
+            if (pickerExpanded)
+            {
+                service.RefreshCatalog();
+                PopulateDialogPicker();
+            }
+            pickerBody.Visibility = pickerExpanded ? Visibility.Visible : Visibility.Collapsed;
+            SyncActiveBookHeader();
+        };
+
+        var bookCardTop = new Grid { ColumnSpacing = 10 };
+        bookCardTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bookCardTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bookCardTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var shelfBadge = new Border
+        {
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Color.FromArgb(28, accent.R, accent.G, accent.B)),
+            Child = YYIcons.Make("shelf", size: 14, stroke: new SolidColorBrush(accent), filled: false),
+        };
+        bookCardTop.Children.Add(shelfBadge);
+        var bookCardCopy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        bookCardCopy.Children.Add(activeBookTitle);
+        bookCardCopy.Children.Add(activeBookSub);
+        Grid.SetColumn(bookCardCopy, 1);
+        bookCardTop.Children.Add(bookCardCopy);
+        Grid.SetColumn(togglePickerBtn, 2);
+        bookCardTop.Children.Add(togglePickerBtn);
+
+        var bookCardStack = new StackPanel { Spacing = 10 };
+        bookCardStack.Children.Add(bookCardTop);
+        bookCardStack.Children.Add(pickerBody);
+        SyncActiveBookHeader();
+
+        root.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(12),
+            BorderThickness = new Thickness(1),
+            BorderBrush = ThemeHelper.Brush(p.Line),
+            Background = ThemeHelper.Brush(p.Card),
+            Child = bookCardStack,
+        });
 
         // Section 1: all styles in one 4-column grid (shared with the quick sheet)
         root.Children.Add(SectionLabel(L10n.T("样式"), p));
@@ -114,8 +418,81 @@ internal static class DesktopCaptionDialog
         RebuildStyleGrid();
         root.Children.Add(styleHost);
 
+        // Section 1b: Card Backdrop Material, Opacity, and Standing Cover Toggle
+        root.Children.Add(SectionLabel(L10n.T("卡片背景"), p));
+        CaptionBackdropPreset[] backdropPresets =
+        [
+            CaptionBackdropPreset.Frost,
+            CaptionBackdropPreset.Obsidian,
+            CaptionBackdropPreset.Paper,
+            CaptionBackdropPreset.Pine,
+            CaptionBackdropPreset.Indigo,
+        ];
+        var backdropButtons = new List<(CaptionBackdropPreset Preset, Button Btn, TextBlock Label)>();
+        var backdropGrid = new Grid { ColumnSpacing = 6 };
+        for (int i = 0; i < backdropPresets.Length; i++)
+        {
+            backdropGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var presetCap = backdropPresets[i];
+            var stack = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+            stack.Children.Add(new Border
+            {
+                Width = 36,
+                Height = 18,
+                CornerRadius = new CornerRadius(5),
+                Background = new SolidColorBrush(DesktopCaptionService.BackdropSwatchColor(presetCap)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(44, 128, 128, 128)),
+                BorderThickness = new Thickness(0.75),
+            });
+            var lbl = new TextBlock
+            {
+                Text = DesktopCaptionService.BackdropName(presetCap),
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            stack.Children.Add(lbl);
+            var btn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(4, 6, 4, 6),
+                CornerRadius = new CornerRadius(9),
+                Content = stack,
+            };
+            btn.Click += (_, _) =>
+            {
+                service.SetBackdrop(presetCap);
+                syncControls();
+                _ = RefreshPreviewAsync();
+            };
+            backdropButtons.Add((presetCap, btn, lbl));
+            Grid.SetColumn(btn, i);
+            backdropGrid.Children.Add(btn);
+        }
+        root.Children.Add(backdropGrid);
+
+        var backdropOpSlider = new Slider
+        {
+            Minimum = 45,
+            Maximum = 96,
+            StepFrequency = 1,
+            Value = Math.Round(service.BackdropOpacity * 100),
+            Header = L10n.T("背景透明度 (%)"),
+        };
+        backdropOpSlider.ValueChanged += (_, e) =>
+        {
+            if (syncing) return;
+            service.SetBackdropOpacity(e.NewValue / 100.0);
+            _ = RefreshPreviewAsync();
+        };
+        root.Children.Add(backdropOpSlider);
+
+        var showCoverCb = new CheckBox { Content = L10n.T("显示立体书封（关闭时居中显示纯书词）"), IsChecked = service.ShowCover };
+        showCoverCb.Checked += (_, _) => { if (!syncing) service.SetShowCover(true); };
+        showCoverCb.Unchecked += (_, _) => { if (!syncing) service.SetShowCover(false); };
+        root.Children.Add(showCoverCb);
+
         // Section 2: Typography & Layout
-        root.Children.Add(SectionLabel(L10n.T("字形与排版"), p));
+        root.Children.Add(SectionLabel(L10n.T("字形与光学"), p));
         var fontButtons = new List<(string Id, Button Btn)>();
         var fontRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         foreach (var (fid, fname) in new[] { ("system", "系统"), ("serif", "宋体"), ("kai", "楷体"), ("wenkai", "霞鹜文楷") })
@@ -137,7 +514,7 @@ internal static class DesktopCaptionDialog
         }
         root.Children.Add(fontRow);
 
-        var sizeSlider = new Slider { Minimum = 14, Maximum = 56, Value = service.Settings.FontSize, Header = L10n.T("字号 (px)") };
+        var sizeSlider = new Slider { Minimum = 14, Maximum = 56, Value = service.Settings.FontSize, Header = L10n.T("字号") };
         sizeSlider.ValueChanged += (_, e) =>
         {
             if (syncing) return;
@@ -146,7 +523,7 @@ internal static class DesktopCaptionDialog
         };
         root.Children.Add(sizeSlider);
 
-        var widthSlider = new Slider { Minimum = 556, Maximum = 860, StepFrequency = 10, Value = Math.Clamp(service.Settings.WidthPx, 556, 860), Header = L10n.T("书词宽度 (px)") };
+        var widthSlider = new Slider { Minimum = 556, Maximum = 860, StepFrequency = 10, Value = Math.Clamp(service.Settings.WidthPx, 556, 860), Header = L10n.T("书词宽度") };
         widthSlider.ValueChanged += (_, e) =>
         {
             if (syncing) return;
@@ -155,7 +532,7 @@ internal static class DesktopCaptionDialog
         };
         root.Children.Add(widthSlider);
 
-        var unreadSlider = new Slider { Minimum = 15, Maximum = 88, Value = Math.Clamp(service.Settings.UnreadOpacity, 15, 88), Header = L10n.T("未读字不透明度 (%)") };
+        var unreadSlider = new Slider { Minimum = 15, Maximum = 88, Value = Math.Clamp(service.Settings.UnreadOpacity, 15, 88), Header = L10n.T("未读字透明度 (%)") };
         unreadSlider.ValueChanged += (_, e) =>
         {
             if (syncing) return;
@@ -269,6 +646,17 @@ internal static class DesktopCaptionDialog
             try
             {
                 var cur = service.Settings;
+                foreach (var (preset, btn, lbl) in backdropButtons)
+                {
+                    bool active = service.Backdrop == preset;
+                    btn.Background = new SolidColorBrush(active ? Color.FromArgb(20, accent.R, accent.G, accent.B) : p.Inset);
+                    btn.BorderBrush = new SolidColorBrush(active ? accent : p.Line);
+                    btn.BorderThickness = new Thickness(active ? 1.5 : 0.75);
+                    lbl.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+                    lbl.Foreground = ThemeHelper.Brush(active ? p.T1 : p.T2);
+                }
+                backdropOpSlider.Value = Math.Round(Math.Clamp(service.BackdropOpacity, 0.45, 0.96) * 100);
+                showCoverCb.IsChecked = service.ShowCover;
                 foreach (var (fid, btn) in fontButtons)
                 {
                     bool active = string.Equals(cur.FontId, fid, StringComparison.OrdinalIgnoreCase);

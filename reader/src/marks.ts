@@ -976,7 +976,10 @@ export function placeSource(): void {
   const ui = document.documentElement.getAttribute('data-yy-ui');
   const label = ui === 'en' ? 'Source' : ui === 'zh-Hant' ? '出處' : '出处';
   fromEl.textContent = label;
-  fromEl.setAttribute('aria-label', ui === 'en' ? 'Book Companion cited source' : '书伴原文出处');
+  fromEl.setAttribute(
+    'aria-label',
+    ui === 'en' ? 'Book Companion cited source' : ui === 'zh-Hant' ? '書伴原文出處' : '书伴原文出处',
+  );
   fromEl.setAttribute('aria-hidden', 'false');
   const root = getComputedStyle(document.documentElement);
   if (vertical()) {

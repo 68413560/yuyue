@@ -243,34 +243,40 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- 精确可控的 Fluent 2 双段强调导入按钮（主按钮纯白文字 + 下拉纯白箭头，杜绝深色箭头缺陷） -->
+                            <!-- 精确可控的 Fluent 2 双段「细笔清框」导入按钮（9px 圆角干爽纸心 + 细主题边框 + 主题墨色字标） -->
                             <Border
                                 x:Name="ImportSplitBorder"
                                 Height="32"
-                                CornerRadius="6"
-                                Background="{ThemeResource YYAccentBrush}"
+                                CornerRadius="9"
+                                Background="{ThemeResource YYAccentButtonBgBrush}"
+                                BorderBrush="{ThemeResource YYAccentButtonBorderBrush}"
+                                BorderThickness="1"
                                 VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" Spacing="0">
                                     <Button
                                         x:Name="ImportPrimaryBtn"
                                         Style="{StaticResource YYAccentOverlayButtonStyle}"
+                                        Height="30"
+                                        MinHeight="30"
                                         Padding="11,0,10,0"
-                                        CornerRadius="6,0,0,6"
+                                        CornerRadius="8,0,0,8"
                                         ToolTipService.ToolTip="导入书 (Ctrl+O)：EPUB、PDF、MOBI、AZW3、TXT、MD；也可以直接拖进窗口"
                                         Click="ImportPrimary_Click">
                                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                             <ContentPresenter x:Name="ImportBtnIcon" VerticalAlignment="Center" />
-                                            <TextBlock Text="导入" FontSize="12.5" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ImportBtnText" Text="导入" FontSize="12.5" FontWeight="Medium" Foreground="{ThemeResource YYAccentButtonFgBrush}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
-                                    <Border Width="1" Margin="0,7,0,7" Background="#40FFFFFF" IsHitTestVisible="False" />
+                                    <Border x:Name="ImportSplitDivider" Width="1" Margin="0,7,0,7" Background="{ThemeResource YYAccentEdgeBrush}" IsHitTestVisible="False" />
                                     <Button
                                         x:Name="ImportDropdownBtn"
                                         Style="{StaticResource YYAccentOverlayButtonStyle}"
                                         Width="28"
                                         MinWidth="28"
+                                        Height="30"
+                                        MinHeight="30"
                                         Padding="0"
-                                        CornerRadius="0,6,6,0"
+                                        CornerRadius="0,8,8,0"
                                         ToolTipService.ToolTip="更多导入方式（有声书、Wi-Fi 传书、OPDS、纸书、快照）">
                                         <ContentPresenter x:Name="ImportDropdownIcon" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Button>

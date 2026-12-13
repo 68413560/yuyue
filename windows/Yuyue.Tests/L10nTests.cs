@@ -112,6 +112,14 @@ public sealed class L10nTests : IDisposable
     [InlineData("先听已就绪的 5 章", "Listen to 5 ready chapters")]
     [InlineData("已有 5 章可听", "5 chapters ready")]
     [InlineData("2026年11月25日", "Nov 25, 2026")]
+    [InlineData("2026 年 11 月 25 日", "Nov 25, 2026")]
+    [InlineData("共 12 本书", "12 books total")]
+    [InlineData("排版缓存 18.4 MB", "Layout cache 18.4 MB")]
+    [InlineData("全书还剩 2 小时", "2h left in book")]
+    [InlineData("本集约剩 15 分钟", "~15 min left in episode")]
+    [InlineData("其余 3 期", "Other 3")]
+    [InlineData("已读 65%", "Read 65%")]
+    [InlineData("已连续阅读 45 分钟，休息一下眼睛吧", "You've been reading for 45 min — time to rest your eyes")]
     [InlineData("星期三", "Wednesday")]
     [InlineData("星期六", "Saturday")]
     [InlineData("12.2 MB · 占用你的个人云盘空间；播客单集体积很小，始终同步",
@@ -159,5 +167,9 @@ public sealed class L10nTests : IDisposable
         Assert.Equal("保留回顧 8 條", L10n.T("保留回顾 8 条"));
         Assert.Equal("正在下載第 3 集，完成後自動繼續播放", L10n.T("正在下载第 3 集，完成后自动继续播放"));
         Assert.Equal("全部 12 章已就緒", L10n.T("全部 12 章已就绪"));
+        Assert.Equal("排版快取 18.4 MB", L10n.T("排版缓存 18.4 MB"));
+        Assert.Equal("共 12 本書", L10n.T("共 12 本书"));
+        Assert.Equal("全書還剩 2 小時", L10n.T("全书还剩 2 小时"));
+        Assert.Equal("已連續閱讀 45 分鐘，休息一下眼睛吧", L10n.T("已连续阅读 45 分钟，休息一下眼睛吧"));
     }
 }

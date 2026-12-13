@@ -53,6 +53,26 @@ struct PhoneWordCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, YYUI.s(2))
                     Spacer(minLength: YYUI.s(8))
+                    if ShadowingFeature.enabled {
+                        Button {
+                            let info = ShadowingWordInfo(
+                                phonetic: lookup.definition?.phonetic,
+                                meaning: lookup.definition?.line ?? lookup.definition?.meaning ?? lookup.gloss
+                            )
+                            let word = lookup.definition?.headword ?? lookup.word
+                            let ctx = lookup.context
+                            let sec = lookup.section
+                            model.closeLookup()
+                            model.openSelectionShadowing(word, contextSentence: ctx, initialWordInfo: info, forceWord: true, section: sec)
+                        } label: {
+                            Image(systemName: "waveform.and.mic").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                                .frame(width: YYUI.s(32), height: YYUI.s(32))
+                                .background(YYColor.inset, in: .circle)
+                                .contentShape(Circle().inset(by: -6))
+                        }
+                        .buttonStyle(YYPressStyle(scale: 0.92))
+                        .accessibilityLabel(Text("跟读这个词"))
+                    }
                     Button { model.say(lookup.word) } label: {
                         Image(systemName: "headphones").font(YYUI.font(12, .medium)).foregroundStyle(YYColor.t1)
                             .frame(width: YYUI.s(32), height: YYUI.s(32))

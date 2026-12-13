@@ -90,8 +90,9 @@ pub fn style_for(act: &DramaAct) -> CardStyle {
 
 /// Prompt sentence (~35 Chinese chars / ~25 English words) read when recording or generating a
 /// reference clip for `style`.
-pub fn script_for(lang: &str, style: CardStyle) -> &'static str {
-    if lang.to_ascii_lowercase().starts_with("en") {
+pub fn script_for(lang: &str, style: CardStyle) -> String {
+    let lower = lang.trim().to_ascii_lowercase().replace('_', "-");
+    if lower.starts_with("en") {
         match style {
             CardStyle::Neutral => "The morning rain had just stopped, so we walked slowly along the quiet river bank all the way home.",
             CardStyle::Joy => "Look who finally made it back today! Sit down by the window and tell me everything that happened!",
@@ -101,8 +102,9 @@ pub fn script_for(lang: &str, style: CardStyle) -> &'static str {
             CardStyle::Soft => "Keep your voice down, everyone else is already asleep; rest a little while and I will watch the door.",
             CardStyle::Shout => "Stop right there! Drop the lantern and get away from the bridge before it gives way!",
         }
+        .to_string()
     } else {
-        match style {
+        let zh = match style {
             CardStyle::Neutral => "今天早上下了一场小雨，我们沿着河边慢慢走回家，一路上聊了许多往事。",
             CardStyle::Joy => "真是没想到能在这儿遇上你！快进屋坐下喝杯热茶，好好跟我说说最近的新鲜事！",
             CardStyle::Anger => "这件事你明明从头到尾都清楚，为什么偏偏瞒着所有人，到现在还不肯说实话！",
@@ -110,6 +112,14 @@ pub fn script_for(lang: &str, style: CardStyle) -> &'static str {
             CardStyle::Tense => "别出声，外头好像有人踩着碎石走过来了，快把灯吹灭，先躲到屏风后面去！",
             CardStyle::Soft => "夜深了，屋里的人都睡熟了，你把衣裳披好，咱们轻手轻脚地从侧门出去吧。",
             CardStyle::Shout => "快停下！前头的木桥已经断了，再往前走一步就要掉下去了，快退回来！",
+        };
+        let parts: Vec<&str> = lower.split('-').collect();
+        let explicit_hans = parts.iter().any(|&p| matches!(p, "hans" | "cn" | "sg"));
+        let explicit_hant = !explicit_hans && parts.iter().any(|&p| matches!(p, "hant" | "tw" | "hk" | "mo"));
+        if explicit_hant || (!explicit_hans && crate::i18n::traditional()) {
+            crate::i18n::zh_to_hant(zh)
+        } else {
+            zh.to_string()
         }
     }
 }
@@ -191,13 +201,13 @@ pub enum CardFault {
 impl CardFault {
     pub fn message(self) -> String {
         match self {
-            CardFault::TooShort => crate::i18n::tr("太短了，再多念一点", "Too short — read a little more"),
-            CardFault::TooLong => crate::i18n::tr("太长了，念到提示的话就停", "Too long — stop at the end of the prompt"),
-            CardFault::TooQuiet => crate::i18n::tr("声音太小，离近一点", "Too quiet — move closer"),
-            CardFault::TooLoud => crate::i18n::tr("声音太大，离远一点", "Too loud — move back a little"),
-            CardFault::Clipped => crate::i18n::tr("声音破了，离远一点", "Audio clipped — move back a little"),
-            CardFault::Noisy => crate::i18n::tr("周围有点吵，换个安静的地方", "A bit noisy here — try a quieter spot"),
-            CardFault::WrongWords => crate::i18n::tr("好像没照着念，再试一次", "Didn't match the prompt — try again"),
+            CardFault::TooShort => crate::i18n::tr("录音偏短，请完整朗读提示内容", "Recording is too short. Please read the full prompt."),
+            CardFault::TooLong => crate::i18n::tr("录音偏长，读完提示文字后即可停止", "Recording is too long. Stop once you finish reading the prompt."),
+            CardFault::TooQuiet => crate::i18n::tr("音量偏低，请靠近麦克风后再试", "Volume is too low. Move closer to the microphone and try again."),
+            CardFault::TooLoud => crate::i18n::tr("音量偏高，请稍微远离麦克风后再试", "Volume is too loud. Move slightly farther from the microphone and try again."),
+            CardFault::Clipped => crate::i18n::tr("录音出现爆音，请稍微远离麦克风后再试", "Audio is clipping. Move slightly farther from the microphone and try again."),
+            CardFault::Noisy => crate::i18n::tr("环境噪声较大，请在更安静的环境中重试", "Background noise is high. Try again in a quieter space."),
+            CardFault::WrongWords => crate::i18n::tr("朗读内容与提示文字不符，请照着提示重新朗读", "Recording didn't match the prompt. Please read the prompt again."),
         }
     }
 }

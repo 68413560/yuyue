@@ -235,7 +235,7 @@ final class ChapterSummaryController {
             model.pager.refreshChapterSummary(section: section)
             model.show(Library.Toast(icon: "trash", title: String(localized: "已移除本章摘要"), detail: ""))
         } catch {
-            errors[section] = error.localizedDescription
+            errors[section] = Library.userMessage(for: error, fallback: String(localized: "移除摘要失败，请稍后重试"))
             model.pager.refreshChapterSummary(section: section)
         }
     }
@@ -269,7 +269,13 @@ final class ChapterSummaryController {
         let config = CompanionConfig.current
         guard config.isReady || customAnswer != nil else {
             let reason: String = if config.isUnconfiguredFallback {
-                String(localized: "还没配置 AI 模型，请先去设置 · 书伴添加服务商")
+                {
+                    #if os(macOS)
+                    String(localized: "尚未配置 AI 模型，请先前往「设置 · 书伴」添加服务商")
+                    #else
+                    String(localized: "尚未配置 AI 模型，请先前往「我的 › 书伴」添加服务商")
+                    #endif
+                }()
             } else if config.provider == .apple {
                 Companion.appleAvailability ?? CompanionError.notReady.errorDescription ?? String(localized: "AI 暂不可用")
             } else {
@@ -291,7 +297,7 @@ final class ChapterSummaryController {
                 uiLang: uiLang
             )
         } catch {
-            errors[section] = error.localizedDescription
+            errors[section] = Library.userMessage(for: error, fallback: String(localized: "读取本章正文失败，请稍后重试"))
             collapsedSections.remove(section)
             model.pager.refreshChapterSummary(section: section)
             return false
@@ -374,7 +380,7 @@ final class ChapterSummaryController {
                 generatingSection = nil
                 streamingText = ""
             }
-            errors[section] = error.localizedDescription
+            errors[section] = Companion.message(for: error)
             model.pager.refreshChapterSummary(section: section)
             return false
         }

@@ -11,7 +11,7 @@
  *  1. s3.sigv4_auth_and_pagination  — Rejects invalid secret with 403 SignatureDoesNotMatch;
  *                                     lists UTF-8 prefix (`语阅/`) across paginated continuation tokens
  *  2. s3.custom_user_agent          — Rejects default UA with 401 when gateway enforces a UA whitelist,
- *                                     and succeeds with custom User-Agent (e.g. `S3Drive/1.0`)
+ *                                     and succeeds with custom User-Agent (e.g. `MyClient/1.0`)
  *  3. s3.bidirectional_sync         — Device A imports book & progress -> S3 -> Device B pulls & imports
  *  4. s3.idempotent_reconvergence   — Disjoint edits on two devices converge cleanly and repeat sync is idempotent
  *
@@ -447,15 +447,15 @@ async function main() {
     console.log('✓ s3.sigv4_auth_and_pagination');
 
     // 2. s3.custom_user_agent
-    s3.setRequiredUserAgent('S3Drive/1.0');
+    s3.setRequiredUserAgent('MyClient/1.0');
     const defaultUaReq = s3Tool(bin, { op: 'sign_list', config, max_keys: 1 });
     assert.equal(defaultUaReq.headers['User-Agent'], 'Yuyue/1.0');
     const rejectedUaRes = await sendSigned(defaultUaReq);
-    assert.equal(rejectedUaRes.status, 401, 'Gateway requiring S3Drive/1.0 must reject default User-Agent with 401');
+    assert.equal(rejectedUaRes.status, 401, 'Gateway requiring MyClient/1.0 must reject default User-Agent with 401');
 
-    const customUaCfg = { ...config, user_agent: 'S3Drive/1.0' };
+    const customUaCfg = { ...config, user_agent: 'MyClient/1.0' };
     const customUaReq = s3Tool(bin, { op: 'sign_list', config: customUaCfg, max_keys: 1 });
-    assert.equal(customUaReq.headers['User-Agent'], 'S3Drive/1.0');
+    assert.equal(customUaReq.headers['User-Agent'], 'MyClient/1.0');
     const acceptedUaRes = await sendSigned(customUaReq);
     assert.equal(acceptedUaRes.status, 200, 'Custom User-Agent must pass strict gateway whitelist');
     await s3PutBytes(bin, customUaCfg, 'ua-probe.txt', 'ok');

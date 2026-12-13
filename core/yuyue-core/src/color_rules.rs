@@ -356,7 +356,7 @@ fn compile_rule(rule: &ColorRule) -> std::result::Result<CompiledRule, String> {
             let ac = AhoCorasickBuilder::new()
                 .match_kind(MatchKind::LeftmostFirst)
                 .build(&terms)
-                .map_err(|_| crate::i18n::tr("词条太多了，请拆成多条规则", "Too many terms — split into multiple rules"))?;
+                .map_err(|_| crate::i18n::tr("词条数量过多，请拆分为多条规则", "Too many terms — split into multiple rules"))?;
             Ok(CompiledRule::Keyword { ac })
         }
         ColorRuleKind::Regex => {
@@ -809,7 +809,7 @@ impl YuyueCore {
             },
             CommonColorRule {
                 title: tr("直角引号对话", "Corner quotes 「…」"),
-                detail: tr("适配繁體与日系排版的「……」对话", "Style dialogue inside 「…」 corner brackets"),
+                detail: tr("适配繁体与日系排版的「……」对话", "Style dialogue inside 「…」 corner brackets"),
                 sample: tr("她轻声道：「今晚月色真美。」", "She whispered, 「The moon is lovely tonight.」"),
                 rule: pair_template(&tr("直角引号对话", "Dialogue 「…」"), "「", "」", "teal", ColorRuleStyle::Text),
             },

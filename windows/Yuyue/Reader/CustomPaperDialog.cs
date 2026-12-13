@@ -1096,7 +1096,7 @@ public static class CustomPaperDialog
                 dlgRef?.Hide();
             });
 
-        string sheetTitle = string.IsNullOrEmpty(initial.Id) ? L10n.T("自定义纸张") : $"{L10n.T("调整")}“{initial.Name}”";
+        string sheetTitle = string.IsNullOrEmpty(initial.Id) ? L10n.T("自定义纸张") : $"{L10n.T("调整")}「{initial.Name}」";
         var outer = new StackPanel { Spacing = 12, Padding = new Thickness(18, 16, 18, 16) };
         outer.Children.Add(YYChrome.MakeDialogHeader(sheetTitle, null, () => dlgRef?.Hide(), darkUi, titleSize: 16));
         outer.Children.Add(new ScrollViewer

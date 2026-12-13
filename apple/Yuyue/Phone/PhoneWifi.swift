@@ -67,7 +67,7 @@ struct PhoneWifi: View {
     private var stuckCard: some View {
         VStack(alignment: .leading, spacing: YYUI.s(6)) {
             Text("电脑无法访问此地址？").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
-            Text("看看电脑和 iPhone 是不是连的同一个 Wi‑Fi。都对的话，多半是没让语阅用“本地网络”：在设置 › 语阅 里把它打开，再回来。")
+            Text("请确认电脑与当前设备连接在同一个 Wi‑Fi。若网络正常，请前往「设置 › 语阅」开启「本地网络」权限后重试。")
                 .font(YYUI.font(10.5)).lineSpacing(YYUI.s(10.5) * 0.4).foregroundStyle(YYColor.t2)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
@@ -114,7 +114,7 @@ struct PhoneWifi: View {
             Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.top, YYUI.s(12))
             HStack(spacing: YYUI.s(6)) {
                 Circle().fill(transfer.client == nil ? YYColor.t3 : YYColor.ok).frame(width: YYUI.s(6), height: YYUI.s(6))
-                Text(transfer.client.map { $0.isEmpty ? String(localized: "已连上一台电脑") : String(localized: "已连上一台电脑 · \($0)") } ?? (UIDevice.current.userInterfaceIdiom == .pad ? String(localized: "电脑和这台 iPad 连同一个 Wi‑Fi") : String(localized: "电脑和这台 iPhone 连同一个 Wi‑Fi")))
+                Text(transfer.client.map { $0.isEmpty ? String(localized: "已连接一台电脑") : String(localized: "已连接一台电脑 · \($0)") } ?? String(localized: "电脑与当前设备需连接同一个 Wi‑Fi"))
                     .font(YYUI.font(10.5)).foregroundStyle(YYColor.t2)
             }
             .padding(.top, YYUI.s(11))
@@ -232,7 +232,7 @@ struct PhoneImportSheet: View {
                 .padding(.bottom, YYUI.s(12))
             YYGroup {
                 way("folder", String(localized: "从文件导入"), String(localized: "EPUB、PDF、TXT、MD、MOBI"), fromFiles)
-                way("wifi", String(localized: "Wi‑Fi 传书"), String(localized: "电脑和手机连同一个 Wi‑Fi，用浏览器传"), overWifi)
+                way("wifi", String(localized: "Wi‑Fi 传书"), String(localized: "电脑与当前设备连接同一 Wi‑Fi，使用浏览器传书"), overWifi)
                 way("server.rack", String(localized: "远程书库"), String(localized: "OPDS、WebDAV：Calibre、Kavita、Komga、坚果云"), remote)
                 way("folder.badge.gearshape", String(localized: "自动导入文件夹"), watching.map { String(localized: "自动导入：「\($0)」") } ?? String(localized: "放进这个文件夹的书，下次打开语阅时自动导入"), watch)
             }

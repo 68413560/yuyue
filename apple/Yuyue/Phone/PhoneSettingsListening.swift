@@ -41,7 +41,7 @@ struct PhoneListening: View {
                 }
                 .buttonStyle(.plain)
             }
-            YYNote(String(localized: "下载「语阅离线语音（Kokoro）」可断网畅听，也可直接使用设备「系统语音」或免 Key 的「百度在线语音」。"))
+            YYNote(String(localized: "下载「语阅离线语音（Kokoro）」可断网畅听，也可直接使用设备「系统语音」或免密钥的「百度在线语音」。"))
             PhoneSettingsHeading(String(localized: "语速"))
             YYGroup {
                 HStack(spacing: YYUI.s(8)) {
@@ -89,16 +89,7 @@ struct PhoneListening: View {
                 }
                 .buttonStyle(.plain)
             }
-            PhoneSettingsHeading(String(localized: "桌面书词"))
-            YYGroup {
-                NavigationLink {
-                    PhoneCaptionSettingsPage()
-                } label: {
-                    CaptionSettingsNavRow(macCardStyle: false)
-                }
-                .buttonStyle(.plain)
-            }
-            YYNote(String(localized: "支持 17 款同步书词样式与跨 App 画中画悬浮书词。"))
+            PhoneAsrSettingsSection()
         }
         .navigationTitle("朗读")
         .navigationBarTitleDisplayMode(.inline)
@@ -119,6 +110,10 @@ struct PhoneListening: View {
             tick &+= 1
         }
         .onReceive(NotificationCenter.default.publisher(for: KokoroModel.ready)) { _ in tick &+= 1 }
+        .onReceive(NotificationCenter.default.publisher(for: CohereListener.ready)) { _ in
+            CohereDownload.shared.refresh()
+            tick &+= 1
+        }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in tick &+= 1 }
     }
 
@@ -300,7 +295,7 @@ private struct PhoneSourceSettings: View {
                             } action: { KokoroDownload.shared.start() }
                         }
                     }
-                    PanelHint(String(localized: "Kokoro-82M v1.1 跨端统一离线合成，下载一次即可在断网环境下自然朗读中英文书籍。"))
+                    PanelHint(String(localized: "轻量级离线朗读语音，下载一次即可在断网环境下自然朗读中英文书籍。"))
                 case .mac:
                     PanelHeader(title: source.title, detail: String(localized: "系统自带 · 免下载离线朗读")) { ServiceTile(mark: source.mark, size: 30) }
                     PanelCard {
@@ -322,7 +317,7 @@ private struct PhoneSourceSettings: View {
                                 dismiss()
                             }
                         } message: {
-                            Text(p.isFreeOnline ? String(localized: "隐藏后可在「添加声音来源」重新开启。") : String(localized: "将同时移除 API Key；使用该服务音色的书籍将切回本地音色。"))
+                            Text(p.isFreeOnline ? String(localized: "隐藏后可在「添加声音来源」重新开启。") : String(localized: "将同时移除 API 密钥；使用该服务音色的书籍将切回本地音色。"))
                         }
                 }
             }
@@ -372,7 +367,7 @@ private struct PhoneCloudKey: View {
                     }
                     PanelField(label: String(localized: "地址"), text: $url, prompt: provider.urlHint, bad: connect.failed, submit: { attemptLocal(now: true) })
                     PanelField(label: String(localized: "模型"), text: $model, prompt: CloudVoice.isFishTtsEndpoint(url) ? CloudVoice.defaultFishModel : provider.defaultModel, submit: { attemptLocal(now: true) })
-                    PanelField(label: "Key", text: $key, prompt: provider.keyHint, secure: true, submit: { attemptLocal(now: true) })
+                    PanelField(label: String(localized: "密钥"), text: $key, prompt: provider.keyHint, secure: true, submit: { attemptLocal(now: true) })
                     PanelButton(systemImage: "waveform.path.ecg", tint: YYColor.ok) {
                         Text("连接并获取音色").foregroundStyle(YYColor.ok)
                         Spacer(minLength: 8)
@@ -384,7 +379,7 @@ private struct PhoneCloudKey: View {
                     PanelCard {
                         PanelButton(systemImage: "key.fill", tint: YYColor.ok) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("直接用「书伴」已填的 Key").font(.yy(size: PanelScale.k * 12, weight: .medium)).foregroundStyle(YYColor.ok)
+                                Text("直接复用「书伴」已填密钥").font(.yy(size: PanelScale.k * 12, weight: .medium)).foregroundStyle(YYColor.ok)
                                 Text(CloudVoice.Provider.mask(shared)).font(.yy(size: PanelScale.k * 10, design: .monospaced)).foregroundStyle(YYColor.t3)
                             }
                             Spacer(minLength: 6)
@@ -401,7 +396,7 @@ private struct PhoneCloudKey: View {
                     if provider == .volcengine {
                         PanelField(label: "AppID", text: $appID, prompt: String(localized: "应用 AppID"), submit: { attempt(now: true) })
                     }
-                    PanelField(label: provider == .volcengine ? "Token" : "Key",
+                    PanelField(label: provider == .volcengine ? String(localized: "访问令牌") : String(localized: "密钥"),
                                text: $key,
                                prompt: provider == .azure ? String(localized: "密钥 1") : (provider == .volcengine ? String(localized: "Access Token") : provider.keyHint),
                                secure: true, bad: connect.failed, submit: { attempt(now: true) })
@@ -409,7 +404,7 @@ private struct PhoneCloudKey: View {
                         Text("检查连接").foregroundStyle(YYColor.ok)
                         Spacer(minLength: 8)
                         if connect.busy { ProgressView().controlSize(.mini) }
-                        else if key.isEmpty { Text("先填 Key").font(.yy(size: PanelScale.k * 11)).foregroundStyle(YYColor.t3) }
+                        else if key.isEmpty { Text("请先填写密钥").font(.yy(size: PanelScale.k * 11)).foregroundStyle(YYColor.t3) }
                     } action: { attempt(now: true) }
                     .opacity(key.isEmpty && !connect.busy ? 0.6 : 1)
                 }
@@ -421,7 +416,7 @@ private struct PhoneCloudKey: View {
                     Spacer(minLength: 0)
                 } action: { openURL(step.url) }
             }
-            PanelHint(step.detail + (provider.isLocal || provider.isFreeOnline ? "" : String(localized: "。API Key 仅保存在本机钥匙串，调用费用由服务商直接结算。")))
+            PanelHint(step.detail + (provider.isLocal || provider.isFreeOnline ? "" : String(localized: "。API 密钥仅保存在本机钥匙串，调用费用由服务商直接结算。")))
         }
         .padding(.horizontal, 16)
         .onAppear {
@@ -447,7 +442,7 @@ private struct PhoneCloudKey: View {
         let r: String? = provider == .azure ? region : nil
         let a: String? = provider == .volcengine ? appID : nil
         let m: String? = provider == .fish ? model : nil
-        connect.start(String(localized: "正在连 \(p.title)…"), delay: now ? .zero : .milliseconds(600)) {
+        connect.start(String(localized: "正在连接 \(p.title)…"), delay: now ? .zero : .milliseconds(600)) {
             try await p.tryKey(k, region: r, appID: a, model: m)
         } done: { connected() }
     }
@@ -484,7 +479,7 @@ private struct PhoneCloudConnected: View {
             PanelCard {
                 if provider.isFreeOnline {
                     PanelRow { Text("模式") } trailing: {
-                        SettingsPill(String(localized: "免 Key · 零配置"), tone: .ok)
+                        SettingsPill(String(localized: "免密钥 · 零配置"), tone: .ok)
                     }
                     PanelRow { Text("线路") } trailing: {
                         Text(provider.endpointHost).font(.yy(size: PanelScale.k * 11.5, design: .monospaced)).foregroundStyle(YYColor.t2)
@@ -514,11 +509,11 @@ private struct PhoneCloudConnected: View {
                     }
                 } else {
                     if editing {
-                        PanelField(label: "Key", text: $key, prompt: String(localized: "粘贴新密钥"), secure: true, bad: connect.failed,
+                        PanelField(label: String(localized: "密钥"), text: $key, prompt: String(localized: "粘贴新密钥"), secure: true, bad: connect.failed,
                                    autofocus: true, submit: { attempt(now: true) }, cancel: stop)
                     } else {
                         PanelButton {
-                            Text(verbatim: "Key")
+                            Text("密钥")
                             Spacer(minLength: 8)
                             Text(provider.maskedKey).font(.yy(size: PanelScale.k * 12, design: .monospaced)).foregroundStyle(YYColor.t2).lineLimit(1)
                             Image(systemName: "chevron.right").font(.yy(size: PanelScale.k * 9.5, weight: .semibold)).foregroundStyle(YYColor.t3)
@@ -768,7 +763,7 @@ struct PhoneCompanionSettings: View {
                 }
                 .buttonStyle(.plain)
             }
-            YYNote(String(localized: "API Key 仅保存在本机钥匙串，不同步、不上传；调用费用由服务商直接结算。播客文稿生成同样使用此处所选模型。"))
+            YYNote(String(localized: "API 密钥仅保存在本机钥匙串，不同步、不上传；调用费用由服务商直接结算。播客文稿生成同样使用此处所选模型。"))
             CompanionQuickPromptsSection()
             CompanionUsageAndCostSection()
         }
@@ -832,6 +827,202 @@ struct PhoneCompanionService: View {
                 .background(YYColor.bg)
                 .navigationTitle("选择模型")
                 .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private struct PhoneAsrSettingsSection: View {
+    @AppStorage(CohereListener.enginePrefKey) private var engineRaw = AsrEnginePref.auto.rawValue
+    @AppStorage(CohereListener.modelTierKey) private var tierRaw = AsrModelTier.nano.rawValue
+    @AppStorage(CohereListener.cleanModeKey) private var cleanMode = true
+    @AppStorage(CohereListener.diarizeEnabledKey) private var diarizeEnabled = true
+    @State private var confirming: YYConfirm?
+
+    private var engine: AsrEnginePref { AsrEnginePref(rawValue: engineRaw) ?? .auto }
+    private var tier: AsrModelTier { AsrModelTier(rawValue: tierRaw) ?? .nano }
+
+    var body: some View {
+        let dl = CohereDownload.shared
+        let runtimeOK = CohereListener.runtimeAvailable()
+        VStack(alignment: .leading, spacing: YYUI.s(8)) {
+            PhoneSettingsHeading(String(localized: "离线语音识别"))
+            YYGroup {
+                HStack(spacing: YYUI.s(10)) {
+                    VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                        Text("识别引擎").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                        Text(engine.summary).font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: YYUI.s(8))
+                    Menu {
+                        ForEach(AsrEnginePref.allCases, id: \.rawValue) { choice in
+                            Button {
+                                engineRaw = choice.rawValue
+                            } label: {
+                                if choice == engine { Label(choice.title, systemImage: "checkmark") } else { Text(choice.title) }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(engine.title).font(YYUI.font(11, .medium)).foregroundStyle(YYColor.t1)
+                            Image(systemName: "chevron.up.chevron.down").font(YYUI.font(8.5, .semibold)).foregroundStyle(YYColor.t3)
+                        }
+                        .padding(.horizontal, YYUI.s(9)).padding(.vertical, YYUI.s(5))
+                        .background(YYColor.inset, in: .rect(cornerRadius: YYUI.s(7)))
+                    }
+                }
+                .padding(.vertical, YYUI.s(8))
+
+                if AsrModelTier.fullSupportedOnDevice {
+                    HStack(spacing: YYUI.s(10)) {
+                        VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                            Text("模型档位").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                            Text(tier.summary).font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: YYUI.s(8))
+                        Menu {
+                            ForEach(AsrModelTier.allCases, id: \.rawValue) { choice in
+                                Button {
+                                    tierRaw = choice.rawValue
+                                    CohereDownload.shared.refresh()
+                                } label: {
+                                    if choice == tier { Label(choice.title, systemImage: "checkmark") } else { Text(choice.title) }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(tier.title).font(YYUI.font(11, .medium)).foregroundStyle(YYColor.t1)
+                                Image(systemName: "chevron.up.chevron.down").font(YYUI.font(8.5, .semibold)).foregroundStyle(YYColor.t3)
+                            }
+                            .padding(.horizontal, YYUI.s(9)).padding(.vertical, YYUI.s(5))
+                            .background(YYColor.inset, in: .rect(cornerRadius: YYUI.s(7)))
+                        }
+                    }
+                    .padding(.vertical, YYUI.s(8))
+                }
+
+                HStack(spacing: YYUI.s(10)) {
+                    VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                        Text("去除语气词与重复（纯净转写）").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                        Text("播客与语音想法自动整理；克隆质检与跟读评分自动保持原声").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                    }
+                    Spacer(minLength: YYUI.s(8))
+                    Toggle("", isOn: $cleanMode)
+                        .labelsHidden()
+                        .tint(YYTint.standard.fill)
+                }
+                .padding(.vertical, YYUI.s(8))
+
+                HStack(spacing: YYUI.s(10)) {
+                    VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                        Text(tier == .full ? "Cohere Transcribe 2.0 Full" : "Cohere Transcribe 2.0 Nano").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                        Text("14 语通用离线语音识别模型 · 约 \(tier.totalMegabytes) MB")
+                            .font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                    }
+                    Spacer(minLength: YYUI.s(8))
+                    phoneModelAction(phase: dl.phase(for: tier), runtimeOK: runtimeOK, onStart: { dl.start(tier: tier) }, onRemove: { dl.remove(tier: tier) })
+                }
+                .padding(.vertical, YYUI.s(8))
+
+                HStack(spacing: YYUI.s(10)) {
+                    VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                        Text("智能人声检测").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                        Text("约 1.2 MB · 过滤播客片头曲与背景音乐").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                    }
+                    Spacer(minLength: YYUI.s(8))
+                    phoneAddonAction(phase: dl.vadPhase, onStart: { dl.startVad() }, onRemove: { dl.removeVad() })
+                }
+                .padding(.vertical, YYUI.s(8))
+
+                HStack(spacing: YYUI.s(10)) {
+                    VStack(alignment: .leading, spacing: YYUI.s(2)) {
+                        Text("区分播客主持人与嘉宾").font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                        Text("自动区分最多 4 位说话人 · 约 \(CohereListener.diarizeMegabytes) MB").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                    }
+                    Spacer(minLength: YYUI.s(8))
+                    Toggle("", isOn: $diarizeEnabled)
+                        .labelsHidden()
+                        .tint(YYTint.standard.fill)
+                    phoneAddonAction(phase: dl.diarizePhase, onStart: { dl.startDiarize() }, onRemove: { dl.removeDiarize() })
+                }
+                .padding(.vertical, YYUI.s(8))
+            }
+            YYNote(String(localized: "播客支持首屏秒出字幕与边听边转，支持 14 语离线跟读评分与语音记想法；粤语自动回退系统识别。"))
+        }
+        .onAppear { CohereDownload.shared.refresh() }
+        .yyConfirm($confirming)
+    }
+
+    @ViewBuilder
+    private func phoneModelAction(
+        phase: CohereDownload.Phase,
+        runtimeOK: Bool,
+        onStart: @escaping () -> Void,
+        onRemove: @escaping () -> Void
+    ) -> some View {
+        switch phase {
+        case .unsupported:
+            SettingsPill(String(localized: "不支持"), tone: .quiet)
+        case .downloading(let frac):
+            HStack(spacing: YYUI.s(5)) {
+                ProgressView().controlSize(.mini)
+                Text("\(Int((frac * 100).rounded()))%")
+                    .font(YYUI.font(10.5, .medium).monospacedDigit())
+                    .foregroundStyle(YYColor.ok)
+            }
+        case .ready:
+            HStack(spacing: YYUI.s(6)) {
+                let backend = CohereDownload.shared.activeBackend
+                let readyTitle = runtimeOK
+                    ? (backend.map { String(localized: "已就绪 · \($0)") } ?? String(localized: "已就绪"))
+                    : String(localized: "仅存储")
+                SettingsPill(readyTitle, tone: runtimeOK ? .ok : .warn)
+                Button("移除") {
+                    confirming = YYConfirm(
+                        title: String(localized: "移除离线语音识别模型？"),
+                        message: String(localized: "已生成的播客字幕与有声书文字版不受影响；移除后可随时重新下载。"),
+                        button: String(localized: "移除")
+                    ) {
+                        onRemove()
+                    }
+                }
+                .buttonStyle(YYButtonStyle(kind: .danger, size: .small))
+            }
+        case .failed:
+            Button("重试", action: onStart)
+                .buttonStyle(YYButtonStyle(kind: .raised, size: .small))
+        case .idle:
+            Button("下载", action: onStart)
+                .buttonStyle(YYButtonStyle(kind: .main, size: .small))
+        }
+    }
+
+    @ViewBuilder
+    private func phoneAddonAction(
+        phase: CohereDownload.Phase,
+        onStart: @escaping () -> Void,
+        onRemove: @escaping () -> Void
+    ) -> some View {
+        switch phase {
+        case .unsupported:
+            SettingsPill(String(localized: "不支持"), tone: .quiet)
+        case .downloading(let frac):
+            HStack(spacing: YYUI.s(4)) {
+                ProgressView().controlSize(.mini)
+                Text("\(Int((frac * 100).rounded()))%")
+                    .font(YYUI.font(10, .medium).monospacedDigit())
+                    .foregroundStyle(YYColor.ok)
+            }
+        case .ready:
+            Button("移除", action: onRemove)
+                .buttonStyle(YYButtonStyle(kind: .danger, size: .small))
+        case .failed:
+            Button("重试", action: onStart)
+                .buttonStyle(YYButtonStyle(kind: .raised, size: .small))
+        case .idle:
+            Button("下载", action: onStart)
+                .buttonStyle(YYButtonStyle(kind: .raised, size: .small))
         }
     }
 }

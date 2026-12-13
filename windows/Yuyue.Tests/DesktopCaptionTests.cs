@@ -154,4 +154,68 @@ public sealed class DesktopCaptionTests
         Assert.NotNull(line);
         Assert.Equal("🦊", line!["speakerAvatar"]?.GetValue<string>());
     }
+
+    [Fact]
+    public void IdleOverlayNeverForcesArbitraryBookAndCatalogFiltersWork()
+    {
+        var svc = DesktopCaptionService.Shared;
+        svc.EndPlayback();
+        Assert.False(svc.EffectiveShowCover);
+        Assert.False(svc.CanMarkHeard);
+        Assert.False(svc.TriggerMarkHeard());
+        Assert.Null(svc.DisplayLine.BookId);
+        Assert.DoesNotContain("红楼梦", svc.DisplayLine.BookTitle);
+        Assert.DoesNotContain("红楼梦", DesktopCaptionService.SampleLine(CaptionStyleId.Classic).BookTitle);
+        Assert.False(DesktopCaptionService.IsBackdropDark(CaptionBackdropPreset.Paper, systemDark: true));
+        Assert.True(DesktopCaptionService.IsBackdropDark(CaptionBackdropPreset.Pine, systemDark: false));
+
+        // Catalog filtering (all / reading / audiobook / collection + search)
+        CaptionBookItem[] items =
+        [
+            new("b1", "呐喊", "鲁迅", null, BookFormat.Epub, ReadingStatus.Reading, 0.35, 0, 300, 100, ["c1"]),
+            new("b2", "三体", "刘慈欣", null, BookFormat.Audio, ReadingStatus.Want, 0.0, 0, null, 200, ["c2"]),
+            new("b3", "朝花夕拾", "鲁迅", null, BookFormat.Txt, ReadingStatus.Finished, 1.0, 0, 150, 50, ["c1"]),
+        ];
+        Assert.Equal(["b1", "b2", "b3"], DesktopCaptionService.FilterCatalog(items, CaptionBookFilter.All, "").Select(x => x.Id));
+        Assert.Equal(["b1"], DesktopCaptionService.FilterCatalog(items, CaptionBookFilter.Reading, "").Select(x => x.Id));
+        Assert.Equal(["b2"], DesktopCaptionService.FilterCatalog(items, CaptionBookFilter.Audiobook, "").Select(x => x.Id));
+        Assert.Equal(["b1", "b3"], DesktopCaptionService.FilterCatalog(items, CaptionBookFilter.ForCollection("c1"), "").Select(x => x.Id));
+        Assert.Equal(["b1", "b3"], DesktopCaptionService.FilterCatalog(items, CaptionBookFilter.All, "鲁迅").Select(x => x.Id));
+        Assert.Equal(["b2"], DesktopCaptionService.FilterCatalog(items, CaptionBookFilter.All, "三体").Select(x => x.Id));
+
+        var prevPlayBook = svc.OnPlayBook;
+        (string Id, bool Ensure)? switched = null;
+        try
+        {
+            svc.OnPlayBook = (id, ensure) =>
+            {
+                switched = (id, ensure);
+                return true;
+            };
+            // Idle Play must NEVER arbitrarily start a random book
+            svc.TriggerTogglePlayPause();
+            Assert.Null(switched);
+
+            // Explicit selection via Book Picker starts headless playback
+            Assert.True(svc.SwitchToBook("b1"));
+            Assert.Equal(("b1", true), switched);
+
+            // Ending an older book must NOT clobber a newly switched book
+            svc.UpdatePlayback(
+                new CaptionLiveLine(CaptionSourceKind.Book, "b1", "呐喊", "", "第一句。"),
+                durationMs: 2000,
+                elapsedMs: 0,
+                playing: true,
+                rate: 1.0);
+            svc.EndPlayback(CaptionSourceKind.Book, bookId: "old-book");
+            Assert.True(svc.IsSessionActive);
+            Assert.Equal("b1", svc.ActiveBookId);
+            svc.EndPlayback(CaptionSourceKind.Book, bookId: "b1");
+            Assert.False(svc.IsSessionActive);
+        }
+        finally
+        {
+            svc.OnPlayBook = prevPlayBook;
+        }
+    }
 }

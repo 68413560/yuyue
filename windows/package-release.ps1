@@ -145,6 +145,14 @@ $requiredFiles = @(
     "Assets\Shared\book-opening.png",
     "Assets\Shared\CHANGELOG.md"
 )
+if ($Arch -eq "x64") {
+    $requiredFiles += @(
+        "transcribe.dll",
+        "ggml.dll",
+        "ggml-base.dll",
+        "ggml-cpu.dll"
+    )
+}
 $missing = @()
 foreach ($rel in $requiredFiles) {
     $full = Join-Path $StageDir $rel

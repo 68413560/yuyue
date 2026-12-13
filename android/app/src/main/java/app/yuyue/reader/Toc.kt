@@ -255,11 +255,11 @@ private fun Header(
                 }
             }
             Box(
-                Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = if (here == null) t("加书签") else t("拿掉书签")) { model.toggleBookmark() },
+                Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = if (here == null) t("加书签") else t("取消书签")) { model.toggleBookmark() },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(YY.s(26)).background(if (here != null) YY.tint.accentSoft else YY.c.inset, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(if (here == null) Icons.bookmarkOutline else Icons.bookmark, if (here == null) t("加书签") else t("拿掉书签"), tint = if (here == null) YY.c.t1 else YY.tint.accent, modifier = Modifier.size(YY.s(13)))
+                    Icon(if (here == null) Icons.bookmarkOutline else Icons.bookmark, if (here == null) t("加书签") else t("取消书签"), tint = if (here == null) YY.c.t1 else YY.tint.accent, modifier = Modifier.size(YY.s(13)))
                 }
             }
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = t("关闭"), onClick = dismiss), contentAlignment = Alignment.CenterEnd) {
@@ -300,13 +300,13 @@ private fun Header(
         ) {
             Text(
                 listOfNotNull(at?.let { t("读到%@", it) }, "$pct%").joinToString(" · "),
-                style = YY.font(11f, FontWeight.SemiBold, tnum = true),
-                color = YY.tint.accent,
+                style = YY.font(11f, FontWeight.Medium, tnum = true),
+                color = YY.c.t2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Icon(Icons.chevronRight, null, tint = YY.tint.accent.copy(alpha = 0.7f), modifier = Modifier.size(11.dp))
+            Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(11.dp))
             Spacer(Modifier.weight(1f))
             Text(
                 t("第 %lld / %lld 页", pageNum, totalPages),
@@ -522,16 +522,18 @@ private fun Marks(model: ReaderModel, edit: (Mark, Boolean) -> Unit, share: (Mar
                     modifier = Modifier.clip(CircleShape).clickable { stopSelecting() }.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             } else {
+                val p = app.yuyue.design.currentButtonPalette()
+                val chipShape = RoundedCornerShape(9.dp)
                 for ((key, title) in listOf("all" to t("全部"), "plain" to t("仅划线"), "thoughts" to t("想法"))) {
                     val on = filter == key
                     Text(
                         title,
                         style = YY.font(11f, if (on) FontWeight.SemiBold else FontWeight.Normal),
-                        color = if (on) YY.tint.accent else YY.c.t2,
+                        color = if (on) p.ink else YY.c.t2,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (on) YY.tint.black else YY.c.pill, CircleShape)
-                            .border(0.5.dp, if (on) YY.tint.edge else YY.c.pillLine, CircleShape)
+                            .clip(chipShape)
+                            .background(if (on) p.washSoft else p.dryFill, chipShape)
+                            .border(1.dp, if (on) p.strokeFaint else p.neutralStroke, chipShape)
                             .clickable { filter = key }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )

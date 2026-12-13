@@ -540,7 +540,7 @@ public sealed partial class ReaderPaneView
                 {
                     var secRows = _pairedMap.Rows.Where(r => r.Section == section).ToArray();
                     var unread = secRows.Where(r => r.By == SyncBy.Unread).Select(r => (int)r.Sentence).ToArray();
-                    tasks.Add(host.SetUnreadAsync(unread.Length > 0 ? unread : null, unread.Length > 0 ? L10n.Tr("原声略过", "Unread in audio") : null));
+                    tasks.Add(host.SetUnreadAsync(unread.Length > 0 ? unread : null, unread.Length > 0 ? L10n.Tr("录音略过", "Unread in audio") : null));
                     var unsure = secRows.Where(r => r.By == SyncBy.Spread || r.Conf < 90).Select(r => (int)r.Sentence).OrderBy(x => x).ToArray();
                     if (unsure.Length > 0) tasks.Add(host.SetFlagAsync(unsure[0], unsure[^1]));
                     else tasks.Add(host.SetFlagAsync(null));
@@ -633,6 +633,15 @@ public sealed partial class ReaderPaneView
         return true;
     }
 
+    private long _settlingInitialNavigation = -1;
+
+    private bool IsSettlingInitialTarget =>
+        _settlingInitialNavigation == _sectionNavigation
+        || _pendingTocTarget is not null
+        || _pendingContinuousCarry is not null
+        || _pendingEndOfSection
+        || _pendingJumpSentence is not null;
+
     private async void OnReaderMessage(ReaderMessage msg)
     {
         if (_disposed || _pager.CurrentSection != _currentSection) return;
@@ -657,59 +666,68 @@ public sealed partial class ReaderPaneView
                         if (msg.Section != sectionAtStart) return;
                         // Do not re-apply typography here: core already wrote it into the HTML, and
                         // applySettings used to force a full relayout before the TOC/search jump.
-                        TocProbeOnReady();
-                        await _pager.SyncContinuousNeighborsAsync();
-                        TocProbeOnNeighborsDone();
-                        if (_disposed || navigation != _sectionNavigation || host != _pager.Current) return;
-                        if (_pendingTocTarget is { } target && target.Section == sectionAtStart)
+                        _settlingInitialNavigation = navigation;
+                        try
                         {
-                            _pendingTocTarget = null;
-                            _pendingContinuousCarry = null;
-                            await ScrollToTocTargetAsync(host, target.Anchor, navigation, _tocNavigation);
-                            TocProbeOnLanded();
+                            TocProbeOnReady();
+                            await _pager.SyncContinuousNeighborsAsync();
+                            TocProbeOnNeighborsDone();
                             if (_disposed || navigation != _sectionNavigation || host != _pager.Current) return;
-                        }
-                        else if (_pendingContinuousCarry is int carry)
-                        {
-                            _pendingContinuousCarry = null;
-                            bool fromEnd = _pendingEndOfSection;
-                            _pendingEndOfSection = false;
-                            await host.ScrollToSectionEdgeAsync(fromEnd, carry);
-                            if (_disposed || navigation != _sectionNavigation || host != _pager.Current) return;
-                            _currentSentence = await host.CurrentSentenceAsync() ?? 0;
-                        }
-                        else if (_pendingEndOfSection)
-                        {
-                            _pendingEndOfSection = false;
-                            int pageCount = _layout?.PageCount ?? 1;
-                            _currentPage = Math.Max(0, pageCount - 1);
-                            await _pager.Current.ScrollToSectionEdgeAsync(atEnd: true);
-                            if (_disposed || _currentSection != sectionAtStart) return;
-                            _currentSentence = _layout?.FirstSentenceOn(_currentPage) ?? Math.Max(0, _currentSentences.Count - 1);
-                            if (EffectiveLayoutMode == LayoutMode.Scrolled) _scrollProgress = 1.0;
-                        }
-                        else if (_pendingJumpSentence is int jumpS)
-                        {
-                            _pendingJumpSentence = null;
-                            int clampedS = Math.Max(0, jumpS);
-                            if (clampedS > 0)
+                            if (_pendingTocTarget is { } target && target.Section == sectionAtStart)
                             {
-                                await _pager.Current.ScrollToSentenceAsync(clampedS, animated: false, align: "top");
-                                if (_disposed || _currentSection != sectionAtStart) return;
-                                _currentSentence = clampedS;
-                                _currentPage = EffectiveLayoutMode == LayoutMode.Paginated
-                                    ? await _pager.Current.CurrentPageAsync()
-                                    : (_layout?.PageOf(clampedS) ?? 0);
+                                _pendingTocTarget = null;
+                                _pendingContinuousCarry = null;
+                                await ScrollToTocTargetAsync(host, target.Anchor, navigation, _tocNavigation);
+                                TocProbeOnLanded();
+                                if (_disposed || navigation != _sectionNavigation || host != _pager.Current) return;
                             }
-                            else
+                            else if (_pendingContinuousCarry is int carry)
                             {
-                                // Sentence 0 opens at the very start of the section (matching Apple/Android `.start`)
-                                // so an opening cover/hero image on Page 0 is never skipped.
-                                await _pager.Current.ScrollToSectionEdgeAsync(atEnd: false);
-                                if (_disposed || _currentSection != sectionAtStart) return;
-                                _currentSentence = 0;
-                                _currentPage = 0;
+                                _pendingContinuousCarry = null;
+                                bool fromEnd = _pendingEndOfSection;
+                                _pendingEndOfSection = false;
+                                await host.ScrollToSectionEdgeAsync(fromEnd, carry);
+                                if (_disposed || navigation != _sectionNavigation || host != _pager.Current) return;
+                                _currentSentence = await host.CurrentSentenceAsync() ?? 0;
                             }
+                            else if (_pendingEndOfSection)
+                            {
+                                _pendingEndOfSection = false;
+                                int pageCount = _layout?.PageCount ?? 1;
+                                _currentPage = Math.Max(0, pageCount - 1);
+                                await _pager.Current.ScrollToSectionEdgeAsync(atEnd: true);
+                                if (_disposed || _currentSection != sectionAtStart) return;
+                                _currentSentence = _layout?.FirstSentenceOn(_currentPage) ?? Math.Max(0, _currentSentences.Count - 1);
+                                if (EffectiveLayoutMode == LayoutMode.Scrolled) _scrollProgress = 1.0;
+                            }
+                            else if (_pendingJumpSentence is int jumpS)
+                            {
+                                _pendingJumpSentence = null;
+                                int clampedS = Math.Max(0, jumpS);
+                                if (clampedS > 0)
+                                {
+                                    await _pager.Current.ScrollToSentenceAsync(clampedS, animated: false, align: "top");
+                                    if (_disposed || _currentSection != sectionAtStart) return;
+                                    _currentSentence = clampedS;
+                                    _currentPage = EffectiveLayoutMode == LayoutMode.Paginated
+                                        ? await _pager.Current.CurrentPageAsync()
+                                        : (_layout?.PageOf(clampedS) ?? 0);
+                                }
+                                else
+                                {
+                                    // Sentence 0 opens at the very start of the section (matching Apple/Android `.start`)
+                                    // so an opening cover/hero image on Page 0 is never skipped.
+                                    await _pager.Current.ScrollToSectionEdgeAsync(atEnd: false);
+                                    if (_disposed || _currentSection != sectionAtStart) return;
+                                    _currentSentence = 0;
+                                    _currentPage = 0;
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            if (_settlingInitialNavigation == navigation)
+                                _settlingInitialNavigation = -1;
                         }
 
                         UpdateHeaderAndStatus();
@@ -847,6 +865,7 @@ public sealed partial class ReaderPaneView
                 }
 
                 case "scroll":
+                    if (IsSettlingInitialTarget) break;
                     RecordRestReminderActivity();
                     if (msg.Sentence is int scrollSent && scrollSent >= 0)
                         _currentSentence = scrollSent;
@@ -1092,7 +1111,7 @@ public sealed partial class ReaderPaneView
 
                 case "continuousEdge":
                 {
-                    if (EffectiveLayoutMode != LayoutMode.Scrolled || msg.DeltaY is not double direction) break;
+                    if (IsSettlingInitialTarget || EffectiveLayoutMode != LayoutMode.Scrolled || msg.DeltaY is not double direction) break;
                     bool backward = direction < 0;
                     uint? target = backward ? _library.PreviousSection(_bookId, _currentSection) : _library.NextSection(_bookId, _currentSection);
                     if (target is uint chapter)
@@ -1410,7 +1429,7 @@ public sealed partial class ReaderPaneView
         ReaderWebViewHost host,
         long navigation)
     {
-        // Apple Books / Duokan rapid-flip feel: if a same-direction turn is already preparing or curling,
+        // Rapid-flip curl feel: if a same-direction turn is already preparing or curling,
         // queue up to 2 follow-up flips and smoothly accelerate the in-flight curl across the spine
         // ("哗—哗—哗") instead of cutting it flat mid-animation.
         if (_overlayTurnLoopActive && _overlayTurnLoopOwnerToken == _pageTurnToken && forward == _overlayTurnForward)
@@ -2260,11 +2279,11 @@ public sealed partial class ReaderPaneView
         bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
         var tc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
         var p = ThemeHelper.Palette(dark);
-        SelectionExpandBtn.Background = ThemeHelper.Brush(_selectionCardExpanded ? tc.Soft : p.Inset);
+        SelectionExpandBtn.Background = ThemeHelper.Brush(p.Inset);
         SelectionExpandBtn.Content = YYIcons.Make(
             _selectionCardExpanded ? "chevron-up" : "chevron-down",
             11,
-            ThemeHelper.Brush(_selectionCardExpanded ? tc.Accent : p.T2));
+            ThemeHelper.Brush(_selectionCardExpanded ? p.T1 : p.T2));
         string tip = L10n.T(_selectionCardExpanded ? "收起" : "更多操作");
         ToolTipService.SetToolTip(SelectionExpandBtn, tip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SelectionExpandBtn, tip);
@@ -2330,8 +2349,8 @@ public sealed partial class ReaderPaneView
         {
             DeleteMarkBtn.Visibility = Visibility.Collapsed;
         }
-        SelectionThoughtBtn.Content = L10n.T(hasNote ? "改想法" : "想法");
-        SelectionThoughtBtn.Foreground = ThemeHelper.Brush(hasNote ? tc.Accent : p.T1);
+        SelectionThoughtBtn.Content = L10n.T(hasNote ? "编辑想法" : "想法");
+        SelectionThoughtBtn.Foreground = ThemeHelper.Brush(p.T1);
 
         if (hasNote && existingMark is not null)
         {
@@ -2363,8 +2382,10 @@ public sealed partial class ReaderPaneView
         SelectionWebSearchDrawer.Visibility = webInDrawer ? Visibility.Visible : Visibility.Collapsed;
 
         SelectionColorBtn.Visibility = canQuickColor ? Visibility.Visible : Visibility.Collapsed;
-        SelectionCopyBtn.Visibility = canQuickColor ? Visibility.Collapsed : Visibility.Visible;
-        SelectionExpandBtn.Visibility = (canQuickColor || webInDrawer) ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(SelectionShareBtn, canQuickColor ? 1 : 0);
+        Grid.SetColumn(SelectionShadowBtn, canQuickColor ? 2 : 1);
+        SelectionCopyBtn.Visibility = Visibility.Visible;
+        SelectionExpandBtn.Visibility = Visibility.Visible;
         RefreshSelectionExpandVisual();
 
         SelectionCard.Opacity = 1;
@@ -2412,7 +2433,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
         }
     }
 
@@ -2453,7 +2474,7 @@ public sealed partial class ReaderPaneView
             string.Equals(x.Word, headword, StringComparison.OrdinalIgnoreCase)
             || string.Equals(x.Word, w.Text, StringComparison.OrdinalIgnoreCase));
         _wordAlreadySaved = existingWord is not null && !existingWord.Known;
-        WordSaveBtn.Content = L10n.T(_wordAlreadySaved ? "已在生词本" : "加入生词");
+        WordSaveBtn.Content = L10n.T(_wordAlreadySaved ? "已加入生词本" : "加入生词本");
 
         PositionOverlayCard(WordCard, w.Rect, 356, 165);
         WordCard.Visibility = Visibility.Visible;
@@ -2804,7 +2825,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
         }
     }
 
@@ -2842,7 +2863,7 @@ public sealed partial class ReaderPaneView
             }
             catch (Exception ex)
             {
-                ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+                ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
                 return;
             }
         }
@@ -2885,7 +2906,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
         }
     }
 
@@ -2910,7 +2931,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"{L10n.T("删除失败")} · {ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "删除失败，请重试"));
         }
     }
 
@@ -2928,7 +2949,7 @@ public sealed partial class ReaderPaneView
     private async Task OpenThoughtEditorAsync(Mark? mark = null)
     {
         try { await PromptEditThoughtAsync(mark); }
-        catch (Exception ex) { ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}"); }
+        catch (Exception ex) { ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试")); }
     }
 
     private async Task PromptEditThoughtAsync(Mark? mark)
@@ -2963,7 +2984,7 @@ public sealed partial class ReaderPaneView
                     }
                     catch (Exception ex)
                     {
-                        ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+                        ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
                     }
                 }
                 : null,
@@ -3024,7 +3045,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
         }
     }
 
@@ -3032,6 +3053,171 @@ public sealed partial class ReaderPaneView
     {
         if ((_editingMark ?? _overlappingSelectionMark) is { } mk)
             DeleteMarkWithUndo(mk);
+    }
+
+    private Action? _disposeShadowingOverlay;
+
+    private void ShadowSelection_Click(object sender, RoutedEventArgs e)
+    {
+        string text = _editingMark?.Text ?? _activeSelection?.Text ?? "";
+        uint sec = _editingMark?.Section ?? _currentSection;
+        DismissOverlays();
+        if (!string.IsNullOrWhiteSpace(text))
+            OpenSelectionShadowing(text, contextSentence: null, initialWordInfo: null, forceWord: false, section: sec);
+    }
+
+    private void WordShadow_Click(object sender, RoutedEventArgs e)
+    {
+        string word = WordHeadwordText.Text;
+        if (string.IsNullOrWhiteSpace(word)) return;
+        var info = _activeWordLookup is not null
+            ? new ShadowingWordInfo(_activeWordLookup.Phonetic, _activeWordLookup.Summary)
+            : null;
+        string? ctx = _activeWordMsg?.Sentence;
+        uint sec = _activeWordSection ?? _currentSection;
+        DismissOverlays();
+        OpenSelectionShadowing(word, contextSentence: ctx, initialWordInfo: info, forceWord: true, section: sec);
+    }
+
+    private void OpenBookShadowingStream()
+    {
+        DismissOverlays();
+        var raw = _currentSentences is { Count: > 0 } ? _currentSentences : _library.GetSpokenSentences(_bookId, _currentSection);
+        var items = new List<ShadowingPracticeItem>();
+        int targetRaw = Math.Max(0, CurrentReadingSentence());
+        int mappedIdx = 0;
+        for (int i = 0; i < raw.Count; i++)
+        {
+            string trimmed = (raw[i] ?? "").Trim();
+            if (trimmed.Length == 0 || !trimmed.Any(char.IsLetterOrDigit)) continue;
+            if (i <= targetRaw) mappedIdx = items.Count;
+            items.Add(new ShadowingPracticeItem($"sec-{_currentSection}-{i}", trimmed));
+        }
+        if (items.Count == 0)
+        {
+            ShowReaderAlert(L10n.T("当前章节暂无可跟读的句子"));
+            return;
+        }
+        _audio?.Pause();
+        int startIdx = Math.Clamp(mappedIdx, 0, items.Count - 1);
+        string lang = _detail?.Summary.Language ?? "auto";
+        ShowShadowingPractice(BuildBookShadowingRequest(ShadowingPracticeMode.Stream, items, startIdx, items[startIdx].Text, null, null, lang, _currentSection));
+    }
+
+    private void OpenSelectionShadowing(
+        string rawText,
+        string? contextSentence,
+        ShadowingWordInfo? initialWordInfo,
+        bool forceWord,
+        uint section)
+    {
+        var (mode, items, fullText) = ShadowingTextSplitter.Classify(rawText, forceWord);
+        if (items.Count == 0) return;
+        _audio?.Pause();
+        string lang = _detail?.Summary.Language ?? "auto";
+        string? usableCtx = string.IsNullOrWhiteSpace(contextSentence) || string.Equals(contextSentence.Trim(), fullText, StringComparison.Ordinal)
+            ? null
+            : contextSentence.Trim();
+        ShowShadowingPractice(BuildBookShadowingRequest(mode, items, 0, fullText, usableCtx, initialWordInfo, lang, section));
+    }
+
+    private ShadowingPracticeRequest BuildBookShadowingRequest(
+        ShadowingPracticeMode mode,
+        IReadOnlyList<ShadowingPracticeItem> items,
+        int initialIndex,
+        string fullText,
+        string? contextSentence,
+        ShadowingWordInfo? initialWordInfo,
+        string language,
+        uint section)
+    {
+        return new ShadowingPracticeRequest
+        {
+            Library = _library,
+            Mode = mode,
+            Items = items,
+            InitialIndex = initialIndex,
+            FullText = fullText,
+            ContextSentence = contextSentence,
+            InitialWordInfo = initialWordInfo,
+            Language = language,
+            OnPlayOriginal = (item, rate, _, onFinish) =>
+            {
+                _audio?.Pause();
+                string effLang = ShadowingTextSplitter.EffectiveLanguage(language, item.Text);
+                string? voiceId = _library.Prefs.GetVoiceForLanguage(effLang);
+                _ = Task.Run(async () =>
+                {
+                    try { await AudioPlayer.PreviewVoiceAsync(_library, voiceId, rate, item.Text); }
+                    catch { }
+                    finally { onFinish(); }
+                });
+            },
+            OnStopOriginal = AudioPlayer.StopActivePreview,
+            OnLookupWord = word =>
+            {
+                string clean = ShadowingTextSplitter.CleanLookupToken(word);
+                if (string.IsNullOrEmpty(clean)) return null;
+                var hit = _library.LookUpWordRich(clean);
+                return hit is null ? null : new ShadowingWordInfo(hit.Phonetic, hit.Summary);
+            },
+            IsWordSaved = word =>
+            {
+                string clean = ShadowingTextSplitter.CleanLookupToken(word);
+                if (string.IsNullOrEmpty(clean)) return false;
+                return _library.GetWords().Any(w => !w.Known && string.Equals(w.Word, clean, StringComparison.OrdinalIgnoreCase));
+            },
+            OnToggleVocab = (word, info, ctx, save) =>
+            {
+                string clean = ShadowingTextSplitter.CleanLookupToken(word);
+                if (string.IsNullOrEmpty(clean)) return false;
+                try
+                {
+                    if (save)
+                    {
+                        _library.AddWord(
+                            clean,
+                            info?.Phonetic,
+                            info?.Meaning,
+                            _bookId,
+                            section,
+                            (uint)Math.Max(0, CurrentReadingSentence()),
+                            ctx ?? "");
+                    }
+                    else
+                    {
+                        _library.DeleteWord(clean);
+                    }
+                    _ = RefreshSectionOverlaysAsync();
+                    App.CurrentApp.NotifyShelfRefresh();
+                    return save;
+                }
+                catch
+                {
+                    return !save;
+                }
+            },
+        };
+    }
+
+    private void ShowShadowingPractice(ShadowingPracticeRequest request)
+    {
+        CloseShadowingOverlay();
+        bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        var (overlay, dispose) = OfflineVoiceControls.CreateShadowingPracticeOverlay(request, dark, CloseShadowingOverlay);
+        _disposeShadowingOverlay = dispose;
+        ShadowingOverlayHost.Children.Clear();
+        ShadowingOverlayHost.Children.Add(overlay);
+        ShadowingOverlayHost.Visibility = Visibility.Visible;
+    }
+
+    private void CloseShadowingOverlay()
+    {
+        var dispose = _disposeShadowingOverlay;
+        _disposeShadowingOverlay = null;
+        try { dispose?.Invoke(); } catch { }
+        ShadowingOverlayHost.Children.Clear();
+        ShadowingOverlayHost.Visibility = Visibility.Collapsed;
     }
 
     private void SpeakFromSelection_Click(object sender, RoutedEventArgs e)
@@ -3103,7 +3289,7 @@ public sealed partial class ReaderPaneView
             _currentSection,
             dark,
             showFeedback: msg => ShowReaderAlert(msg),
-            openSettings: () => _ownerWindow.ShowSettings("foreign"));
+            openSettings: () => _ownerWindow.ShowSettings("tools/translate"));
     }
 
     private void SelectionExpand_Click(object sender, RoutedEventArgs e)
@@ -3198,14 +3384,14 @@ public sealed partial class ReaderPaneView
         {
             _library.DeleteWord(existing.Word);
             _wordAlreadySaved = false;
-            WordSaveBtn.Content = L10n.T("加入生词");
-            ShowReaderAlert($"已从生词本移出：{existing.Word}");
+            WordSaveBtn.Content = L10n.T("加入生词本");
+            ShowReaderAlert($"已从生词本移除：{existing.Word}");
         }
         else if (existing is not null && existing.Known)
         {
             _library.Core.SetWordKnown(existing.Word, false);
             _wordAlreadySaved = true;
-            WordSaveBtn.Content = L10n.T("已在生词本");
+            WordSaveBtn.Content = L10n.T("已加入生词本");
             ShowReaderAlert($"已重新加入生词本：{existing.Word}");
         }
         else
@@ -3219,7 +3405,7 @@ public sealed partial class ReaderPaneView
                 (uint)Math.Max(0, _activeWordMsg.Start.S),
                 _activeWordMsg.Sentence);
             _wordAlreadySaved = true;
-            WordSaveBtn.Content = L10n.T("✓ 已加入");
+            WordSaveBtn.Content = L10n.T("已加入生词本");
         }
         _ = RefreshSectionOverlaysAsync();
         App.CurrentApp.NotifyShelfRefresh();
@@ -3260,12 +3446,14 @@ public sealed partial class ReaderPaneView
 
         SentenceOrigText.Text = orig;
         _lastSentenceTranslation = null;
-        CopySentenceTransBtn.Content = L10n.T("复制");
+        CopySentenceTransBtn.Content = L10n.T("复制译文");
         var enabledProviders = _library.GetTranslateProviders().Where(x => x.Enabled).ToArray();
-        if (enabledProviders.Length == 0 && !_library.Companion.IsConfigured)
+        bool aiAllowed = _library.Companion.IsConfigured
+            && !string.Equals(_library.Prefs.TranslateAiMode, "off", StringComparison.OrdinalIgnoreCase);
+        if (enabledProviders.Length == 0 && !aiAllowed)
         {
             SentenceLoadingRow.Visibility = Visibility.Collapsed;
-            SentenceTransText.Text = L10n.T("未启用翻译引擎。可在「设置 → 外文」中开启免费翻译或配置书伴。");
+            SentenceTransText.Text = L10n.T("未启用翻译引擎。可在「设置 · 工具」中开启免费翻译或配置书伴。");
             SentenceTransText.Visibility = Visibility.Visible;
             PositionOverlayCard(SentenceCard, rect, 360, 195);
             SentenceCard.Visibility = Visibility.Visible;
@@ -3278,12 +3466,22 @@ public sealed partial class ReaderPaneView
         PositionOverlayCard(SentenceCard, rect, 360, 185);
         SentenceCard.Visibility = Visibility.Visible;
 
-        string targetLang = YuyueCoreMethods.TranslateDetectTargetLang(orig, _detail?.Summary.Language, !L10n.IsEnglish, L10n.IsTraditional);
+        string targetLang = TranslateUI.ResolveTargetLang(_library, orig, _detail?.Summary.Language);
         string? translated = null;
         string? lastErr = null;
         foreach (var prov in enabledProviders)
         {
-            var res = await MultiTranslateClient.Shared.ExecuteAsync(prov, _library.GetTranslateCredentials(prov.Id), [orig], "auto", targetLang, ct);
+            TranslateSingleOutcome res;
+            try
+            {
+                res = await MultiTranslateClient.Shared.ExecuteAsync(prov, _library.GetTranslateCredentials(prov.Id), [orig], "auto", targetLang, ct);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                lastErr ??= UserErrorFormatter.Format(ex, "翻译请求失败，请检查网络后重试");
+                continue;
+            }
             if (_disposed || ct.IsCancellationRequested || SentenceCard.Visibility != Visibility.Visible) return;
             if (res.Ok && res.Translations.Length > 0 && !string.IsNullOrWhiteSpace(res.Translations[0]))
             {
@@ -3293,17 +3491,33 @@ public sealed partial class ReaderPaneView
             lastErr ??= res.ErrorMessage;
         }
 
-        if (translated is null && _library.Companion.IsConfigured)
+        if (translated is null && aiAllowed)
         {
+            string targetLabel = targetLang switch
+            {
+                "zh-Hant" => "繁體中文",
+                "zh-Hans" => "简体中文",
+                "en" => "English",
+                "ja" => "日本語",
+                "ko" => "한국어",
+                "fr" => "Français",
+                "de" => "Deutsch",
+                "es" => "Español",
+                _ => targetLang,
+            };
             try
             {
                 string tr = await _library.Companion.ChatAsync(
-                    $"请把下面这句准确自然地译为{(L10n.IsTraditional ? "繁體中文" : "简体中文")}（若是中文则译为英文），只输出译文：\n\n{orig}",
-                    "你是专业的文学翻译家，只输出译文正文。");
+                    $"Translate the following sentence naturally and accurately into {targetLabel}. Output only the translation:\n\n{orig}",
+                    "You are a professional literary translator. Output only the translation text without any commentary.",
+                    fast: true,
+                    ct: ct);
                 if (_disposed || ct.IsCancellationRequested || SentenceCard.Visibility != Visibility.Visible) return;
-                string clean = tr.Trim();
+                var (visible, _) = CompanionClient.StripThinking(tr);
+                string clean = visible.Trim();
                 if (!string.IsNullOrEmpty(clean)) translated = clean;
             }
+            catch (OperationCanceledException) { return; }
             catch (Exception ex)
             {
                 lastErr = CompanionClient.FormatErrorMessage(ex);
@@ -3339,7 +3553,7 @@ public sealed partial class ReaderPaneView
         var dp = new DataPackage();
         dp.SetText(_lastSentenceTranslation);
         Clipboard.SetContent(dp);
-        CopySentenceTransBtn.Content = L10n.T("已复制");
+        CopySentenceTransBtn.Content = L10n.T("已复制译文");
         ShowReaderAlert("已复制译文");
     }
 
@@ -3353,16 +3567,48 @@ public sealed partial class ReaderPaneView
         return Path.Combine(dir, $"{_bookId}.trans.json");
     }
 
-    /// <summary>Foreign books translate to Chinese; Chinese books (e.g. 文言) translate to modern 白话 under a separate key.</summary>
+    private string ResolveChineseMtTargetLang()
+    {
+        var sec = _library.GetTranslateLanguagePrefs(!L10n.IsEnglish, L10n.IsTraditional).SecondaryTarget?.Trim();
+        return string.IsNullOrEmpty(sec) || sec.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "en" : sec;
+    }
+
+    /// <summary>
+    /// On Chinese books in Chinese UI: Companion AI (when explicitly chosen, or in "auto" when ready) performs 白话译解;
+    /// an explicit HTTP MT engine (or "auto" without Companion AI) translates to the user's secondary target language (default English).
+    /// </summary>
+    private bool IsChineseBaihuaMode() => !IsForeignBook() && !L10n.IsEnglish;
+
+    private bool UsesChineseMt(TranslateProviderConfig[] providers, TranslateProviderConfig? chosenProvider, string preferred) =>
+        IsChineseBaihuaMode()
+        && !string.Equals(preferred, "companion_ai", StringComparison.OrdinalIgnoreCase)
+        && (chosenProvider is not null || (!_library.Companion.IsConfigured && providers.Length > 0));
+
+    private string ResolveSectionTargetLang(bool useChineseMt = false) =>
+        IsForeignBook()
+            ? (L10n.IsEnglish ? "en" : (L10n.IsTraditional ? "zh-Hant" : "zh-Hans"))
+            : (L10n.IsEnglish ? "en" : (useChineseMt ? ResolveChineseMtTargetLang() : "zh-baihua"));
+
     private string TranslationCacheKey(uint section, int last, string text)
     {
+        string preferred = _library.Prefs.TranslateBilingualEngine;
+        var providers = _library.GetTranslateProviders().Where(x => x.Enabled).ToArray();
+        var chosenProvider = providers.FirstOrDefault(x => x.Id == preferred);
+        bool useChineseMt = UsesChineseMt(providers, chosenProvider, preferred);
+        bool effectiveBaihua = IsChineseBaihuaMode() && !useChineseMt;
+        string target = ResolveSectionTargetLang(useChineseMt);
+        return TranslationCacheKey(section, last, text, effectiveBaihua, target);
+    }
+
+    private string TranslationCacheKey(uint section, int last, string text, bool effectiveBaihua, string target)
+    {
         string eng = _library.Prefs.TranslateBilingualEngine;
-        string engPrefix = string.IsNullOrWhiteSpace(eng) || eng == "auto" ? "" : $"eng:{eng}|";
-        return IsForeignBook()
-            ? (L10n.IsTraditional
-                ? $"{engPrefix}zh-Hant|{section}|{last}|{HashText32(text):X8}"
-                : $"{engPrefix}{section}|{last}|{HashText32(text):X8}")
-            : $"{engPrefix}zh-baihua|{section}|{last}|{HashText32(text):X8}";
+        string engPrefix = effectiveBaihua || string.IsNullOrWhiteSpace(eng) || eng == "auto" ? "" : $"eng:{eng}|";
+        return target switch
+        {
+            "zh-Hans" => $"{engPrefix}{section}|{last}|{HashText32(text):X8}",
+            _ => $"{engPrefix}{target}|{section}|{last}|{HashText32(text):X8}",
+        };
     }
 
     private Dictionary<string, string> LoadTranslationCache()
@@ -3390,7 +3636,12 @@ public sealed partial class ReaderPaneView
         var cts = new CancellationTokenSource();
         _translateCts = cts;
         uint targetSec = _currentSection;
-        bool toBaihua = !IsForeignBook();
+        string preferred = _library.Prefs.TranslateBilingualEngine;
+        var providers = _library.GetTranslateProviders().Where(x => x.Enabled).ToArray();
+        var chosenProvider = providers.FirstOrDefault(x => x.Id == preferred);
+        bool useChineseMt = UsesChineseMt(providers, chosenProvider, preferred);
+        bool toBaihua = IsChineseBaihuaMode() && !useChineseMt;
+        string targetLang = ResolveSectionTargetLang(useChineseMt);
 
         var paragraphs = await _pager.Current.GetForeignParagraphsAsync();
         if (paragraphs.Count == 0 || cts.IsCancellationRequested || _disposed) return;
@@ -3402,7 +3653,7 @@ public sealed partial class ReaderPaneView
         foreach (var para in paragraphs)
         {
             if (string.IsNullOrWhiteSpace(para.text)) continue;
-            string key = TranslationCacheKey(targetSec, para.last, para.text);
+            string key = TranslationCacheKey(targetSec, para.last, para.text, toBaihua, targetLang);
             if (cache.TryGetValue(key, out var cached) && !string.IsNullOrWhiteSpace(cached))
                 results.Add((para.last, cached));
             else
@@ -3418,17 +3669,10 @@ public sealed partial class ReaderPaneView
 
         if (uncached.Count == 0) return;
 
-        string preferred = _library.Prefs.TranslateBilingualEngine;
-        var providers = _library.GetTranslateProviders().Where(x => x.Enabled).ToArray();
-        string targetLang = IsForeignBook()
-            ? (L10n.IsTraditional ? "zh-Hant" : "zh-Hans")
-            : "en";
-
-        // Use free/configured HTTP providers first for foreign books (or when explicitly selected).
-        var chosenProvider = providers.FirstOrDefault(x => x.Id == preferred);
-        bool useHttpFirst = chosenProvider is not null
-            || (string.Equals(preferred, "auto", StringComparison.OrdinalIgnoreCase) && !toBaihua && providers.Length > 0);
-        if (useHttpFirst && !string.Equals(preferred, "companion_ai", StringComparison.OrdinalIgnoreCase))
+        bool useHttpFirst = (useChineseMt || !toBaihua)
+            && !string.Equals(preferred, "companion_ai", StringComparison.OrdinalIgnoreCase)
+            && (chosenProvider is not null || (string.Equals(preferred, "auto", StringComparison.OrdinalIgnoreCase) && providers.Length > 0));
+        if (useHttpFirst)
         {
             var chain = chosenProvider is not null ? [chosenProvider] : providers;
             string? lastErr = null;
@@ -3436,12 +3680,23 @@ public sealed partial class ReaderPaneView
             foreach (var prov in chain)
             {
                 if (cts.IsCancellationRequested || _disposed || !_translationsActive || _currentSection != targetSec) return;
-                var (batchOut, err) = await MultiTranslateClient.Shared.TranslateBatchAsync(
-                    prov,
-                    _library.GetTranslateCredentials(prov.Id),
-                    uncached.Select(u => u.Text).ToArray(),
-                    targetLang,
-                    cts.Token);
+                string?[] batchOut;
+                string? err;
+                try
+                {
+                    (batchOut, err) = await MultiTranslateClient.Shared.TranslateBatchAsync(
+                        prov,
+                        _library.GetTranslateCredentials(prov.Id),
+                        uncached.Select(u => u.Text).ToArray(),
+                        targetLang,
+                        cts.Token);
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex)
+                {
+                    lastErr = UserErrorFormatter.Format(ex, "翻译请求失败，请检查网络后重试");
+                    continue;
+                }
                 for (int i = 0; i < uncached.Count; i++)
                 {
                     if (!string.IsNullOrWhiteSpace(batchOut[i]))
@@ -3467,7 +3722,7 @@ public sealed partial class ReaderPaneView
             if (chosenProvider is not null || !_library.Companion.IsConfigured)
             {
                 await SetTranslateModeAsync("off", persist: true);
-                ShowReaderAlert(string.IsNullOrEmpty(lastErr) ? "翻译暂不可用，请检查网络连接" : $"翻译失败：{lastErr}", "去设置", () => _ownerWindow.ShowSettings("foreign"), seconds: 6);
+                ShowReaderAlert(string.IsNullOrEmpty(lastErr) ? "翻译暂不可用，请检查网络连接" : $"翻译失败：{lastErr}", "去设置", () => _ownerWindow.ShowSettings("tools/translate"), seconds: 6);
                 return;
             }
         }
@@ -3475,23 +3730,23 @@ public sealed partial class ReaderPaneView
         if (!_library.Companion.IsConfigured)
         {
             await SetTranslateModeAsync("off", persist: true);
-            ShowReaderAlert(toBaihua ? "文言译白话需要先在「设置 → 书伴」配置模型服务" : "请先在「设置 → 外文」启用翻译引擎或配置书伴", "去配置", () => _ownerWindow.ShowSettings(toBaihua ? "companion" : "foreign"), seconds: 6);
+            ShowReaderAlert(toBaihua ? "文言译白话需要先在「设置 · 书伴」中配置模型服务" : "请先在「设置 · 工具」中启用翻译引擎或配置书伴", "去配置", () => _ownerWindow.ShowSettings(toBaihua ? "companion" : "tools/translate"), seconds: 6);
             return;
         }
 
-        string chinese = L10n.IsTraditional ? "繁體中文" : "简体中文";
+        string targetLabel = targetLang == "en" ? "English" : (L10n.IsTraditional ? "繁體中文" : "简体中文");
         string singlePrompt = toBaihua
             ? "把下面这段原文译为通顺自然的现代简体白话文（若已是明白晓畅的现代汉语，则简明释义或保持通顺直译），只输出译文，不要加任何解释：\n\n"
-            : $"请把下面这段外文准确自然地译为{chinese}，只输出译文正文，不要加任何解释：\n\n";
+            : $"请把下面这段原文准确自然地译为{targetLabel}，只输出译文正文，不要加任何解释：\n\n";
         string singleSystem = toBaihua
             ? "你是精通古今汉语的学者，译文准确、通顺、贴合原意。"
             : "你是专业的文学翻译家，译文信达雅、贴合原文语境。";
         string batchPrompt = toBaihua
             ? "把下面按编号排列的原文逐段译为通顺自然的现代简体白话文（若某段已是明白晓畅的现代汉语，则简明释义或保持通顺直译）。严格保留每段开头的 [编号] 标记，每段译文对应一个编号，不要遗漏、合并或输出额外说明："
-            : $"请将以下按 [1]、[2]… 编号的外文段落逐段准确自然地译为{chinese}。严格按相同编号 `[1] 译文`、`[2] 译文` 分段输出，不要遗漏或合并，不要加解释：";
+            : $"请将以下按 [1]、[2]… 编号的段落逐段准确自然地译为{targetLabel}。严格按相同编号 `[1] 译文`、`[2] 译文` 分段输出，不要遗漏或合并，不要加解释：";
         string batchSystem = toBaihua
             ? "你是精通古今汉语的学者，严格保持对应编号输出现代白话译文。"
-            : $"你是专业的文学翻译家，严格保持对应编号输出{chinese}译文。";
+            : $"你是专业的文学翻译家，严格保持对应编号输出{targetLabel}译文。";
 
         for (int offset = 0; offset < uncached.Count; offset += 4)
         {
@@ -3501,8 +3756,9 @@ public sealed partial class ReaderPaneView
             {
                 if (chunk.Length == 1)
                 {
-                    string tr = await _library.Companion.ChatAsync(singlePrompt + chunk[0].Text, singleSystem);
-                    string clean = tr.Trim();
+                    string tr = await _library.Companion.ChatAsync(singlePrompt + chunk[0].Text, singleSystem, fast: true, ct: cts.Token);
+                    var (visible, _) = CompanionClient.StripThinking(tr);
+                    string clean = visible.Trim();
                     if (!string.IsNullOrEmpty(clean))
                     {
                         cache[chunk[0].Key] = clean;
@@ -3516,8 +3772,9 @@ public sealed partial class ReaderPaneView
                     for (int i = 0; i < chunk.Length; i++)
                         sb.AppendLine($"\n[{i + 1}] {chunk[i].Text}");
 
-                    string reply = await _library.Companion.ChatAsync(sb.ToString(), batchSystem);
-                    var parsed = ParseNumberedTranslations(reply, chunk.Length);
+                    string reply = await _library.Companion.ChatAsync(sb.ToString(), batchSystem, fast: true, ct: cts.Token);
+                    var (visibleReply, _) = CompanionClient.StripThinking(reply);
+                    var parsed = ParseNumberedTranslations(visibleReply, chunk.Length);
                     for (int i = 0; i < chunk.Length; i++)
                     {
                         if (!string.IsNullOrWhiteSpace(parsed[i]))
@@ -3729,7 +3986,15 @@ public sealed partial class ReaderPaneView
 
         if (contextMark is { } existingMark)
         {
-            AddItem(string.IsNullOrWhiteSpace(existingMark.Note) ? "写想法…" : "改想法…", () => _ = OpenThoughtEditorAsync(existingMark));
+            AddItem(string.IsNullOrWhiteSpace(existingMark.Note) ? "写想法…" : "编辑想法…", () => _ = OpenThoughtEditorAsync(existingMark));
+            if (OfflineVoiceControls.ShadowingFeatureEnabled && !string.IsNullOrWhiteSpace(existingMark.Text))
+                AddItem("跟读", () =>
+                {
+                    string quote = existingMark.Text;
+                    uint sec = existingMark.Section;
+                    DismissOverlays();
+                    OpenSelectionShadowing(quote, contextSentence: null, initialWordInfo: null, forceWord: false, section: sec);
+                });
 
             bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
             FluentNoteUI.AddStylePickerMenuItem(
@@ -3790,7 +4055,9 @@ public sealed partial class ReaderPaneView
             }
             menu.Items.Add(new MenuFlyoutSeparator());
             AddItem("想法…", () => _ = OpenThoughtEditorAsync());
-            AddItem("从这听", () => SpeakFromSelection_Click(this, new RoutedEventArgs()));
+            AddItem("从此处朗读", () => SpeakFromSelection_Click(this, new RoutedEventArgs()));
+            if (OfflineVoiceControls.ShadowingFeatureEnabled && !string.IsNullOrWhiteSpace(sel.Text))
+                AddItem("跟读", () => ShadowSelection_Click(this, new RoutedEventArgs()));
             AddItem("问书伴", () => AskSelection_Click(this, new RoutedEventArgs()));
             AddItem("翻译", () => TranslateSelection_Click(this, new RoutedEventArgs()));
             AddItem("着色…", () => ColorSelection_Click(this, new RoutedEventArgs()));
@@ -3807,7 +4074,7 @@ public sealed partial class ReaderPaneView
         {
             if (targetSentence is int ts && ts >= 0)
             {
-                AddItem("从这句读", () => StartListenFromSentence(ts));
+                AddItem("从此处朗读", () => StartListenFromSentence(ts));
                 if (_bubblesOn || _dramaModeOn)
                     AddItem("设置说话人…", () => ShowBubbleSpeakerFlyout(ts, targetOffset ?? 0, null, pos));
                 menu.Items.Add(new MenuFlyoutSeparator());

@@ -18,9 +18,9 @@ struct MacImportCard: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.to.line")
                     .font(.yy(size: 11, weight: .semibold))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                     .frame(width: 24, height: 24)
-                    .background(tint.accentSoft, in: .rect(cornerRadius: 7))
+                    .background(YYColor.inset, in: .rect(cornerRadius: 7))
                 Text(title).font(.yy(size: 12.5, weight: .semibold)).foregroundStyle(YYColor.t1)
                 Text(note).font(.yy(size: 11).monospacedDigit()).foregroundStyle(YYColor.t3)
                 Spacer(minLength: 0)

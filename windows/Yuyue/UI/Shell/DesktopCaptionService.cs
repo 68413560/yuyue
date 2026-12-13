@@ -40,6 +40,52 @@ public sealed record CaptionPresetMeta(
     string Subtitle,
     Func<CaptionSettings, CaptionSettings> Apply);
 
+public enum CaptionBookFilterKind
+{
+    All,
+    Reading,
+    Audiobook,
+    Collection,
+}
+
+public sealed record CaptionBookFilter(CaptionBookFilterKind Kind, string? CollectionId = null)
+{
+    public static CaptionBookFilter All { get; } = new(CaptionBookFilterKind.All);
+    public static CaptionBookFilter Reading { get; } = new(CaptionBookFilterKind.Reading);
+    public static CaptionBookFilter Audiobook { get; } = new(CaptionBookFilterKind.Audiobook);
+    public static CaptionBookFilter ForCollection(string id) => new(CaptionBookFilterKind.Collection, id);
+}
+
+public sealed record CaptionBookCollection(string Id, string Name, int Count);
+
+public sealed record CaptionBookItem(
+    string Id,
+    string Title,
+    string Author,
+    string? CoverPath,
+    BookFormat Format,
+    ReadingStatus Status,
+    double Progress,
+    uint Page,
+    long? OpenedAt,
+    long AddedAt,
+    IReadOnlyList<string> Collections)
+{
+    public string MetaLabel()
+    {
+        int pct = (int)Math.Round(Math.Clamp(Progress, 0.0, 1.0) * 100.0);
+        string statusText = Format switch
+        {
+            BookFormat.Audio => pct > 0 ? $"{L10n.T("有声书")} · {pct}%" : L10n.T("有声书"),
+            BookFormat.Pdf => Page > 0 ? $"PDF · {L10n.T($"第 {Page} 页")}" : (pct > 0 ? $"PDF · {pct}%" : "PDF"),
+            _ => Status == ReadingStatus.Finished
+                ? L10n.T("已读完")
+                : (pct > 0 ? $"{L10n.T("已读")} {pct}%" : L10n.T("未读")),
+        };
+        return string.IsNullOrWhiteSpace(Author) ? statusText : $"{Author} · {statusText}";
+    }
+}
+
 public sealed record CaptionLiveLine(
     CaptionSourceKind Source,
     string? BookId,
@@ -71,12 +117,12 @@ public sealed class DesktopCaptionService
     [
         new(CaptionStyleId.Classic, "classic", "歌行", "渐层扫色", Signature: 0xFF31C27C),
         new(CaptionStyleId.Glow, "glow", "浮光", "流体辉光", Signature: 0xFFF3C969),
-        new(CaptionStyleId.Depth, "depth", "景深", "三行景深", Signature: 0xFF94A3B8),
+        new(CaptionStyleId.Depth, "depth", "景深", "景深三行", Signature: 0xFF94A3B8),
         new(CaptionStyleId.Stagger, "stagger", "对行", "左右双行", Signature: 0xFF7DD3FC),
         new(CaptionStyleId.Quote, "quote", "留白", "书页引语", Signature: 0xFF5B7E9E),
-        new(CaptionStyleId.Cinema, "cinema", "胶片", "35mm 胶片", Signature: 0xFFFB923C),
+        new(CaptionStyleId.Cinema, "cinema", "胶片", "35mm 电影", Signature: 0xFFFB923C),
         new(CaptionStyleId.Typewriter, "typewriter", "打字机", "复古光标", Signature: 0xFF5B7E9E),
-        new(CaptionStyleId.Marker, "marker", "荧光", "书页荧光", Signature: 0xFFF3C969),
+        new(CaptionStyleId.Marker, "marker", "荧光", "书页荧光笔", Signature: 0xFFF3C969),
         new(CaptionStyleId.Wave, "wave", "声潮", "声波基线", Signature: 0xFF7DD3FC),
         new(CaptionStyleId.Swiss, "swiss", "焦段", "粗细对比", Signature: 0xFF5B7E9E),
         new(CaptionStyleId.Matrix, "matrix", "点阵", "像素点阵", Signature: 0xFF4ADE80),
@@ -149,7 +195,19 @@ public sealed class DesktopCaptionService
     private System.Threading.Timer? _progressTimer;
 
     public CaptionSettings Settings => _settings;
-    public CaptionLiveLine Line { get; private set; } = SampleLine(CaptionStyleId.Classic);
+    public CaptionLiveLine Line { get; private set; } = new(CaptionSourceKind.Book, null, "", "", "");
+    public IReadOnlyList<CaptionBookItem> CatalogBooks { get; private set; } = [];
+    public IReadOnlyList<CaptionBookCollection> CatalogCollections { get; private set; } = [];
+    public string? ActiveBookId => IsSessionActive ? Line.BookId : null;
+    public bool HasPlayableBooks => CatalogBooks.Count > 0;
+    public bool HasBookCoverContext => IsSessionActive;
+    public bool EffectiveShowCover => ShowCover && IsSessionActive;
+    public bool CanMarkHeard => IsSessionActive && OnMarkHeard is not null;
+    public string JumpActionLabel => IsSessionActive ? L10n.T("回原书") : L10n.T("打开书架");
+    public string ShortJumpLabel => IsSessionActive ? L10n.T("原书") : L10n.T("书架");
+    public CaptionLiveLine DisplayLine => IsSessionActive && !string.IsNullOrEmpty(Line.Text)
+        ? Line
+        : EmptyStandbyLine();
     public bool IsSessionActive { get; private set; }
     public bool IsPlaying { get; private set; }
     public bool IsOverlayOpen => _isOverlayOpen;
@@ -167,12 +225,15 @@ public sealed class DesktopCaptionService
     public Action? OnOpenSettings { get; set; }
     public Action? OnPlaybackBecameActive { get; set; }
     public Action? OnTogglePlayPause { get; set; }
+    public Func<string, bool, bool>? OnPlayBook { get; set; }
+    public Action? OnRequestBookPicker { get; set; }
     public Action? OnSkipPrevious { get; set; }
     public Action? OnSkipNext { get; set; }
     public Action? OnJumpToSource { get; set; }
     public Action<double>? OnSetRate { get; set; }
 
     public event Action<bool>? StateUpdated;
+    public event Action? CatalogUpdated;
     public event Action<double>? ProgressUpdated;
     public event Action<bool>? LockChanged;
     public event Action<bool>? AltPeekChanged;
@@ -192,6 +253,194 @@ public sealed class DesktopCaptionService
         Backdrop = ParseBackdrop(library.Prefs.CaptionBackdrop);
         BackdropOpacity = Math.Clamp(library.Prefs.CaptionBackdropOpacity, 0.45, 0.96);
         ReloadSettings();
+        RefreshCatalogInBackground();
+    }
+
+    public void RefreshCatalogInBackground()
+    {
+        var core = _library?.Core;
+        if (core is null) return;
+        string? activeId = ActiveBookId;
+        _ = Task.Run(() =>
+        {
+            var (books, cols) = LoadCatalog(core, activeId);
+            var q = _uiQueue;
+            if (q is not null && !q.HasThreadAccess)
+                q.TryEnqueue(() => ApplyCatalog(books, cols));
+            else
+                ApplyCatalog(books, cols);
+        });
+    }
+
+    public void RefreshCatalog()
+    {
+        var (books, cols) = LoadCatalog(_library?.Core, ActiveBookId);
+        ApplyCatalog(books, cols);
+    }
+
+    private void ApplyCatalog(List<CaptionBookItem> books, List<CaptionBookCollection> cols)
+    {
+        bool changed = !CatalogEquals(CatalogBooks, books) || !CatalogCollections.SequenceEqual(cols);
+        if (!changed) return;
+        bool hadBooks = CatalogBooks.Count > 0;
+        CatalogBooks = books;
+        CatalogCollections = cols;
+        CatalogUpdated?.Invoke();
+        if (hadBooks != (books.Count > 0) && !IsSessionActive)
+            StateUpdated?.Invoke(false);
+    }
+
+    private static bool CatalogEquals(IReadOnlyList<CaptionBookItem> a, IReadOnlyList<CaptionBookItem> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            if (!string.Equals(x.Id, y.Id, StringComparison.Ordinal) ||
+                !string.Equals(x.Title, y.Title, StringComparison.Ordinal) ||
+                !string.Equals(x.Author, y.Author, StringComparison.Ordinal) ||
+                !string.Equals(x.CoverPath, y.CoverPath, StringComparison.Ordinal) ||
+                x.Format != y.Format ||
+                x.Status != y.Status ||
+                Math.Abs(x.Progress - y.Progress) > 1e-6 ||
+                x.Page != y.Page ||
+                x.OpenedAt != y.OpenedAt ||
+                x.AddedAt != y.AddedAt ||
+                !x.Collections.SequenceEqual(y.Collections, StringComparer.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    public static (List<CaptionBookItem> Books, List<CaptionBookCollection> Collections) LoadCatalog(
+        YuyueCore? core,
+        string? activeBookId = null)
+    {
+        if (core is null) return ([], []);
+        IReadOnlyList<BookSummary> rawBooks;
+        try { rawBooks = core.Books(); }
+        catch { return ([], []); }
+
+        var items = rawBooks
+            .Where(b => !b.Record && b.Available && b.Format != BookFormat.Podcast)
+            .Select(b => new CaptionBookItem(
+                Id: b.Id,
+                Title: b.Title,
+                Author: b.Authors.FirstOrDefault() ?? "",
+                CoverPath: string.IsNullOrWhiteSpace(b.CoverPath) ? null : b.CoverPath,
+                Format: b.Format,
+                Status: b.Status,
+                Progress: b.Progress,
+                Page: b.Page,
+                OpenedAt: b.OpenedAt,
+                AddedAt: b.AddedAt,
+                Collections: b.Collections?.ToArray() ?? []))
+            .OrderByDescending(b => !string.IsNullOrEmpty(activeBookId) && string.Equals(b.Id, activeBookId, StringComparison.Ordinal))
+            .ThenByDescending(b => b.OpenedAt.HasValue)
+            .ThenByDescending(b => b.OpenedAt ?? b.AddedAt)
+            .ThenBy(b => b.Id, StringComparer.Ordinal)
+            .ToList();
+
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            foreach (string cid in item.Collections)
+            {
+                counts[cid] = counts.TryGetValue(cid, out int c) ? c + 1 : 1;
+            }
+        }
+
+        var collections = new List<CaptionBookCollection>();
+        try
+        {
+            foreach (var col in core.Collections())
+            {
+                if (counts.TryGetValue(col.Id, out int cnt) && cnt > 0)
+                    collections.Add(new CaptionBookCollection(col.Id, col.Name, cnt));
+            }
+        }
+        catch { }
+
+        return (items, collections);
+    }
+
+    public static List<CaptionBookItem> FilterCatalog(
+        IEnumerable<CaptionBookItem> books,
+        CaptionBookFilter filter,
+        string query)
+    {
+        IEnumerable<CaptionBookItem> seq = filter.Kind switch
+        {
+            CaptionBookFilterKind.Reading => books.Where(b => b.Status == ReadingStatus.Reading),
+            CaptionBookFilterKind.Audiobook => books.Where(b => b.Format == BookFormat.Audio),
+            CaptionBookFilterKind.Collection => books.Where(b => !string.IsNullOrEmpty(filter.CollectionId) && b.Collections.Contains(filter.CollectionId, StringComparer.Ordinal)),
+            _ => books,
+        };
+        string needle = (query ?? "").Trim();
+        if (needle.Length > 0)
+        {
+            seq = seq.Where(b =>
+                b.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                b.Author.Contains(needle, StringComparison.OrdinalIgnoreCase));
+        }
+        return seq.ToList();
+    }
+
+    public static CaptionLiveLine EmptyStandbyLine() => new(
+        Source: CaptionSourceKind.Book,
+        BookId: null,
+        BookTitle: L10n.T("语阅"),
+        ChapterTitle: L10n.T("桌面书词"),
+        Text: L10n.T("暂未朗读"),
+        NextText: L10n.T("选一本书，直接开始后台伴听"),
+        Translation: "Pick a book to start background listening.",
+        LineIndex: 0);
+
+    public CaptionLiveLine PreviewLine(CaptionStyleId style)
+    {
+        if (IsSessionActive && !string.IsNullOrEmpty(Line.Text)) return Line;
+        return SampleLine(style);
+    }
+
+    public bool SwitchToBook(string bookId)
+    {
+        if (string.IsNullOrEmpty(bookId)) return false;
+        if (IsSessionActive && string.Equals(Line.BookId, bookId, StringComparison.Ordinal))
+        {
+            TriggerTogglePlayPause();
+            return true;
+        }
+        var found = CatalogBooks.FirstOrDefault(b => string.Equals(b.Id, bookId, StringComparison.Ordinal));
+        if (found is not null) EnsureSourceEnabled(found.Format);
+        ClearPauseFade();
+        if (OnPlayBook is { } playBook && playBook(bookId, true))
+            return true;
+        App.CurrentApp?.OpenBook(bookId, autoListen: true);
+        return false;
+    }
+
+    private void EnsureSourceEnabled(BookFormat format)
+    {
+        switch (format)
+        {
+            case BookFormat.Audio:
+                if (!_settings.SourceAudiobook) UpdateSettings(s => s with { SourceAudiobook = true });
+                break;
+            case BookFormat.Pdf:
+                if (!_settings.SourcePdf) UpdateSettings(s => s with { SourcePdf = true });
+                break;
+            default:
+                if (!_settings.SourceBook) UpdateSettings(s => s with { SourceBook = true });
+                break;
+        }
+    }
+
+    public bool TriggerMarkHeard()
+    {
+        if (!IsSessionActive || OnMarkHeard is null) return false;
+        OnMarkHeard();
+        return true;
     }
 
     public void SetOverlayOpen(bool open)
@@ -215,27 +464,44 @@ public sealed class DesktopCaptionService
 
     public void TriggerTogglePlayPause()
     {
+        if (!IsSessionActive)
+        {
+            if (HasPlayableBooks && OnRequestBookPicker is { } openPicker)
+            {
+                openPicker();
+                return;
+            }
+            TriggerJumpToSource();
+            return;
+        }
         if (OnTogglePlayPause is { } fn) { fn(); return; }
         App.CurrentApp?.ActiveMiniPlayerSource?.TogglePlayPause();
     }
 
     public void TriggerSkipPrevious()
     {
+        if (!IsSessionActive) return;
         if (OnSkipPrevious is { } fn) { fn(); return; }
         App.CurrentApp?.ActiveMiniPlayerSource?.SkipPrevious();
     }
 
     public void TriggerSkipNext()
     {
+        if (!IsSessionActive) return;
         if (OnSkipNext is { } fn) { fn(); return; }
         App.CurrentApp?.ActiveMiniPlayerSource?.SkipNext();
     }
 
     public void TriggerJumpToSource()
     {
-        if (OnJumpToSource is { } fn) { fn(); return; }
-        if (App.CurrentApp?.ActiveMiniPlayerSource is { } src) { src.JumpToSource(); return; }
-        App.CurrentApp?.ActivateActiveAudioSurface();
+        if (IsSessionActive)
+        {
+            if (OnJumpToSource is { } fn) { fn(); return; }
+            if (App.CurrentApp?.ActiveMiniPlayerSource is { } src) { src.JumpToSource(); return; }
+            App.CurrentApp?.ActivateActiveAudioSurface();
+            return;
+        }
+        App.CurrentApp?.ShowShelf();
     }
 
     public void ReloadSettings()
@@ -442,6 +708,35 @@ public sealed class DesktopCaptionService
         CaptionBackdropPreset.Indigo => L10n.T("暮靛"),
         _ => L10n.T("冰雾"),
     };
+
+    public static bool IsBackdropDark(CaptionBackdropPreset preset, bool systemDark) => preset switch
+    {
+        CaptionBackdropPreset.Frost => systemDark,
+        CaptionBackdropPreset.Paper => false,
+        _ => true,
+    };
+
+    public static Color BackdropSwatchColor(CaptionBackdropPreset preset) => preset switch
+    {
+        CaptionBackdropPreset.Obsidian => Color.FromArgb(255, 24, 27, 36),
+        CaptionBackdropPreset.Paper => Color.FromArgb(255, 244, 237, 224),
+        CaptionBackdropPreset.Pine => Color.FromArgb(255, 26, 44, 36),
+        CaptionBackdropPreset.Indigo => Color.FromArgb(255, 26, 36, 54),
+        _ => Color.FromArgb(255, 236, 240, 246),
+    };
+
+    public static Color BackdropSurfaceColor(CaptionBackdropPreset preset, bool systemDark, double opacity)
+    {
+        byte a = (byte)Math.Round(Math.Clamp(opacity, 0.45, 0.96) * 255.0);
+        return preset switch
+        {
+            CaptionBackdropPreset.Obsidian => Color.FromArgb(a, 18, 20, 26),
+            CaptionBackdropPreset.Paper => Color.FromArgb(a, 248, 243, 233),
+            CaptionBackdropPreset.Pine => Color.FromArgb(a, 21, 35, 29),
+            CaptionBackdropPreset.Indigo => Color.FromArgb(a, 22, 31, 47),
+            _ => systemDark ? Color.FromArgb(a, 26, 28, 35) : Color.FromArgb(a, 246, 246, 249),
+        };
+    }
 
     public void SetShowCover(bool showCover)
     {
@@ -667,18 +962,26 @@ public sealed class DesktopCaptionService
             rate: source.PlaybackRate);
     }
 
-    public void EndPlayback(CaptionSourceKind? source = null)
+    public void EndPlayback(CaptionSourceKind? source = null, string? bookId = null)
     {
         lock (_stateLock)
         {
             if (source is not null && Line.Source != source.Value) return;
+            if (!string.IsNullOrEmpty(bookId) && !string.IsNullOrEmpty(Line.BookId) &&
+                !string.Equals(Line.BookId, bookId, StringComparison.Ordinal))
+                return;
             IsSessionActive = false;
             IsPlaying = false;
+            Line = new CaptionLiveLine(CaptionSourceKind.Book, null, "", "", "");
+            _cachedSpans = [];
             SyncProgressTimerLocked();
         }
-        if (source is null || Line.Source == source.Value)
-            ClearSourceActions();
+        OnMarkHeard = null;
+        ClearSourceActions();
         ClearPauseFade();
+        var (books, cols) = LoadCatalog(_library?.Core, null);
+        CatalogBooks = books;
+        CatalogCollections = cols;
         StateUpdated?.Invoke(false);
     }
 
@@ -714,18 +1017,18 @@ public sealed class DesktopCaptionService
     public static CaptionLiveLine SampleLine(CaptionStyleId style) =>
         style == CaptionStyleId.Prism
             ? new CaptionLiveLine(
-                CaptionSourceKind.Book, null, "The Little Prince", "Ch. XXI",
+                CaptionSourceKind.Book, null, L10n.T("双语样张"), L10n.T("双语对照"),
                 "It is only with the heart that one can see rightly.",
                 PrevText: "Here is my secret. It is very simple.",
                 NextText: "What is essential is invisible to the eye.",
-                Translation: "只有用心才能看得清。",
-                Speaker: "The Fox", SpeakerSide: "left", TimeLabel: "02:04", SeqLabel: "02 / 05", LineIndex: 1)
+                Translation: L10n.T("只有用心才能看得清。"),
+                Speaker: "Speaker", SpeakerSide: "left", TimeLabel: "02:04", SeqLabel: "02 / 03", LineIndex: 1)
             : new CaptionLiveLine(
-                CaptionSourceKind.Book, null, "红楼梦", "第三回",
-                "天下真有这样标致的人物，我今儿才算见了！",
-                PrevText: "你们听听，这可是咱们家有名的“凤辣子”来了。",
-                NextText: "只听后院中有人笑声：“我来迟了，不曾迎接远客！”",
-                Speaker: "王熙凤", SpeakerSide: "right", TimeLabel: "01:30", SeqLabel: "01 / 05", LineIndex: 0);
+                CaptionSourceKind.Book, null, L10n.T("语阅样张"), L10n.T("朗读预览"),
+                L10n.T("字句随声轻盈流淌，在案头留下一段安静的陪伴。"),
+                PrevText: L10n.T("翻开书页，让声音带着思绪缓缓前行。"),
+                NextText: L10n.T("切换任意窗口工作时，当前朗读句都会清晰浮现。"),
+                Speaker: L10n.T("旁白"), SpeakerSide: "left", TimeLabel: "01:30", SeqLabel: "01 / 03", LineIndex: 0);
 
     internal static string SafeFirstTextElement(string? text)
     {
@@ -762,7 +1065,7 @@ public sealed class DesktopCaptionService
         bool? overridePlaying = null)
     {
         var cfg = overrideSettings ?? _settings;
-        var activeLine = overrideLine ?? (string.IsNullOrEmpty(Line.Text) ? SampleLine(cfg.Style) : Line);
+        var activeLine = overrideLine ?? (previewMode ? PreviewLine(cfg.Style) : DisplayLine);
         var spans = string.Equals(activeLine.Text, Line.Text, StringComparison.Ordinal) && _cachedSpans.Length > 0
             ? _cachedSpans
             : YuyueCoreMethods.CaptionTokenTimings(activeLine.Text);
@@ -808,7 +1111,7 @@ public sealed class DesktopCaptionService
             ["labels"] = new JsonObject
             {
                 ["prismPeek"] = L10n.T("译 · 悬停破雾"),
-                ["prismBilingual"] = L10n.T("EN ⇄ 中"),
+                ["prismBilingual"] = L10n.T("双语对照"),
                 ["nextLine"] = L10n.T("下句预告"),
                 ["reading"] = L10n.T("朗读"),
                 ["prevLine"] = L10n.T("上一句"),

@@ -197,6 +197,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
 
     private fun isDramaActive(): Boolean = library.dramaSynth.isDramaActive(bookID)
     var listenShown by mutableStateOf(false)
+    var shadowingRequest by mutableStateOf<ShadowingPracticeRequest?>(null)
     /** 人物: the cast page. */
     var castShown by mutableStateOf(false)
     /** 人物 / 声剧模式 / 对话气泡被拦截时弹出的说明。 */
@@ -245,6 +246,10 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     var translateMode by mutableStateOf(TranslateMode.OFF)
     var lastActiveTranslateMode = TranslateMode.BILINGUAL
     var translateFailure: String? = null
+    /** Inline failure notice surfaced inside ReaderMoreSheet when a mode switch fails. */
+    var translateNotice by mutableStateOf<String?>(null)
+    /** True while ReaderMoreSheet is open so translation errors show inline without a duplicate top toast. */
+    var moreSheetOpen = false
     /** 双击一句只翻这一句. */
     var translatingSentence by mutableStateOf<String?>(null)
     private var immersiveState = mutableStateOf(false)
@@ -281,8 +286,14 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
 
     /** Opening a book only shows where it was; the position is written once the reader moves. */
     private var opened = false
+    @Volatile
+    private var closed = false
+    private val saveLock = Any()
     private var saving: Job? = null
+    private var writeJob: Job? = null
+    @Volatile
     private var saved: Position? = null
+    private var dirtyProgress = false
     private var shelfNeedsRefresh = false
     private var searching: Job? = null
     private var toastJob: Job? = null
@@ -400,7 +411,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
             p.onStepModeChanged = { on -> pager.stepMode = on }
             p.onSentence = { spot, duration, elapsed, playing -> setListening(playing, spot.section); reading(spot, duration, elapsed, playing) }
             p.onSentenceCompleted = { spot -> recordHeardSentence(spot) }
-            p.onStop = { lastSpokenSpot = null; flush(); pager.clearInk(); setListening(false); app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.BOOK) }
+            p.onStop = { lastSpokenSpot = null; flush(); pager.clearInk(); setListening(false); app.yuyue.caption.CaptionManager.endPlayback(app.yuyue.caption.CaptionSourceKind.BOOK, bookId = bookID) }
             p.onSmartRewind = { _ ->
                 show(Library.Toast(Library.Toast.Icon.Check, t("已为你回退一句"), t("接上暂停前的语境")))
             }
@@ -412,7 +423,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
                     failure = Library.message(e)
                 }
                 reloadNotes()
-                show(Library.Toast(Library.Toast.Icon.Check, t("定时到了，停在这里"), t("加了一个书签")))
+                show(Library.Toast(Library.Toast.Icon.Check, t("睡眠定时已结束"), t("已自动添加书签")))
             }
         }
         val d = detail
@@ -433,6 +444,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
                 }
             }
             section = position.section.toInt()
+            sentence = position.sentence.toInt()
             pager.open(position.section.toInt(), if (position.sentence == 0u) Target.Start else Target.Sentence(position.sentence.toInt()))
             if (intent == null || intent == Library.OpenIntent.Listen) {
                 checkElsewhere(position, mine?.fraction ?: fraction(position.section.toInt(), position.sentence.toInt()))
@@ -709,18 +721,48 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     private val following: Boolean get() = System.currentTimeMillis() >= followFrom
 
     /** Pauses; or reads on from what's on screen. Paused on a sentence still on the page, it carries on from there. */
+    private fun resolvedPlayStartPosition(): Position? {
+        player?.spot?.let { return Position(it.section.toUInt(), maxOf(0, it.sentence).toUInt()) }
+        pager.here()?.let { return it }
+        saved?.let { return it }
+        runCatching { core.progress(bookID) }.getOrNull()?.position?.let { return it }
+        runCatching { core.latestProgress(bookID) }.getOrNull()?.position?.let { return it }
+        return detail?.let { Position(it.start, 0u) }
+    }
+
+    /** Starts playback headlessly from the active spot or saved progress (no visible WebView needed). */
+    fun playFromSavedOrCurrent() {
+        val p = player ?: return
+        if (p.state == app.yuyue.speech.Player.State.Playing || p.state == app.yuyue.speech.Player.State.Loading) return
+        followFrom = 0
+        if (p.state == app.yuyue.speech.Player.State.Paused && pager.current == null && p.spot != null) {
+            p.resume()
+            return
+        }
+        resolvedPlayStartPosition()?.let { p.play(narratedStart(it)) }
+    }
+
+    /** Ensures an adopted headless model opens directly on the active spoken sentence. */
+    fun syncPagerToActivePlaybackIfNeeded() {
+        val spot = player?.spot ?: lastSpokenSpot ?: return
+        if (pager.current == null || pager.current?.section != spot.section) {
+            pager.open(spot.section, Target.Sentence(spot.sentence, "third"))
+        }
+    }
+
     fun togglePlay() {
         val p = player ?: return
         when (p.state) {
             app.yuyue.speech.Player.State.Playing, app.yuyue.speech.Player.State.Loading -> p.pause()
             app.yuyue.speech.Player.State.Paused -> {
                 followFrom = 0
-                if (p.spot?.let(::isOnScreen) == true || p.pausedAtSentenceEnd) p.resume()
-                else pager.here()?.let { p.play(narratedStart(it)) }
+                val headlessPaused = pager.current == null && p.spot != null
+                if (headlessPaused || p.spot?.let(::isOnScreen) == true || p.pausedAtSentenceEnd) p.resume()
+                else resolvedPlayStartPosition()?.let { p.play(narratedStart(it)) }
             }
             app.yuyue.speech.Player.State.Stopped -> {
                 followFrom = 0
-                pager.here()?.let { p.play(narratedStart(it)) }
+                resolvedPlayStartPosition()?.let { p.play(narratedStart(it)) }
             }
         }
     }
@@ -799,7 +841,12 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
         lastSpokenSpot = spot
         checkFlag(spot)
         if (playing) sleepHeard()
-        if (spot.section == section && sentence != spot.sentence) sentence = spot.sentence
+        if (pager.current == null) {
+            if (section != spot.section) section = spot.section
+            if (sentence != spot.sentence) sentence = spot.sentence
+        } else if (spot.section == section && sentence != spot.sentence) {
+            sentence = spot.sentence
+        }
         val spoken = Position(spot.section.toUInt(), maxOf(0, spot.sentence).toUInt())
         if (playing || opened) {
             opened = true
@@ -1483,7 +1530,14 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
 
     /** 我的纸 changed: the page on one takes its new colours. */
     fun papersChanged() {
-        if (previewing == null) apply(settings)
+        if (previewing != null) return
+        if (pager.width <= 0 || pager.height <= 0) {
+            pager.background = paperTokens.bg.toArgb()
+            pager.ink = paperTokens.ink.toArgb()
+            pager.accent = paperTokens.accent.toArgb()
+            return
+        }
+        apply(settings)
     }
 
     private fun apply(s: ReaderSettings) {
@@ -1755,58 +1809,73 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     // MARK: Progress
 
     private fun save(p: Position) {
-        if (p == saved) return
+        if (closed) return
+        if (p == saved && !dirtyProgress) return
         saved = p
+        dirtyProgress = true
         if (saving != null) return
         saving = library.scope.launch {
             delay(300)
             saving = null
-            saved?.let(::writeAsync)
+            if (!closed && dirtyProgress) {
+                saved?.let(::writeAsync)
+            }
         }
     }
 
-    fun flush(refreshShelf: Boolean = false) {
-        if (saving != null) {
-            saving?.cancel()
-            saving = null
-            saved?.let { p ->
-                shelfNeedsRefresh = true
-                val needsReload = refreshShelf || library.presented != bookID || infoShown
-                if (needsReload) shelfNeedsRefresh = false
-                library.scope.launch {
-                    val err = withContext(Dispatchers.IO) {
-                        try {
-                            core.saveProgress(bookID, p)
-                            null
-                        } catch (e: Exception) {
-                            Library.message(e)
-                        }
+    fun flush(refreshShelf: Boolean = false, sync: Boolean = false) {
+        saving?.cancel()
+        saving = null
+        val pending = saved?.takeIf { dirtyProgress }
+        if (pending != null) {
+            if (sync) {
+                writeJob?.cancel()
+                writeJob = null
+                dirtyProgress = false
+                try {
+                    synchronized(saveLock) {
+                        core.saveProgress(bookID, pending)
                     }
-                    if (err != null) failure = err
-                    if (needsReload) library.reload()
+                    shelfNeedsRefresh = true
+                } catch (e: Exception) {
+                    failure = Library.message(e)
                 }
+                if (refreshShelf || library.presented != bookID || infoShown) refreshShelfAfterReading()
                 return
             }
+            shelfNeedsRefresh = true
+            val needsReload = refreshShelf || library.presented != bookID || infoShown
+            if (needsReload) shelfNeedsRefresh = false
+            writeAsync(pending, reloadAfter = needsReload)
+            return
         }
         if (refreshShelf) refreshShelfAfterReading()
     }
 
-    private fun writeAsync(p: Position) {
-        library.scope.launch {
+    private fun writeAsync(p: Position, reloadAfter: Boolean = false) {
+        val prev = writeJob
+        writeJob = library.scope.launch {
+            prev?.join()
+            if (closed || saved != p) return@launch
             val err = withContext(Dispatchers.IO) {
                 try {
-                    core.saveProgress(bookID, p)
+                    synchronized(saveLock) {
+                        if (closed || saved != p) return@withContext null
+                        core.saveProgress(bookID, p)
+                    }
                     null
                 } catch (e: Exception) {
                     Library.message(e)
                 }
             }
+            if (closed) return@launch
             if (err != null) {
                 failure = err
             } else {
+                if (saved == p) dirtyProgress = false
                 shelfNeedsRefresh = true
             }
-            if (library.presented != bookID || infoShown) refreshShelfAfterReading()
+            if (reloadAfter || library.presented != bookID || infoShown) refreshShelfAfterReading()
         }
     }
 
@@ -1979,6 +2048,8 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     private val sleepKey get() = "sleepFrom.$bookID"
 
     fun close() {
+        if (closed) return
+        closed = true
         wordLookupJob?.cancel()
         noteLookupJob?.cancel()
         selectionContextJob?.cancel()
@@ -1992,7 +2063,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
         revisionWarmJob?.cancel()
         revisionWarmJob = null
         tick()
-        flush(refreshShelf = true)
+        flush(refreshShelf = true, sync = true)
         library.sync.pushIfDirty()
         player?.close()
         setListening(false)
@@ -2057,7 +2128,9 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     }
 
     override fun moved(pager: ReaderPager) {
+        if (closed) return
         val cur = pager.current ?: return
+        if (!cur.isReady) return
         val layout = cur.layout ?: return
         if (section != cur.section) {
             flushReadCoverage()

@@ -36,7 +36,7 @@ public static class SnapshotAndConflictDialogs
         }
         catch (Exception ex)
         {
-            await YYChrome.ShowNoticeAsync(xamlRoot, dark, "无法读取快照文件", ex.Message, "确定", tint: library.Prefs.Tint);
+            await YYChrome.ShowNoticeAsync(xamlRoot, dark, "无法读取快照文件", UserErrorFormatter.Format(ex, "无法读取该快照文件，请确认文件完整后重试"), "确定", tint: library.Prefs.Tint);
             return false;
         }
 
@@ -158,7 +158,7 @@ public static class SnapshotAndConflictDialogs
         }
 
         var mergeCard = BuildModeCard("合并", "保留本机现有书籍与笔记，并合并快照中的新增与更新内容。", mergeCheck, out var mergeBtn);
-        var replaceCard = BuildModeCard("覆盖", "用快照里的内容替换现在的数据，覆盖前会自动先留一份备份。", replaceCheck, out var replaceBtn);
+        var replaceCard = BuildModeCard("覆盖", "使用快照内容替换本机数据，覆盖前将自动创建一份安全备份。", replaceCheck, out var replaceBtn);
 
         var modeGrid = new Grid { ColumnSpacing = 10 };
         modeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -273,7 +273,7 @@ public static class SnapshotAndConflictDialogs
         }
         catch (Exception ex)
         {
-            await YYChrome.ShowNoticeAsync(xamlRoot, dark, "恢复快照失败", ex.Message, "确定", tint: library.Prefs.Tint);
+            await YYChrome.ShowNoticeAsync(xamlRoot, dark, "恢复快照失败", UserErrorFormatter.Format(ex, "恢复快照失败，请重试"), "确定", tint: library.Prefs.Tint);
             return false;
         }
     }
@@ -605,7 +605,7 @@ public static class SnapshotAndConflictDialogs
                 });
                 if (string.IsNullOrEmpty(side.Note))
                 {
-                    rtb.Text = L10n.T("（没写想法）");
+                    rtb.Text = L10n.T("（未填写想法）");
                     rtb.Foreground = ThemeHelper.Brush(p.T3);
                 }
                 else

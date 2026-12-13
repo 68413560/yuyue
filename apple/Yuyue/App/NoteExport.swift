@@ -51,9 +51,19 @@ enum NoteExport {
 
         var errorDescription: String? {
             switch self {
-            case .notSetUp(let t): String(localized: "尚未配置 \(t.title)，请先在「设置 · 笔记导出」中填写")
-            case .badToken(let t): String(localized: "\(t.title) 的令牌不对，去设置 · 笔记导出里重新填")
-            case .notShared: String(localized: "Notion 页面还没共享给语阅：在那个页面右上角 ⋯ › 连接，选你建的集成")
+            case .notSetUp(let t):
+                #if os(macOS)
+                String(localized: "尚未配置 \(t.title)，请先在「设置 · 笔记导出」中填写")
+                #else
+                String(localized: "尚未配置 \(t.title)，请先在「我的 › 笔记导出」中填写")
+                #endif
+            case .badToken(let t):
+                #if os(macOS)
+                String(localized: "\(t.title) 的访问令牌无效，请在「设置 · 笔记导出」中重新填写")
+                #else
+                String(localized: "\(t.title) 的访问令牌无效，请在「我的 › 笔记导出」中重新填写")
+                #endif
+            case .notShared: String(localized: "Notion 页面尚未共享给语阅：请在该页面右上角「⋯ › 连接」中选择已创建的集成")
             case .limited(let t): String(localized: "\(t.title) 今日发送已达上限，请明天再继续导出")
             case .server(let t, let code, let message): message.map { String(localized: "\(t.title) 返回错误（\(code)）：\($0)") } ?? String(localized: "\(t.title) 返回错误（\(code)）")
             }

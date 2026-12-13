@@ -173,7 +173,7 @@ final class PdfModel {
             openBlocked = BlockedBook(
                 bookID: bookID,
                 title: String(localized: "无法打开此书"),
-                message: String(localized: "这个 PDF 设了密码。解开之后再导入一次。"),
+                message: String(localized: "此 PDF 受密码保护，请先解除密码后再重新导入。"),
                 reimport: false
             )
         } else {
@@ -225,7 +225,7 @@ final class PdfModel {
         }
         if document.isLocked, !document.unlock(withPassword: "") {
             return BlockedBook(bookID: bookID, title: String(localized: "无法打开此书"),
-                               message: String(localized: "这个 PDF 设了密码。解开之后再导入一次。"), reimport: false)
+                               message: String(localized: "此 PDF 受密码保护，请先解除密码后再重新导入。"), reimport: false)
         }
         primed = (bookID, document, Date())
         return nil
@@ -573,13 +573,13 @@ final class PdfModel {
             self?.readingTask = nil
             self?.reading = nil
             self?.listened(playing: false)
-            CaptionEngine.shared.endPlayback(source: .pdf)
+            CaptionEngine.shared.endPlayback(source: .pdf, bookID: self?.bookID)
         }
         player.onSleep = { [weak self] spot in
             guard let self else { return }
             self.listened(playing: false)
             _ = try? self.core.addBookmark(book: self.bookID, section: 0, sentence: UInt32(spot.section))
-            self.show(Library.Toast(icon: "moon.zzz", title: String(localized: "睡眠定时停了"), detail: String(localized: "已在第 \(self.label(of: Int(spot.section))) 页添加书签")))
+            self.show(Library.Toast(icon: "moon.zzz", title: String(localized: "睡眠定时已结束"), detail: String(localized: "已在第 \(self.label(of: Int(spot.section))) 页添加书签")))
         }
         player.onMarkHeard = { [weak self] spot in self?.markHeard(spot) }
     }
@@ -653,10 +653,19 @@ final class PdfModel {
             self.markHeard(cur)
         }
         caption.onJumpToSource = { [weak self] in
+            guard let self else { return }
+            self.go(to: p)
             #if os(macOS)
-            NSApp.activate(ignoringOtherApps: true)
+            if !OneWindowPerBook.bringToFront(self.bookID) {
+                CaptionEngine.shared.onOpenBook?(self.bookID)
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            #else
+            if self.library?.presented != self.bookID {
+                self.library?.presented = self.bookID
+            }
             #endif
-            self?.go(to: p)
         }
         caption.onChangeRate = { [weak self] r in self?.rate = Float(r) }
         caption.updatePlayback(
@@ -806,7 +815,7 @@ final class PdfModel {
     func deleteMark(_ mark: Mark) {
         run { try $0.core.deleteMark(book: $0.bookID, id: mark.id) }
         show(Library.Toast(icon: "highlighter", danger: true, title: String(localized: "已删除划线"),
-                           detail: mark.note == nil ? "“\(mark.text.prefix(16))”" : String(localized: "想法也一起删了")) { [weak self] in
+                           detail: mark.note == nil ? "“\(mark.text.prefix(16))”" : String(localized: "关联想法已一并删除")) { [weak self] in
             self?.run { try $0.core.restoreMark(book: $0.bookID, id: mark.id) }
         })
     }

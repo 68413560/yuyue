@@ -147,8 +147,10 @@ fun DeckCard(review: Review, library: Library, start: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) { for (b in covers) BookCover(b, Modifier.width(18.dp)) }
                     Text(t("来自 %lld 本书", covers.size), fontSize = 12.sp, color = YY.c.t3, style = YY.tnum, modifier = Modifier.weight(1f))
-                    Box(Modifier.heightIn(min = 34.dp).background(YY.tint.black, CircleShape).clip(CircleShape).clickable(onClick = start).padding(horizontal = 20.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                        Text(t("开始"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = YY.tint.onBlack)
+                    val bp = app.yuyue.design.currentButtonPalette()
+                    val startShape = RoundedCornerShape(9.dp)
+                    Box(Modifier.heightIn(min = 34.dp).clip(startShape).background(bp.dryFill, startShape).border(bp.mainBorderDp.dp, bp.stroke, startShape).clickable(onClick = start).padding(horizontal = 18.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        Text(t("开始"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = bp.ink)
                     }
                 }
             } else {
@@ -209,14 +211,17 @@ private fun Round(icon: androidx.compose.ui.graphics.vector.ImageVector, label: 
 
 @Composable
 private fun Pill(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, main: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val bp = app.yuyue.design.currentButtonPalette()
+    val shape = RoundedCornerShape(9.dp)
     Row(
         modifier.heightIn(min = 42.dp)
-            .background(if (main) YY.tint.black else YY.c.pill, CircleShape)
-            .border(0.5.dp, if (main) YY.tint.edge else YY.c.pillLine, CircleShape)
-            .clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+            .clip(shape)
+            .background(bp.dryFill, shape)
+            .border(if (main) bp.mainBorderDp.dp else 1.dp, if (main) bp.stroke else bp.neutralStroke, shape)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
-        val color = if (main) YY.tint.onBlack else YY.c.t1
+        val color = if (main) bp.ink else YY.c.t1
         if (icon != null) Icon(icon, null, tint = color, modifier = Modifier.size(15.dp))
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color)
     }
@@ -227,7 +232,7 @@ private fun Card(item: ReviewItem, library: Library, open: (ReviewItem) -> Unit)
     val book = library.books.firstOrNull { it.id == item.book }
     Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 18.dp)) {
         Text(
-            "“", fontFamily = YY.serif, fontSize = 40.sp, lineHeight = 32.sp, color = YY.tint.accent,
+            "“", fontFamily = YY.serif, fontSize = 40.sp, lineHeight = 32.sp, color = YY.c.t3.copy(alpha = 0.55f),
             style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
         )
         Column(Modifier.weight(1f).padding(top = 6.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {

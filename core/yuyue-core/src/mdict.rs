@@ -128,7 +128,9 @@ impl YuyueCore {
 
     pub fn remove_dictionary(&self, id: String) -> Result<()> {
         if id.is_empty() || id.contains(['/', '\\', '\0']) || id == "." || id == ".." || id.contains("..") {
-            return Err(CoreError::Invalid { detail: "dictionary id".into() });
+            return Err(CoreError::Invalid {
+                detail: crate::i18n::tr("无效的词典标识", "Invalid dictionary ID"),
+            });
         }
         let mut list = self.dictionaries()?;
         list.retain(|d| d.id != id);
@@ -196,7 +198,9 @@ impl YuyueCore {
     }
 
     fn save_dictionaries(&self, list: &[DictionaryInfo]) -> Result<()> {
-        let bytes = serde_json::to_vec_pretty(list).map_err(|e| CoreError::Invalid { detail: e.to_string() })?;
+        let bytes = serde_json::to_vec_pretty(list).map_err(|_| CoreError::Invalid {
+            detail: crate::i18n::tr("保存词典列表失败，请重试", "Couldn't save the dictionary list. Try again."),
+        })?;
         std::fs::write(self.dicts_dir()?.join("list.json"), bytes)?;
         Ok(())
     }
@@ -374,8 +378,13 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn bad(why: &str) -> CoreError {
-    CoreError::Invalid { detail: format!("not a dictionary this app can read ({why})") }
+fn bad(_why: &str) -> CoreError {
+    CoreError::Invalid {
+        detail: crate::i18n::tr(
+            "无法读取该词典文件，文件可能已损坏或格式不受支持",
+            "Couldn't read this dictionary file. It may be damaged or in an unsupported format.",
+        ),
+    }
 }
 
 /// Reads every headword and its entry, in the file's order, into `each`.
@@ -399,7 +408,12 @@ pub(crate) fn read_mdx(path: &Path, mut each: impl FnMut(&str, &str) -> Result<(
     }
     let version: f64 = attr("GeneratedByEngineVersion").and_then(|v| v.trim().parse().ok()).unwrap_or(2.0);
     if version >= 3.0 {
-        return Err(bad("MDict 3 files aren't supported yet"));
+        return Err(CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "暂不支持 MDict 3 格式词典，请导入 MDict 1.x/2.x（.mdx）词典",
+                "MDict 3 dictionaries aren't supported yet. Please import an MDict 1.x or 2.x (.mdx) file.",
+            ),
+        });
     }
     let wide = version >= 2.0;
     let encrypted: u32 = match attr("Encrypted").as_deref() {
@@ -408,7 +422,12 @@ pub(crate) fn read_mdx(path: &Path, mut each: impl FnMut(&str, &str) -> Result<(
         None => 0,
     };
     if encrypted & 1 != 0 {
-        return Err(bad("it needs a registration code"));
+        return Err(CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "该词典受注册码加密保护，暂无法导入",
+                "This dictionary requires a registration code and can't be imported.",
+            ),
+        });
     }
     let encoding = match attr("Encoding").unwrap_or_default().to_uppercase().as_str() {
         "UTF-16" | "UTF16" => Encoding::Utf16,

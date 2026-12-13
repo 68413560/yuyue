@@ -45,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -294,22 +295,23 @@ internal const val SEARCH_HIT_LIMIT = 500
 
 @Composable
 private fun Chip(title: String, count: Int?, on: Boolean, capped: Boolean = false, onClick: () -> Unit) {
-    val tint = YY.tint
     val has = count == null || count > 0
-    val ground by androidx.compose.animation.animateColorAsState(if (on) tint.black else YY.c.card, app.yuyue.design.YYMotion.quick(), label = "chip")
-    val edge by androidx.compose.animation.animateColorAsState(if (on) tint.black else YY.c.line, app.yuyue.design.YYMotion.quick(), label = "chipEdge")
+    val shape = CircleShape
+    val activeEdge = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
+    val ground by androidx.compose.animation.animateColorAsState(if (on) YY.c.card else YY.c.inset, app.yuyue.design.YYMotion.quick(), label = "chip")
+    val edge by androidx.compose.animation.animateColorAsState(if (on) activeEdge else Color.Transparent, app.yuyue.design.YYMotion.quick(), label = "chipEdge")
     Box(
         Modifier.heightIn(min = 40.dp).semantics { role = Role.Tab; selected = on }.pressable(role = null, scale = 0.97f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = 30.dp).clip(CircleShape).background(ground, CircleShape)
-                .border(0.5.dp, edge, CircleShape)
-                .padding(horizontal = 13.dp, vertical = 4.dp),
+            Modifier.heightIn(min = 30.dp).clip(shape).background(ground, shape)
+                .border(0.5.dp, edge, shape)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(title, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) tint.onBlack else if (has) YY.c.t2 else YY.c.t3)
-            if (count != null && count > 0) Text(if (capped) "$count+" else "$count", fontSize = 13.sp, color = if (on) tint.onBlack.copy(alpha = 0.55f) else YY.c.t3, style = YY.tnum)
+            Text(title, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) YY.c.t1 else if (has) YY.c.t2 else YY.c.t3)
+            if (count != null && count > 0) Text(if (capped) "$count+" else "$count", fontSize = 13.sp, color = if (on) YY.c.t2 else YY.c.t3, style = YY.tnum)
         }
     }
 }
@@ -317,17 +319,16 @@ private fun Chip(title: String, count: Int?, on: Boolean, capped: Boolean = fals
 /** The row that's always first, handing the words to 书伴. */
 @Composable
 private fun AskCard(q: String, book: BookSummary, onClick: () -> Unit) {
-    val tint = YY.tint
     Row(
         Modifier.padding(top = 6.dp).fillMaxWidth().background(YY.c.card, RoundedCornerShape(16.dp)).border(0.5.dp, YY.c.line, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(38.dp).background(tint.accentSoft, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(Icons.companion, null, tint = tint.accent, modifier = Modifier.size(18.dp))
+        Box(Modifier.size(38.dp).background(YY.c.inset, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(Icons.companion, null, tint = YY.c.t2, modifier = Modifier.size(18.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(t("问书伴“%@”", q), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = tint.accent, maxLines = 1)
+            Text(t("问书伴“%@”", q), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, maxLines = 1)
             Text(t("用《%@》读过的部分回答", book.title), fontSize = 12.sp, color = YY.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(16.dp))

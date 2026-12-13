@@ -68,7 +68,7 @@ struct PhoneSync: View {
                     YYSwitch(isOn: Binding(get: { sync.syncsFiles }, set: { sync.syncFiles($0) }), label: String(localized: "书文件"))
                 }
                 if sync.syncsFiles {
-                    described(String(localized: "允许使用移动网络"), String(localized: "用手机流量自动同步书文件，关闭时点书也能单独下载")) {
+                    described(String(localized: "允许使用移动网络"), String(localized: "用移动数据自动同步书文件，关闭时点书也能单独下载")) {
                         YYSwitch(isOn: Binding(get: { sync.syncsFilesOnCellular }, set: { sync.syncFilesOnCellular($0) }), label: String(localized: "允许使用移动网络"))
                     }
                 }
@@ -267,7 +267,7 @@ struct PhoneSync: View {
         switch sync.state {
         case .syncing: return String(localized: "正在同步…")
         case .failed: return String(localized: "同步未成功")
-        case .idle: return sync.isOn ? (sync.lastSynced == nil ? String(localized: "已连上") : String(localized: "已同步")) : String(localized: "尚未开启同步")
+        case .idle: return sync.isOn ? (sync.lastSynced == nil ? String(localized: "已连接") : String(localized: "已同步")) : String(localized: "尚未开启同步")
         }
     }
 
@@ -544,11 +544,13 @@ private struct PhoneS3: View {
                             (S3Addressing.path, String(localized: "路径")),
                             (S3Addressing.virtualHosted, String(localized: "虚拟主机")),
                         ],
-                        selection: $addressing
+                        selection: $addressing,
+                        small: true
                     )
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 YYField(label: "User-Agent", labelWidth: 56) {
-                    TextField("", text: $userAgent, prompt: Text("留空使用默认（如 S3Drive/1.0）"))
+                    TextField("", text: $userAgent, prompt: Text("留空使用默认（如 MyClient/1.0）"))
                         .font(YYUI.font(11, design: .monospaced))
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
@@ -668,13 +670,13 @@ struct PhoneStorage: View {
                         VStack(alignment: .leading, spacing: YYUI.s(1)) {
                             Text("朗读模型与声音包 · \(Self.size(usage.voiceModelBytes))")
                                 .font(YYUI.font(11.5, .medium).monospacedDigit()).foregroundStyle(YYColor.t1)
-                            Text("离线朗读模型、自带声音与音效包；移除后可在听书设置里重新下载").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                            Text("离线朗读模型、自带声音与音效包；移除后可在朗读设置中重新下载").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                         Button("移除") {
                             confirming = YYConfirm(title: String(localized: "移除朗读模型与声音包？"),
-                                                   message: String(localized: "移除后将改用系统声音朗读，随时可以在听书设置里重新下载。"),
+                                                   message: String(localized: "移除后将改用系统声音朗读，随时可以在朗读设置中重新下载。"),
                                                    button: String(localized: "移除")) {
                                 StorageUsage.removeVoiceModels(in: library.dataDir)
                                 LiveVoiceDownload.shared.refresh()
@@ -705,6 +707,29 @@ struct PhoneStorage: View {
                         }
                         .buttonStyle(YYButtonStyle(kind: .danger, size: .small))
                         .disabled(library.audiobooks.job != nil)
+                    }
+                    .padding(.vertical, YYUI.s(9))
+                }
+                if let usage, usage.cohereBytes > 0 {
+                    HStack(spacing: YYUI.s(10)) {
+                        VStack(alignment: .leading, spacing: YYUI.s(1)) {
+                            Text("Cohere 2.0 离线识别模型 · \(Self.size(usage.cohereBytes))")
+                                .font(YYUI.font(11.5, .medium).monospacedDigit()).foregroundStyle(YYColor.t1)
+                            Text("用于播客字幕、说话人分离、静音降噪与有声书转写；移除后可在朗读设置中重新下载").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Button("移除") {
+                            confirming = YYConfirm(title: String(localized: "移除离线语音识别模型？"),
+                                                   message: String(localized: "已生成的播客字幕与有声书文字版不受影响；移除后可随时重新下载。"),
+                                                   button: String(localized: "移除")) {
+                                Task {
+                                    await StorageUsage.removeCohereAsync(in: library.dataDir)
+                                    await measure()
+                                }
+                            }
+                        }
+                        .buttonStyle(YYButtonStyle(kind: .danger, size: .small))
                     }
                     .padding(.vertical, YYUI.s(9))
                 }
@@ -851,6 +876,7 @@ struct PhoneStorage: View {
                 (String(localized: "排版缓存"), u.sectionCacheClearableBytes, YYColor.t2.opacity(0.55)),
                 (String(localized: "有声书录音"), u.audioBytes, tint.fill.opacity(0.6)),
                 (String(localized: "朗读模型"), u.voiceModelBytes, YYColor.t2),
+                (String(localized: "识别模型"), u.cohereBytes, tint.fill.opacity(0.45)),
                 (String(localized: "对齐模型"), u.alignerBytes, YYColor.t3),
                 (String(localized: "字体"), u.fontBytes, tint.fill.opacity(0.35)),
                 (String(localized: "已删除"), u.deletedBytes, YYColor.danger.opacity(0.7)),
@@ -1073,17 +1099,17 @@ struct PhoneAbout: View {
 
     static var licences: String {
         String(localized: "语阅用到了这些开源项目，感谢它们的作者：") + "\n\n"
-            + "UniFFI (MPL-2.0) · rusqlite / SQLite (MIT / Public Domain) · serde, serde_json, regex, encoding_rs, chardetng, zip, html5ever, roxmltree, ICU4X, blake3, percent-encoding, thiserror, aho-corasick, base64, crypto_box, flate2, getrandom, lewton, markup5ever_rcdom, ripemd (MIT / Apache-2.0) · rars, rust-lzo1x (MIT) · foliate-js (MIT) · zhconv (GPL-2.0-or-later) · OpenCC dictionaries (Apache-2.0) · ECDICT (MIT) · pinyin, pypinyin (MIT) · ONNX Runtime (MIT) · OkHttp, JNA (Apache-2.0) · AndroidX, Jetpack Compose, Media3, kotlinx.coroutines, Haze (Apache-2.0) · Sparkle (MIT) · PdfPig (Apache-2.0) · Simple Icons (CC0 1.0) · Kokoro-82M-v1.1-zh (Apache-2.0) · ZipVoice weights (CC-BY-NC 4.0) · Vocos (MIT) · voices-1, sounds-1 (CC0 1.0) · Meta MMS (CC-BY-NC 4.0) · 3D-Speaker CAM++ (Apache-2.0) · SenseVoice (FunASR Model License)"
+            + "UniFFI (MPL-2.0) · rusqlite / SQLite (MIT / Public Domain) · serde, serde_json, regex, encoding_rs, chardetng, zip, html5ever, roxmltree, ICU4X, blake3, percent-encoding, thiserror, aho-corasick, base64, crypto_box, flate2, getrandom, lewton, markup5ever_rcdom, ripemd (MIT / Apache-2.0) · rars, rust-lzo1x (MIT) · foliate-js (MIT) · zhconv (GPL-2.0-or-later) · OpenCC dictionaries (Apache-2.0) · ECDICT (MIT) · pinyin, pypinyin (MIT) · ONNX Runtime, transcribe.cpp / ggml (MIT) · OkHttp, JNA (Apache-2.0) · AndroidX, Jetpack Compose, Media3, kotlinx.coroutines, Haze (Apache-2.0) · Sparkle (MIT) · PdfPig (Apache-2.0) · Simple Icons (CC0 1.0) · Kokoro-82M-v1.1-zh (Apache-2.0) · Cohere Transcribe 2.0 Nano / Full (Apache-2.0) · Silero VAD v6.2 (MIT) · NVIDIA Sortformer v2.1 (NVIDIA Open Model License) · ZipVoice weights (CC-BY-NC 4.0) · Vocos (MIT) · voices-1, sounds-1 (CC0 1.0) · Meta MMS (CC-BY-NC 4.0) · 3D-Speaker CAM++ (Apache-2.0) · SenseVoice (FunASR Model License)"
             + "\n\n" + String(localized: "完整的许可文本随源代码一起发布。")
     }
 
     static var privacy: String {
         [String(localized: "语阅没有账号、没有广告，也不做跨应用追踪。你的书、进度、笔记、划线和搜索词都只留在本地设备。"),
          String(localized: "匿名使用统计：默认开启，仅记录功能使用形态（如导入格式、界面浏览、朗读与音频功能使用），不关联个人身份，绝不收集书名、作者、文件名、笔记、划线、搜索词、网址或邮箱；随时可以在「我的 › 关于」关闭。"),
-         String(localized: "书、进度、笔记和生词都存在这台设备上。打开同步时，它们只在你的设备和你自己选的网盘（iCloud 云盘、WebDAV，Google Drive 即将支持）之间传，语阅看不到。"),
-         String(localized: "书伴默认用设备自带的模型，不联网。你填了自己的 Key 时，提问和书里相关的几段原文会直接发给你选的服务商，费用和隐私条款按你和它的约定；Key 只存在这台设备的钥匙串里。"),
-         String(localized: "免费在线语音会把当前要读的句子发给在线语音服务；自行配置的云端声音和笔记导出（Notion、flomo、新枝）只在你选用并填了 Key 或链接时联网，要读的句子或要发的笔记直接发给你选的服务。读过的声音存在这台设备上。"),
-         String(localized: "离线翻译与本地模型：翻译用系统的离线翻译；按需从 GitHub Releases、魔搭（ModelScope）或 Hugging Face 下载的对齐模型、声音包、开源字体与离线语音模型都在本机运行（字体预览样字按需从 Google Fonts 加载），原文与录音不出这台设备。"),
+         String(localized: "书、进度、笔记和生词都保存在这台设备上。开启同步后，它们只在你的设备和你选择的网盘（iCloud 云盘、WebDAV、Google Drive 或 S3 对象存储）之间传输，语阅看不到。"),
+         String(localized: "书伴默认使用设备自带模型，无需联网。当你填写自己的密钥时，提问和书中相关片段会直接发给你所选的服务商，费用和隐私条款按你与服务商的约定；密钥仅保存在这台设备的钥匙串中，不同步、不上传。"),
+         String(localized: "百度在线语音和微软 Edge 语音会将当前朗读的句子发往对应在线语音服务；自行配置的云端声音和笔记导出（Notion、flomo、新枝）仅在你选用并填写密钥或链接时联网，朗读句子或笔记内容直接发往你所选服务。已朗读的音频缓存在本机。"),
+         String(localized: "查词翻译与本地模型：离线词典查词在本机完成；主动使用在线多引擎翻译时，仅将选中文本发往所选翻译引擎；按需从 GitHub Releases、魔搭（ModelScope）或 Hugging Face 下载的对齐模型、声音包、开源字体与离线语音模型都在本机运行（字体预览样字按需从 Google Fonts 加载，试听页每日名句按需拉取一言接口），书库与录音不出这台设备。"),
          String(localized: "问题反馈与崩溃诊断：主动提交的反馈和截图仅发给开发者，不会公开，也不收集邮箱；应用意外闪退时会在下次启动自动上报匿名崩溃堆栈和基础设备信息，用于排查修复，不关联个人身份。"),
          String(localized: "检查更新：从 GitHub 下载安装的版本每天从 GitHub 取一个小文件，看有没有新版本，不带任何关于你和设备的信息；在我的 › 关于 › 检查更新里能关掉。App Store 和 Google Play 的版本不查，由商店更新。")].joined(separator: "\n\n")
     }
@@ -1216,7 +1242,7 @@ struct PhoneSettingsHistory: View {
                 .background(YYColor.card, in: .rect(cornerRadius: YYUI.s(10)))
                 .overlay(RoundedRectangle(cornerRadius: YYUI.s(10)).strokeBorder(scheme == .dark ? .white.opacity(0.07) : YYColor.line, lineWidth: 0.5))
                 .padding(.bottom, YYUI.s(2))
-            Text("还没有修改记录")
+            Text("暂无修改记录")
                 .font(YYUI.font(12, .semibold))
                 .foregroundStyle(YYColor.t1)
             Text("调整过的设置会记录在这里，\n每一项都能随时撤销。")
@@ -1264,11 +1290,11 @@ struct PhoneSettingsHistory: View {
                             .font(YYUI.font(10, .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.ok)
                     .padding(.horizontal, YYUI.s(8))
                     .padding(.vertical, YYUI.s(3))
-                    .background(tint.accentSoft, in: .capsule)
-                    .overlay(Capsule().strokeBorder(tint.edge, lineWidth: 0.5))
+                    .background(YYColor.ok.opacity(0.10), in: .capsule)
+                    .overlay(Capsule().strokeBorder(YYColor.ok.opacity(0.28), lineWidth: 0.5))
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
                     Text(String(localized: "\(log.entries.count) 项记录"))
@@ -1305,7 +1331,7 @@ struct PhoneSettingsHistory: View {
                     .foregroundStyle(selected ? YYColor.t1 : YYColor.t2)
                 Text("\(count)")
                     .font(YYUI.font(9.5).monospacedDigit())
-                    .foregroundStyle(selected ? tint.accent : YYColor.t3)
+                    .foregroundStyle(selected ? YYColor.t2 : YYColor.t3)
             }
             .padding(.horizontal, YYUI.s(10))
             .frame(height: YYUI.s(24))
@@ -1475,6 +1501,7 @@ struct PhoneSettingsHistory: View {
         case .foreign: PhoneForeign(library: library)
         case .listening: PhoneListening(library: library)
         case .companion: PhoneCompanionSettings()
+        case .tools: PhoneTools(library: library)
         case .sync: PhoneSync(library: library)
         case .notes: PhoneNoteExport()
         case .storage: PhoneStorage(library: library)

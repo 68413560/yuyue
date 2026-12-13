@@ -255,7 +255,7 @@ extension ReaderModel {
         openMark = nil
         run { try $0.core.deleteMark(book: $0.bookID, id: mark.id) }
         show(Library.Toast(icon: "highlighter", danger: true, title: String(localized: "已删除划线"),
-                           detail: mark.note == nil ? "“\(mark.text.prefix(16))”" : String(localized: "想法也一起删了")) { [weak self] in
+                           detail: mark.note == nil ? "“\(mark.text.prefix(16))”" : String(localized: "关联想法已一并删除")) { [weak self] in
             self?.run { try $0.core.restoreMark(book: $0.bookID, id: mark.id) }
         })
     }
@@ -377,7 +377,7 @@ extension ReaderModel {
     func fellAsleep(at spot: Player.Spot) {
         rememberSleep(from: player?.sleepFrom ?? spot)
         run { _ = try $0.core.addBookmark(book: $0.bookID, section: spot.section, sentence: UInt32(spot.sentence)) }
-        show(Library.Toast(icon: "moon.zzz", title: String(localized: "定时到了，停在这里"), detail: String(localized: "加了一个书签")))
+        show(Library.Toast(icon: "moon.zzz", title: String(localized: "睡眠定时已结束"), detail: String(localized: "已添加书签")))
     }
 
     func deleteBookmark(_ mark: Bookmark) {

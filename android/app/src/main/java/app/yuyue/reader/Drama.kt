@@ -249,7 +249,7 @@ object DramaWork {
                     DramaResult.Failed(m)
                 }
             } catch (e: Exception) {
-                DramaResult.Failed(e.message ?: "")
+                DramaResult.Failed(Companion.message(e))
             } finally {
                 asking[id] = (asking[id] ?: 1) - 1
             }

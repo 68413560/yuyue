@@ -32,7 +32,7 @@ struct LiveVoicePrepBanner: View {
                     }
                     .frame(width: 88, height: 3)
                 }
-                .help(String(localized: "下好后会提示你切换"))
+                .help(String(localized: "下载完成后将提示切换"))
 
             case .idle where alwaysShowIdle || download.isExpensive || !LiveVoiceModel.isInstalled:
                 line {
@@ -43,7 +43,7 @@ struct LiveVoicePrepBanner: View {
 
             case .failed:
                 line {
-                    Text("没下下来").foregroundStyle(YYColor.t2)
+                    Text("下载失败").foregroundStyle(YYColor.t2)
                     Spacer(minLength: 8)
                     action(String(localized: "再试"), color: YYColor.danger) { download.start() }
                 }
@@ -116,7 +116,7 @@ struct VoiceCatalogSections: View {
                 switch recommended {
                 case .unsupported:
                     YYGroup {
-                        Text("这台设备带不动离线语音，可使用云端「百度在线语音（免 Key）」")
+                        Text("当前设备内存不足，暂不支持离线语音，可使用云端「百度在线语音（免密钥）」")
                             .font(YYUI.font(10.5))
                             .foregroundStyle(YYColor.t3)
                             .padding(.vertical, YYUI.s(10))
@@ -142,7 +142,7 @@ struct VoiceCatalogSections: View {
                                     ?? ""
                                 row(
                                     voice: cardVoice,
-                                    badge: isReady ? String(localized: "刚下好") : (isDefault ? String(localized: "默认旁白") : (isNarrator ? String(localized: "旁白") : nil)),
+                                    badge: isReady ? String(localized: "已就绪") : (isDefault ? String(localized: "默认旁白") : (isNarrator ? String(localized: "旁白") : nil)),
                                     green: isReady || isDefault,
                                     detail: usedByLabel?(cardVoice.id) ?? summary
                                 )
@@ -257,7 +257,7 @@ struct VoiceCatalogSections: View {
                             .monospacedDigit()
                             .font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
                     case .failed:
-                        Text("离线语音没下下来").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
+                        Text("离线语音下载失败").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
                     default:
                         Text("语阅离线语音（Kokoro） · \(KokoroModel.totalMegabytes) MB").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
                     }
@@ -317,11 +317,11 @@ struct VoiceCatalogSections: View {
 
     private func badgeView(_ text: String, green: Bool) -> some View {
         Text(text)
-            .font(YYUI.font(9.5, green ? .semibold : .medium))
-            .foregroundStyle(green ? tint.accent : YYColor.t2)
+            .font(YYUI.font(9.5, .medium))
+            .foregroundStyle(YYColor.t2)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(green ? tint.accentSoft : YYColor.inset, in: .rect(cornerRadius: 4))
+            .background(YYColor.inset, in: .rect(cornerRadius: 4))
     }
 
     /// The selected row's wash runs to the card's edges.
@@ -699,8 +699,8 @@ struct ReadyOfflineVoiceOrb: View {
         #if os(macOS)
         .onHover { hovered = $0 }
         .help(expanded
-              ? String(localized: "离线声音「\(voiceName)」已下好，点击选择声音")
-              : String(localized: "离线声音「\(voiceName)」已下好 · 点击选声音"))
+              ? String(localized: "离线声音「\(voiceName)」已就绪，点击选择声音")
+              : String(localized: "离线声音「\(voiceName)」已就绪 · 点击选择声音"))
         #endif
         .task(id: voiceID) {
             expanded = true
@@ -751,7 +751,7 @@ struct ReadyOfflineVoiceOrb: View {
                 .contentShape(.capsule)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "离线声音「\(voiceName)」已下好，点此选择声音"))
+            .accessibilityLabel(String(localized: "离线声音「\(voiceName)」已就绪，点此选择声音"))
             .accessibilityAction(named: Text("暂不换声音，关闭提示"), dismiss)
 
             if expanded {

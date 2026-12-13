@@ -14,7 +14,7 @@ using Yuyue.Design;
 namespace Yuyue.Reader;
 
 /// <summary>
-/// 自定义搜索引擎查词 UI 辅助（清透纯图标品牌圆点）。
+/// 自定义搜索引擎查词 UI 辅助（清透纯图标品牌圆点，不使用暖纸与重黑胶囊）。
 /// </summary>
 public static class WebSearchUI
 {
@@ -266,7 +266,7 @@ public static class WebSearchUI
             }
             catch (Exception ex)
             {
-                showFeedback?.Invoke(ex.Message);
+                showFeedback?.Invoke(UserErrorFormatter.Format(ex, "无法打开搜索链接，请检查链接格式"));
             }
             return;
         }
@@ -384,7 +384,7 @@ public static class WebSearchUI
             }
             catch (Exception ex)
             {
-                showFeedback?.Invoke(ex.Message);
+                showFeedback?.Invoke(UserErrorFormatter.Format(ex, "无法在浏览器中打开该链接"));
             }
         };
 
@@ -631,7 +631,7 @@ public static class WebSearchUI
                 }
                 catch (Exception ex)
                 {
-                    errText.Text = ex.Message;
+                    errText.Text = UserErrorFormatter.Format(ex, "保存失败，请检查引擎名称与链接模板");
                     errText.Visibility = Visibility.Visible;
                 }
             };
@@ -804,7 +804,7 @@ public static class WebSearchUI
 
             var footerInner = new StackPanel { Spacing = 1 };
             footerInner.Children.Add(new TextBlock { Text = $"+  {L10n.T("自定义添加")}", FontSize = 12, Foreground = t1Brush });
-            footerInner.Children.Add(new TextBlock { Text = L10n.T("支持 {q}、%s 或 @ 占位符"), FontSize = 10.5, Foreground = t3Brush });
+            footerInner.Children.Add(new TextBlock { Text = L10n.T("支持 {q}、%s 或 @ 查询占位符"), FontSize = 10.5, Foreground = t3Brush });
             var customFooter = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,

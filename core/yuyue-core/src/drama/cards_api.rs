@@ -166,7 +166,7 @@ impl YuyueCore {
 
     /// Canonical sentence read when recording or generating a reference clip.
     pub fn card_script(&self, lang: String, style: super::card::CardStyle) -> String {
-        super::card::script_for(&lang, style).to_string()
+        super::card::script_for(&lang, style)
     }
 
     /// Built-in cards from the registered `voices-1/` pack.
@@ -192,12 +192,16 @@ impl YuyueCore {
             .into_iter()
             .filter_map(|c| super::card::PackedCard::pack(&c, &dir.join(&c.id)))
             .collect();
-        serde_json::to_string(&packed).map_err(|e| CoreError::Invalid { detail: e.to_string() })
+        serde_json::to_string(&packed).map_err(|_| CoreError::Invalid {
+            detail: crate::i18n::tr("打包音色卡数据失败，请重试", "Couldn't package voice card data. Try again."),
+        })
     }
 
     /// Adopts designed cards fetched from LAN `/card` into `book_id`, returning how many cards exist.
     pub fn cards_adopt_book_json(&self, book_id: String, json: String) -> Result<u32> {
-        let list: Vec<super::card::PackedCard> = serde_json::from_str(&json).map_err(|e| CoreError::Invalid { detail: e.to_string() })?;
+        let list: Vec<super::card::PackedCard> = serde_json::from_str(&json).map_err(|_| CoreError::Invalid {
+            detail: crate::i18n::tr("音色卡数据格式有误，无法导入", "Voice card data is invalid and couldn't be imported."),
+        })?;
         let dir = self.book_cards_dir(&book_id)?;
         let mut adopted = 0u32;
         for p in list {
@@ -220,11 +224,17 @@ impl YuyueCore {
     /// `clones/<id>/` when `book_id` is `None`), and writes to the sync store when appropriate.
     pub fn card_save(&self, book_id: Option<String>, card: super::card::VoiceCard, source_dir: String) -> Result<super::card::VoiceCard> {
         if !super::card::safe_card_id(&card.id) {
-            return Err(CoreError::Invalid { detail: "bad card id".into() });
+            return Err(CoreError::Invalid {
+                detail: crate::i18n::tr("无效的音色卡标识", "Invalid voice card ID"),
+            });
         }
         let src = PathBuf::from(source_dir);
-        let validated = super::card::validate_in_dir(card, &src)
-            .ok_or_else(|| CoreError::Invalid { detail: "card needs a valid neutral ogg inside its folder".into() })?;
+        let validated = super::card::validate_in_dir(card, &src).ok_or_else(|| CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "音色卡缺少标准情绪参考音频，请重新录制",
+                "This voice card needs a valid neutral reference clip. Please record one again.",
+            ),
+        })?;
         let dst = match &book_id {
             Some(b) => self.book_cards_dir(b)?.join(&validated.id),
             None => self.clones_dir().join(&validated.id),
@@ -241,7 +251,9 @@ impl YuyueCore {
         }
         std::fs::write(
             dst.join("card.json"),
-            serde_json::to_vec_pretty(&validated).map_err(|e| CoreError::Invalid { detail: e.to_string() })?,
+            serde_json::to_vec_pretty(&validated).map_err(|_| CoreError::Invalid {
+                detail: crate::i18n::tr("保存音色卡信息失败，请重试", "Couldn't save voice card metadata. Try again."),
+            })?,
         )?;
         match &book_id {
             Some(b) => {
@@ -337,7 +349,12 @@ impl YuyueCore {
         let bytes = std::fs::read(&path)?;
         super::card::decode_clip_mono(&bytes, target_rate)
             .map(|(s, _)| s)
-            .ok_or_else(|| CoreError::Invalid { detail: "unreadable reference audio".into() })
+            .ok_or_else(|| CoreError::Invalid {
+                detail: crate::i18n::tr(
+                    "无法解析参考音频，请确认音频文件完整后重试",
+                    "Couldn't decode the reference audio. Check that the file isn't damaged and try again.",
+                ),
+            })
     }
 
     /// Prepares `samples` (trim silence + resample to 24 kHz + −20 LUFS) and writes a 16-bit mono
@@ -345,7 +362,9 @@ impl YuyueCore {
     pub fn card_write_wav(&self, path: String, samples: Vec<f32>, rate: u32) -> Result<f32> {
         let pcm = super::card::prepare_reference_pcm(&samples, rate, super::zipvoice::LIVE_RATE);
         if pcm.is_empty() {
-            return Err(CoreError::Invalid { detail: "empty audio".into() });
+            return Err(CoreError::Invalid {
+                detail: crate::i18n::tr("未检测到有效语音内容，请重新录制", "No valid speech detected. Please record again."),
+            });
         }
         let dst = PathBuf::from(&path);
         if let Some(p) = dst.parent() {
@@ -375,10 +394,18 @@ impl YuyueCore {
     /// Builds a cached `ZipVoicePrompt` from a card's reference clip (`path` + exact `text`).
     pub fn live_voice_prompt(&self, path: String, text: String, lang: String) -> Result<super::zipvoice::ZipVoicePrompt> {
         let bytes = std::fs::read(&path)?;
-        let (samples, _) = super::card::decode_clip_mono(&bytes, super::zipvoice::LIVE_RATE)
-            .ok_or_else(|| CoreError::Invalid { detail: "unreadable reference clip".into() })?;
-        super::zipvoice::build_prompt(&samples, super::zipvoice::LIVE_RATE, &text, &lang)
-            .ok_or_else(|| CoreError::Invalid { detail: "empty prompt tokens or features".into() })
+        let (samples, _) = super::card::decode_clip_mono(&bytes, super::zipvoice::LIVE_RATE).ok_or_else(|| CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "无法解析参考音频，请重新录制或重新选择音频",
+                "Couldn't read the reference clip. Record or choose another audio clip.",
+            ),
+        })?;
+        super::zipvoice::build_prompt(&samples, super::zipvoice::LIVE_RATE, &text, &lang).ok_or_else(|| CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "参考音频特征提取失败，请重新录制后重试",
+                "Couldn't extract features from the reference clip. Please record again and retry.",
+            ),
+        })
     }
 
     /// Shifted Euler timesteps (`num_steps + 1` floats) for flow-matching decoding.

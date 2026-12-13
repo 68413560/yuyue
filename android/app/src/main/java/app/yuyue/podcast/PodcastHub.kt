@@ -68,9 +68,11 @@ import app.yuyue.design.Icons
 import app.yuyue.design.Prefs
 import app.yuyue.design.YY
 import app.yuyue.library.Library
+import app.yuyue.reader.VoiceSampleRecorder
 import app.yuyue.speech.BookVoice
 import app.yuyue.speech.CardVoice
 import app.yuyue.speech.ClonedVoices
+import app.yuyue.speech.CohereListener
 import app.yuyue.speech.Listener
 import app.yuyue.speech.LiveVoiceModel
 import app.yuyue.speech.PlaybackService
@@ -96,6 +98,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.yuyue_core.AsrTranscriptStyle
 import uniffi.yuyue_core.MagazineSentence
 import uniffi.yuyue_core.PodcastChannel
 import uniffi.yuyue_core.PodcastClip
@@ -116,6 +119,7 @@ import uniffi.yuyue_core.parsePodcastOpml
 import uniffi.yuyue_core.parsePodcastRss
 import uniffi.yuyue_core.playbackAfterSentenceEnd
 import uniffi.yuyue_core.playbackControlAction
+import uniffi.yuyue_core.podcastAssignSpeakers
 import uniffi.yuyue_core.podcastSentencesFromWords
 import uniffi.yuyue_core.resolveClipWindow
 import java.io.File
@@ -302,7 +306,7 @@ fun PodcastShowMark(
         )
     }
     val (bg, fg) = if (isStudio) {
-        YY.tint.accentSoft to YY.tint.accent
+        (if (YY.dark) Color.White.copy(alpha = 0.06f) else Color(0xFFF6F3EC)) to YY.c.t2
     } else {
         val idx = (title.hashCode() and 0x7FFFFFFF) % palettes.size
         palettes[idx]
@@ -312,7 +316,7 @@ fun PodcastShowMark(
             .size(size)
             .clip(shape)
             .background(bg)
-            .border(0.5.dp, if (isStudio) YY.tint.accent.copy(alpha = 0.25f) else YY.c.line, shape),
+            .border(0.5.dp, YY.c.line, shape),
         contentAlignment = Alignment.Center,
     ) {
         if (isStudio) {
@@ -422,6 +426,8 @@ class PodcastHub(
         private set
     var fetchingTranscriptIssueID by mutableStateOf<String?>(null)
         private set
+    var autoTranscribeSkippedIDs by mutableStateOf<Set<String>>(emptySet())
+        private set
     var lastNotice by mutableStateOf<String?>(null)
 
     var studioVoiceStyle by mutableStateOf(Prefs.string(PREF_STUDIO_VOICE, "warm_duo"))
@@ -455,6 +461,11 @@ class PodcastHub(
     private var clipJob: Job? = null
     private var clipPlayer: ExoPlayer? = null
     private var speechRecognizer: SpeechRecognizer? = null
+    private var offlineVoiceRecorder: VoiceSampleRecorder? = null
+    private var offlineVoiceLang: String = "auto"
+    private var offlineVoiceCallback: ((String) -> Unit)? = null
+    private var offlineVoiceMeterJob: Job? = null
+    private var offlineVoiceAsrJob: Job? = null
     private var wasPlayingBeforeInterrupt = false
     private var lastSavedSec = -999.0
     private var lastCaptionKey: String? = null
@@ -1300,7 +1311,9 @@ class PodcastHub(
     // MARK: - Audio Ducking & Live Voice Cut-In ("语音插话")
 
     fun beginInterruptSession() {
-        wasPlayingBeforeInterrupt = isPlaying
+        if (!isDucked) {
+            wasPlayingBeforeInterrupt = isPlaying
+        }
         isDucked = true
         exo?.volume = 0.065f
         spokenTrack?.setVolume(0.065f)
@@ -1308,6 +1321,16 @@ class PodcastHub(
         if (activeIssue?.let { usesSpokenEngine(it) } == true && isPlaying) {
             pause()
         }
+    }
+
+    /** Tears down any active interrupt capture/reply and restores normal volume without resuming playback (used when entering shadowing). */
+    fun clearInterruptAudioState() {
+        stopVoiceInterrupt()
+        stopSpeakingInterruptAnswer()
+        wasPlayingBeforeInterrupt = false
+        isDucked = false
+        exo?.volume = 1f
+        spokenTrack?.setVolume(1f)
     }
 
     fun endInterruptSession(rewindOnResume: Boolean = true) {
@@ -1329,14 +1352,50 @@ class PodcastHub(
 
     fun startVoiceInterrupt(onPartial: (String) -> Unit) {
         mainHandler.post {
-            stopVoiceInterruptInternal()
+            stopVoiceInterruptInternal(commit = false)
             interruptVoiceHint = null
             if (!hasMicPermission()) {
                 interruptVoiceHint = t("请先允许麦克风权限后再语音插话")
                 return@post
             }
+            val langTag = activeIssue?.language?.takeIf { it.isNotBlank() }
+                ?: if (L10n.chinese) "zh-CN" else "en-US"
+            val cohereLang = CohereListener.normalizeRequestLanguage(langTag)
+
+            fun tryOfflineCohereFallback(sessionAlreadyBegun: Boolean): Boolean {
+                if (!CohereListener.shouldUse(library.dataDir, cohereLang) && !Listener.installed(library.dataDir)) {
+                    return false
+                }
+                val rec = VoiceSampleRecorder()
+                if (!rec.start()) return false
+                if (!sessionAlreadyBegun) {
+                    beginInterruptSession()
+                }
+                exo?.playWhenReady = false
+                isPlaying = false
+                offlineVoiceRecorder = rec
+                offlineVoiceLang = cohereLang
+                offlineVoiceCallback = onPartial
+                isListeningInterrupt = true
+                interruptVoiceLevel = 0.14f
+                interruptVoiceHint = t("离线录音中，再点麦克风结束并转文字…")
+                offlineVoiceMeterJob = scope.launch {
+                    while (isListeningInterrupt && offlineVoiceRecorder === rec) {
+                        interruptVoiceLevel = (rec.level * 1.4f).coerceIn(0.08f, 1f)
+                        if (rec.autoStopped) {
+                            finishVoiceInterrupt()
+                            break
+                        }
+                        delay(80L)
+                    }
+                }
+                return true
+            }
+
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                interruptVoiceHint = t("这台手机暂不支持系统语音听写，可直接打字提问")
+                if (!tryOfflineCohereFallback(sessionAlreadyBegun = false)) {
+                    interruptVoiceHint = t("当前设备暂不支持系统语音听写，可下载离线语音识别模型或直接输入提问")
+                }
                 return@post
             }
             beginInterruptSession()
@@ -1346,7 +1405,9 @@ class PodcastHub(
 
             val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
             if (recognizer == null) {
-                interruptVoiceHint = t("无法启动语音识别，请直接打字提问")
+                if (!tryOfflineCohereFallback(sessionAlreadyBegun = true)) {
+                    interruptVoiceHint = t("无法启动语音识别，请直接打字提问")
+                }
                 return@post
             }
             speechRecognizer = recognizer
@@ -1371,9 +1432,9 @@ class PodcastHub(
                     isListeningInterrupt = false
                     interruptVoiceLevel = 0f
                     if (error != SpeechRecognizer.ERROR_CLIENT && error != SpeechRecognizer.ERROR_NO_MATCH) {
-                        interruptVoiceHint = t("没听清，可再点麦克风或直接输入问题")
+                        interruptVoiceHint = t("未识别到清晰语音，可再点麦克风或直接输入提问")
                     } else if (error == SpeechRecognizer.ERROR_NO_MATCH) {
-                        interruptVoiceHint = t("没听清刚才那句，再试一次或打字提问")
+                        interruptVoiceHint = t("未识别到清晰语音，请重试或改用文字提问")
                     }
                 }
                 override fun onResults(results: Bundle?) {
@@ -1394,8 +1455,6 @@ class PodcastHub(
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
 
-            val langTag = activeIssue?.language?.takeIf { it.isNotBlank() }
-                ?: if (L10n.chinese) "zh-CN" else "en-US"
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -1405,24 +1464,85 @@ class PodcastHub(
             runCatching { recognizer.startListening(intent) }.onFailure {
                 isListeningInterrupt = false
                 interruptVoiceLevel = 0f
-                interruptVoiceHint = t("启动语音识别失败，请直接输入问题")
+                if (!tryOfflineCohereFallback(sessionAlreadyBegun = true)) {
+                    interruptVoiceHint = t("启动语音识别失败，请直接输入问题")
+                }
             }
         }
     }
 
+    /** Cancels any active voice interrupt recording without running offline ASR or delivering stale text. */
     fun stopVoiceInterrupt() {
-        mainHandler.post { stopVoiceInterruptInternal() }
+        mainHandler.post { stopVoiceInterruptInternal(commit = false) }
     }
 
-    private fun stopVoiceInterruptInternal() {
+    /** Completes an active voice interrupt recording (mic tap / silence auto-stop) and transcribes captured speech. */
+    fun finishVoiceInterrupt() {
+        mainHandler.post { stopVoiceInterruptInternal(commit = true) }
+    }
+
+    private fun stopVoiceInterruptInternal(commit: Boolean) {
+        offlineVoiceMeterJob?.cancel()
+        offlineVoiceMeterJob = null
+        if (!commit) {
+            offlineVoiceAsrJob?.cancel()
+            offlineVoiceAsrJob = null
+        }
+        val offlineRec = offlineVoiceRecorder
+        if (offlineRec != null) {
+            offlineVoiceRecorder = null
+            val lang = offlineVoiceLang
+            val cb = offlineVoiceCallback
+            offlineVoiceCallback = null
+            isListeningInterrupt = false
+            interruptVoiceLevel = 0f
+            if (!commit) {
+                interruptVoiceHint = null
+                scope.launch(Dispatchers.IO) { offlineRec.stop() }
+            } else {
+                interruptVoiceHint = t("正在离线整理语音…")
+                offlineVoiceAsrJob?.cancel()
+                offlineVoiceAsrJob = scope.launch {
+                    val captured = withContext(Dispatchers.IO) { offlineRec.stop() }
+                    if (captured == null) {
+                        interruptVoiceHint = t("未识别到清晰语音，请重试或改用文字提问")
+                        return@launch
+                    }
+                    val (samples, sr) = captured
+                    val text = if (CohereListener.shouldUse(library.dataDir, lang)) {
+                        CohereListener.text(
+                            dataDir = library.dataDir,
+                            samples = samples,
+                            rate = sr,
+                            lang = lang,
+                            forceVerbatim = false,
+                            styleOverride = AsrTranscriptStyle.CLEAN,
+                        )
+                    } else {
+                        Listener.textPreferred(library.dataDir, samples, sr, if (lang == "auto") "zh" else lang, forceVerbatim = false)
+                    }
+                    val clean = text?.trim().orEmpty()
+                    if (clean.isNotEmpty()) {
+                        interruptVoiceHint = null
+                        cb?.invoke(clean)
+                    } else {
+                        interruptVoiceHint = t("未识别到清晰语音，请重试或改用文字提问")
+                    }
+                }
+            }
+        }
         isListeningInterrupt = false
         interruptVoiceLevel = 0f
         speechRecognizer?.let { rec ->
-            runCatching { rec.stopListening() }
-            runCatching { rec.cancel() }
-            runCatching { rec.destroy() }
+            if (commit) {
+                runCatching { rec.stopListening() }
+            } else {
+                runCatching { rec.stopListening() }
+                runCatching { rec.cancel() }
+                runCatching { rec.destroy() }
+                speechRecognizer = null
+            }
         }
-        speechRecognizer = null
     }
 
     suspend fun submitInterrupt(issue: PodcastIssue, question: String, speakAnswer: Boolean = true): PodcastInterrupt? {
@@ -1477,7 +1597,7 @@ class PodcastHub(
         } else {
             t("已把你的问题记在 %@ 处。", PodcastFormat.clock(atSec))
         }
-        val tail = errNote ?: t("在「我的 · 书伴」接上任意模型后，插话会实时结合上下文为你解答。")
+        val tail = errNote ?: t("在「我的 › 书伴」中配置大模型后，插话将实时结合上下文为你解答。")
         return "$head $tail"
     }
 
@@ -1764,12 +1884,12 @@ class PodcastHub(
                         localAudioPath = null,
                         artworkUrl = null,
                         durationSec = 0u,
-                        language = if (L10n.chinese) "zh-Hans" else "en",
+                        language = "auto",
                         source = PodcastSourceKind.SINGLE_IMPORT,
                     )
                 }
                 reload()
-                lastNotice = t("已将《%@》放上收听台", issue.title)
+                lastNotice = t("已将《%@》加入收听台", issue.title)
                 true
             } else {
                 val (body, contentType) = withContext(Dispatchers.IO) {
@@ -1801,11 +1921,11 @@ class PodcastHub(
                                 localAudioPath = null,
                                 artworkUrl = web.artworkUrl,
                                 durationSec = web.durationSec,
-                                language = if (web.title.any { it.code > 0x2E80 }) "zh-Hans" else "en",
+                                language = "auto",
                                 source = PodcastSourceKind.SINGLE_IMPORT,
                             )
                             reload()
-                            lastNotice = t("已将单集《%@》放入收听台", issue.title)
+                            lastNotice = t("已将单集《%@》加入收听台", issue.title)
                             true
                         }
                         !web.rssUrl.isNullOrBlank() -> {
@@ -1826,7 +1946,7 @@ class PodcastHub(
                                 prefetchFeedTranscripts(ch.id, rssAttempt)
                                 true
                             } else {
-                                addError = t("没能从这个链接解析出播客音频或 RSS 源")
+                                addError = t("未能从该链接解析出播客音频或 RSS 源")
                                 false
                             }
                         }
@@ -1835,8 +1955,8 @@ class PodcastHub(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            addError = t("解析失败：%@", e.localizedMessage ?: e.javaClass.simpleName)
+        } catch (_: Exception) {
+            addError = t("无法解析该链接，请检查地址与网络后重试")
             false
         } finally {
             isAddingFeed = false
@@ -1887,6 +2007,27 @@ class PodcastHub(
         }
     }
 
+    /** True when opening this episode without subtitles can auto-start offline ASR without downloading a model. */
+    fun canAutoTranscribe(issue: PodcastIssue): Boolean {
+        if (issue.studioKind != null) return false
+        val hasAudio = !issue.localAudioPath.isNullOrBlank() || !issue.audioUrl.isNullOrBlank()
+        if (!hasAudio) return false
+        val lang = CohereListener.normalizeRequestLanguage(issue.language)
+        return Listener.preferredInstalled(library.dataDir, lang)
+    }
+
+    /** Fetches official RSS transcript first when linked; otherwise auto-generates offline captions when ready. */
+    suspend fun ensureTranscriptIfNeeded(issue: PodcastIssue) {
+        if (sentences(issue.id).isNotEmpty() || issue.studioKind != null) return
+        fetchRemoteTranscriptIfNeeded(issue)
+        val latest = issue(issue.id) ?: return
+        if (sentences(latest.id).isNotEmpty()) return
+        if (!canAutoTranscribe(latest)) return
+        if (latest.id in autoTranscribeSkippedIDs || isTranscribingIssueID != null) return
+        autoTranscribeSkippedIDs = autoTranscribeSkippedIDs + latest.id
+        transcribeOnDevice(latest.id, automatic = true)
+    }
+
     suspend fun fetchRemoteTranscriptIfNeeded(issue: PodcastIssue) {
         if (sentences(issue.id).isNotEmpty()) return
         val url = issue.transcriptUrl?.takeIf { it.isNotBlank() } ?: return
@@ -1898,13 +2039,17 @@ class PodcastHub(
         if (fetchingTranscriptIssueID == issueID) return 0
         fetchingTranscriptIssueID = issueID
         return try {
-            val count = withContext(Dispatchers.IO) {
+            val bytes = withContext(Dispatchers.IO) {
                 http.newCall(Request.Builder().url(urlString).header("User-Agent", "YuyuePodcast/1.0").build()).execute().use { r ->
-                    if (!r.isSuccessful) return@use 0
-                    val bytes = r.body?.bytes() ?: return@use 0
-                    if (bytes.isEmpty()) return@use 0
-                    core.podcastImportSubtitleBytes(issueID, bytes, mime.ifBlank { urlString }).toInt()
+                    if (!r.isSuccessful) return@use ByteArray(0)
+                    r.body?.bytes() ?: ByteArray(0)
                 }
+            }
+            if (bytes.isEmpty()) return 0
+            autoTranscribeSkippedIDs = autoTranscribeSkippedIDs + issueID
+            if (isTranscribingIssueID == issueID) cancelTranscription()
+            val count = withContext(Dispatchers.IO) {
+                core.podcastImportSubtitleBytes(issueID, bytes, mime.ifBlank { urlString }).toInt()
             }
             if (count > 0) {
                 transcriptCache[issueID] = runCatching { core.podcastTranscript(issueID) }.getOrDefault(emptyList())
@@ -1933,6 +2078,8 @@ class PodcastHub(
                 lastNotice = t("字幕文件为空或无法读取")
                 return 0
             }
+            autoTranscribeSkippedIDs = autoTranscribeSkippedIDs + issueID
+            if (isTranscribingIssueID == issueID) cancelTranscription()
             val count = withContext(Dispatchers.IO) {
                 core.podcastImportSubtitleBytes(issueID, bytes, name).toInt()
             }
@@ -1945,8 +2092,8 @@ class PodcastHub(
             count
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            lastNotice = t("字幕导入失败：%@", e.localizedMessage ?: "error")
+        } catch (_: Exception) {
+            lastNotice = t("字幕文件无法导入，请确认格式为 SRT、VTT、LRC 或 JSON")
             0
         }
     }
@@ -2015,8 +2162,8 @@ class PodcastHub(
             added
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            lastNotice = t("加载往期失败：%@", e.localizedMessage ?: e.javaClass.simpleName)
+        } catch (_: Exception) {
+            lastNotice = t("加载往期节目失败，请检查网络后重试")
             0
         } finally {
             loadingMoreChannelIDs = loadingMoreChannelIDs - channel.id
@@ -2071,12 +2218,12 @@ class PodcastHub(
             localAudioPath = dst.path,
             artworkUrl = null,
             durationSec = durSec,
-            language = if (cleanTitle.any { it.code > 0x2E80 } || L10n.chinese) "zh-Hans" else "en",
+            language = "auto",
             source = PodcastSourceKind.LOCAL_AUDIO,
         )
         withContext(Dispatchers.Main) {
             reload()
-            lastNotice = t("已将《%@》放入收听台", issue.title)
+            lastNotice = t("已将《%@》加入收听台", issue.title)
         }
         app.yuyue.analytics.AirTraffic.trackAudioFeatureUsed("podcast_added")
         issue
@@ -2091,6 +2238,7 @@ class PodcastHub(
     // MARK: - On-Device SenseVoice Transcription (`Listener`)
 
     fun cancelTranscription() {
+        isTranscribingIssueID?.let { autoTranscribeSkippedIDs = autoTranscribeSkippedIDs + it }
         transcribeJob?.cancel()
         transcribeJob = null
         isTranscribingIssueID = null
@@ -2126,11 +2274,17 @@ class PodcastHub(
         }
     }
 
-    suspend fun transcribeOnDevice(issueID: String): Boolean {
+    suspend fun transcribeOnDevice(issueID: String, automatic: Boolean = false): Boolean {
         val target = issue(issueID) ?: return false
+        if (!automatic) {
+            autoTranscribeSkippedIDs = autoTranscribeSkippedIDs - issueID
+            if (isTranscribingIssueID != null && isTranscribingIssueID != issueID) {
+                cancelTranscription()
+            }
+        }
         if (isTranscribingIssueID != null) return false
         isTranscribingIssueID = issueID
-        transcribeStatus = t("正在准备音频…")
+        transcribeStatus = if (automatic) t("正在自动准备字幕…") else t("正在准备音频…")
         app.yuyue.analytics.AirTraffic.trackAudioFeatureUsed("podcast_transcribe")
 
         val job = scope.launch {
@@ -2140,24 +2294,164 @@ class PodcastHub(
                     lastNotice = t("这期节目没有可用的音频文件或直链")
                     return@launch
                 }
-                if (!Listener.installed(library.dataDir)) {
-                    transcribeStatus = t("正在准备本机语音识别模型（约 230 MB）…")
+                val lang = CohereListener.normalizeRequestLanguage(target.language)
+                if (!Listener.preferredInstalled(library.dataDir, lang)) {
+                    val useCohereDownload = Listener.willDownloadCohere(library.dataDir, lang)
+                    transcribeStatus = if (useCohereDownload) {
+                        val tier = CohereListener.modelTier
+                        t("正在准备 Cohere 2.0 离线识别模型（约 %lld MB）…", tier.totalMb)
+                    } else {
+                        t("正在准备本机语音识别模型（约 230 MB）…")
+                    }
                     lastNotice = transcribeStatus
-                    Listener.ensure(library.dataDir) { p ->
+                    Listener.ensurePreferred(library.dataDir, lang) { p ->
                         transcribeStatus = t("正在下载语音识别模型 · %lld%%", (p * 100).roundToInt())
                         lastNotice = transcribeStatus
                     }
                 }
+
+                // Focus-first progressive transcription when Cohere is active:
+                // slice around the current playback position first (30 s) so live captions appear within seconds,
+                // then stream remaining 60 s chunks in the background with optional Sortformer speaker diarization.
+                if (CohereListener.shouldUse(library.dataDir, lang)) {
+                    var totalDur = if (activeIssueID == issueID) {
+                        max(duration, target.durationSec.toDouble())
+                    } else {
+                        target.durationSec.toDouble()
+                    }
+                    if (totalDur <= 1.0) {
+                        val r = MediaMetadataRetriever()
+                        runCatching {
+                            r.setDataSource(path.path)
+                            totalDur = (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
+                        }
+                        runCatching { r.release() }
+                    }
+                    val rawFocus = if (activeIssueID == issueID) currentTime else target.positionSec
+                    val focusSec = if (totalDur > 0.0) rawFocus.coerceIn(0.0, totalDur) else max(0.0, rawFocus)
+                    val slices = ArrayList<Pair<Double, Double>>()
+                    if (totalDur > 35.0) {
+                        val firstStart = max(0.0, focusSec - 2.0)
+                        val firstEnd = min(totalDur, firstStart + 30.0)
+                        slices += firstStart to firstEnd
+                        var cursor = firstEnd
+                        while (cursor < totalDur - 0.5) {
+                            val nextEnd = min(totalDur, cursor + 60.0)
+                            slices += cursor to nextEnd
+                            cursor = nextEnd
+                        }
+                        if (firstStart > 0.5) {
+                            var back = 0.0
+                            while (back < firstStart - 0.5) {
+                                val nextEnd = min(firstStart, back + 60.0)
+                                slices += back to nextEnd
+                                back = nextEnd
+                            }
+                        }
+                    } else {
+                        slices += 0.0 to max(0.0, totalDur)
+                    }
+
+                    val speakerPrefix = if (L10n.chinese) "嘉宾" else "Speaker"
+                    val useDiarize = CohereListener.diarizeEnabled && CohereListener.diarizeInstalled(library.dataDir)
+                    var coveredSec = 0.0
+                    var mergedTotal = 0
+                    for ((idx, range) in slices.withIndex()) {
+                        coroutineContext.ensureActive()
+                        val (s0, s1) = range
+                        val span = if (s1 > s0) s1 - s0 else max(1.0, totalDur)
+                        transcribeStatus = if (idx == 0) {
+                            t("正在优先转写当前位置字幕…")
+                        } else {
+                            val pct = ((coveredSec / max(1.0, totalDur)) * 100.0).roundToInt().coerceIn(1, 99)
+                            t("正在后台转写其余段落 · %lld%%", pct)
+                        }
+                        lastNotice = transcribeStatus
+                        val res = CohereListener.fileRangeDetailed(
+                            dataDir = library.dataDir,
+                            audio = path,
+                            fromSec = s0,
+                            toSec = s1,
+                            lang = lang,
+                            offset = 0.0,
+                            vadSplit = true,
+                        )
+                        if (res != null) {
+                            val built = if (res.words.isNotEmpty()) {
+                                val effLang = res.detectedLanguage?.takeIf { it.isNotBlank() } ?: target.language.ifBlank { "auto" }
+                                withContext(Dispatchers.Default) {
+                                    podcastSentencesFromWords(
+                                        res.words,
+                                        if (useDiarize) null else target.showTitle.takeIf { it.isNotBlank() },
+                                        effLang,
+                                    )
+                                }
+                            } else {
+                                emptyList()
+                            }
+                            val rangeEnd = if (s1 > s0) s1 else (built.lastOrNull()?.t1 ?: (s0 + 1.0))
+                            val merged = withContext(Dispatchers.IO) {
+                                core.podcastMergeTranscriptChunk(
+                                    issueId = issueID,
+                                    rangeStartSec = s0,
+                                    rangeEndSec = rangeEnd,
+                                    chunkSentences = built,
+                                    fidelity = PodcastFidelity.L2_MAGAZINE,
+                                    detectedLanguage = res.detectedLanguage,
+                                )
+                            }
+                            mergedTotal = merged.size
+                            transcriptCache[issueID] = merged
+                            highlightCache[issueID] = runCatching { core.podcastHighlightSentenceIds(issueID).toSet() }.getOrDefault(emptySet())
+                            reload()
+                        }
+                        coveredSec += span
+                    }
+                    // Run one full-episode streaming Sortformer pass after all slices finish so speaker IDs never flip across chunks.
+                    if (useDiarize && mergedTotal > 0) {
+                        coroutineContext.ensureActive()
+                        transcribeStatus = t("正在区分说话人…")
+                        lastNotice = transcribeStatus
+                        val turns = CohereListener.diarizeRange(library.dataDir, path, 0.0, totalDur, offset = 0.0)
+                        if (turns.isNotEmpty()) {
+                            val current = withContext(Dispatchers.IO) {
+                                runCatching { core.podcastTranscript(issueID) }.getOrDefault(transcriptCache[issueID].orEmpty())
+                            }
+                            if (current.isNotEmpty()) {
+                                val assigned = withContext(Dispatchers.Default) {
+                                    podcastAssignSpeakers(current, turns, speakerPrefix)
+                                }
+                                withContext(Dispatchers.IO) {
+                                    core.podcastSetTranscript(issueID, assigned, PodcastFidelity.L2_MAGAZINE)
+                                }
+                                val reloaded = withContext(Dispatchers.IO) {
+                                    runCatching { core.podcastTranscript(issueID) }.getOrDefault(assigned)
+                                }
+                                mergedTotal = reloaded.size
+                                transcriptCache[issueID] = reloaded
+                                highlightCache[issueID] = runCatching { core.podcastHighlightSentenceIds(issueID).toSet() }.getOrDefault(emptySet())
+                                reload()
+                            }
+                        }
+                    }
+                    if (mergedTotal > 0) {
+                        lastNotice = t("已生成逐字字幕（共 %lld 句）", mergedTotal)
+                    } else {
+                        lastNotice = t("未能从该音频中识别出清晰语音")
+                    }
+                    return@launch
+                }
+
                 transcribeStatus = t("正在本机识别逐字字幕…")
                 lastNotice = transcribeStatus
-                val words = Listener.file(library.dataDir, path, target.language.ifBlank { "zh" }, 0.0) { sec ->
+                val words = Listener.filePreferred(library.dataDir, path, lang, 0.0, vadSplit = true) { sec ->
                     val total = max(1.0, target.durationSec.toDouble())
                     val pct = ((sec / total) * 100.0).roundToInt().coerceIn(1, 99)
                     transcribeStatus = t("正在本机识别逐字字幕 · %lld%%", pct)
                     lastNotice = transcribeStatus
                 }
                 if (words.isNullOrEmpty()) {
-                    lastNotice = t("没能从这段音频里识别出清晰语音")
+                    lastNotice = t("未能从该音频中识别出清晰语音")
                     return@launch
                 }
                 val built = withContext(Dispatchers.Default) {
@@ -2178,14 +2472,15 @@ class PodcastHub(
             } catch (e: CancellationException) {
                 lastNotice = t("已取消生成字幕")
                 throw e
-            } catch (e: Exception) {
-                lastNotice = t("本机生成字幕未完成：%@", e.localizedMessage ?: "error")
+            } catch (_: Exception) {
+                lastNotice = t("本机生成字幕未能完成，请稍后重试")
             } finally {
                 if (isTranscribingIssueID == issueID) {
+                    CohereListener.unload()
                     isTranscribingIssueID = null
                     transcribeStatus = null
+                    transcribeJob = null
                 }
-                transcribeJob = null
             }
         }
         transcribeJob = job

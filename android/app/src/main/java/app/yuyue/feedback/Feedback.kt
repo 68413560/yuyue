@@ -109,7 +109,7 @@ import java.util.concurrent.TimeUnit
  */
 object Feedback {
     const val ENDPOINT = "https://apps.air.build/v1/ingest/feedback"
-    private const val APP_KEY = "ak_production_Qs0hTAYx4hLMr8ZINF6vA5UkGx06nSplVhloydvhOyg"
+    private val appKeyDefault: String get() = BuildConfig.AIR_APP_KEY.trim()
     const val TEXT_MAX = 4000
     const val FILES_MAX = 4
     const val FILE_BYTES_MAX = 8_000_000
@@ -176,11 +176,15 @@ object Feedback {
         payloadJson: String,
         client: OkHttpClient = http,
         endpoint: String = ENDPOINT,
-        appKey: String = APP_KEY,
+        appKey: String = appKeyDefault,
     ) = withContext(Dispatchers.IO) {
+        val trimmedKey = appKey.trim()
+        if (trimmedKey.isEmpty()) {
+            throw Problem(t("当前版本暂未开通应用内反馈，请通过邮件联系开发者。"))
+        }
         val request = Request.Builder()
             .url(endpoint)
-            .header("Authorization", "Bearer $appKey")
+            .header("Authorization", "Bearer $trimmedKey")
             .post(payloadJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         try {
@@ -698,7 +702,7 @@ fun FeedbackPage(close: () -> Unit) {
                         decorationBox = { inner ->
                             if (text.isEmpty()) {
                                 Text(
-                                    t("遇到什么问题、想要什么功能，或哪本书打开不对，都可以直接写"),
+                                    t("遇到什么问题、想要什么功能，或哪本书打开异常，都可以直接写"),
                                     style = YY.font(12.5f).copy(lineHeight = YY.sp(20f)),
                                     color = YY.c.t3,
                                 )
@@ -736,10 +740,10 @@ fun FeedbackPage(close: () -> Unit) {
                                             .offset(x = 5.dp, y = (-5).dp)
                                             .size(18.dp)
                                             .background(Color.Black.copy(alpha = 0.6f), CircleShape)
-                                            .clickable(onClickLabel = t("去掉「%@」", file.name)) { files.remove(file) },
+                                            .clickable(onClickLabel = t("移除「%@」", file.name)) { files.remove(file) },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(Icons.close, t("去掉「%@」", file.name), tint = Color.White, modifier = Modifier.size(10.dp))
+                                        Icon(Icons.close, t("移除「%@」", file.name), tint = Color.White, modifier = Modifier.size(10.dp))
                                     }
                                 }
                             }

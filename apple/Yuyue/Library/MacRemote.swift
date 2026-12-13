@@ -62,8 +62,8 @@ struct MacImportSplitPill: View {
             .help("远程书库与更多导入方式")
             .accessibilityLabel("更多导入方式")
         }
-        .clipShape(.capsule)
-        .background { YYCapsuleLift(lift: .secondary(scheme: scheme, onPaper: false, hover: anyHover)) }
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background { YYShapeLift(shape: RoundedRectangle(cornerRadius: 9, style: .continuous), lift: .secondary(scheme: scheme, onPaper: false, hover: anyHover)) }
         .background(YYViewAnchor(box: triggerBox))
         .animation(YYMotion.quick, value: hoverLeft)
         .animation(YYMotion.quick, value: hoverRight)
@@ -749,9 +749,9 @@ struct MacRemoteCanvasView: View {
                 HStack(spacing: 11) {
                     Image(systemName: "folder")
                         .font(.yy(size: 13.5, weight: .medium))
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                         .frame(width: 34, height: 34)
-                        .background(tint.soft, in: .rect(cornerRadius: 9))
+                        .background(YYColor.inset, in: .rect(cornerRadius: 9))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.title)
                             .font(.yy(size: 12.5, weight: .semibold))
@@ -787,9 +787,9 @@ struct MacRemoteCanvasView: View {
             HStack(spacing: 12) {
                 Image(systemName: "headphones")
                     .font(.yy(size: 15, weight: .medium))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                     .frame(width: 40, height: 40)
-                    .background(tint.soft, in: .rect(cornerRadius: 10))
+                    .background(YYColor.inset, in: .rect(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 2.5) {
                     Text(entry.title)
                         .font(.yy(size: 13, weight: .semibold))
@@ -859,9 +859,9 @@ struct MacRemoteCanvasView: View {
             HStack(spacing: 12) {
                 Image(systemName: "headphones")
                     .font(.yy(size: 13, weight: .medium))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                     .frame(width: 30, height: 30)
-                    .background(tint.soft, in: .rect(cornerRadius: 8))
+                    .background(YYColor.inset, in: .rect(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.title).font(.yy(size: 12.5, weight: .semibold)).foregroundStyle(YYColor.t1).lineLimit(1)
                     Text(detail).font(.yy(size: 10.5).monospacedDigit()).foregroundStyle(YYColor.t3).lineLimit(1)
@@ -880,9 +880,9 @@ struct MacRemoteCanvasView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "folder")
                         .font(.yy(size: 13, weight: .medium))
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                         .frame(width: 30, height: 30)
-                        .background(tint.soft, in: .rect(cornerRadius: 8))
+                        .background(YYColor.inset, in: .rect(cornerRadius: 8))
                     Text(entry.title)
                         .font(.yy(size: 12.5, weight: .medium))
                         .foregroundStyle(YYColor.t1)
@@ -1094,7 +1094,7 @@ struct MacRemoteCanvasView: View {
                 try await library.sources.take(entry, from: source, into: library)
             } catch is CancellationError {
             } catch {
-                downloadError = String(localized: "《\(entry.title)》没有下载下来：\(macRemoteErrorMessage(error))")
+                downloadError = String(localized: "《\(entry.title)》下载失败：\(macRemoteErrorMessage(error))")
             }
         }
     }
@@ -1486,7 +1486,6 @@ struct MacRemoteSourceSheet: View {
     @State private var examplesShown = false
     @State private var hoveredKind: RemoteSource.Kind?
     @State private var hoverExamples = false
-    @State private var hoverClose = false
     @FocusState private var focusedField: Field?
 
     private static let sheetWidth: CGFloat = 496
@@ -1616,21 +1615,8 @@ struct MacRemoteSourceSheet: View {
                     .font(.yy(size: 15, weight: .semibold))
                     .foregroundStyle(YYColor.t1)
                 Spacer(minLength: 8)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.yy(size: 10, weight: .bold))
-                        .foregroundStyle(hoverClose ? YYColor.t1 : YYColor.t2)
-                        .frame(width: 26, height: 26)
-                        .background(
-                            hoverClose ? YYColor.t1.opacity(scheme == .dark ? 0.12 : 0.08) : YYColor.inset,
-                            in: .circle
-                        )
-                        .contentShape(Circle().inset(by: -4))
-                }
-                .buttonStyle(YYPressStyle(scale: 0.94))
-                .focusable(false)
-                .onHover { hoverClose = $0 }
-                .accessibilityLabel("关闭")
+                // Esc stays with the footer's 取消.
+                YYSheetCloseButton(action: { dismiss() }, escape: false)
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
@@ -2114,7 +2100,7 @@ struct MacRemoteSourceSheet: View {
         if !text.contains("://") { text = "http://" + text }
         if kind == .webdav, !text.hasSuffix("/") { text += "/" }
         guard let url = URL(string: text), url.host() != nil else {
-            problem = String(localized: "地址不对，像这样：http://192.168.1.8:8080/opds")
+            problem = String(localized: "地址格式有误，例如：http://192.168.1.8:8080/opds")
             return
         }
         let pin = activePin

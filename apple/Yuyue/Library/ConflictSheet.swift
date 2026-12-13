@@ -73,15 +73,7 @@ struct NoteConflictsSheet: View {
                 }
             }
             HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(YYUI.font(12, .semibold)).foregroundStyle(YYColor.t1)
-                        .frame(width: YYUI.s(32), height: YYUI.s(32))
-                        .background(YYColor.card, in: .circle)
-                        .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("关闭")
+                YYSheetCloseButton(action: { dismiss() })
                 Spacer()
             }
         }
@@ -118,7 +110,7 @@ struct NoteConflictsSheet: View {
             Text(s.note == nil ? AttributedString(String(localized: "（没写想法）")) : text)
                 .font(.custom("Kaiti SC", size: YYUI.s(12.5)))
                 .lineSpacing(YYUI.s(12.5) * 0.7)
-                .foregroundStyle(s.note == nil ? YYColor.t3 : tint.accent)
+                .foregroundStyle(s.note == nil ? YYColor.t3 : YYColor.t1.opacity(0.92))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, YYUI.s(10))
                 .overlay(alignment: .leading) { Rectangle().fill(tint.accent).frame(width: 1.5) }
@@ -205,7 +197,7 @@ struct ConflictsBanner: View {
                             .background(YYColor.warn.opacity(0.13), in: .circle)
                         VStack(alignment: .leading, spacing: YYUI.s(1)) {
                             Text("发现 \(conflicts.count) 处笔记同步冲突").font(YYUI.font(11.5, .semibold)).foregroundStyle(YYColor.t1)
-                            Text("两份都留着，等你来选").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                            Text("两个版本均已保留，请选择保留方式").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
                         }
                         Spacer(minLength: 0)
                         Text("处理冲突").font(YYUI.font(10.5, .semibold)).foregroundStyle(YYColor.t1)

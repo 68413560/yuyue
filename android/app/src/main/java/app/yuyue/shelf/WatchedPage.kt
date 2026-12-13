@@ -49,7 +49,7 @@ fun WatchedPage(library: Library) {
     }
     YYPage {
         Text(
-            t("放进这个文件夹的书，下次打开语阅时自动导入。可以是手机里的任何文件夹，比如“下载”或者网盘 App 同步下来的文件夹。"),
+            t("放入此文件夹的书籍，下次打开语阅时将自动导入。可以选择本机任意文件夹，例如「下载」或网盘应用同步的目录。"),
             style = YY.font(10.5f), color = YY.c.t2, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = YY.s(10), bottom = YY.s(14)),
         )
         YYGroup {
@@ -72,7 +72,7 @@ fun WatchedPage(library: Library) {
                 )
             }
         }
-        YYNote(t("开启后，文件夹里的 PDF、TXT、EPUB 和 ZIP 小说不复制原文件到书库，节省手机存储；从书架移除书籍不会删除原文件。"))
+        YYNote(t("开启后，文件夹里的 PDF、TXT、EPUB 和 ZIP 书籍将不复制原文件到书库，节省本机存储空间；从书架移除书籍不会删除原文件。"))
         Spacer(Modifier.height(YY.s(14)))
         YYButton(if (working) "…" else if (watched.name == null) t("选择文件夹") else t("更换文件夹"), ButtonKind.Main, ButtonSize.Large, wide = true, enabled = !working) { picker.launch(null) }
         if (watched.name != null) {

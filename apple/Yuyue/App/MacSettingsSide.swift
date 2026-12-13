@@ -56,6 +56,8 @@ struct SettingsSidebar: View {
         return Button {
             if p == .listening, page == .listening {
                 withAnimation(YYMotion.standard) { ListeningFocus.shared.close() }
+            } else if p == .tools, page == .tools {
+                withAnimation(YYMotion.standard) { ToolsFocus.shared.close() }
             }
             page = p
         } label: {
@@ -194,12 +196,13 @@ struct SettingsInspector: View {
                             }
                             divider
                         } else if page == .foreign {
-                            ForeignInspector(core: library.core, paper: ReadingSample.paper(reader))
-                                .animation(.easeOut(duration: 0.18), value: ForeignFocus.shared.selected)
+                            ForeignInspector(paper: ReadingSample.paper(reader))
+                        } else if page == .tools {
+                            ToolsInspector(core: library.core)
+                                .animation(.easeOut(duration: 0.18), value: ToolsFocus.shared.selected)
+                                .animation(.easeOut(duration: 0.18), value: ToolsFocus.shared.module)
                         } else if page == .listening {
-                            if ListeningFocus.shared.captionOpen {
-                                MacCaptionSettingsInspector()
-                            } else if ListeningFocus.shared.macPanel {
+                            if ListeningFocus.shared.macPanel {
                                 MacVoicePanel()
                             } else if ListeningFocus.shared.page != nil {
                                 ListeningInspector()

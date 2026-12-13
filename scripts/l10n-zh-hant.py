@@ -41,10 +41,10 @@ EXACT_OVERRIDES: dict[str, str] = {
     "余 %lld 句未写明说话人": "餘 %lld 句未寫明說話人",
 }
 
-# Match windows/build-l10n.mjs: skip sample-book title collisions and Obj-C/Swift format keys
+# Match windows/build-l10n.mjs: skip sample-book title collisions and format-specifier keys
 # that Windows never looks up directly.
 WINDOWS_EXCLUDED_KEYS = {"背影", "故乡"}
-WINDOWS_SKIP_TOKENS = ("%@", "%lld", "%1$", "%d", "%u")
+WINDOWS_SKIP_TOKENS = ("%@", "%lld", "%llu", "%ld", "%lu", "%1$", "%2$", "%d", "%u", "%s", "%.1f", "%.2f", "{0}", "{1}")
 
 
 def has_cjk(text: str) -> bool:

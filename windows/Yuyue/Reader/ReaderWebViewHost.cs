@@ -16,16 +16,19 @@ public sealed class WebView2InitException : InvalidOperationException
 {
     public bool IsMissingRuntime { get; }
     public string? RuntimeVersion { get; }
+    public string? DiagnosticDetail { get; }
 
     public WebView2InitException(
         string message,
         bool isMissingRuntime = false,
         string? runtimeVersion = null,
-        Exception? innerException = null)
+        Exception? innerException = null,
+        string? diagnosticDetail = null)
         : base(message, innerException)
     {
         IsMissingRuntime = isMissingRuntime;
         RuntimeVersion = runtimeVersion;
+        DiagnosticDetail = diagnosticDetail;
     }
 }
 
@@ -388,18 +391,21 @@ public sealed class ReaderWebViewHost : IDisposable
         if (IsMissingRuntimeException(lastEx) || !IsWebView2RuntimeAvailable(out runtimeVersion))
         {
             throw new WebView2InitException(
-                L10n.Tr("未检测到可用的系统阅读组件（WebView2），安装或修复后即可显示正文",
+                L10n.Tr("未检测到可用的系统阅读组件（Microsoft Edge WebView2），安装或修复后即可显示正文",
                         "Microsoft Edge WebView2 Runtime is unavailable. Install or repair it to display book text."),
                 isMissingRuntime: true,
                 runtimeVersion: runtimeVersion,
-                innerException: lastEx);
+                innerException: lastEx,
+                diagnosticDetail: FormatInitFailureDetail(lastEx, runtimeVersion));
         }
 
         throw new WebView2InitException(
-            FormatInitFailureDetail(lastEx, runtimeVersion),
+            L10n.Tr("阅读页面加载失败，请点击「重试」或重启语阅",
+                    "Failed to load reading page. Click Retry or restart Yuyue."),
             isMissingRuntime: false,
             runtimeVersion: runtimeVersion,
-            innerException: lastEx);
+            innerException: lastEx,
+            diagnosticDetail: FormatInitFailureDetail(lastEx, runtimeVersion));
     }
 
     private readonly WebView2 _webView;
@@ -1209,17 +1215,8 @@ public sealed class ReaderWebViewHost : IDisposable
         return true;
     }
 
-    private static string FormatSectionLoadError(Exception ex) => ex switch
-    {
-        CoreException.Protected => L10n.T("此书受 DRM 版权保护，暂无法打开"),
-        CoreException.Unsupported => L10n.T("不支持这种文件，目前能打开 EPUB、PDF、MOBI、AZW3、TXT、MD"),
-        CoreException.BadBook => L10n.T("无法读取此书，文件可能已损坏或格式不匹配"),
-        CoreException.NotFound => L10n.T("找不到此书文件，可能已被移动或删除"),
-        CoreException.Io io => string.IsNullOrWhiteSpace(io.detail) ? L10n.T("无法读取文件") : L10n.T($"出错了（{io.detail}）"),
-        CoreException.Invalid inv => string.IsNullOrWhiteSpace(inv.detail) ? L10n.T("文件参数无效") : inv.detail,
-        CoreException.Db db => string.IsNullOrWhiteSpace(db.detail) ? L10n.T("出错了") : L10n.T($"出错了（{db.detail}）"),
-        _ => L10n.T("无法读取此书，文件可能已损坏"),
-    };
+    private static string FormatSectionLoadError(Exception ex) =>
+        UserErrorFormatter.Format(ex, "无法读取此书，文件可能已损坏");
 
     private string BuildSectionHtml(string path, string body)
     {

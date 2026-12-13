@@ -53,7 +53,7 @@ public static class YYChrome
     public static FrameworkElement MakeOpenContent(
         string text,
         bool dark,
-        double iconSize = 11,
+        double iconSize = 8.5,
         double fontSize = 0,
         Brush? brush = null,
         FontWeight? fontWeight = null)
@@ -65,7 +65,7 @@ public static class YYChrome
     public static FrameworkElement MakeOpenContent(
         string text,
         Brush brush,
-        double iconSize = 11,
+        double iconSize = 8.5,
         double fontSize = 0,
         FontWeight? fontWeight = null,
         bool explicitTextBrush = false)
@@ -73,7 +73,7 @@ public static class YYChrome
         var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 4,
+            Spacing = 3,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
@@ -86,7 +86,9 @@ public static class YYChrome
         if (fontWeight is { } fw) tb.FontWeight = fw;
         if (explicitTextBrush) tb.Foreground = brush;
         row.Children.Add(tb);
-        row.Children.Add(YYIcons.Make("arrow-up-right", size: iconSize, stroke: brush));
+        var arrow = YYIcons.Make("arrow-up-right", size: iconSize, stroke: brush);
+        arrow.Opacity = 0.75;
+        row.Children.Add(arrow);
         return row;
     }
 
@@ -100,11 +102,11 @@ public static class YYChrome
         Action<string> onSelect,
         bool dark,
         double fontSize = 12,
-        double height = 32,
+        double height = 28,
         bool stretch = false)
     {
         var palette = ThemeHelper.Palette(dark);
-        double innerH = Math.Max(22, height - 6);
+        double innerH = Math.Max(22, height - 4);
         Color activeBorderColor = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(20, 42, 43, 46);
         Color inactiveHoverColor = dark ? Color.FromArgb(18, 255, 255, 255) : Color.FromArgb(12, 42, 43, 46);
         var entries = new List<(string Id, Action<bool> SetActive)>(items.Count);
@@ -139,7 +141,7 @@ public static class YYChrome
                 MinHeight = innerH,
                 HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                 Padding = new Thickness(stretch ? 8 : 12, 0, stretch ? 8 : 12, 0),
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(7),
                 BorderThickness = new Thickness(active ? 1 : 0),
                 BorderBrush = active ? ThemeHelper.Brush(activeBorderColor) : null,
                 Background = bgBrush,
@@ -184,11 +186,11 @@ public static class YYChrome
         {
             Height = height,
             HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(9),
             Background = ThemeHelper.Brush(palette.Inset),
             BorderBrush = ThemeHelper.Brush(palette.Line),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(2),
+            Padding = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
             Child = container,
         };
@@ -751,6 +753,7 @@ public static class YYChrome
                 MinHeight = 32,
                 Padding = new Thickness(16, 0, 16, 0),
                 CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(0),
                 Background = ThemeHelper.Brush(dangerBg),
                 Foreground = ThemeHelper.Brush(Colors.White),
                 Content = new TextBlock { Text = L10n.T(confirmText), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(Colors.White) },
@@ -1104,8 +1107,8 @@ public static class YYChrome
     }
 
     /// <summary>
-    /// Native Windows 11 Fluent 2 6px-rounded dialog button
-    /// (<c>"primary"</c>/<c>"dark"</c> warm brand accent, <c>"warm"</c> soft tint wash, <c>"secondary"</c> crisp surface card).
+    /// Native Windows 11 Fluent 2 9px-rounded 「细笔清框」 dialog button
+    /// (<c>"primary"</c>/<c>"dark"</c> dry paper fill + fine tint border, <c>"warm"</c> soft tint wash, <c>"active"</c> matte warm stone, <c>"secondary"</c> crisp surface card).
     /// </summary>
     public static Button MakeDialogButton(
         object content,
@@ -1119,32 +1122,60 @@ public static class YYChrome
         bool opens = false)
     {
         var p = ThemeHelper.Palette(dark);
-        var tc = ThemeHelper.TintColors(tint, dark);
+        var bp = ThemeHelper.ButtonPalette(tint.Id, dark);
         double clampedH = Math.Min(height, 34);
         Color bg, fg, edge;
         double borderW;
         FontWeight fw;
         switch (kind)
         {
-            case "warm":
-                bg = tc.Soft;
-                fg = tc.Accent;
-                edge = tc.Edge;
+            case "active":
+                bg = bp.Stone;
+                fg = bp.InkSoft;
+                edge = bp.NeutralStroke;
                 borderW = 1;
-                fw = FontWeights.SemiBold;
+                fw = FontWeights.Medium;
+                break;
+            case "warm":
+                bg = bp.WashSoft;
+                fg = bp.Ink;
+                edge = bp.StrokeFaint;
+                borderW = 1;
+                fw = FontWeights.Medium;
                 break;
             case "primary":
             case "dark":
-                bg = tc.Fill;
-                fg = Colors.White;
-                edge = bg;
+                bg = bp.DryFill;
+                fg = bp.Ink;
+                edge = bp.Stroke;
+                borderW = bp.MainBorderWidth;
+                fw = FontWeights.Medium;
+                break;
+            case "card":
+                bg = Colors.Transparent;
+                fg = p.T2;
+                edge = bp.NeutralStrokeSoft;
+                borderW = 1;
+                fw = FontWeights.Medium;
+                break;
+            case "danger":
+                bg = bp.DryFill;
+                fg = bp.DangerInk;
+                edge = bp.DangerStroke;
+                borderW = 1;
+                fw = FontWeights.Medium;
+                break;
+            case "ghost":
+                bg = Colors.Transparent;
+                fg = p.T3;
+                edge = Colors.Transparent;
                 borderW = 0;
-                fw = FontWeights.SemiBold;
+                fw = FontWeights.Normal;
                 break;
             default:
-                bg = p.Card;
+                bg = bp.DryFill;
                 fg = p.T1;
-                edge = p.Line;
+                edge = bp.NeutralStroke;
                 borderW = 1;
                 fw = FontWeights.Normal;
                 break;
@@ -1152,23 +1183,25 @@ public static class YYChrome
 
         UIElement child = content is string s
             ? (opens
-                ? MakeOpenContent(s, ThemeHelper.Brush(fg), iconSize: 11, fontSize: 13, fontWeight: fw)
-                : new TextBlock { Text = L10n.T(s), FontSize = 13, FontWeight = fw, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center })
+                ? MakeOpenContent(s, ThemeHelper.Brush(fg), iconSize: 8.5, fontSize: 12.5, fontWeight: fw)
+                : new TextBlock { Text = L10n.T(s), FontSize = 12.5, FontWeight = fw, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center })
             : (UIElement)content;
 
         string styleKey = kind switch
         {
             "primary" or "dark" => "YYFluentAccentButtonStyle",
+            "active" => "YYFluentActiveButtonStyle",
             "warm" => "YYFluentSoftAccentButtonStyle",
             _ => "YYFluentButtonStyle",
         };
+        double radius = clampedH <= 26 ? 8 : 9;
         var btn = new Button
         {
             Style = (Style)Application.Current.Resources[styleKey],
             Height = clampedH,
             MinHeight = clampedH,
             Padding = new Thickness(horizontalPadding, 0, horizontalPadding, 0),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(radius),
             Background = ThemeHelper.Brush(bg),
             Foreground = ThemeHelper.Brush(fg),
             BorderBrush = ThemeHelper.Brush(edge),
@@ -1234,7 +1267,7 @@ public static class YYChrome
     }
 
     /// <summary>
-    /// Interactive graphite pencil signature (<c>CTT</c>) for the About bookplate folio
+    /// Interactive graphite pencil signature for the About bookplate folio
     /// (1:1 <c>apple/Yuyue/Phone/PhoneSignature.swift</c>, <c>MacUpdate.swift</c>, &amp; Android <c>Signature.kt</c>).
     /// Not drawn when the page opens; writes out all three bezier strokes sequentially whenever clicked.
     /// </summary>
@@ -1300,7 +1333,7 @@ public static class YYChrome
             Opacity = 0.86,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
-        AutomationProperties.SetName(canvas, "CTT");
+        AutomationProperties.SetName(canvas, L10n.T("作者签名"));
 
         var mainLines = new[] { MakeLine(1.9 * k, 0.84), MakeLine(1.9 * k, 0.84), MakeLine(1.9 * k, 0.84) };
         var grainLines = new[]

@@ -383,7 +383,7 @@ struct TypesetCard: View {
                     HStack {
                         Text("编码和目录").font(.yy(size: 12.5)).foregroundStyle(YYColor.t1)
                         Spacer()
-                        Text("乱码、章节不对").font(.yy(size: 11.5)).foregroundStyle(YYColor.t3)
+                        Text("乱码、章节异常").font(.yy(size: 11.5)).foregroundStyle(YYColor.t3)
                         Image(systemName: "chevron.right").font(.yy(size: 10, weight: .semibold)).foregroundStyle(YYColor.t3)
                     }
                     .contentShape(.rect)
@@ -845,6 +845,7 @@ struct ListenCard: View {
     /// window so AppKit doesn't attach them to the popover window.
     private let openCast: (() -> Void)?
     private let openVoicePicker: (() -> Void)?
+    private let openShadowing: (() -> Void)?
     @State private var castShown = false
     @State private var dramaNotice: DramaUnavailableFeature?
     @State private var voicePickerShown = false
@@ -855,7 +856,7 @@ struct ListenCard: View {
     @State private var dramaOn = false
     private let tint = YYTint.standard
 
-    init(model: ReaderModel, openCast: (() -> Void)? = nil, openVoicePicker: (() -> Void)? = nil) {
+    init(model: ReaderModel, openCast: (() -> Void)? = nil, openVoicePicker: (() -> Void)? = nil, openShadowing: (() -> Void)? = nil) {
         reader = model
         player = model.player
         _rate = Binding(get: { model.rate }, set: { model.rate = $0 })
@@ -864,9 +865,10 @@ struct ListenCard: View {
         if let section = model.player?.spot?.section ?? model.section { castBook = (model.core, model.bookID, section) }
         self.openCast = openCast
         self.openVoicePicker = openVoicePicker
+        self.openShadowing = openShadowing
     }
 
-    init(player: Player?, rate: Binding<Float>, minutesLeft: Int, unit: String, openVoicePicker: (() -> Void)? = nil) {
+    init(player: Player?, rate: Binding<Float>, minutesLeft: Int, unit: String, openVoicePicker: (() -> Void)? = nil, openShadowing: (() -> Void)? = nil) {
         reader = nil
         self.player = player
         _rate = rate
@@ -874,6 +876,7 @@ struct ListenCard: View {
         self.unit = unit
         openCast = nil
         self.openVoicePicker = openVoicePicker
+        self.openShadowing = openShadowing
     }
 
     /// The speed track's marks.
@@ -1168,6 +1171,21 @@ struct ListenCard: View {
             }
             .help(String(localized: "定时：睡眠定时与休息提醒"))
             #endif
+            if ShadowingFeature.enabled, openShadowing != nil || reader != nil {
+                Tile(
+                    icon: "waveform.and.mic",
+                    title: String(localized: "跟读"),
+                    detail: String(localized: "专注练句"),
+                    on: false
+                ) {
+                    if let openShadowing {
+                        openShadowing()
+                    } else {
+                        reader?.openBookShadowingStream()
+                    }
+                }
+                .help(String(localized: "打开专注跟读练习页，逐句听读与评分"))
+            }
         }
         #if os(iOS)
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
@@ -1301,7 +1319,7 @@ struct ListenCard: View {
     /// tell the user it will prompt when ready; otherwise 正在朗读 and where it reads from.
     private func voiceLine(_ player: Player, _ current: (any Voice)?) -> String {
         if let ready = player.readyOfflineVoice {
-            return String(localized: "离线声音「\(Voices.title(ready))」已下好 · 点右侧换声音")
+            return String(localized: "离线声音「\(Voices.title(ready))」已就绪 · 点击右侧切换声音")
         }
         let isOfflineDownloading: Bool = switch (KokoroDownload.shared.phase, LiveVoiceDownload.shared.phase) {
         case (.downloading, _), (_, .downloading): true
@@ -1311,7 +1329,7 @@ struct ListenCard: View {
         if isFallbackVoice, !player.hasSavedVoice(for: player.language),
            CardVoice.supportsLanguage(player.language),
            isOfflineDownloading {
-            return String(localized: "离线旁白下载中，下好后会提示你切换")
+            return String(localized: "离线旁白下载中，下载完成后将提示切换")
         }
         let parts = [player.state == .playing ? String(localized: "正在朗读") : nil,
                      languageName(player.language),
@@ -1476,7 +1494,7 @@ private struct Tile: View {
                 Image(systemName: icon).font(.yy(size: 14, weight: .medium)).frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.yy(size: 11.5, weight: .semibold))
-                    Text(detail).font(.yy(size: 10)).foregroundStyle(on ? tint.accent : YYColor.t2)
+                    Text(detail).font(.yy(size: 10)).foregroundStyle(YYColor.t2)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -2038,7 +2056,7 @@ struct CompanionPanel: View {
         .accessibilityLabel(Text("显示方式"))
     }
 
-    // MARK: Inline Floating Menus (Nanobot Access-Permission Menu + Visual Mode Picker)
+    // MARK: Inline Floating Menus (Access-Permission Menu + Visual Mode Picker)
 
     @ViewBuilder
     private var inlinePopoversOverlay: some View {
@@ -2306,11 +2324,11 @@ struct CompanionPanel: View {
                     HStack(spacing: 6) {
                         if companion.strictTextOnly {
                             Text("只据原文")
-                                .font(.yy(size: 10, weight: .semibold))
-                                .foregroundStyle(tint.accent)
+                                .font(.yy(size: 10, weight: .medium))
+                                .foregroundStyle(YYColor.t2)
                                 .padding(.horizontal, 7)
                                 .frame(height: 22)
-                                .background(tint.accentSoft, in: .capsule)
+                                .background(YYColor.inset, in: .capsule)
                         }
                         Spacer(minLength: 2)
                         if model.companionReturnSpot != nil {
@@ -2377,7 +2395,7 @@ struct CompanionPanel: View {
                     HStack(spacing: 8) {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.yy(size: 11))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                         Text(String(localized: "检测到旧版阅读断点，尚未计入已读范围"))
                             .font(.yy(size: 10.5))
                             .foregroundStyle(YYColor.t2)
@@ -2393,7 +2411,7 @@ struct CompanionPanel: View {
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
-                    .background(tint.accentSoft.opacity(0.45), in: .rect(cornerRadius: 9))
+                    .background(YYColor.inset, in: .rect(cornerRadius: 9))
                 }
 
                 if let preview = companion.previewingSource {
@@ -2405,7 +2423,7 @@ struct CompanionPanel: View {
                                 systemImage: "quote.opening"
                             )
                             .font(.yy(size: 10.5, weight: .semibold))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                             .lineLimit(1)
                             Spacer(minLength: 4)
                             if !isExternalBook {
@@ -2413,17 +2431,16 @@ struct CompanionPanel: View {
                                     companion.replaySourceAudio(preview)
                                 }
                                 .font(.yy(size: 10.5, weight: .medium))
-                                .foregroundStyle(tint.accent)
+                                .foregroundStyle(YYColor.t2)
                                 .buttonStyle(.plain)
                                 Button(String(localized: "到原文")) {
                                     companion.jumpToSource(preview)
                                 }
                                 .font(.yy(size: 10.5, weight: .semibold))
-                                .foregroundStyle(tint.onBlack)
+                                .foregroundStyle(tint.accent)
                                 .padding(.horizontal, 9)
                                 .frame(height: 22)
-                                .background(tint.black, in: .capsule)
-                                .buttonStyle(.plain)
+                                .buttonStyle(YYPillChrome(role: .primary))
                             }
                             Button {
                                 companion.previewingSource = nil
@@ -2445,7 +2462,7 @@ struct CompanionPanel: View {
                     }
                     .padding(9)
                     .background(YYColor.card, in: .rect(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(tint.accent.opacity(0.3), lineWidth: 0.7))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(YYColor.line, lineWidth: 0.7))
                 }
             }
             .padding(.horizontal, 14)
@@ -2703,8 +2720,10 @@ struct CompanionPanel: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background {
-                    YYShapeLift(shape: UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, bottomTrailingRadius: 4, topTrailingRadius: 14),
-                                lift: .secondary(scheme: scheme, onPaper: onPaper, hover: false))
+                    let bubbleShape = UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, bottomTrailingRadius: 4, topTrailingRadius: 14)
+                    bubbleShape
+                        .fill(scheme == .dark ? YYColor.inset : YYColor.card)
+                        .overlay(bubbleShape.strokeBorder(scheme == .dark ? Color.white.opacity(0.10) : YYColor.line, lineWidth: 1))
                 }
             }
             if showBookRefs {
@@ -3271,6 +3290,16 @@ struct CompanionPanel: View {
 
                 Spacer(minLength: 4)
 
+                if !companion.busy {
+                    OfflineVoiceMicButton(compact: true) { spoken in
+                        if draft.isEmpty {
+                            draft = spoken
+                        } else {
+                            draft += (draft.hasSuffix(" ") ? "" : " ") + spoken
+                        }
+                    }
+                }
+
                 if companion.busy {
                     Button { companion.stop() } label: {
                         Image(systemName: "stop.fill")
@@ -3286,9 +3315,9 @@ struct CompanionPanel: View {
                     Button { submitDraft() } label: {
                         Image(systemName: "arrow.up")
                             .font(.yy(size: 12, weight: .bold))
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(YYColor.card)
                             .frame(width: 28, height: 28)
-                            .background(tint.accent, in: .rect(cornerRadius: 9))
+                            .background(YYColor.t1, in: .rect(cornerRadius: 9))
                     }
                     .buttonStyle(YYPressStyle(scale: 0.90))
                     .opacity(canSubmitDraft ? 1 : 0.28)
@@ -3355,11 +3384,11 @@ struct CompanionPanel: View {
 
                 if resolvedContextBooks.count > 1 {
                     Text(String(localized: "\(resolvedContextBooks.count) 本对照"))
-                        .font(.yy(size: 10.5, weight: .semibold))
-                        .foregroundStyle(tint.accent)
+                        .font(.yy(size: 10.5, weight: .medium))
+                        .foregroundStyle(YYColor.t2)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3.5)
-                        .background(tint.accentSoft, in: .rect(cornerRadius: 6))
+                        .background(YYColor.inset, in: .rect(cornerRadius: 6))
                         .transition(.scale(scale: 0.92).combined(with: .opacity))
                 }
             }
@@ -3752,7 +3781,7 @@ struct CompanionPanel: View {
     }
 }
 
-// MARK: - Dia-style Companion Controls & Context Chips
+// MARK: - Companion Controls & Context Chips
 
 private struct CompanionHeaderIconButton: View {
     let systemName: String
@@ -3821,7 +3850,7 @@ private struct CompanionModeButtonLabel: View {
     }
 }
 
-/// Semantic amber-rust palette matching Codex / Nanobot elevated access indicators
+/// Semantic amber-rust palette for elevated access indicators
 /// (cleaner and crisper than muddy yellow on both warm paper and dark backgrounds).
 private enum CompanionPermissionStyle {
     static let warn = Color.yyDynamic(
@@ -3830,7 +3859,7 @@ private enum CompanionPermissionStyle {
     )
 }
 
-/// Nanobot / Codex access-permission menu row:
+/// Access-permission menu row:
 /// bare left linear icon + 2-line title/description + right-aligned checkmark.
 private struct CompanionPermissionOptionRow: View {
     let icon: String
@@ -3898,7 +3927,7 @@ private struct CompanionPermissionOptionRow: View {
     }
 }
 
-/// Clean 2-line display-mode row matching the Nanobot access-permission menu:
+/// Clean 2-line display-mode row matching the access-permission menu:
 /// bare left layout glyph + title/description + right-aligned checkmark.
 private struct CompanionModeOptionRow: View {
     let mode: CompanionDisplayMode
@@ -4176,7 +4205,7 @@ private struct CompanionTokenButton: View {
     }
 }
 
-/// Nanobot-style flat inline access-permission trigger (`🛡 仅限已读 ⌄` / `⚠ 本书查全书 ⌄`).
+/// Flat inline access-permission trigger (`🛡 仅限已读 ⌄` / `⚠ 本书查全书 ⌄`).
 /// Completely borderless and background-free at rest; switches cleanly to semantic amber-rust when elevated.
 private struct CompanionScopePillLabel: View {
     let scope: BookCompanion.Scope
@@ -4251,7 +4280,7 @@ private struct CompanionSetupCard: View {
         } else if config.provider == .apple {
             Companion.appleAvailability ?? String(localized: "开启 Apple 智能，或添加其他服务商")
         } else {
-            String(localized: "填入 API Key 后即可开始问答")
+            String(localized: "填入 API 密钥后即可开始问答")
         }
     }
 

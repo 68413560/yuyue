@@ -949,7 +949,7 @@ fun BottomNavPage(collectionCount: Int = 0) {
             }
         }
 
-        // ── In-Page Telegram Frosted Context Popover (Never escapes viewport!) ──
+        // ── In-Page Frosted Context Popover (Never escapes viewport!) ──
         AnimatedVisibility(
             visible = popover != null,
             enter = fadeIn(YYMotion.quick()),
@@ -1752,10 +1752,10 @@ private fun ShelfEntryTile(
             Modifier
                 .size(24.dp)
                 .clip(CircleShape)
-                .clickable(onClickLabel = t("隐藏%@", tab.title), onClick = onQuickHide),
+                .clickable(onClickLabel = t("隐藏「%@」", tab.title), onClick = onQuickHide),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.close, t("隐藏%@", tab.title), tint = YY.c.t3, modifier = Modifier.size(12.dp))
+            Icon(Icons.close, t("隐藏「%@」", tab.title), tint = YY.c.t3, modifier = Modifier.size(12.dp))
         }
     }
 }
@@ -1964,7 +1964,7 @@ private fun HiddenRecoveryChip(
     }
 }
 
-/** In-page Telegram-style frosted context popover anchored strictly within the settings viewport. */
+/** In-page frosted context popover anchored strictly within the settings viewport. */
 @Composable
 private fun InPageTabPopover(
     anchor: PopoverAnchor,
@@ -2058,7 +2058,7 @@ private fun InPageTabPopover(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
                 val replaceableSlots = config.tabs.filter { !it.pinned }
-                PopoverTileGrid(replaceableSlots, prefix = t("换 ")) { slot -> onReplace(slot, tab) }
+                PopoverTileGrid(replaceableSlots, label = { t("替换 %@", it.title) }) { slot -> onReplace(slot, tab) }
                 if (anchor.source == DragSource.Hidden && tab.isShelfSub && shelfOn) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(0.5.dp).background(YY.c.line))
                     PopoverActionRow(Icons.arrowDown, t("先收起进书架 ⌃⌄"), YY.tint.accent) { onFold(tab) }
@@ -2071,7 +2071,7 @@ private fun InPageTabPopover(
 @Composable
 private fun PopoverTileGrid(
     items: List<BottomTab>,
-    prefix: String = "",
+    label: (BottomTab) -> String = { it.title },
     onPick: (BottomTab) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
@@ -2090,7 +2090,7 @@ private fun PopoverTileGrid(
                     ) {
                         Icon(candidate.icon, null, tint = YY.c.t1, modifier = Modifier.size(18.dp))
                         Text(
-                            if (prefix.isEmpty()) candidate.title else "$prefix${candidate.title}",
+                            label(candidate),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = YY.c.t1,

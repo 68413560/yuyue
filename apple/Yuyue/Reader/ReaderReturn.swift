@@ -42,14 +42,8 @@ struct ElsewhereCard: View {
                     .font(.yy(size: 11.5))
                     .foregroundStyle(YYColor.t2)
                     .padding(.horizontal, 10).frame(height: 28)
-                Button(action: jump) {
-                    Text("跳转至最新进度")
-                        .font(.yy(size: 11.5, weight: .semibold))
-                        .foregroundStyle(tint.onBlack)
-                        .padding(.horizontal, 14).frame(height: 28)
-                        .background(tint.black, in: .rect(cornerRadius: 10))
-                }
-                .buttonStyle(YYPressStyle(scale: 0.97))
+                Button("跳转至最新进度", action: jump)
+                    .buttonStyle(YYButtonStyle(kind: .main, size: .small))
             }
             .padding(.top, 10)
             .overlay(alignment: .top) { Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.top, 0) }
@@ -166,7 +160,7 @@ struct ReturnPill: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 2)
-                .accessibilityLabel("留在这里")
+                .accessibilityLabel("保持当前位置")
             }
         }
         .yyGlass(Capsule(), fill: paper.glass, line: paper.line, shadow: paper.isDark ? 0.35 : 0.08, radius: 10, y: 3,

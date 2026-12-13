@@ -446,8 +446,16 @@ final class Audiobooks {
         let job = TextJob(files: rec.files.count, total: rec.seconds)
         textJobs[audio.id] = job
         let core = core
-        let lang = audio.language.hasPrefix("en") ? "en" : "zh"
+        let dataDir = library.dataDir
+        let lang = CohereListener.normalizeRequestLanguage(audio.language)
         Task {
+            defer { CohereListener.unload() }
+            if CohereListener.enginePref == .cohere,
+               CohereListener.runtimeAvailable(),
+               CohereListener.supportsLanguage(lang),
+               !CohereListener.installed(dataDir) {
+                try? await CohereListener.ensure(dataDir) { _ in }
+            }
             var words: [HeardWord] = []
             var offset = 0.0
             for (i, f) in rec.files.enumerated() {
@@ -456,9 +464,9 @@ final class Audiobooks {
                 var from = 0.0
                 while from < f.seconds {
                     let to = min(f.seconds, from + 600)
-                    let r = await Transcriber.words(url: URL(filePath: f.path), spans: [TimeSpan(t0: offset + from, t1: offset + to)], lang: lang, offset: offset, punctuated: true)
+                    let r = await Transcriber.words(url: URL(filePath: f.path), spans: [TimeSpan(t0: offset + from, t1: offset + to)], lang: lang, offset: offset, punctuated: true, dataDir: dataDir, vadSplit: true)
                     guard case let .transcribe(got) = r else {
-                        job.problem = String(localized: "转写没做完，再点一次接着转")
+                        job.problem = String(localized: "转写尚未完成，请重试以继续")
                         textJobs[audio.id] = nil
                         return
                     }
@@ -812,7 +820,7 @@ final class Audiobooks {
             Aligner.unload()
             job.problem = Library.isOutOfSpace(error) ? String(localized: "存储空间不足，下载听读对齐模型需要约 800 MB 可用空间")
                 : (error as? AudiobookError)?.message ?? (Library.offline(error) != nil ? String(localized: "听读对齐模型下载失败，请检查网络后重试")
-                : String(localized: "合成没做完（\(error.localizedDescription)）"))
+                : String(localized: "有声书同步未完成，请稍后重试"))
         }
     }
 
@@ -969,8 +977,8 @@ enum AudiobookError: Error {
         switch self {
         case .unreadable(let name): String(localized: "无法解析「\(name)」的音频，请尝试 M4B、MP3 或 M4A 格式")
         case .locked(let name): String(localized: "「\(name)」受 DRM 版权保护，无法打开，请使用未加密的音频文件")
-        case .language(let l): String(localized: "这台设备还不能转写这种语言（\(l)）")
-        case .model: String(localized: "对齐用的模型没下载完整，连上网再试一次")
+        case .language(let l): String(localized: "当前设备暂不支持转写该语言（\(l)）")
+        case .model: String(localized: "语音对齐模型未下载完整，请连接网络后重试")
         }
     }
 }

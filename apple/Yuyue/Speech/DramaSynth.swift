@@ -507,7 +507,7 @@ enum DramaUnavailableFeature: Identifiable, Hashable, Sendable {
         } catch is CancellationError {
             return .returned
         } catch {
-            return .failed(reason: error.localizedDescription)
+            return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "角色声音生成失败，请稍后重试")))
         }
     }
 
@@ -521,7 +521,7 @@ enum DramaUnavailableFeature: Identifiable, Hashable, Sendable {
         } catch is CancellationError {
             return .returned
         } catch {
-            return .failed(reason: error.localizedDescription)
+            return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "音效生成失败，请稍后重试")))
         }
     }
 
@@ -548,7 +548,7 @@ enum DramaUnavailableFeature: Identifiable, Hashable, Sendable {
         let found: (any Voice)? = await MainActor.run {
             Voices.find(clip.voice, bookID: book) ?? Voices.find(fallback, bookID: book)
         }
-        guard let voice = found else { return .failed(reason: "no voice") }
+        guard let voice = found else { return .failed(reason: String(localized: "未找到可用声音")) }
         let parts = core.dramaSpokenParts(text: clip.text)
         let plain = parts.map(\.text).joined()
         do {
@@ -564,7 +564,7 @@ enum DramaUnavailableFeature: Identifiable, Hashable, Sendable {
                 rendered = try await voice.render(plain, language: language)
             }
             guard let rawSpeech = rendered else {
-                if plain.contains(where: { $0.isLetter || $0.isNumber }) { return .failed(reason: "the voice gave nothing") }
+                if plain.contains(where: { $0.isLetter || $0.isNumber }) { return .failed(reason: String(localized: "语音合成未返回音频")) }
                 return .clip(clip: MadeClip(key: clip.key, seconds: 0, charTimes: []), check: ClipCheck(cer: 0, longestMissing: 0, voiceSim: 1, clipped: false, silenceHead: 0, silenceTail: 0, seconds: 0, chars: 0))
             }
             let speech = Self.applyClipTuning(core, book: book, clip: clip, speech: rawSpeech)
@@ -574,7 +574,7 @@ enum DramaUnavailableFeature: Identifiable, Hashable, Sendable {
             let samples = speech.buffer.floatChannelData.map { Array(UnsafeBufferPointer(start: $0[0], count: n)) } ?? []
             var heard = plain
             if Transcriber.availableWithoutPrompt {
-                let r = await Transcriber.words(url: url, spans: [TimeSpan(t0: 0, t1: speech.seconds)], lang: chinese ? "zh" : "en", offset: 0, allowPrompt: false)
+                let r = await Transcriber.words(url: url, spans: [TimeSpan(t0: 0, t1: speech.seconds)], lang: chinese ? "zh" : "en", offset: 0, allowPrompt: false, dataDir: dataDir, vadSplit: false, forceVerbatim: true)
                 if case let .transcribe(words) = r { heard = words.map { $0.text }.joined(separator: chinese ? "" : " ") }
             }
             let print = await SpeakerPrint.print(core, dataDir, samples: samples, rate: Speech.format.sampleRate)
@@ -587,7 +587,7 @@ enum DramaUnavailableFeature: Identifiable, Hashable, Sendable {
         } catch is CancellationError {
             return .returned
         } catch {
-            return .failed(reason: error.localizedDescription)
+            return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "语音合成失败，请稍后重试")))
         }
     }
 
@@ -618,7 +618,7 @@ enum DramaUnavailableFeature: Identifiable, Hashable, Sendable {
             case .voiceUnavailable:
                 String(localized: "声剧里角色的声音当前不可用，请检查离线模型或在人物声音中重选")
             case .studioClipMissing:
-                String(localized: "声剧这一句预制音频缺失，请重试或换一个声音")
+                String(localized: "声剧该句预制音频缺失，请重试或切换其他声音")
             }
         }
     }

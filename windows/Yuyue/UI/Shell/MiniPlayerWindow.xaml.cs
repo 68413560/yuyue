@@ -221,7 +221,7 @@ public sealed partial class MiniPlayerWindow : Window
 
     public void ApplyAppearance()
     {
-        Title = L10n.T("语阅 · 迷你播放器");
+        Title = L10n.T("语阅 · 迷你听书");
         var theme = _library.Prefs.ToElementTheme();
         RootGrid.RequestedTheme = theme;
         bool dark = ThemeHelper.IsDark(theme);
@@ -294,6 +294,7 @@ public sealed partial class MiniPlayerWindow : Window
             var tc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
             var fillBrush = ThemeHelper.Brush(tc.Fill);
             PlayPauseBtn.Background = fillBrush;
+            PlayPauseBtn.BorderThickness = new Thickness(0);
             ProgressFill.Background = fillBrush;
         }
 

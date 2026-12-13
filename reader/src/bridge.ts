@@ -82,7 +82,7 @@ export type Message =
 
 interface BridgeWindow {
   webkit?: { messageHandlers?: { yy?: { postMessage(m: unknown): void } } };
-  yyNative?: { postMessage(s: string): void };
+  yyNative?: { postMessage(s: string): void; postMessageFrom?(s: string, href: string): void };
   chrome?: { webview?: { postMessage(m: unknown): void } };
   yyOutbox?: Message[];
 }
@@ -94,6 +94,10 @@ export function post(msg: Message): void {
     const apple = w.webkit && w.webkit.messageHandlers && w.webkit.messageHandlers.yy;
     if (apple) {
       apple.postMessage(msg);
+      return;
+    }
+    if (w.yyNative && typeof w.yyNative.postMessageFrom === 'function') {
+      w.yyNative.postMessageFrom(JSON.stringify(msg), window.location.href);
       return;
     }
     if (w.yyNative && typeof w.yyNative.postMessage === 'function') {

@@ -569,11 +569,11 @@ private fun ReplaceRuleEditorSubpage(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (rule.speechOnly) {
-                            Text(t("屏幕上还是改前的样子，只有朗读按改后的读"), style = YY.font(10f), color = YY.c.t3)
+                            Text(t("正文显示保持原样，仅在朗读时按替换后内容发声"), style = YY.font(10f), color = YY.c.t3)
                         }
                     } else {
                         Text(
-                            if (rule.find.isEmpty()) t("写好要查找的字，这里马上显示改前改后") else t("这本书里暂未找到匹配内容"),
+                            if (rule.find.isEmpty()) t("填写查找内容后，此处将实时预览替换前后效果") else t("这本书里暂未找到匹配内容"),
                             style = YY.font(11f),
                             color = YY.c.t3,
                         )

@@ -18,6 +18,8 @@ packages:
     path: YuyueCore
   OnnxRuntime:
     path: OnnxRuntime
+  TranscribeCpp:
+    path: TranscribeCpp
   # 检查更新 on the Mac (not the App Store's): see App/Updates.swift.
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
@@ -70,6 +72,8 @@ targets:
       - package: YuyueCore
       - package: OnnxRuntime
         product: OnnxRuntimeC
+      - package: TranscribeCpp
+        product: CTranscribe
       - package: Sparkle
         destinationFilters: [macOS]
       - package: PostHog
@@ -87,6 +91,8 @@ targets:
         LSApplicationCategoryType: public.app-category.books
         # 同步 · Google Drive: the iOS OAuth client of 语阅's Google Cloud project, once registered.
         YYGoogleClientID: $(GOOGLE_CLIENT_ID)
+        # AirFeedback / AirTraffic: build-time public app key (empty in source builds; injected at release time).
+        YYAirAppKey: $(YUYUE_AIR_APP_KEY)
         # AirFeedback App Attest (iOS): 10-char Apple Team ID from DEVELOPMENT_TEAM when signed.
         YuyueAppleTeamID: $(DEVELOPMENT_TEAM)
         ITSAppUsesNonExemptEncryption: false
@@ -200,6 +206,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.yuyue.Yuyue
         # Empty until 语阅 is registered with Google; 同步 · Google Drive waits for it.
         GOOGLE_CLIENT_ID: ""
+        # AirFeedback / AirTraffic app key: injected at release build time (empty disables telemetry & direct ingest).
+        YUYUE_AIR_APP_KEY: ""
         # 检查更新: the public half of the key releases are signed with (scripts/publish-release.sh).
         SPARKLE_PUBLIC_KEY: Zy+Y3wu9H5cZ6z+pjflE/tiHWoDQMlU4QXEsMZDl4p4=
         TARGETED_DEVICE_FAMILY: "1,2"

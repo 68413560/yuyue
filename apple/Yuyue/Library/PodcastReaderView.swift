@@ -66,6 +66,10 @@ struct PodcastReaderView: View {
     @State private var listenCardOpen = false
     @State private var expandedSkipIndices: Set<Int> = []
     @State private var interrupting = false
+    @State private var shadowingRequest: ShadowingPracticeRequest?
+    @State private var shadowingClipTask: Task<Void, Never>?
+    @State private var shadowingSavedRate: Float?
+    private var shadowing: Bool { shadowingRequest != nil }
     @State private var interruptQuestion = ""
     @State private var sendingInterrupt = false
     @State private var latestInterruptReply: PodcastInterrupt?
@@ -182,7 +186,7 @@ struct PodcastReaderView: View {
                                 }
 
                             #if os(macOS)
-                            if !interrupting && !shownSentences.isEmpty && hub.stepMode && !listenCardOpen && (!stepGuideSeen || stepGuideOpen) {
+                            if !interrupting && !shadowing && !shownSentences.isEmpty && hub.stepMode && !listenCardOpen && (!stepGuideSeen || stepGuideOpen) {
                                 MacStepGuideRibbon(
                                     paper: currentPaper,
                                     tint: tint,
@@ -205,7 +209,7 @@ struct PodcastReaderView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         #if os(iOS)
-                        if hub.stepMode && !shownSentences.isEmpty && !interrupting {
+                        if hub.stepMode && !shownSentences.isEmpty && !interrupting && !shadowing {
                             PhoneStepCapsule(
                                 paper: currentPaper,
                                 playing: isActive && hub.isPlaying,
@@ -300,10 +304,9 @@ struct PodcastReaderView: View {
                 .task(id: "\(issueID):\(allSentences.count)") {
                     await lookupMissingCoachPhonetics()
                 }
-                .task(id: issueID) {
-                    if let cur = hub.issue(issueID) {
-                        await hub.fetchRemoteTranscriptIfNeeded(for: cur)
-                    }
+                .task(id: "\(issueID):\(hub.isTranscribingIssueID == nil ? 1 : 0):\(hub.issue(issueID).map { hub.canAutoTranscribe($0) } == true ? 1 : 0)") {
+                    guard allSentences.isEmpty, let cur = hub.issue(issueID) else { return }
+                    await hub.ensureTranscriptIfNeeded(for: cur)
                 }
                 .yyFilePicker(
                     isPresented: $importingSubtitle,
@@ -326,9 +329,17 @@ struct PodcastReaderView: View {
                     }
                 )
                 .onDisappear {
-                    hub.stopVoiceInterrupt()
+                    stopPodcastShadowingPlayback()
+                    hub.stopVoiceInterrupt(cancel: true)
                     hub.stopSpeakingInterruptAnswer()
                 }
+                .shadowingPracticeHost(request: Binding(
+                    get: { shadowingRequest },
+                    set: { next in
+                        if next == nil { stopPodcastShadowingPlayback() }
+                        shadowingRequest = next
+                    }
+                ))
                 #if !os(macOS)
                 .sheet(isPresented: $listenCardOpen) {
                     PodcastListenCard(
@@ -343,10 +354,16 @@ struct PodcastReaderView: View {
                         onToggleStepMode: { on in
                             hub.setStepMode(on, for: issue.id)
                             if on && shownSentences.isEmpty {
-                                showToast(String(localized: "已开启逐句模式 · 请先在「字幕」中导入或本机生成字幕，字幕就绪后自动生效"))
+                                showToast(String(localized: "已开启逐句模式 · 字幕生成就绪后自动生效"))
                             }
                         },
-                        onToggleBlind: { toggleBlindListen() }
+                        onToggleBlind: { toggleBlindListen() },
+                        onOpenShadowing: {
+                            listenCardOpen = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                openPodcastShadowing(issue)
+                            }
+                        }
                     )
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
@@ -354,7 +371,7 @@ struct PodcastReaderView: View {
                 }
                 #endif
             } else {
-                ContentUnavailableView(String(localized: "这期节目不在了"), systemImage: "headphones")
+                ContentUnavailableView(String(localized: "该期节目已不存在或已被移除"), systemImage: "headphones")
             }
         }
         #if os(macOS)
@@ -498,6 +515,122 @@ struct PodcastReaderView: View {
     }
     #endif
 
+    private func stopPodcastShadowingPlayback() {
+        let wasShadowing = shadowingRequest != nil || shadowingClipTask != nil || shadowingSavedRate != nil
+        shadowingClipTask?.cancel()
+        shadowingClipTask = nil
+        ShadowingSpeaker.shared.stopSpeech()
+        if let saved = shadowingSavedRate {
+            shadowingSavedRate = nil
+            hub.rate = saved
+        }
+        if wasShadowing && hub.isPlaying {
+            hub.pause()
+        }
+    }
+
+    private func openPodcastShadowing(_ issue: PodcastIssue) {
+        let sentences = shownSentences
+        guard !sentences.isEmpty else {
+            showToast(String(localized: "字幕生成就绪后即可开启跟读"))
+            return
+        }
+        if interrupting { dismissInterruptWithoutResume() }
+        hub.pause()
+        let startIdx = sentences.firstIndex(where: { $0.id == currentActiveSentenceID }) ?? 0
+        let sentenceByID = Dictionary(uniqueKeysWithValues: sentences.map { ($0.id, $0) })
+        let items = sentences.map { s in
+            let parts = [PodcastFormat.clock(s.t0), s.speaker?.trimmingCharacters(in: .whitespacesAndNewlines)]
+                .compactMap { $0?.isEmpty == false ? $0 : nil }
+            return ShadowingPracticeItem(
+                id: s.id,
+                text: s.textOrig,
+                durationSec: max(0.0, s.t1 - s.t0),
+                subtitle: parts.joined(separator: " · ")
+            )
+        }
+        let req = ShadowingPracticeRequest(
+            mode: .stream,
+            items: items,
+            initialIndex: startIdx,
+            fullText: items[startIdx].text,
+            contextSentence: nil,
+            initialWordInfo: nil,
+            language: issue.language,
+            dataDir: library.dataDir,
+            onPlayOriginal: { item, rate, isWordDrill, onFinish in
+                shadowingClipTask?.cancel()
+                shadowingClipTask = nil
+                ShadowingSpeaker.shared.stopSpeech()
+                if isWordDrill {
+                    if hub.isPlaying { hub.pause() }
+                    let lang = ShadowingTextSplitter.effectiveLanguage(language: issue.language, text: item.text)
+                    ShadowingSpeaker.shared.speak(text: item.text, language: lang, voice: nil, rate: rate, onFinish: onFinish)
+                    return
+                }
+                guard let target = sentenceByID[item.id] else {
+                    onFinish()
+                    return
+                }
+                if shadowingSavedRate == nil {
+                    shadowingSavedRate = hub.rate
+                }
+                hub.rate = rate
+                hub.jump(to: target, in: issue)
+                let span = max(0.35, target.t1 - target.t0)
+                let maxWaitSec = max(8.0, span / Double(max(0.5, rate)) + 10.0)
+                let deadline = Date().addingTimeInterval(maxWaitSec)
+                let startedAt = Date()
+                shadowingClipTask = Task { @MainActor in
+                    var sawPlaying = false
+                    while !Task.isCancelled {
+                        if hub.activeIssueID != issue.id {
+                            onFinish()
+                            return
+                        }
+                        if hub.isPlaying { sawPlaying = true }
+                        if Date().timeIntervalSince(startedAt) >= 0.12 && hub.currentTime >= target.t1 - 0.04 {
+                            hub.pause()
+                            onFinish()
+                            return
+                        }
+                        if sawPlaying && !hub.isPlaying && Date().timeIntervalSince(startedAt) > 0.4 {
+                            onFinish()
+                            return
+                        }
+                        if Date() >= deadline {
+                            hub.pause()
+                            onFinish()
+                            return
+                        }
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                }
+            },
+            onStopOriginal: {
+                stopPodcastShadowingPlayback()
+            },
+            onLookupWord: { word in
+                let clean = ShadowingTextSplitter.cleanLookupToken(word)
+                guard !clean.isEmpty else { return nil }
+                if let entry = (try? library.core.lookUp(word: clean)) ?? nil {
+                    let sys = SystemDictionary.define(clean)
+                    return ShadowingWordInfo(phonetic: sys?.phonetic, meaning: entry.summary)
+                }
+                if let sys = SystemDictionary.define(clean) {
+                    let pos = sys.partOfSpeech.map { "\($0) " } ?? ""
+                    return ShadowingWordInfo(phonetic: sys.phonetic, meaning: pos + sys.meaning)
+                }
+                return nil
+            },
+            isWordSaved: nil,
+            onToggleVocab: nil
+        )
+        withAnimation(YYMotion.quick) {
+            shadowingRequest = req
+        }
+    }
+
     // MARK: - Top Bar (`.rd-top` on Mac, `.mob-rd-top` + `.mob-rd-track` on iPhone)
 
     @ViewBuilder
@@ -535,8 +668,8 @@ struct PodcastReaderView: View {
                     readerTrackSwitch(issue)
                 } else {
                     Text(studioAccentNote(issue))
-                        .font(.yy(size: 11.5, weight: .semibold))
-                        .foregroundStyle(tint.accent)
+                        .font(.yy(size: 11.5))
+                        .foregroundStyle(YYColor.t2)
                         .padding(.horizontal, 6)
                 }
 
@@ -586,8 +719,8 @@ struct PodcastReaderView: View {
                         readerTrackSwitch(issue)
                     } else {
                         Text(studioAccentNote(issue))
-                            .font(.yy(size: 11.5, weight: .semibold))
-                            .foregroundStyle(tint.accent)
+                            .font(.yy(size: 11.5))
+                            .foregroundStyle(YYColor.t2)
                     }
                     Spacer(minLength: 6)
                     if supportsDub(issue) {
@@ -595,9 +728,10 @@ struct PodcastReaderView: View {
                             .font(.yy(size: 11))
                             .foregroundStyle(YYColor.t3)
                     } else if shownSentences.isEmpty {
-                        Text("导入或本机生成字幕")
+                        let subBusy = hub.isTranscribingIssueID == issue.id || hub.fetchingTranscriptIssueID == issue.id
+                        Text(subBusy ? String(localized: "正在自动生成字幕…") : String(localized: "无字幕时自动生成"))
                             .font(.yy(size: 11))
-                            .foregroundStyle(YYColor.t3)
+                            .foregroundStyle(subBusy ? tint.accent : YYColor.t3)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -623,19 +757,13 @@ struct PodcastReaderView: View {
         let hasAudio = (issue.localAudioPath?.isEmpty == false) || (issue.audioUrl?.isEmpty == false)
         let title = isBusy ? String(localized: "字幕生成中…") : String(localized: "字幕")
         return Menu {
-            Button {
-                importingSubtitle = true
-            } label: {
-                Label(String(localized: "导入字幕文件（SRT / VTT / LRC / JSON）…"), systemImage: "doc.text")
-            }
-
             if hasAudio {
                 if hub.isTranscribingIssueID == issue.id {
                     Button(role: .destructive) {
                         hub.cancelTranscription()
                         showToast(String(localized: "已取消生成字幕"))
                     } label: {
-                        Label(String(localized: "取消本机生成字幕"), systemImage: "xmark.circle")
+                        Label(String(localized: "取消生成字幕"), systemImage: "xmark.circle")
                     }
                 } else {
                     Button {
@@ -646,8 +774,8 @@ struct PodcastReaderView: View {
                     } label: {
                         Label(
                             shownSentences.isEmpty
-                                ? String(localized: "本机生成逐字字幕")
-                                : String(localized: "重新用本机生成逐字字幕"),
+                                ? String(localized: "立即生成逐字字幕")
+                                : String(localized: "重新生成逐字字幕"),
                             systemImage: "waveform"
                         )
                     }
@@ -667,6 +795,14 @@ struct PodcastReaderView: View {
                 } label: {
                     Label(String(localized: "拉取节目官方字幕"), systemImage: "arrow.down.circle")
                 }
+            }
+
+            Divider()
+
+            Button {
+                importingSubtitle = true
+            } label: {
+                Label(String(localized: "改用本地字幕文件（SRT / VTT / LRC / JSON）…"), systemImage: "doc.text")
             }
         } label: {
             HStack(spacing: 4.5) {
@@ -801,10 +937,14 @@ struct PodcastReaderView: View {
                 onToggleStepMode: { on in
                     hub.setStepMode(on, for: issue.id)
                     if on && shownSentences.isEmpty {
-                        showToast(String(localized: "已开启逐句模式 · 请先在「字幕」中导入或本机生成字幕，字幕就绪后自动生效"))
+                        showToast(String(localized: "已开启逐句模式 · 字幕生成就绪后自动生效"))
                     }
                 },
-                onToggleBlind: { toggleBlindListen() }
+                onToggleBlind: { toggleBlindListen() },
+                onOpenShadowing: {
+                    listenCardOpen = false
+                    openPodcastShadowing(issue)
+                }
             )
             .presentationBackground(YYColor.card)
         }
@@ -948,7 +1088,7 @@ struct PodcastReaderView: View {
                                 : studioAccentNote(issue)
                         )
                         Text("·")
-                        Text(String(localized: "点任意词跳播跟读，点虚线词查词收进生词本"))
+                        Text(String(localized: "点任意词跳播跟读，点虚线词查词加入生词本"))
                     }
                     .font(.yy(size: 12))
                     .foregroundStyle(YYColor.t3)
@@ -1110,7 +1250,7 @@ struct PodcastReaderView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(spk.name)
                         .font(.yy(size: 11.5, weight: .semibold))
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                     #if os(macOS)
                     if !spk.tag.isEmpty {
                         Text(spk.tag)
@@ -1683,7 +1823,7 @@ struct PodcastReaderView: View {
         } label: {
             Text(formatted)
                 .font(.yy(size: 11, weight: .medium))
-                .foregroundStyle(tint.accent)
+                .foregroundStyle(isOpen ? tint.accent : YYColor.t2)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3)
                 .background(
@@ -1720,7 +1860,7 @@ struct PodcastReaderView: View {
                 let saved = isWordSaved(entry.word)
                 Text("\(entry.word) \(entry.phonetic)")
                     .font(.yy(size: 12.5, weight: .semibold))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t1)
                     .padding(.bottom, 6)
 
                 Text(entry.meaning)
@@ -1743,7 +1883,7 @@ struct PodcastReaderView: View {
                     Button {
                         toggleVocabSaved(entry, sentence: sent, issue: issue)
                     } label: {
-                        Text(saved ? String(localized: "已在生词本 ✓") : String(localized: "+ 收进生词本"))
+                        Text(saved ? String(localized: "已在生词本 ✓") : String(localized: "加入生词本"))
                             .font(.yy(size: 11.5, weight: .semibold))
                             .foregroundStyle(tint.accent)
                             .contentShape(.rect)
@@ -1752,9 +1892,9 @@ struct PodcastReaderView: View {
                 }
 
             case .source(let source, let bookTitle, let lockNote, let quote):
-                Text("原书锚点 · \(bookTitle)")
+                Text("原书出处 · \(bookTitle)")
                     .font(.yy(size: 12, weight: .semibold))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                     .padding(.bottom, 6)
 
                 Text(quote)
@@ -1848,7 +1988,7 @@ struct PodcastReaderView: View {
             )
             savedWordsSet.insert(key)
             NotificationCenter.default.post(name: .vocabChanged, object: nil)
-            showToast(String(localized: "已收进生词本 · 下期生词伴听自动融入"))
+            showToast(String(localized: "已加入生词本 · 下期生词伴听自动融入"))
         }
     }
 
@@ -1857,7 +1997,7 @@ struct PodcastReaderView: View {
             ProgressView().controlSize(.small)
             Text(hub.transcribeStatus ?? String(localized: "正在本机识别逐字字幕…"))
                 .font(.yy(size: 12))
-                .foregroundStyle(tint.accent)
+                .foregroundStyle(YYColor.t2)
             Spacer()
             PodcastPaperPill(title: String(localized: "取消"), height: 24, horizontalPadding: 9) {
                 hub.cancelTranscription()
@@ -1865,53 +2005,91 @@ struct PodcastReaderView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(PodcastStyle.rowTintWash(tint, scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PodcastStyle.accentRing(tint, scheme), lineWidth: 0.5))
+        .background(PodcastStyle.leafSurface(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PodcastStyle.hairline(scheme), lineWidth: 0.5))
     }
 
     private func l0ShownotesFallback(_ issue: PodcastIssue) -> some View {
         let isTranscribing = hub.isTranscribingIssueID == issue.id
         let isFetching = hub.fetchingTranscriptIssueID == issue.id
         let hasAudio = (issue.localAudioPath?.isEmpty == false) || (issue.audioUrl?.isEmpty == false)
+        let canAuto = hub.canAutoTranscribe(issue)
+        let needsDownload = hub.needsModelDownloadForAutoTranscribe(issue)
+        let willAutoStart = hasAudio
+            && !isTranscribing
+            && !isFetching
+            && canAuto
+            && !hub.autoTranscribeSkippedIDs.contains(issue.id)
+            && hub.isTranscribingIssueID == nil
+        let isWorking = isTranscribing || isFetching || willAutoStart
+
+        let headline: String = {
+            if isTranscribing {
+                return hub.transcribeStatus ?? String(localized: "正在自动生成逐字字幕…")
+            }
+            if isFetching {
+                return String(localized: "正在拉取节目官方字幕…")
+            }
+            if willAutoStart {
+                return String(localized: "正在自动准备字幕…")
+            }
+            if hasAudio && !canAuto {
+                return needsDownload
+                    ? String(localized: "准备离线模型后将自动生成字幕")
+                    : String(localized: "开启本机识别后将自动生成字幕")
+            }
+            return hub.autoTranscribeSkippedIDs.contains(issue.id)
+                ? String(localized: "已暂停自动生成字幕")
+                : String(localized: "原声播放中 · 字幕尚未就绪")
+        }()
+
+        let subline: String = {
+            if isWorking {
+                return String(localized: "无字幕时默认自动生成，首屏片刻即出；如需使用外部字幕可随时替换。")
+            }
+            if hasAudio && !canAuto {
+                return String(localized: "完成一次准备后，打开无字幕节目会自动生成；少数场景也可手动导入替换。")
+            }
+            return String(localized: "可随时重新生成逐字字幕，或手动导入外部字幕文件（SRT / VTT / LRC / JSON）替换。")
+        }()
 
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    if isTranscribing || isFetching {
+                    if isWorking {
                         ProgressView().controlSize(.small)
                     } else {
                         Image(systemName: "waveform")
                             .font(.system(size: 13))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(
-                            isTranscribing
-                                ? (hub.transcribeStatus ?? String(localized: "正在本机识别逐字字幕…"))
-                                : (isFetching
-                                    ? String(localized: "正在拉取节目官方字幕…")
-                                    : String(localized: "原声播放中 · 字幕尚未就绪"))
-                        )
-                        .font(.yy(size: 12.5, weight: .semibold))
-                        .foregroundStyle(isTranscribing || isFetching ? tint.accent : YYColor.t1)
-                        Text("可导入外部字幕（SRT / VTT / LRC / JSON），或用本机离线生成逐字字幕并逐字逐行跟读。")
+                        Text(headline)
+                            .font(.yy(size: 12.5, weight: .semibold))
+                            .foregroundStyle(YYColor.t1)
+                        Text(subline)
                             .font(.yy(size: 11.5))
                             .foregroundStyle(YYColor.t3)
                     }
                     Spacer()
                 }
 
-                HStack(spacing: 8) {
-                    PodcastPaperPill(title: String(localized: "导入字幕"), glyph: .transcriptLines, accent: false, height: 26, horizontalPadding: 11) {
-                        importingSubtitle = true
-                    }
+                HStack(spacing: 10) {
                     if hasAudio {
                         if isTranscribing {
                             PodcastPaperPill(title: String(localized: "取消"), accent: false, height: 26, horizontalPadding: 11) {
                                 hub.cancelTranscription()
                             }
-                        } else {
-                            PodcastPaperPill(title: String(localized: "本机生成字幕"), symbol: "waveform", accent: true, height: 26, horizontalPadding: 11) {
+                        } else if !isWorking {
+                            PodcastPaperPill(
+                                title: !canAuto
+                                    ? (needsDownload ? String(localized: "下载并生成字幕") : String(localized: "生成字幕"))
+                                    : String(localized: "重新生成字幕"),
+                                symbol: "waveform",
+                                accent: true,
+                                height: 26,
+                                horizontalPadding: 11
+                            ) {
                                 Task {
                                     await hub.transcribeOnDevice(issueID: issue.id)
                                     if let note = hub.lastNotice { showToast(note) }
@@ -1919,6 +2097,15 @@ struct PodcastReaderView: View {
                             }
                         }
                     }
+                    Button {
+                        importingSubtitle = true
+                    } label: {
+                        Text(String(localized: "改用导入字幕"))
+                            .font(.yy(size: 11.5))
+                            .foregroundStyle(YYColor.t3)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
                     Spacer()
                 }
             }
@@ -2151,14 +2338,20 @@ struct PodcastReaderView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(tint.accent)
+                            .fill(YYColor.ok)
                             .frame(width: 6, height: 6)
                         Text("书伴已答")
                             .font(.yy(size: 11.5, weight: .medium))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
+                        #if os(macOS)
                         Text("· 已存入右侧「插话」")
                             .font(.yy(size: 11))
                             .foregroundStyle(YYColor.t3)
+                        #else
+                        Text("· 已存入「插话」")
+                            .font(.yy(size: 11))
+                            .foregroundStyle(YYColor.t3)
+                        #endif
                         Spacer()
                         PodcastPaperPill(
                             title: hub.isSpeakingInterruptReply ? String(localized: "停止朗读") : String(localized: "听回答"),
@@ -2194,7 +2387,7 @@ struct PodcastReaderView: View {
 
                 // Lower warm-leaf action bar
                 HStack(spacing: 7) {
-                    PodcastPaperPill(title: String(localized: "语音追问"), symbol: "mic.fill", accent: true, height: 26, horizontalPadding: 10) {
+                    PodcastPaperPill(title: String(localized: "语音追问"), symbol: "mic.fill", accent: false, height: 26, horizontalPadding: 10) {
                         latestInterruptReply = nil
                         toggleVoiceDictation(issue)
                     }
@@ -2206,18 +2399,9 @@ struct PodcastReaderView: View {
 
                     Spacer()
 
-                    Button {
+                    PodcastPaperPill(title: String(localized: "明白了，继续 -3s"), accent: true, height: 26, horizontalPadding: 12) {
                         closeInterrupt()
-                    } label: {
-                        Text("明白了，继续 -3s")
-                            .font(.yy(size: 11.5, weight: .medium))
-                            .foregroundStyle(YYColor.card)
-                            .padding(.horizontal, 12)
-                            .frame(height: 26)
-                            .background(YYColor.t1, in: Capsule())
-                            .contentShape(Capsule())
                     }
-                    .buttonStyle(YYPressStyle(scale: 0.96))
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 40)
@@ -2228,11 +2412,12 @@ struct PodcastReaderView: View {
                     Button {
                         toggleVoiceDictation(issue)
                     } label: {
+                        let activeInk = YYPillLift.primaryInk(tint: tint, scheme: scheme)
                         HStack(spacing: 5.5) {
                             if hub.isListeningInterrupt {
-                                VoiceLevelBars(level: hub.interruptVoiceLevel, tint: YYColor.card)
+                                VoiceLevelBars(level: hub.interruptVoiceLevel, tint: activeInk)
                                 Text(canSend ? String(localized: "说完发送") : String(localized: "聆听中…"))
-                                    .font(.yy(size: 11.5, weight: .medium))
+                                    .font(.yy(size: 11.5, weight: .semibold))
                             } else {
                                 Image(systemName: "mic.fill")
                                     .font(.system(size: 10.5, weight: .medium))
@@ -2240,21 +2425,12 @@ struct PodcastReaderView: View {
                                     .font(.yy(size: 11.5, weight: .medium))
                             }
                         }
-                        .foregroundStyle(hub.isListeningInterrupt ? YYColor.card : tint.accent)
+                        .foregroundStyle(hub.isListeningInterrupt ? activeInk : YYColor.t1)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
-                        .background(Capsule().fill(hub.isListeningInterrupt ? tint.accent : YYColor.card))
-                        .overlay(
-                            Capsule().strokeBorder(
-                                hub.isListeningInterrupt ? Color.clear : PodcastStyle.pillBorder(scheme),
-                                lineWidth: 0.5
-                            )
-                        )
-                        .shadow(color: PodcastStyle.pillShadow(scheme), radius: 1.5, y: 1)
-                        .contentShape(Capsule())
                     }
-                    .buttonStyle(YYPressStyle(scale: 0.96))
-                    .help(hub.isListeningInterrupt ? String(localized: "结束收音并发送提问") : String(localized: "用麦克风直接开口提问（端侧语音转写）"))
+                    .buttonStyle(YYPillChrome(role: hub.isListeningInterrupt ? .primary : .secondary))
+                    .help(hub.isListeningInterrupt ? String(localized: "结束收音并发送提问") : String(localized: "用麦克风直接开口提问（本机离线转写）"))
 
                     TextField(
                         "",
@@ -2277,18 +2453,9 @@ struct PodcastReaderView: View {
                             ProgressView().controlSize(.small)
                                 .frame(width: 40, height: 26)
                         } else {
-                            Button {
+                            PodcastPaperPill(title: String(localized: "发送"), accent: canSend, height: 26, horizontalPadding: 11) {
                                 sendInterrupt(issue)
-                            } label: {
-                                Text("发送")
-                                    .font(.yy(size: 11.5, weight: .medium))
-                                    .foregroundStyle(canSend ? YYColor.card : YYColor.t3)
-                                    .padding(.horizontal, 11)
-                                    .frame(height: 26)
-                                    .background(canSend ? YYColor.t1 : YYColor.inset, in: Capsule())
-                                    .contentShape(Capsule())
                             }
-                            .buttonStyle(YYPressStyle(scale: 0.96))
                             .disabled(!canSend)
                             .animation(YYMotion.quick, value: canSend)
                         }
@@ -2308,9 +2475,9 @@ struct PodcastReaderView: View {
                 // Lower warm-leaf status & quick-ask strip
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(tint.accent)
+                        .fill(hub.isListeningInterrupt ? tint.accent : YYColor.t3.opacity(0.55))
                         .frame(width: 5, height: 5)
-                    Text(hub.interruptVoiceHint ?? (hub.isListeningInterrupt ? String(localized: "节目已压低 · 端侧实时转写中") : String(localized: "已压低声 · 语音或一键追问")))
+                    Text(hub.interruptVoiceHint ?? (hub.isListeningInterrupt ? String(localized: "节目已压低 · 本机实时转写中") : String(localized: "已压低声 · 语音或一键追问")))
                         .font(.yy(size: 11))
                         .foregroundStyle(hub.interruptVoiceHint != nil ? YYColor.t2 : YYColor.t3)
                         .lineLimit(1)
@@ -2379,7 +2546,11 @@ struct PodcastReaderView: View {
                 }
                 .buttonStyle(YYPressStyle(scale: 0.94))
                 .padding(.horizontal, 2)
-                .help(isPlayingNow ? String(localized: "暂停 (Space)") : String(localized: "播放 (Space)"))
+                #if os(macOS)
+                .help(isPlayingNow ? String(localized: "暂停 (空格)") : String(localized: "播放 (空格)"))
+                #else
+                .help(isPlayingNow ? String(localized: "暂停") : String(localized: "播放"))
+                #endif
 
                 readerTextControl("+15s", id: "fwd") { hub.skip(by: 15) }
             }
@@ -2412,7 +2583,7 @@ struct PodcastReaderView: View {
                                 Text(String(format: "%02d/%02d", tIdx, topicCount))
                                     .font(.yy(size: 10.5, weight: .medium))
                                     .monospacedDigit()
-                                    .foregroundStyle(tint.accent)
+                                    .foregroundStyle(YYColor.t2)
                             }
                             PodcastGlyphView(glyph: .chevronDown, size: 9, lineWidth: 1.5)
                                 .foregroundStyle(YYColor.t3)
@@ -2443,46 +2614,55 @@ struct PodcastReaderView: View {
             .frame(maxWidth: .infinity)
             .opacity(interrupting ? 0.45 : 1)
 
-            // 3. Book-Reader-matched quiet mode/listen popover trigger + `🎙 插话`
+            // 3. Book-Reader-matched quiet mode/listen popover trigger + `跟读` + `插话`
             //    (`?` step guide orb is detached outside to the right, matching Book Reader 1:1.)
             HStack(spacing: 6) {
                 listenCardTriggerButton(issue, liveTime: liveTime)
 
-                if interrupting {
-                    Button {
-                        closeInterrupt()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "mic.fill")
-                                .font(.system(size: 9.5, weight: .medium))
-                            Text("插话中")
-                                .font(.yy(size: 11, weight: .medium))
-                        }
-                        .foregroundStyle(YYColor.card)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(tint.accent, in: Capsule())
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(YYPressStyle(scale: 0.96))
-                } else {
+                if ShadowingFeature.enabled && !shownSentences.isEmpty {
                     PodcastPaperPill(
-                        title: String(localized: "插话"),
-                        symbol: "mic",
-                        accent: true,
+                        title: shadowing ? String(localized: "跟读中") : String(localized: "跟读"),
+                        symbol: "waveform.and.mic",
+                        accent: shadowing,
+                        selected: shadowing,
                         height: 26,
-                        horizontalPadding: 10
+                        horizontalPadding: 9
                     ) {
-                        beginInterrupt()
+                        withAnimation(YYMotion.quick) {
+                            if shadowing {
+                                stopPodcastShadowingPlayback()
+                                shadowingRequest = nil
+                            } else {
+                                openPodcastShadowing(issue)
+                            }
+                        }
                     }
-                    .help(String(localized: "压低节目声，语音或打字插话提问 (I)"))
+                    .help(String(localized: "跟读当前句，离线评估准确度与语速"))
                 }
+
+                PodcastPaperPill(
+                    title: interrupting ? String(localized: "插话中") : String(localized: "插话"),
+                    symbol: interrupting ? "mic.fill" : "mic",
+                    accent: true,
+                    selected: interrupting,
+                    height: 26,
+                    horizontalPadding: 10
+                ) {
+                    stopPodcastShadowingPlayback()
+                    shadowingRequest = nil
+                    if interrupting { closeInterrupt() } else { beginInterrupt() }
+                }
+                #if os(macOS)
+                .help(String(localized: "压低节目声，语音或打字插话提问 (I)"))
+                #else
+                .help(String(localized: "压低节目声，语音或打字插话提问"))
+                #endif
             }
             .fixedSize()
         }
         .padding(.horizontal, 10)
         .frame(height: 44)
-        .frame(maxWidth: 620)
+        .frame(maxWidth: 660)
         .background(YYColor.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -2581,7 +2761,7 @@ struct PodcastReaderView: View {
                                     Text(String(format: "%02d/%02d", tIdx, topicCount))
                                         .font(.yy(size: 10.5, weight: .medium))
                                         .monospacedDigit()
-                                        .foregroundStyle(tint.accent)
+                                        .foregroundStyle(YYColor.t2)
                                 }
                                 Text(curSeg.title)
                                     .font(.yy(size: 11.5, weight: .medium))
@@ -2653,13 +2833,36 @@ struct PodcastReaderView: View {
                         .accessibilityLabel(Text("原声划线"))
                     }
 
+                    if ShadowingFeature.enabled && !shownSentences.isEmpty {
+                        PodcastPaperPill(
+                            title: shadowing ? String(localized: "跟读中") : String(localized: "跟读"),
+                            symbol: "waveform.and.mic",
+                            accent: shadowing,
+                            selected: shadowing,
+                            height: 26,
+                            horizontalPadding: 8
+                        ) {
+                            withAnimation(YYMotion.quick) {
+                                if shadowing {
+                                    stopPodcastShadowingPlayback()
+                                    shadowingRequest = nil
+                                } else {
+                                    openPodcastShadowing(issue)
+                                }
+                            }
+                        }
+                    }
+
                     PodcastPaperPill(
-                        title: String(localized: "插话"),
+                        title: interrupting ? String(localized: "插话中") : String(localized: "插话"),
                         symbol: interrupting ? "mic.fill" : "mic",
                         accent: true,
+                        selected: interrupting,
                         height: 26,
-                        horizontalPadding: 10
+                        horizontalPadding: 9
                     ) {
+                        stopPodcastShadowingPlayback()
+                        shadowingRequest = nil
                         if interrupting { closeInterrupt() } else { beginInterrupt() }
                     }
                 }
@@ -2823,7 +3026,7 @@ struct PodcastReaderView: View {
                             Text(String(format: "%02d", tIdx))
                                 .font(.yy(size: 10, weight: .semibold))
                                 .monospacedDigit()
-                                .foregroundStyle(tint.accent)
+                                .foregroundStyle(YYColor.card.opacity(0.75))
                         }
                         if segments.count > 1 {
                             Text(pSeg.title)
@@ -2890,7 +3093,11 @@ struct PodcastReaderView: View {
                 if !drawerOpen { hasNewClipDot = true }
                 clipFlashTask?.cancel()
                 clipFlash = true
-                showToast(String(localized: "已记下原声片段，存入右侧「书摘」"))
+                #if os(macOS)
+        showToast(String(localized: "已记下原声片段，存入右侧「书摘」"))
+        #else
+        showToast(String(localized: "已记下原声片段，存入「书摘」"))
+        #endif
                 clipFlashTask = Task {
                     try? await Task.sleep(for: .seconds(1.5))
                     if !Task.isCancelled { clipFlash = false }
@@ -2918,9 +3125,20 @@ struct PodcastReaderView: View {
         hub.resumeAfterInterrupt()
     }
 
+    private func dismissInterruptWithoutResume() {
+        interrupting = false
+        latestInterruptReply = nil
+        interruptQuestion = ""
+        interruptFocused = false
+        hub.stopVoiceInterrupt(cancel: true)
+        hub.stopSpeakingInterruptAnswer()
+        hub.setDucking(false)
+    }
+
     private func toggleVoiceDictation(_ issue: PodcastIssue) {
+        guard !hub.isStartingVoiceInterrupt else { return }
         if hub.isListeningInterrupt {
-            hub.stopVoiceInterrupt()
+            hub.stopVoiceInterrupt(cancel: false)
             let trimmed = interruptQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 sendInterrupt(issue)
@@ -2928,9 +3146,9 @@ struct PodcastReaderView: View {
         } else {
             latestInterruptReply = nil
             interruptFocused = false
-            let locale = issue.language.lowercased().hasPrefix("en") ? "en-US" : "zh-CN"
+            let lang = CohereListener.normalizeRequestLanguage(issue.language)
             Task {
-                let started = await hub.startVoiceInterrupt(language: locale) { partial in
+                let started = await hub.startVoiceInterrupt(language: lang) { partial in
                     interruptQuestion = partial
                 }
                 if !started {
@@ -2941,7 +3159,7 @@ struct PodcastReaderView: View {
     }
 
     private func sendInterrupt(_ issue: PodcastIssue) {
-        hub.stopVoiceInterrupt()
+        hub.stopVoiceInterrupt(cancel: true)
         let q = interruptQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         sendingInterrupt = true
@@ -3390,6 +3608,7 @@ private struct PodcastListenCard: View {
     let onUpdateHighlight: ((inout ReaderSettings) -> Void) -> Void
     let onToggleStepMode: (Bool) -> Void
     let onToggleBlind: () -> Void
+    let onOpenShadowing: () -> Void
 
     @Environment(\.colorScheme) private var scheme
     @State private var highlightOpen = false
@@ -3631,7 +3850,23 @@ private struct PodcastListenCard: View {
             ) {
                 onToggleBlind()
             }
-            .help(String(localized: "隐藏正文，悬停或轻点句子可偷看"))
+            #if os(macOS)
+            .help(String(localized: "隐藏正文，悬停或点击句子可查看原文"))
+            #else
+            .help(String(localized: "隐藏正文，轻点句子可查看原文"))
+            #endif
+
+            if ShadowingFeature.enabled {
+                modeTile(
+                    icon: "waveform.and.mic",
+                    title: String(localized: "跟读"),
+                    detail: hasSentences ? String(localized: "专注练句") : String(localized: "需先有字幕"),
+                    on: false
+                ) {
+                    onOpenShadowing()
+                }
+                .help(String(localized: "打开专注跟读练习页，逐句听读与评分"))
+            }
         }
 
         #if os(iOS)
@@ -3669,7 +3904,7 @@ private struct PodcastListenCard: View {
                             Text("播客")
                                 .font(.yy(size: 13, weight: .medium))
                         }
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                         .frame(minHeight: 32)
                         .contentShape(Rectangle().inset(by: -6))
                     }
@@ -3729,7 +3964,7 @@ private struct PodcastListenCard: View {
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.yy(size: 11.5, weight: .semibold))
-                    Text(detail).font(.yy(size: 10)).foregroundStyle(on ? tint.accent : YYColor.t2)
+                    Text(detail).font(.yy(size: 10)).foregroundStyle(YYColor.t2)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)

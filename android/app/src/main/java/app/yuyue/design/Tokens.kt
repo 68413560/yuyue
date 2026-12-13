@@ -134,8 +134,8 @@ object YYTints {
     val Camel = YYTint(
         id = "camel",
         name = "暖纸",
-        light = YYTintColors(black = Color(0xFFF2E7DBL), onBlack = Color(0xFF8A653FL), accent = Color(0xFF8A653FL), accentSoft = Color(0xFFF2E7DBL), edge = Color(0xFFD4B396L), fill = Color(0xFF8A653FL), soft = Color(0xFFF2E7DBL), onSoft = Color(0xFF8A653FL)),
-        dark = YYTintColors(black = Color(0xFF2D2722L), onBlack = Color(0xFFA0754FL), accent = Color(0xFFA0754FL), accentSoft = Color(0xFF2D2722L), edge = Color(0xFF5A4A3AL), fill = Color(0xFFA0754FL), soft = Color(0xFF2D2722L), onSoft = Color(0xFFA0754FL)),
+        light = YYTintColors(black = Color(0xFFF1E7DBL), onBlack = Color(0xFF7B5937L), accent = Color(0xFF8A653FL), accentSoft = Color(0xFFF3ECE3L), edge = Color(0xFFBFA07EL), fill = Color(0xFF8A653FL), soft = Color(0xFFF3ECE3L), onSoft = Color(0xFF7B5937L)),
+        dark = YYTintColors(black = Color(0xFF2D2722L), onBlack = Color(0xFFDBB790L), accent = Color(0xFFC89B70L), accentSoft = Color(0xFF2D2722L), edge = Color(0xFF6B5B4AL), fill = Color(0xFFA0754FL), soft = Color(0xFF2D2722L), onSoft = Color(0xFFDBB790L)),
         paperAccentLight = Color(0xFF8A653FL),
         paperAccentDark = Color(0xFFA0754FL),
         playPlain = Color(0xFF8A653FL),
@@ -147,8 +147,8 @@ object YYTints {
     val Sage = YYTint(
         id = "sage",
         name = "草木",
-        light = YYTintColors(black = Color(0xFFDEEBE1L), onBlack = Color(0xFF4F7657L), accent = Color(0xFF4F7657L), accentSoft = Color(0xFFDEEBE1L), edge = Color(0xFF9EBDA6L), fill = Color(0xFF4F7657L), soft = Color(0xFFDEEBE1L), onSoft = Color(0xFF4F7657L)),
-        dark = YYTintColors(black = Color(0xFF252D25L), onBlack = Color(0xFF5A8A6AL), accent = Color(0xFF5A8A6AL), accentSoft = Color(0xFF252D25L), edge = Color(0xFF3A4A3AL), fill = Color(0xFF5A8A6AL), soft = Color(0xFF252D25L), onSoft = Color(0xFF5A8A6AL)),
+        light = YYTintColors(black = Color(0xFFE2EDE4L), onBlack = Color(0xFF446A4DL), accent = Color(0xFF4F7657L), accentSoft = Color(0xFFEAF0EBL), edge = Color(0xFF8FB097L), fill = Color(0xFF4F7657L), soft = Color(0xFFEAF0EBL), onSoft = Color(0xFF446A4DL)),
+        dark = YYTintColors(black = Color(0xFF252D25L), onBlack = Color(0xFFA4CFAFL), accent = Color(0xFF82B492L), accentSoft = Color(0xFF252D25L), edge = Color(0xFF4E6254L), fill = Color(0xFF5A8A6AL), soft = Color(0xFF252D25L), onSoft = Color(0xFFA4CFAFL)),
         paperAccentLight = Color(0xFF4F7657L),
         paperAccentDark = Color(0xFF5A8A6AL),
         playPlain = Color(0xFF4F7657L),
@@ -160,8 +160,8 @@ object YYTints {
     val Mist = YYTint(
         id = "mist",
         name = "烟雨",
-        light = YYTintColors(black = Color(0xFFDDE7F0L), onBlack = Color(0xFF4F6D88L), accent = Color(0xFF4F6D88L), accentSoft = Color(0xFFDDE7F0L), edge = Color(0xFF9FB2C5L), fill = Color(0xFF4F6D88L), soft = Color(0xFFDDE7F0L), onSoft = Color(0xFF4F6D88L)),
-        dark = YYTintColors(black = Color(0xFF252D35L), onBlack = Color(0xFF6A8A9AL), accent = Color(0xFF6A8A9AL), accentSoft = Color(0xFF252D35L), edge = Color(0xFF3A4A5AL), fill = Color(0xFF6A8A9AL), soft = Color(0xFF252D35L), onSoft = Color(0xFF6A8A9AL)),
+        light = YYTintColors(black = Color(0xFFE1E9F0L), onBlack = Color(0xFF44627CL), accent = Color(0xFF4F6D88L), accentSoft = Color(0xFFEAEFF3L), edge = Color(0xFF8FA9BFL), fill = Color(0xFF4F6D88L), soft = Color(0xFFEAEFF3L), onSoft = Color(0xFF44627CL)),
+        dark = YYTintColors(black = Color(0xFF252D35L), onBlack = Color(0xFFA8C6DCL), accent = Color(0xFF8CAEC2L), accentSoft = Color(0xFF252D35L), edge = Color(0xFF505F6BL), fill = Color(0xFF6A8A9AL), soft = Color(0xFF252D35L), onSoft = Color(0xFFA8C6DCL)),
         paperAccentLight = Color(0xFF4F6D88L),
         paperAccentDark = Color(0xFF6A8A9AL),
         playPlain = Color(0xFF4F6D88L),
@@ -173,14 +173,14 @@ object YYTints {
     val Blush = YYTint(
         id = "blush",
         name = "海棠",
-        light = YYTintColors(black = Color(0xFFF2DFE1L), onBlack = Color(0xFFA5656FL), accent = Color(0xFFA5656FL), accentSoft = Color(0xFFF2DFE1L), edge = Color(0xFFD2A1A7L), fill = Color(0xFFA5656FL), soft = Color(0xFFF2DFE1L), onSoft = Color(0xFFA5656FL)),
-        dark = YYTintColors(black = Color(0xFF332A2AL), onBlack = Color(0xFFA5656FL), accent = Color(0xFFA5656FL), accentSoft = Color(0xFF332A2AL), edge = Color(0xFF5A4A4AL), fill = Color(0xFFA5656FL), soft = Color(0xFF332A2AL), onSoft = Color(0xFFA5656FL)),
+        light = YYTintColors(black = Color(0xFFF3E3E5L), onBlack = Color(0xFF8C4E59L), accent = Color(0xFFA5656FL), accentSoft = Color(0xFFF5ECEEL), edge = Color(0xFFBE8992L), fill = Color(0xFFA5656FL), soft = Color(0xFFF5ECEEL), onSoft = Color(0xFF8C4E59L)),
+        dark = YYTintColors(black = Color(0xFF332A2AL), onBlack = Color(0xFFE2B4BBL), accent = Color(0xFFD28F99L), accentSoft = Color(0xFF332A2AL), edge = Color(0xFF6E585BL), fill = Color(0xFFA5656FL), soft = Color(0xFF332A2AL), onSoft = Color(0xFFE2B4BBL)),
         paperAccentLight = Color(0xFFA5656FL),
-        paperAccentDark = Color(0xFFA5656FL),
+        paperAccentDark = Color(0xFFD28F99L),
         playPlain = Color(0xFFA5656FL),
         playKami = Color(0xFFA5656FL),
-        playDark = Color(0xFFA5656FL),
-        playKaminight = Color(0xFFA5656FL),
+        playDark = Color(0xFFD28F99L),
+        playKaminight = Color(0xFFD28F99L),
         playSage = Color(0xFFA5656FL),
     )
     val Default = Camel

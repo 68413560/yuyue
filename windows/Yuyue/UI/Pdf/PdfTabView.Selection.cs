@@ -642,7 +642,7 @@ public sealed partial class PdfTabView
         bool hasNote = _editingMark is not null && !string.IsNullOrWhiteSpace(_editingMark.Note);
         PdfSelNotePreviewBox.Visibility = hasNote ? Visibility.Visible : Visibility.Collapsed;
         PdfSelNotePreviewText.Text = hasNote ? _editingMark!.Note! : "";
-        PdfSelNoteBtn.Content = L10n.T(hasNote ? "改想法" : "想法");
+        PdfSelNoteBtn.Content = L10n.T(hasNote ? "编辑想法" : "想法");
         if (_editingMark is not null)
         {
             RefreshPdfDeleteButtonVisual(dark);
@@ -957,7 +957,7 @@ public sealed partial class PdfTabView
 
         if (!_library.Companion.IsConfigured)
         {
-            ShowPdfInfoPopup("翻译", L10n.T("请先在「设置 · 书伴」中配好模型。"), anchor);
+            ShowPdfInfoPopup("翻译", L10n.T("请先在「设置 · 书伴」中配置模型。"), anchor);
             return;
         }
 

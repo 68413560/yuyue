@@ -235,8 +235,6 @@ final class ListeningFocus {
     var source: VoiceSource?
     /// Whether the in-place 朗读高亮 subpage is pushed inside 朗读 settings.
     var highlightOpen = false
-    /// Whether the in-place 桌面书词 subpage is pushed inside 朗读 settings.
-    var captionOpen = false
     /// Which kind of book the voices are being chosen for.
     var book = VoiceBook.defaultForUI
     /// The voice last clicked to listen to, for the right column's card.
@@ -349,7 +347,6 @@ final class ListeningFocus {
         Voices.stopPreview()
         syncDefaultBookIfNeeded()
         highlightOpen = false
-        captionOpen = false
         source = s
         listening = nil
         macPanel = false
@@ -361,24 +358,13 @@ final class ListeningFocus {
         source = nil
         page = nil
         macPanel = false
-        captionOpen = false
         highlightOpen = true
-    }
-
-    func openCaption() {
-        Voices.stopPreview()
-        source = nil
-        page = nil
-        macPanel = false
-        highlightOpen = false
-        captionOpen = true
     }
 
     func close() {
         Voices.stopPreview()
         source = nil
         highlightOpen = false
-        captionOpen = false
         listening = nil
         macPanel = false
     }
@@ -423,8 +409,8 @@ extension CloudVoice.Provider {
 
     var account: String {
         switch self {
-        case .edge: String(localized: "免 Key · 微软 Edge 神经语音")
-        case .free: String(localized: "免 Key · 百度翻译在线语音")
+        case .edge: String(localized: "免密钥 · 微软 Edge 神经语音")
+        case .free: String(localized: "免密钥 · 百度翻译在线语音")
         case .volcengine: String(localized: "火山引擎豆包语音")
         case .fish: "Fish Audio"
         case .xiaomi: String(localized: "小米开放平台")
@@ -442,13 +428,13 @@ extension CloudVoice.Provider {
 
     var blurb: String {
         switch self {
-        case .edge: String(localized: "免 Key 直连微软 Edge 自然神经语音，含晓晓、云希、Ava 等多语种音色")
-        case .free: String(localized: "0 MB 免下载、免注册免 Key，已读句子缓存在本机")
+        case .edge: String(localized: "免密钥直连微软 Edge 自然神经语音，含晓晓、云希、Ava 等多语种音色")
+        case .free: String(localized: "0 MB 免下载、免注册免密钥，已读句子缓存在本机")
         case .volcengine: String(localized: "豆包大模型语音，中文播客与小说自然度高")
         case .fish: String(localized: "S3 Pro / Drama 3 高表现力中英音色与社区声音库")
         case .xiaomi: String(localized: "中英 8 个精品音色，支持语气指令")
-        case .siliconflow: String(localized: "CosyVoice2 音色与克隆，可复用书伴 Key")
-        case .dashscope: String(localized: "千问3-TTS，约 0.1 元/千字，可复用书伴 Key")
+        case .siliconflow: String(localized: "CosyVoice2 音色与克隆，可复用书伴密钥")
+        case .dashscope: String(localized: "千问3-TTS，约 0.1 元/千字，可复用书伴密钥")
         case .minimax: String(localized: "Speech-2.8 高拟真情绪与呼吸感")
         case .openai: String(localized: "10 个音色，支持中英双语与语气指令")
         case .azure: String(localized: "中文音色丰富，每月 50 万字免费")
@@ -466,38 +452,38 @@ extension CloudVoice.Provider {
         switch self {
         case .edge:
             (String(localized: "了解微软 Edge 朗读语音"),
-             String(localized: "免注册免填 Key，直连微软 Edge 神经语音（晓晓、云希、云健、Ava 等），已朗读句子缓存在本机"),
+             String(localized: "免注册免密钥，直连微软 Edge 神经语音（晓晓、云希、云健、Ava 等），已朗读句子缓存在本机"),
              URL(string: "https://www.microsoft.com/edge")!)
         case .free:
             (String(localized: "了解百度在线语音"),
-             String(localized: "免注册免填 Key，直连百度翻译公共语音接口，已朗读句子缓存在本机"),
+             String(localized: "免注册免密钥，直连百度翻译公共语音接口，已朗读句子缓存在本机"),
              URL(string: "https://fanyi.baidu.com")!)
         case .volcengine:
-            (String(localized: "获取火山引擎 AppID 与 Token"),
+            (String(localized: "获取火山引擎 AppID 与访问令牌"),
              String(localized: "console.volcengine.com › 豆包语音 › 语音合成大模型，复制 AppID 与 Access Token"),
              URL(string: "https://console.volcengine.com/speech/app")!)
         case .fish:
-            (String(localized: "获取 Fish Audio Key"),
+            (String(localized: "获取 Fish Audio 密钥"),
              String(localized: "fish.audio › API › API Keys › 新建密钥，支持最新 S3 Pro / Drama 3 模型与自建音色"),
              URL(string: "https://fish.audio/app/api-keys/")!)
         case .xiaomi:
-            (String(localized: "获取小米 MiMo Key"),
+            (String(localized: "获取小米 MiMo 密钥"),
              String(localized: "platform.xiaomimimo.com › API Keys › 新建密钥，当前限时免费"),
              URL(string: "https://platform.xiaomimimo.com")!)
         case .siliconflow:
-            (String(localized: "获取硅基流动 Key"),
+            (String(localized: "获取硅基流动密钥"),
              String(localized: "cloud.siliconflow.cn › API 密钥 › 新建密钥"),
              URL(string: "https://cloud.siliconflow.cn/account/ak")!)
         case .dashscope:
-            (String(localized: "获取百炼 API-KEY"),
+            (String(localized: "获取百炼 API 密钥"),
              String(localized: "百炼控制台 › API-KEY 管理 › 创建 API-KEY"),
              URL(string: "https://bailian.console.aliyun.com/?apiKey=1")!)
         case .minimax:
-            (String(localized: "获取 MiniMax Key"),
+            (String(localized: "获取 MiniMax 密钥"),
              String(localized: "platform.minimaxi.com › 账户管理 › 接口密钥"),
              URL(string: "https://platform.minimaxi.com/user-center/basic-information/interface-key")!)
         case .openai:
-            (String(localized: "获取 OpenAI Key"),
+            (String(localized: "获取 OpenAI 密钥"),
              String(localized: "前往 platform.openai.com › API keys 新建并复制密钥"),
              URL(string: "https://platform.openai.com/api-keys")!)
         case .azure:
@@ -505,11 +491,11 @@ extension CloudVoice.Provider {
              String(localized: "前往 Azure 门户 › 创建资源 › 语音服务，在「密钥和终结点」中复制「密钥 1」"),
              URL(string: "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices")!)
         case .elevenlabs:
-            (String(localized: "获取 ElevenLabs Key"),
+            (String(localized: "获取 ElevenLabs 密钥"),
              String(localized: "ElevenLabs › 个人资料 › API Keys › 新建"),
              URL(string: "https://elevenlabs.io/app/settings/api-keys")!)
         case .deepgram:
-            (String(localized: "获取 Deepgram Key"),
+            (String(localized: "获取 Deepgram 密钥"),
              String(localized: "console.deepgram.com › API Keys › Create a New API Key"),
              URL(string: "https://console.deepgram.com")!)
         case .voicestudio:
@@ -628,10 +614,10 @@ extension CloudVoice.Provider {
             return .init(
                 ticks: [
                     .init(title: String(localized: "已连接 \(endpointHost)")),
-                    .init(title: String(localized: "Key 有效")),
+                    .init(title: String(localized: "密钥有效")),
                     .init(title: String(localized: "找到 \(n) 个音色"), detail: voiceDetail),
                 ],
-                banner: String(localized: "\(title) · 已连上")
+                banner: String(localized: "\(title) · 已连接")
             )
         } catch {
             if let oldKey { Keychain.write(keyName, oldKey) } else { Keychain.delete(keyName) }
@@ -657,7 +643,7 @@ extension CloudVoice.Provider {
         return .init(
             ticks: [
                 .init(title: String(localized: "已连接 \(endpointHost)")),
-                .init(title: String(localized: "免 Key 在线合成正常")),
+                .init(title: String(localized: "免密钥在线合成正常")),
                 .init(title: String(localized: "可用 \(n) 个音色"), detail: Self.pickWhere),
             ],
             banner: String(localized: "\(title) · 已就绪")
@@ -698,7 +684,7 @@ extension CloudVoice.Provider {
                     .init(title: String(localized: "语音接口响应正常")),
                     .init(title: String(localized: "可用 \(n) 个音色"), detail: Self.pickWhere),
                 ],
-                banner: String(localized: "\(title) · 已连上")
+                banner: String(localized: "\(title) · 已连接")
             )
         } catch {
             if let oldURL { d.set(oldURL, forKey: urlName) } else { d.removeObject(forKey: urlName) }
@@ -824,7 +810,7 @@ struct VoiceProviderSheet: View {
                         }
                     }
                     if matches.isEmpty {
-                        Text("没找到匹配的内置渠道，可在下方添加自定义 OpenAI 兼容接口")
+                        Text("未找到匹配的内置渠道，可在下方添加自定义 OpenAI 兼容接口")
                             .font(YYUI.font(11)).foregroundStyle(YYColor.t3)
                             .frame(maxWidth: .infinity).padding(.vertical, YYUI.s(36))
                     }
@@ -927,7 +913,7 @@ struct FishLoadMoreRow: View {
                         onChanged()
                     } catch {
                         loading = false
-                        errorText = error.localizedDescription
+                        errorText = Library.userMessage(for: error, fallback: String(localized: "加载社区音色失败，请稍后重试"))
                     }
                 }
             }
@@ -948,12 +934,12 @@ struct FishCustomVoicesSection: View {
     var body: some View {
         let saved = CloudVoice.customFishVoices(for: provider)
         let canSubmit = !refInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !adding
-        PanelLabel(String(localized: "自定义音色（reference_id）"))
+        PanelLabel(String(localized: "自定义音色（音色 ID）"))
         PanelCard {
             PanelField(
                 label: "ID",
                 text: $refInput,
-                prompt: String(localized: "粘贴 reference_id 或 fish.audio/m/…"),
+                prompt: String(localized: "粘贴音色 ID 或 fish.audio 音色链接"),
                 mono: true,
                 bad: errorText != nil,
                 submit: submit
@@ -1011,7 +997,7 @@ struct FishCustomVoicesSection: View {
                 .foregroundStyle(YYColor.danger)
                 .padding(.horizontal, 4)
         }
-        PanelHint(String(localized: "从 fish.audio 复制音色 reference_id 或详情页链接粘贴即可；刷新列表不会清除已添加的自定义音色。"))
+        PanelHint(String(localized: "从 fish.audio 复制音色 ID 或详情页链接粘贴即可；刷新列表不会清除已添加的自定义音色。"))
     }
 
     private func submit() {
@@ -1032,7 +1018,7 @@ struct FishCustomVoicesSection: View {
                 onChanged()
             } catch {
                 adding = false
-                errorText = error.localizedDescription
+                errorText = Library.userMessage(for: error, fallback: String(localized: "添加自定义音色失败，请核对后重试"))
             }
         }
     }
@@ -1075,12 +1061,12 @@ struct MacVoicePanel: View {
         let _ = LiveVoiceDownload.shared.phase
         VStack(alignment: .leading, spacing: 10) {
             if source == .neural {
-                PanelHeader(title: source.title, detail: String(localized: "跨端轻量离线模型 · Apache-2.0")) {
+                PanelHeader(title: source.title, detail: String(localized: "跨端轻量离线朗读语音")) {
                     ServiceTile(mark: source.mark, size: 34)
                 }
                 PanelCard {
                     PanelRow { Text("Kokoro 引擎") } trailing: {
-                        SettingsPill(KokoroModel.isInstalled ? String(localized: "已就绪 · 16 音色") : String(localized: "待下载 · \(KokoroModel.totalMegabytes) MB"),
+                        SettingsPill(KokoroModel.isInstalled ? String(localized: "已就绪 · \(KokoroModel.fallbackSpeakers.count) 音色") : String(localized: "待下载 · \(KokoroModel.totalMegabytes) MB"),
                                      tone: KokoroModel.isInstalled ? .ok : .warn)
                     }
                     PanelRow { Text("角色与克隆") } trailing: {
@@ -1106,7 +1092,7 @@ struct MacVoicePanel: View {
                         } action: { KokoroDownload.shared.start() }
                     }
                 }
-                PanelHint(String(localized: "Kokoro-82M v1.1 Int8 跨端统一使用 ONNX Runtime 离线合成，无需联网即可自然朗读中英文书籍。"))
+                PanelHint(String(localized: "轻量级离线朗读语音，无需联网即可自然朗读中英文书籍。"))
             } else {
                 PanelHeader(title: source.title, detail: String(localized: "系统自带 · 免下载离线朗读")) {
                     ServiceTile(mark: source.mark, size: 34)
@@ -1200,7 +1186,7 @@ private struct MacVoiceProviderForm: View {
                             }
                             PanelField(label: String(localized: "地址"), text: $url, prompt: provider.urlHint, bad: connect.failed, autofocus: true, submit: { attemptLocal(now: true) })
                             PanelField(label: String(localized: "模型"), text: $model, prompt: CloudVoice.isFishTtsEndpoint(url) ? CloudVoice.defaultFishModel : provider.defaultModel, submit: { attemptLocal(now: true) })
-                            PanelField(label: "Key", text: $key, prompt: provider.keyHint, secure: true, submit: { attemptLocal(now: true) })
+                            PanelField(label: String(localized: "密钥"), text: $key, prompt: provider.keyHint, secure: true, submit: { attemptLocal(now: true) })
                             PanelButton(systemImage: "waveform.path.ecg", tint: YYColor.ok) {
                                 Text("连接并获取音色").foregroundStyle(YYColor.ok)
                                 Spacer(minLength: 8)
@@ -1220,7 +1206,7 @@ private struct MacVoiceProviderForm: View {
                             PanelCard {
                                 PanelButton(systemImage: "key.fill", tint: YYColor.ok) {
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text("复用「书伴」的 Key").font(.yy(size: 12.5, weight: .medium)).foregroundStyle(YYColor.ok).lineLimit(1)
+                                        Text("复用「书伴」密钥").font(.yy(size: 12.5, weight: .medium)).foregroundStyle(YYColor.ok).lineLimit(1)
                                         Text(CloudVoice.Provider.mask(shared)).font(.yy(size: 10.5, design: .monospaced)).foregroundStyle(YYColor.t3)
                                     }
                                     Spacer(minLength: 6)
@@ -1230,7 +1216,7 @@ private struct MacVoiceProviderForm: View {
                                     attemptCloud(now: true)
                                 }
                             }
-                            PanelLabel(String(localized: "或者贴一个已有的 Key"))
+                            PanelLabel(String(localized: "或粘贴已有密钥"))
                         }
                         PanelCard {
                             if provider == .azure { RegionRow(region: $region) }
@@ -1239,7 +1225,7 @@ private struct MacVoiceProviderForm: View {
                                 PanelField(label: "AppID", text: $appID, prompt: String(localized: "应用 AppID"),
                                            autofocus: true, submit: { attemptCloud(now: true) })
                             }
-                            PanelField(label: provider == .volcengine ? "Token" : "Key",
+                            PanelField(label: provider == .volcengine ? String(localized: "访问令牌") : String(localized: "密钥"),
                                        text: $key,
                                        prompt: provider == .azure ? String(localized: "密钥 1") : (provider == .volcengine ? String(localized: "Access Token") : provider.keyHint),
                                        secure: true, bad: connect.failed,
@@ -1252,7 +1238,7 @@ private struct MacVoiceProviderForm: View {
                                     ProgressView().controlSize(.mini)
                                 } else if !cloudFilled {
                                     Text(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                         ? String(localized: "先填 Key")
+                                         ? String(localized: "请先填写密钥")
                                          : String(localized: "未填写完整"))
                                         .font(.yy(size: 11)).foregroundStyle(YYColor.t3)
                                 }
@@ -1272,7 +1258,7 @@ private struct MacVoiceProviderForm: View {
                             Spacer(minLength: 0)
                         } action: { NSWorkspace.shared.open(step.url) }
                     }
-                    PanelHint(step.detail + (provider.isLocal || provider.isFreeOnline ? "" : String(localized: "。API Key 仅保存在本机，调用费用由服务商直接结算。")))
+                    PanelHint(step.detail + (provider.isLocal || provider.isFreeOnline ? "" : String(localized: "。API 密钥仅保存在本机，调用费用由服务商直接结算。")))
                 }
                 .padding(.horizontal, 1)
                 .padding(.top, 2)
@@ -1316,7 +1302,7 @@ private struct MacVoiceProviderForm: View {
         let r: String? = provider == .azure ? region : nil
         let a: String? = provider == .volcengine ? appID : nil
         let m: String? = provider == .fish ? model : nil
-        connect.start(String(localized: "正在连 \(p.title)…"), delay: now ? .zero : .milliseconds(600)) {
+        connect.start(String(localized: "正在连接 \(p.title)…"), delay: now ? .zero : .milliseconds(600)) {
             try await p.tryKey(k, region: r, appID: a, model: m)
         } done: {
             done()
@@ -1340,23 +1326,18 @@ private struct RegionRow: View {
 
     var body: some View {
         PanelRow { Text("区域") } trailing: {
-            Menu {
-                ForEach(CloudVoice.Provider.regions, id: \.id) { r in
-                    Button { region = r.id } label: {
-                        if r.id == region { Label("\(r.name) · \(r.id)", systemImage: "checkmark") } else { Text("\(r.name) · \(r.id)") }
+            let currentTitle = CloudVoice.Provider.regions.first { $0.id == region }.map { "\($0.name) · \($0.id)" } ?? region
+            YYPaperDropdown(
+                entries: CloudVoice.Provider.regions.map { r in
+                    .option(id: r.id, title: r.name, detail: r.id, selected: r.id == region) {
+                        region = r.id
                     }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(CloudVoice.Provider.regions.first { $0.id == region }.map { "\($0.name) · \($0.id)" } ?? region)
-                        .font(.yy(size: 12)).foregroundStyle(YYColor.t2)
-                    Image(systemName: "chevron.up.chevron.down").font(.yy(size: 8.5, weight: .semibold)).foregroundStyle(YYColor.t3)
-                }
+                },
+                align: .trailing,
+                minWidth: 210
+            ) {
+                YYPaperPickerLabel(title: currentTitle, compact: true)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
         }
     }
 }
@@ -1382,36 +1363,25 @@ private struct FishModelRow: View {
             )
         } else {
             PanelRow { Text("模型") } trailing: {
-                Menu {
-                    ForEach(options, id: \.self) { id in
-                        Button {
-                            model = id
-                            onCommit?(id)
-                        } label: {
-                            let label = CloudVoice.fishModelDisplayName(id)
-                            if id.caseInsensitiveCompare(active) == .orderedSame {
-                                Label(label, systemImage: "checkmark")
-                            } else {
-                                Text(label)
-                            }
-                        }
+                let entries: [YYPaperDropdownEntry] = options.map { id in
+                    .option(
+                        id: id,
+                        title: CloudVoice.fishModelDisplayName(id),
+                        selected: id.caseInsensitiveCompare(active) == .orderedSame
+                    ) {
+                        model = id
+                        onCommit?(id)
                     }
-                    Divider()
-                    Button(String(localized: "自定义模型 ID…")) {
+                } + [
+                    .divider(id: "fish-custom-div"),
+                    .option(id: "fish-custom", title: String(localized: "自定义模型 ID…")) {
                         draft = active
                         editingCustom = true
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(CloudVoice.fishModelDisplayName(active))
-                            .font(.yy(size: 12)).foregroundStyle(YYColor.t2)
-                        Image(systemName: "chevron.up.chevron.down").font(.yy(size: 8.5, weight: .semibold)).foregroundStyle(YYColor.t3)
-                    }
+                    },
+                ]
+                YYPaperDropdown(entries: entries, align: .trailing, minWidth: 184) {
+                    YYPaperPickerLabel(title: CloudVoice.fishModelDisplayName(active), compact: true)
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
             }
         }
     }
@@ -1448,7 +1418,7 @@ struct CloudVoicePanel: View {
             PanelCard {
                 if provider.isFreeOnline {
                     PanelRow { Text("模式") } trailing: {
-                        SettingsPill(String(localized: "免 Key · 零配置"), tone: .ok)
+                        SettingsPill(String(localized: "免密钥 · 零配置"), tone: .ok)
                     }
                     if editing {
                         PanelField(label: String(localized: "线路"), text: $url, prompt: String(localized: "留空用默认直连线路，或填 /v1 兼容地址"), autofocus: true, submit: saveFree, cancel: stopEditing)
@@ -1500,7 +1470,7 @@ struct CloudVoicePanel: View {
                         if provider == .volcengine {
                             PanelField(label: "AppID", text: $appID, prompt: String(localized: "应用 AppID"), submit: { attempt(now: true) }, cancel: stopEditing)
                         }
-                        PanelField(label: provider == .volcengine ? "Token" : "Key",
+                        PanelField(label: provider == .volcengine ? String(localized: "访问令牌") : String(localized: "密钥"),
                                    text: $key, prompt: String(localized: "粘贴新密钥"), secure: true, bad: connect.failed,
                                    autofocus: true, submit: { attempt(now: true) }, cancel: stopEditing,
                                    blur: { if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { stopEditing() } })
@@ -1511,7 +1481,7 @@ struct CloudVoicePanel: View {
                             }
                         }
                         PanelButton {
-                            Text(verbatim: provider == .volcengine ? "Token" : "Key")
+                            Text(provider == .volcengine ? String(localized: "访问令牌") : String(localized: "密钥"))
                             Spacer(minLength: 8)
                             Text(provider.maskedKey)
                                 .font(.yy(size: 12, design: .monospaced)).foregroundStyle(YYColor.t2).lineLimit(1)
@@ -1565,7 +1535,7 @@ struct CloudVoicePanel: View {
                             ? String(localized: "隐藏后可在「添加声音来源」随时重新开启；正在使用该来源的书籍将切回本地语音。")
                             : (provider.isLocal
                                 ? String(localized: "断开后将不再显示在列表中；使用该服务音色的书籍将切回本地自带音色。")
-                                : String(localized: "将同时移除 API Key；使用该服务音色的书籍将切回本地音色。")),
+                                : String(localized: "将同时移除 API 密钥；使用该服务音色的书籍将切回本地音色。")),
                         button: provider.isFreeOnline ? String(localized: "隐藏") : String(localized: "断开")
                     ) {
                         provider.remove()

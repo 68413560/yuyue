@@ -316,14 +316,20 @@ fn artwork_of(node: Node<'_, '_>) -> Option<String> {
 #[uniffi::export]
 pub fn parse_podcast_rss(xml: String) -> Result<ParsedPodcastFeed> {
     let cleaned = xml.trim_start_matches('\u{feff}').trim();
-    let doc = roxmltree::Document::parse(cleaned).map_err(|e| CoreError::bad_book(format!("RSS 解析失败：{e}")))?;
+    let doc = roxmltree::Document::parse(cleaned).map_err(|_| {
+        CoreError::bad_book(crate::i18n::tr(
+            "无法解析该播客订阅源，请确认链接是否为有效的 RSS 地址",
+            "Couldn't parse this podcast feed. Check that the link is a valid RSS URL.",
+        ))
+    })?;
     let root = doc.root_element();
     let channel = root
         .children()
         .find(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("channel"))
         .unwrap_or(root);
 
-    let title = child_text(channel, "title").unwrap_or_else(|| "未命名播客".to_string());
+    let title = child_text(channel, "title")
+        .unwrap_or_else(|| crate::i18n::tr("未命名播客", "Untitled Podcast"));
     let author = child_text_ns(channel, "author", "itunes")
         .or_else(|| child_text(channel, "author"))
         .or_else(|| child_text(channel, "managingEditor"))
@@ -332,7 +338,7 @@ pub fn parse_podcast_rss(xml: String) -> Result<ParsedPodcastFeed> {
         .or_else(|| child_text(channel, "description"))
         .map(|s| strip_html(&s))
         .unwrap_or_default();
-    let language = child_text(channel, "language").unwrap_or_else(|| "zh-Hans".to_string());
+    let language = child_text(channel, "language").unwrap_or_else(|| "auto".to_string());
     let link = child_text(channel, "link");
     let artwork_url = artwork_of(channel);
 
@@ -343,7 +349,8 @@ pub fn parse_podcast_rss(xml: String) -> Result<ParsedPodcastFeed> {
         let Some(audio_url) = enc.attribute("url").map(str::trim).filter(|s| !s.is_empty()) else { continue };
         let audio_mime = enc.attribute("type").unwrap_or("audio/mpeg").trim().to_string();
 
-        let ep_title = child_text(item, "title").unwrap_or_else(|| "未命名单集".to_string());
+        let ep_title = child_text(item, "title")
+            .unwrap_or_else(|| crate::i18n::tr("未命名单集", "Untitled Episode"));
         let guid = child_text(item, "guid").unwrap_or_else(|| audio_url.to_string());
         let raw_notes = child_text_ns(item, "encoded", "content")
             .or_else(|| child_text(item, "description"))
@@ -434,7 +441,12 @@ pub fn parse_podcast_rss(xml: String) -> Result<ParsedPodcastFeed> {
 #[uniffi::export]
 pub fn parse_podcast_opml(xml: String) -> Result<Vec<OpmlFeed>> {
     let cleaned = xml.trim_start_matches('\u{feff}').trim();
-    let doc = roxmltree::Document::parse(cleaned).map_err(|e| CoreError::bad_book(format!("OPML 解析失败：{e}")))?;
+    let doc = roxmltree::Document::parse(cleaned).map_err(|_| {
+        CoreError::bad_book(crate::i18n::tr(
+            "无法解析该 OPML 文件，请确认文件格式完整",
+            "Couldn't parse this OPML file. Check that the file is complete.",
+        ))
+    })?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for node in doc.descendants().filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("outline")) {
@@ -650,6 +662,16 @@ pub fn estimate_subtitle_words(text: String, t0: f64, t1: f64) -> Vec<SubtitleWo
 /// Groups word-level ASR output (`HeardWord` from SenseVoice / Apple SpeechTranscriber / Whisper)
 /// into punctuated `MagazineSentence`s while preserving exact word/character-level `SubtitleWord`
 /// timings for word-by-word follow-along.
+fn is_unspaced_cjk_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF
+            | 0x3040..=0x30FF | 0x31F0..=0x31FF
+            | 0x3100..=0x312F | 0x31A0..=0x31BF
+            | 0x3005 | 0x3007
+    )
+}
+
 #[uniffi::export]
 pub fn podcast_sentences_from_words(
     words: Vec<HeardWord>,
@@ -675,7 +697,30 @@ pub fn podcast_sentences_from_words(
         return Vec::new();
     }
 
-    let is_cjk_lang = !language.trim().to_ascii_lowercase().starts_with("en");
+    let primary_lang = language
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_cjk_lang = match primary_lang.as_str() {
+        "zh" | "ja" | "yue" => true,
+        "" | "auto" => {
+            let mut unspaced = 0usize;
+            let mut spaced = 0usize;
+            for w in cleaned.iter().take(64) {
+                for ch in w.text.chars() {
+                    if is_unspaced_cjk_char(ch) {
+                        unspaced += 1;
+                    } else if ch.is_alphabetic() {
+                        spaced += 1;
+                    }
+                }
+            }
+            unspaced > spaced
+        }
+        _ => false,
+    };
     let speaker = default_speaker
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
@@ -745,9 +790,9 @@ pub fn podcast_sentences_from_words(
         buf.push_str(&w.text);
         let end_u16 = buf.encode_utf16().count() as u32;
 
-        // If a single ASR segment bundles multiple CJK characters (e.g. a Chinese phrase from
-        // SFSpeechRecognizer), split it evenly into per-character `SubtitleWord` spans.
-        let cjk_count = w.text.chars().filter(|&c| is_cjk(c)).count();
+        // If a single ASR segment bundles multiple unspaced CJK characters (Han/Kana, not Korean
+        // Hangul), split it evenly into per-character `SubtitleWord` spans.
+        let cjk_count = w.text.chars().filter(|&c| is_unspaced_cjk_char(c)).count();
         let has_latin = w.text.chars().any(|c| c.is_ascii_alphanumeric());
         if cjk_count >= 2 && !has_latin {
             let sub = estimate_subtitle_words(w.text.clone(), w.t0, w.t1);
@@ -781,6 +826,104 @@ pub fn podcast_sentences_from_words(
     }
     flush(&mut out, &mut buf, &mut cur_words, seg_start, seg_end, &speaker);
     out
+}
+
+/// Assigns speaker labels (e.g. `"说话人 A"` / `"Speaker A"`) to transcribed podcast sentences
+/// using timestamp overlap against Sortformer `SpeakerTurn` segments, remapping speaker IDs in
+/// chronological order of first appearance and smoothing brief `< 1.0s` sandwiched flickers.
+#[uniffi::export]
+pub fn podcast_assign_speakers(
+    mut sentences: Vec<MagazineSentence>,
+    mut turns: Vec<crate::cohere_asr::SpeakerTurn>,
+    speaker_prefix: String,
+) -> Vec<MagazineSentence> {
+    if sentences.is_empty() || turns.is_empty() {
+        return sentences;
+    }
+    turns.sort_by(|a, b| a.t0.total_cmp(&b.t0).then_with(|| a.t1.total_cmp(&b.t1)));
+    let prefix = speaker_prefix.trim();
+    let label_prefix = if prefix.is_empty() { "Speaker" } else { prefix };
+
+    // 1. Find best overlapping raw speaker_id per sentence.
+    let mut raw_ids: Vec<Option<u32>> = vec![None; sentences.len()];
+    for (idx, sent) in sentences.iter().enumerate() {
+        let s0 = sent.t0;
+        let s1 = sent.t1.max(s0 + 0.05);
+        let mut best_id: Option<u32> = None;
+        let mut best_overlap = 0.0f64;
+        // Accumulate total overlap per speaker across all turns intersecting this sentence.
+        let mut sums: [(u32, f64); 8] = [(0, 0.0); 8];
+        let mut n_sums = 0usize;
+        for turn in &turns {
+            if turn.t1 <= s0 {
+                continue;
+            }
+            if turn.t0 >= s1 {
+                break;
+            }
+            let ov = s1.min(turn.t1) - s0.max(turn.t0);
+            if ov <= 0.0 {
+                continue;
+            }
+            if let Some(slot) = sums[..n_sums].iter_mut().find(|x| x.0 == turn.speaker_id) {
+                slot.1 += ov;
+            } else if n_sums < sums.len() {
+                sums[n_sums] = (turn.speaker_id, ov);
+                n_sums += 1;
+            }
+        }
+        for &(sp, ov) in &sums[..n_sums] {
+            if ov > best_overlap {
+                best_overlap = ov;
+                best_id = Some(sp);
+            }
+        }
+        raw_ids[idx] = best_id;
+    }
+
+    // 2. Smooth isolated ultra-brief (< 1.0s) sandwiched flickers when both adjacent sentences
+    // belong to the same speaker, are substantive (>= 1.0s), and sit close in time (<= 1.5s gap).
+    if raw_ids.len() >= 3 {
+        let snapshot = raw_ids.clone();
+        for i in 1..raw_ids.len() - 1 {
+            let dur = (sentences[i].t1 - sentences[i].t0).max(0.0);
+            let prev_dur = (sentences[i - 1].t1 - sentences[i - 1].t0).max(0.0);
+            let next_dur = (sentences[i + 1].t1 - sentences[i + 1].t0).max(0.0);
+            let prev_gap = (sentences[i].t0 - sentences[i - 1].t1).max(0.0);
+            let next_gap = (sentences[i + 1].t0 - sentences[i].t1).max(0.0);
+            if dur < 1.0
+                && prev_dur >= 1.0
+                && next_dur >= 1.0
+                && prev_gap <= 1.5
+                && next_gap <= 1.5
+                && snapshot[i - 1].is_some()
+                && snapshot[i - 1] == snapshot[i + 1]
+            {
+                raw_ids[i] = snapshot[i - 1];
+            }
+        }
+    }
+
+    // 3. Remap raw IDs chronologically (first appearance -> A, second -> B, ...).
+    let mut order: Vec<u32> = Vec::new();
+    for id in raw_ids.iter().flatten() {
+        if !order.contains(id) {
+            order.push(*id);
+        }
+    }
+    if order.is_empty() {
+        return sentences;
+    }
+
+    for (sent, raw_id) in sentences.iter_mut().zip(raw_ids) {
+        if let Some(id) = raw_id
+            && let Some(pos) = order.iter().position(|&x| x == id)
+        {
+            let letter = (b'A' + (pos % 26) as u8) as char;
+            sent.speaker = Some(format!("{label_prefix} {letter}"));
+        }
+    }
+    sentences
 }
 
 /// Decodes raw subtitle bytes (auto-detecting UTF-8 / UTF-16 / GBK / Big5) and parses SRT, WebVTT,
@@ -1374,7 +1517,8 @@ pub fn parse_episode_webpage(html: String, page_url: String) -> ParsedWebEpisode
         .or_else(|| meta_content(&html, "twitter:title"))
         .or_else(|| tag_inner(&html, "title"))
         .unwrap_or_else(|| page_url.clone());
-    let show_title = meta_content(&html, "og:site_name").unwrap_or_else(|| "单集导入".to_string());
+    let show_title = meta_content(&html, "og:site_name")
+        .unwrap_or_else(|| crate::i18n::tr("单集导入", "Imported Episode"));
     let summary = meta_content(&html, "og:description")
         .or_else(|| meta_content(&html, "description"))
         .unwrap_or_default();
@@ -1604,5 +1748,48 @@ This note should be ignored 00:00:00.000 --> 00:00:01.000
         assert_eq!(slice_u16(text, &words[1]), "Hello");
         assert_eq!(slice_u16(text, &words[2]), "你");
         assert_eq!(slice_u16(text, &words[3]), "好！");
+    }
+
+    #[test]
+    fn groups_spaced_european_and_korean_words_with_spaces_and_assigns_speakers() {
+        let fr = vec![
+            HeardWord { text: "Bonjour".into(), t0: 0.0, t1: 0.5 },
+            HeardWord { text: "à".into(), t0: 0.5, t1: 0.7 },
+            HeardWord { text: "tous.".into(), t0: 0.7, t1: 1.2 },
+            HeardWord { text: "Merci".into(), t0: 3.0, t1: 3.5 },
+            HeardWord { text: "beaucoup.".into(), t0: 3.5, t1: 4.2 },
+            HeardWord { text: "Oui.".into(), t0: 4.5, t1: 5.0 },
+            HeardWord { text: "Continuons.".into(), t0: 5.5, t1: 7.0 },
+        ];
+        let sents = podcast_sentences_from_words(fr, Some("Show".into()), "fr".into());
+        assert_eq!(sents[0].text_orig, "Bonjour à tous.");
+        assert_eq!(sents[1].text_orig, "Merci beaucoup.");
+
+        let turns = vec![
+            crate::cohere_asr::SpeakerTurn { speaker_id: 2, t0: 0.0, t1: 2.0 },
+            crate::cohere_asr::SpeakerTurn { speaker_id: 1, t0: 2.8, t1: 4.4 },
+            // Brief 0.5s flicker of speaker 2 sandwiched between speaker 1
+            crate::cohere_asr::SpeakerTurn { speaker_id: 2, t0: 4.5, t1: 5.0 },
+            crate::cohere_asr::SpeakerTurn { speaker_id: 1, t0: 5.3, t1: 7.5 },
+        ];
+        let assigned = podcast_assign_speakers(sents, turns, "说话人".into());
+        // First chronological speaker (raw id 2) becomes A; raw id 1 becomes B.
+        assert_eq!(assigned[0].speaker.as_deref(), Some("说话人 A"));
+        assert_eq!(assigned[1].speaker.as_deref(), Some("说话人 B"));
+        // Brief 0.5s flicker smoothed back to B.
+        assert_eq!(assigned[2].speaker.as_deref(), Some("说话人 B"));
+        assert_eq!(assigned[3].speaker.as_deref(), Some("说话人 B"));
+
+        // Korean under both "auto" and "ko" must preserve spaces and keep words intact.
+        let ko = vec![
+            HeardWord { text: "안녕하세요".into(), t0: 0.0, t1: 0.8 },
+            HeardWord { text: "여러분.".into(), t0: 0.8, t1: 1.5 },
+        ];
+        let ko_auto = podcast_sentences_from_words(ko.clone(), None, "auto".into());
+        assert_eq!(ko_auto[0].text_orig, "안녕하세요 여러분.");
+        assert_eq!(ko_auto[0].words.len(), 2);
+        let ko_explicit = podcast_sentences_from_words(ko, None, "ko".into());
+        assert_eq!(ko_explicit[0].text_orig, "안녕하세요 여러분.");
+        assert_eq!(ko_explicit[0].words.len(), 2);
     }
 }

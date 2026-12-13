@@ -673,24 +673,24 @@ internal fun AllRow(
                 DropdownMenu(styling, { styling = false }, containerColor = YY.c.card) {
                     DropdownMenuItem(
                         text = { Text(t("封面网格"), color = YY.c.t1) },
-                        trailingIcon = { if (viewStyle == ShelfViewStyle.GRID) Icon(Icons.check, null, tint = YY.tint.accent) },
+                        trailingIcon = { if (viewStyle == ShelfViewStyle.GRID) Icon(Icons.check, null, tint = YY.c.t1) },
                         onClick = { onViewStyle(ShelfViewStyle.GRID); styling = false },
                     )
                     DropdownMenuItem(
                         text = { Text(t("列表视图"), color = YY.c.t1) },
-                        trailingIcon = { if (viewStyle == ShelfViewStyle.LIST) Icon(Icons.check, null, tint = YY.tint.accent) },
+                        trailingIcon = { if (viewStyle == ShelfViewStyle.LIST) Icon(Icons.check, null, tint = YY.c.t1) },
                         onClick = { onViewStyle(ShelfViewStyle.LIST); styling = false },
                     )
                     DropdownMenuItem(
                         text = { Text(t("书脊排列"), color = YY.c.t1) },
-                        trailingIcon = { if (viewStyle == ShelfViewStyle.SPINE) Icon(Icons.check, null, tint = YY.tint.accent) },
+                        trailingIcon = { if (viewStyle == ShelfViewStyle.SPINE) Icon(Icons.check, null, tint = YY.c.t1) },
                         onClick = { onViewStyle(ShelfViewStyle.SPINE); styling = false },
                     )
                     if (viewStyle != ShelfViewStyle.LIST) {
                         HorizontalDivider(color = YY.c.line)
                         DropdownMenuItem(
                             text = { Text(t("浅木层板"), color = YY.c.t1) },
-                            trailingIcon = { if (woodLedge) Icon(Icons.check, null, tint = YY.tint.accent) },
+                            trailingIcon = { if (woodLedge) Icon(Icons.check, null, tint = YY.c.t1) },
                             onClick = { onWoodLedge(!woodLedge); styling = false },
                         )
                     }
@@ -706,7 +706,7 @@ internal fun AllRow(
                 for (s in ShelfSort.entries) {
                     DropdownMenuItem(
                         text = { Text(s.title, color = YY.c.t1) },
-                        trailingIcon = { if (s == sort) Icon(Icons.check, null, tint = YY.tint.accent) },
+                        trailingIcon = { if (s == sort) Icon(Icons.check, null, tint = YY.c.t1) },
                         onClick = { onSort(s); sorting = false },
                     )
                 }
@@ -1171,7 +1171,7 @@ private fun BookMenu(library: Library, book: BookSummary, shown: Boolean, dismis
         Item(t("从头听"), Icons.headphones) { dismiss(); library.open(book, Library.OpenIntent.ListenFromStart) }
         val finished = book.status == ReadingStatus.FINISHED
         Item(
-            if (audio) (if (finished) t("标为没听完") else t("标为听完")) else if (finished) t("标为没读完") else t("标为读完"),
+            if (audio) (if (finished) t("标为未听完") else t("标为听完")) else if (finished) t("标为未读完") else t("标为读完"),
             if (finished) Icons.undo else Icons.check,
         ) { dismiss(); library.setFinished(book, !finished) }
         HorizontalDivider(color = YY.c.line)
@@ -1179,7 +1179,7 @@ private fun BookMenu(library: Library, book: BookSummary, shown: Boolean, dismis
         Item(t("加入合集"), Icons.inbox) { dismiss(); onPick() }
         Item(t("删除"), Icons.delete, danger = true) {
             dismiss()
-            asking = app.yuyue.me.Confirm(t("删除《%@》？", book.title), t("书会移到已删除，30 天内可以在存储里撤销。"), t("删除")) { library.delete(book) }
+            asking = app.yuyue.me.Confirm(t("删除《%@》？", book.title), t("书籍将移入「最近删除」，30 天内可在「我的 › 存储」中恢复。"), t("删除")) { library.delete(book) }
         }
     }
 }

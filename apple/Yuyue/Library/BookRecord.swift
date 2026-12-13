@@ -119,24 +119,44 @@ struct StatusTabs: View {
     }
 
     private var sortMenu: some View {
-            Menu {
-                Picker("排序", selection: $sort) {
-                    ForEach(BookSort.offered(for: status), id: \.self) { Text($0.name).tag($0) }
+        #if os(macOS)
+        YYPaperDropdown(
+            entries: BookSort.offered(for: status).map { item in
+                .option(id: item.rawValue, title: item.name, selected: sort == item) {
+                    sort = item
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                HStack(spacing: 4) {
-                    Text(sort.name)
-                    Image(systemName: "chevron.up.chevron.down").font(.yy(size: 9, weight: .semibold))
-                }
-                .font(.yy(size: 11))
-                .foregroundStyle(YYColor.t3)
+            },
+            align: .trailing,
+            minWidth: 148
+        ) {
+            HStack(spacing: 4) {
+                Text(sort.name)
+                Image(systemName: "chevron.up.chevron.down").font(.yy(size: 9, weight: .semibold))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .font(.yy(size: 11))
+            .foregroundStyle(YYColor.t3)
+        }
+        .fixedSize()
+        #else
+        Menu {
+            Picker("排序", selection: $sort) {
+                ForEach(BookSort.offered(for: status), id: \.self) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 4) {
+                Text(sort.name)
+                Image(systemName: "chevron.up.chevron.down").font(.yy(size: 9, weight: .semibold))
+            }
+            .font(.yy(size: 11))
+            .foregroundStyle(YYColor.t3)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        #endif
     }
 }
 
@@ -340,9 +360,9 @@ extension View {
             if b.record {
                 Text(String(localized: "评分、短评与阅读记录将一并删除。"))
             } else if library.isLinked(b.id) {
-                Text(String(localized: "留下记录的话，评分、短评和读到哪都还在“书”里。关联的原文件不会被删除。"))
+                Text(String(localized: "若保留阅读记录，评分、短评与阅读进度仍会保存在「进度」中。关联的原文件不会被删除。"))
             } else {
-                Text(String(localized: "留下记录的话，评分、短评和读到哪都还在“书”里。"))
+                Text(String(localized: "若保留阅读记录，评分、短评与阅读进度仍会保存在「进度」中。"))
             }
         }
     }
@@ -576,9 +596,9 @@ struct BookRecordCard: View {
             : String(localized: "停在 \(book.percent)")
         Group {
             if leftLine.isEmpty {
-                Text(lead).foregroundStyle(tint.accent).fontWeight(.semibold)
+                Text(lead).foregroundStyle(YYColor.t2).fontWeight(.medium)
             } else {
-                Text(lead).foregroundStyle(tint.accent).fontWeight(.semibold)
+                Text(lead).foregroundStyle(YYColor.t2).fontWeight(.medium)
                     + Text(" · ").foregroundStyle(YYColor.t3.opacity(0.55))
                     + Text(leftLine).foregroundStyle(YYColor.t3)
             }
@@ -662,51 +682,60 @@ struct BookRecordCard: View {
     }
 }
 
-/// Compact 24pt action button inside BookRecordCard (接着读 / 开始读 / 打分).
+/// Compact 24pt matte monoline-framed action button inside BookRecordCard (接着读 / 开始读 / 打分).
 private struct CompactCardButton: ButtonStyle {
     var main: Bool
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     @State private var hover = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let tint = YYTint.standard
+        let tint = YYButtonPalette.tint(for: tintID)
+        let p = YYButtonPalette.resolve(tint: tint, scheme: scheme)
+        let pressed = configuration.isPressed
+        let instant = EInk.on || YYMotion.reduce
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let fill: Color = main
+            ? (pressed ? p.washPress : (hover ? p.washHover : .clear))
+            : (pressed ? p.stone : (hover ? p.neutralWash : .clear))
+        let ring: Color = main
+            ? ((hover || pressed) ? p.strokeHi : p.stroke)
+            : ((hover || pressed) ? p.neutralStrokeHi : p.neutralStrokeSoft)
         configuration.label
-            .font(.yy(size: 11, weight: main ? .semibold : .medium).monospacedDigit())
-            .foregroundStyle(main ? tint.onBlack : (hover ? YYColor.t1 : YYColor.t2))
+            .font(.yy(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(main ? p.ink : (hover ? YYColor.t1 : YYColor.t2))
             .lineLimit(1)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .frame(height: 24)
-            .background(
-                main ? tint.black : (hover ? YYColor.inset : YYColor.card),
-                in: .rect(cornerRadius: 7)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(main ? tint.edge : YYColor.line, lineWidth: 0.5)
-            )
-            .brightness(main && hover ? -0.02 : 0)
-            .contentShape(.rect(cornerRadius: 7))
-            .scaleEffect(configuration.isPressed && !YYMotion.reduce ? 0.95 : 1)
-            .animation(.easeOut(duration: 0.09), value: configuration.isPressed)
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(ring, lineWidth: main ? p.mainBorderWidth : 1))
+            .contentShape(shape)
+            .scaleEffect(pressed && !instant ? 0.975 : 1)
+            .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: pressed)
+            .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.18), value: hover)
             .onHover { hover = $0 }
     }
 }
 
-/// Compact 24×24 目录 icon trigger inside BookRecordCard.
+/// Compact 24×24 bare 目录 icon trigger inside BookRecordCard (reveals crisp hairline frame on hover).
 private struct CompactTocButton: View {
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var hover = false
 
     var body: some View {
+        let p = YYButtonPalette.resolve(tint: .byDefault, scheme: scheme)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Button(action: action) {
             Image(systemName: "list.bullet")
-                .font(.yy(size: 11, weight: .medium))
+                .font(.yy(size: 11, weight: .regular))
                 .foregroundStyle(hover ? YYColor.t1 : YYColor.t2)
                 .frame(width: 24, height: 24)
-                .background(hover ? YYColor.inset : YYColor.card, in: .rect(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(YYColor.line, lineWidth: 0.5))
-                .contentShape(.rect(cornerRadius: 7))
+                .background(hover ? p.dryFill : .clear, in: shape)
+                .overlay(shape.strokeBorder(hover ? p.neutralStroke : .clear, lineWidth: 1))
+                .contentShape(shape)
         }
-        .buttonStyle(YYPressStyle(scale: 0.92))
+        .buttonStyle(YYPressStyle(scale: 0.94))
         .onHover { hover = $0 }
         .help(String(localized: "目录"))
         .accessibilityLabel(String(localized: "目录"))
@@ -967,7 +996,7 @@ private struct ChapterJumpRow: View {
                 Text(t.number ?? String(localized: "第 \(row.number) 章"))
                     .font(.yy(size: 11, weight: current ? .semibold : .regular))
                     .monospacedDigit()
-                    .foregroundStyle(current ? tint.accent : past ? YYColor.t3 : YYColor.t2)
+                    .foregroundStyle(current ? YYColor.t1 : past ? YYColor.t3 : YYColor.t2)
                     .lineLimit(1)
                     .frame(minWidth: 52, alignment: .leading)
                     .fixedSize(horizontal: true, vertical: false)
@@ -975,11 +1004,11 @@ private struct ChapterJumpRow: View {
                     Text(t.name.isEmpty ? (t.number ?? String(localized: "第 \(row.number) 章")) : t.name)
                         .font(.yy(size: current ? 12.5 : 12, weight: current ? .semibold : .regular))
                         .lineLimit(current ? 2 : 1)
-                        .foregroundStyle(current ? tint.accent : past ? YYColor.t3 : YYColor.t1)
+                        .foregroundStyle(past ? YYColor.t3 : YYColor.t1)
                         .multilineTextAlignment(.leading)
                     Text(note)
                         .font(.yy(size: 10.5, weight: current ? .medium : .regular))
-                        .foregroundStyle(current ? tint.accent : YYColor.t3)
+                        .foregroundStyle(current ? YYColor.t2 : YYColor.t3)
                         .monospacedDigit()
                         .lineLimit(1)
                     if let within {
@@ -991,7 +1020,7 @@ private struct ChapterJumpRow: View {
             .padding(.horizontal, 8)
             .padding(.top, current ? 11 : 9)
             .padding(.bottom, current ? 12 : 9)
-            .background(current ? tint.accentSoft : hover ? YYColor.inset : .clear, in: .rect(cornerRadius: 11))
+            .background(current ? YYColor.inset : hover ? YYColor.inset.opacity(0.65) : .clear, in: .rect(cornerRadius: 11))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -1061,30 +1090,58 @@ struct ChapterBar: View {
     }
 }
 
-/// The buttons on 书: the main one the theme's wash with its colour, the other warm white.
-/// Rounded squares, not pills.
+/// Matte monoline-framed buttons on 书 (`细笔清框`, aligned with `CompactCardButton`).
 struct RecordButton: ButtonStyle {
     var main: Bool
     var compact = false
     var big = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let tint = YYTint.standard
+        RecordButtonBody(configuration: configuration, main: main, compact: compact, big: big)
+    }
+}
+
+private struct RecordButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let main: Bool
+    let compact: Bool
+    let big: Bool
+
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
+    @State private var hover = false
+
+    var body: some View {
+        let tint = YYButtonPalette.tint(for: tintID)
+        let p = YYButtonPalette.resolve(tint: tint, scheme: scheme)
         let height: CGFloat = big ? 44 : (compact ? 28 : 32)
-        let radius: CGFloat = big ? 12 : (compact ? 9 : 10)
+        let radius: CGFloat = big ? 11 : (compact ? 8 : 9)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let instant = EInk.on || YYMotion.reduce
+        let activeHover = hover && enabled
+        let activePress = configuration.isPressed && enabled
+        let lift: YYPillLift = main
+            ? .primary(tint: tint, scheme: scheme, hover: activeHover, pressed: activePress)
+            : .secondary(scheme: scheme, onPaper: false, hover: activeHover, pressed: activePress)
+
         configuration.label
             .labelStyle(RecordLabelStyle())
-            .font(.yy(size: big ? 14.5 : (compact ? 12 : 13), weight: main ? .semibold : .regular).monospacedDigit())
-            .foregroundStyle(main ? tint.onBlack : YYColor.t1)
+            .font(.yy(size: big ? 14.5 : (compact ? 12 : 13), weight: main ? .medium : .regular).monospacedDigit())
+            .foregroundStyle(main ? p.ink : YYColor.t1)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .padding(.horizontal, big ? 18 : (compact ? 10 : 12))
             .frame(height: height)
-            .background(main ? tint.black : YYColor.pill, in: .rect(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(main ? tint.edge : YYColor.pillLine, lineWidth: 0.5))
-            .contentShape(.rect(cornerRadius: radius))
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .background { YYShapeLift(shape: shape, lift: lift) }
+            .contentShape(shape)
+            .scaleEffect(activePress && !instant ? 0.975 : 1)
+            .opacity(enabled ? 1 : 0.38)
+            .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: configuration.isPressed)
+            #if os(macOS)
+            .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.18), value: hover)
+            .onHover { hover = $0 && enabled }
+            #endif
     }
 }
 
@@ -1202,7 +1259,7 @@ struct RecordChapterList: View {
         return HStack(spacing: 12) {
             Text("\(row.number)")
                 .font(.yy(size: 11, weight: current != nil ? .semibold : .regular).monospacedDigit())
-                .foregroundStyle(current != nil ? tint.accent : RecordInk.faint)
+                .foregroundStyle(current != nil ? YYColor.t1 : RecordInk.faint)
                 .frame(width: 18, alignment: .trailing)
             Text(row.title)
                 .font(YYUI.serif(fontSize, current != nil ? .bold : .regular))
@@ -1212,7 +1269,7 @@ struct RecordChapterList: View {
             Dots().frame(minWidth: 16)
             Group {
                 if let current {
-                    Text("读到 \(Int((current * 100).rounded()))%").fontWeight(.semibold).foregroundStyle(tint.accent)
+                    Text("读到 \(Int((current * 100).rounded()))%").fontWeight(.medium).foregroundStyle(YYColor.t2)
                 } else if read {
                     Text("读过").foregroundStyle(RecordInk.faint)
                 } else {
@@ -1226,7 +1283,7 @@ struct RecordChapterList: View {
             if read {
                 Image(systemName: "checkmark")
                     .font(.yy(size: 9.5, weight: .bold))
-                    .foregroundStyle(tint.fill)
+                    .foregroundStyle(YYColor.t3)
                     .offset(x: -26)
             } else if current != nil {
                 Capsule().fill(tint.accent).frame(width: 2.5, height: 13).offset(x: -14)
@@ -1278,7 +1335,7 @@ struct ChapterGrid: View {
             }
             if let cur = rows.first(where: { if case .current = $0.state { true } else { false } }), case .current(let f) = cur.state {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("\(cur.number)").font(.yy(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(tint.accent)
+                    Text("\(cur.number)").font(.yy(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(YYColor.t2)
                     Text(cur.title).font(YYUI.serif(13.5, .bold)).foregroundStyle(YYColor.t1).lineLimit(1)
                     Text("读到 \(Int((f * 100).rounded()))%").font(.yy(size: 12)).foregroundStyle(YYColor.t3)
                 }
@@ -1355,7 +1412,7 @@ struct FinishedSheet: View {
             }
             StarRow(rating: rating, size: 28, spacing: 12) { rating = $0 }
                 .padding(.top, 18)
-            TextField(String(localized: "写一句短评（可以不写）"), text: $comment, axis: .vertical)
+            TextField(String(localized: "写一句短评（选填）"), text: $comment, axis: .vertical)
                 .font(YYUI.serif(13.5))
                 .lineLimit(2...5)
                 .textFieldStyle(.plain)

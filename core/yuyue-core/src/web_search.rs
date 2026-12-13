@@ -210,9 +210,14 @@ pub fn web_search_presets() -> Vec<WebSearchEngine> {
 /// Validates a custom engine URL template and returns its trimmed form plus the byte index where path/query starts.
 fn validate_url_template(raw: &str) -> Result<(String, usize)> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 1024 {
+    if trimmed.is_empty() {
         return Err(CoreError::Invalid {
             detail: crate::i18n::tr("搜索引擎链接不能为空", "Search URL template cannot be empty"),
+        });
+    }
+    if trimmed.len() > 1024 {
+        return Err(CoreError::Invalid {
+            detail: crate::i18n::tr("搜索引擎链接过长，请精简后再试", "Search URL template is too long"),
         });
     }
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -244,8 +249,8 @@ fn validate_url_template(raw: &str) -> Result<(String, usize)> {
     if !has_placeholder {
         return Err(CoreError::Invalid {
             detail: crate::i18n::tr(
-                "搜索引擎链接需包含 {q}、%s 或 @ 占位符",
-                "Search URL template must contain a {q}, %s, or @ placeholder",
+                "搜索引擎链接需包含 {q}、%s 或 @ 来代表搜索词",
+                "Search URL must include {q}, %s, or @ for the search term",
             ),
         });
     }

@@ -80,7 +80,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
     public Func<MainWindow, ITabContent>? PrepareWindowTransfer()
     {
         if (_disposed) return null;
-        string page = _activePage;
+        string page = (_activePage == "tools" && !string.IsNullOrEmpty(_toolsSubpage)) ? $"tools/{_toolsSubpage}" : _activePage;
         return targetWin => new SettingsView(targetWin, _library, page, targetWin.CloseSettings);
     }
     public bool HandleWindowKeyDown(VirtualKey key, bool ctrl, bool shift, bool alt)
@@ -113,6 +113,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _library.ReaderSettingsSaved -= OnLibraryReaderSettingsSaved;
         _library.Kokoro.StateChanged -= OnVoiceModelStateChanged;
         _library.LiveVoice.StateChanged -= OnVoiceModelStateChanged;
+        Speech.CohereListener.StateChanged -= OnVoiceModelStateChanged;
         _library.Fonts.Changed -= OnFontShelfChanged;
         try { _gdriveAuthCts?.Cancel(); _gdriveAuthCts?.Dispose(); } catch { }
         _gdriveAuthCts = null;
@@ -127,6 +128,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
     private Action _onClose;
 
     private string _activePage = "general";
+    private string? _toolsSubpage;
     private string _searchQuery = "";
     private bool _navOpen = true;
     private bool _suppressSelfRefresh;
@@ -146,6 +148,17 @@ public sealed partial class SettingsView : UserControl, ITabContent
     private FluentSettingsCard? _liveVoiceCard;
     private Button? _liveVoiceBtn;
     private Button? _liveVoiceCancelBtn;
+    private FluentSettingsCard? _cohereCard;
+    private Button? _cohereBtn;
+    private Button? _cohereCancelBtn;
+    private Button? _cohereRemoveBtn;
+    private FluentSettingsCard? _cohereVadCard;
+    private Button? _cohereVadBtn;
+    private Button? _cohereVadRemoveBtn;
+    private FluentSettingsCard? _cohereDiarizeCard;
+    private Button? _cohereDiarizeBtn;
+    private Button? _cohereDiarizeRemoveBtn;
+    private ToggleSwitch? _cohereDiarizeSwitch;
     private FluentSettingsCard? _storageModelsCard;
     private WindowsFontPicker.FontTilesCardHandle? _fontTilesCard;
     private string? _readingPreviewFontId;
@@ -156,9 +169,10 @@ public sealed partial class SettingsView : UserControl, ITabContent
         (null, "general", "通用", "语言、启动行为与导入方式", "sliders"),
         (null, "appearance", "外观", "应用界面的外观、字体与文字大小；书页纸色在「阅读」中设置", "sun"),
         ("阅读与朗读", "reading", "阅读", "默认排版；单本书可在阅读页 Aa 中单独调整", "book-open"),
-        (null, "foreign", "外文", "查词、难词注释、生词与离线翻译", "char-book"),
+        (null, "foreign", "外文", "查词、MDict 词典、难词注释与生词", "char-book"),
         (null, "listening", "朗读", "朗读、查词发音与播客音色", "headphones"),
         ("连接", "companion", "书伴", "阅读问答与播客撰稿所用的大模型", "bubble-lines"),
+        (null, "tools", "工具", "多引擎翻译、搜索引擎、桌面书词与扩展工具", "grid-all"),
         (null, "sync", "同步", "通过个人云盘在多台设备间同步", "sync-arrows"),
         (null, "export", "笔记导出", "将划线与想法发送到常用笔记软件", "share-up"),
         ("数据与关于", "storage", "存储", "书库、有声书与本地缓存占用的空间", "drive"),
@@ -171,7 +185,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _ownerWindow = ownerWindow;
         _library = library;
         _onClose = onClose;
-        _activePage = string.IsNullOrWhiteSpace(initialPage) ? "general" : initialPage;
+        ApplyRoute(initialPage);
 
         InitializeComponent();
         YYChrome.WireClearButton(GlobalSearchBox);
@@ -181,6 +195,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _library.ReaderSettingsSaved += OnLibraryReaderSettingsSaved;
         _library.Kokoro.StateChanged += OnVoiceModelStateChanged;
         _library.LiveVoice.StateChanged += OnVoiceModelStateChanged;
+        Speech.CohereListener.StateChanged += OnVoiceModelStateChanged;
         _library.Fonts.Changed += OnFontShelfChanged;
         ApplyAppearance();
     }
@@ -304,10 +319,28 @@ public sealed partial class SettingsView : UserControl, ITabContent
         });
     }
 
+    private void ApplyRoute(string pageId)
+    {
+        if (string.Equals(pageId, "tools/translate", StringComparison.OrdinalIgnoreCase))
+        {
+            _activePage = "tools";
+            _toolsSubpage = "translate";
+        }
+        else if (string.Equals(pageId, "tools/search", StringComparison.OrdinalIgnoreCase))
+        {
+            _activePage = "tools";
+            _toolsSubpage = "search";
+        }
+        else
+        {
+            _activePage = string.IsNullOrWhiteSpace(pageId) ? "general" : pageId;
+            _toolsSubpage = null;
+        }
+    }
+
     public void NavigateTo(string pageId)
     {
-        if (string.IsNullOrWhiteSpace(pageId)) pageId = "general";
-        _activePage = pageId;
+        ApplyRoute(pageId);
         _searchQuery = "";
         GlobalSearchBox.Text = "";
         RebuildNav();
@@ -430,6 +463,17 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _liveVoiceCard = null;
         _liveVoiceBtn = null;
         _liveVoiceCancelBtn = null;
+        _cohereCard = null;
+        _cohereBtn = null;
+        _cohereCancelBtn = null;
+        _cohereRemoveBtn = null;
+        _cohereVadCard = null;
+        _cohereVadBtn = null;
+        _cohereVadRemoveBtn = null;
+        _cohereDiarizeCard = null;
+        _cohereDiarizeBtn = null;
+        _cohereDiarizeRemoveBtn = null;
+        _cohereDiarizeSwitch = null;
         _storageModelsCard = null;
         _fontTilesCard = null;
         _readingPreviewFontId = null;
@@ -438,7 +482,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
 
         if (!string.IsNullOrWhiteSpace(_searchQuery))
         {
-            PageTitleText.Text = L10n.T($"搜索设置：“{_searchQuery.Trim()}”");
+            PageTitleText.Text = L10n.T($"搜索设置：「{_searchQuery.Trim()}」");
             PageSubtitleText.Text = L10n.T("点击任意匹配项直接跳转到对应分类");
             SetInspectorVisible(false);
             RenderSearchResults(dark);
@@ -447,8 +491,21 @@ public sealed partial class SettingsView : UserControl, ITabContent
         }
 
         var meta = NavSpec.FirstOrDefault(x => x.Id == _activePage);
-        PageTitleText.Text = L10n.T(meta.Title ?? "设置");
-        PageSubtitleText.Text = L10n.T(meta.Subtitle ?? "");
+        if (_activePage == "tools" && _toolsSubpage == "translate")
+        {
+            PageTitleText.Text = L10n.T("多引擎翻译");
+            PageSubtitleText.Text = L10n.T("多引擎并发翻译、目标语言偏好与免费引擎");
+        }
+        else if (_activePage == "tools" && _toolsSubpage == "search")
+        {
+            PageTitleText.Text = L10n.T("搜索引擎");
+            PageSubtitleText.Text = L10n.T("选词栏品牌圆点快捷搜索，中英文书通用");
+        }
+        else
+        {
+            PageTitleText.Text = L10n.T(meta.Title ?? "设置");
+            PageSubtitleText.Text = L10n.T(meta.Subtitle ?? "");
+        }
 
         bool showPreview = _activePage is "reading";
         SetInspectorVisible(showPreview);
@@ -461,6 +518,11 @@ public sealed partial class SettingsView : UserControl, ITabContent
             case "foreign": BuildForeignPage(dark); break;
             case "listening": BuildListeningPage(dark); break;
             case "companion": BuildCompanionPage(dark); break;
+            case "tools":
+                if (_toolsSubpage == "translate") BuildToolsTranslatePage(dark);
+                else if (_toolsSubpage == "search") BuildToolsSearchPage(dark);
+                else BuildToolsPage(dark);
+                break;
             case "sync": BuildSyncPage(dark); break;
             case "export": BuildExportPage(dark); break;
             case "storage": BuildStoragePage(dark); break;
@@ -717,7 +779,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         [nameof(DevicePrefs.PaperFollowAppearance)] = "纸色跟随外观",
         [nameof(DevicePrefs.TwoColumns)] = "宽窗口双栏显示",
         [nameof(DevicePrefs.ReaderBottomBarMode)] = "底部控制栏样式",
-        [nameof(DevicePrefs.ReaderFloatingBarPinned)] = "悬浮胶囊常驻显示",
+        [nameof(DevicePrefs.ReaderFloatingBarPinned)] = "锁定底部胶囊",
         [nameof(DevicePrefs.PageTurnAnimation)] = "翻页动画",
         [nameof(DevicePrefs.PageTurnSound)] = "翻页音效",
         [nameof(DevicePrefs.PageTurnSoundStyle)] = "翻页音色",
@@ -890,8 +952,8 @@ public sealed partial class SettingsView : UserControl, ITabContent
                 else if (Math.Abs(prev.FontSize - cur.FontSize) > 0.01)
                 {
                     title = "默认字号";
-                    oldDisp = $"{Math.Round(prev.FontSize)}px";
-                    newDisp = $"{Math.Round(cur.FontSize)}px";
+                    oldDisp = $"{Math.Round(prev.FontSize)}";
+                    newDisp = $"{Math.Round(cur.FontSize)}";
                 }
                 else if (prev.LineHeight != cur.LineHeight)
                 {

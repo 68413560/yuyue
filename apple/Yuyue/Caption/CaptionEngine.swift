@@ -159,9 +159,19 @@ extension CaptionStyleId {
         case .mist: String(localized: "未读字笼在柔焦水雾中，随朗读逐字清晰显影。")
         case .verse: String(localized: "宽字距细宋体配居中微点与渐隐细线，适合深夜专注伴听。")
         case .ink: String(localized: "书卷宋体配光学柔光随字游走，底部一条极细流光进度线。")
-        case .prism: String(localized: "外语原著磨耳专用：译文默认柔焦隐藏，悬停或按住 ⌥ 瞬间清晰对照。")
-        case .stage: String(localized: "多角色对话气泡与确定性角色头像色，配合实时四轨声纹。")
-        case .margin: String(localized: "无框竖排书笺贴靠屏幕左右留白边缘，避开底部 Dock 与工作区。")
+        case .prism:
+            #if os(macOS)
+            String(localized: "外语原著磨耳专用：译文默认柔焦隐藏，悬停或按住 ⌥ 瞬间清晰对照。")
+            #else
+            String(localized: "外语原著磨耳专用：译文默认柔焦隐藏，轻点即可清晰对照。")
+            #endif
+        case .stage: String(localized: "多角色对话气泡与专属角色头像配色，配合实时四轨声纹。")
+        case .margin:
+            #if os(macOS)
+            String(localized: "无框竖排书笺贴靠屏幕左右留白边缘，避开底部程序坞与工作区。")
+            #else
+            String(localized: "竖排书笺贴靠屏幕留白边缘，阅读简洁不遮挡。")
+            #endif
         }
     }
 
@@ -193,6 +203,174 @@ enum CaptionBackdropPreset: String, CaseIterable, Identifiable {
         case .frost: systemDark
         case .paper: false
         case .obsidian, .pine, .indigo: true
+        }
+    }
+}
+
+/// Shared frosted-glass card palette used by macOS overlay, Settings live `样张`, and iOS PiP.
+struct CaptionBackdropPalette {
+    let darkSurface: Bool
+    let fillRGB: (Double, Double, Double)
+    let fillAlpha: Double
+    let fillColor: Color
+    let borderColor: Color
+    let specularColor: Color
+    let primaryInk: Color
+    let primaryInkRGB: (Double, Double, Double)
+    let mutedInk: Color
+    let defaultAccent: Color
+    let defaultAccentRGB: (Double, Double, Double)
+    let shadowColor: Color
+
+    static func resolve(
+        preset: CaptionBackdropPreset,
+        systemDark: Bool,
+        opacity: Double,
+        hovered: Bool
+    ) -> CaptionBackdropPalette {
+        let base = min(0.96, max(0.45, opacity))
+        let alpha = min(0.96, hovered ? base + 0.12 : base)
+
+        switch preset {
+        case .frost:
+            if systemDark {
+                let rgb = (26.0 / 255.0, 28.0 / 255.0, 35.0 / 255.0)
+                let ink = (244.0 / 255.0, 244.0 / 255.0, 245.0 / 255.0)
+                let acc = (92.0 / 255.0, 232.0 / 255.0, 167.0 / 255.0)
+                return CaptionBackdropPalette(
+                    darkSurface: true,
+                    fillRGB: rgb,
+                    fillAlpha: alpha,
+                    fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                    borderColor: Color.white.opacity(hovered ? 0.17 : 0.11),
+                    specularColor: Color.white.opacity(hovered ? 0.10 : 0.07),
+                    primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                    primaryInkRGB: ink,
+                    mutedInk: Color(red: ink.0, green: ink.1, blue: ink.2).opacity(0.66),
+                    defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                    defaultAccentRGB: acc,
+                    shadowColor: .black.opacity(hovered ? 0.34 : 0.24)
+                )
+            }
+            let rgb = (246.0 / 255.0, 246.0 / 255.0, 249.0 / 255.0)
+            let ink = (20.0 / 255.0, 23.0 / 255.0, 31.0 / 255.0)
+            let acc = (5.0 / 255.0, 150.0 / 255.0, 105.0 / 255.0)
+            return CaptionBackdropPalette(
+                darkSurface: false,
+                fillRGB: rgb,
+                fillAlpha: alpha,
+                fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                borderColor: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(hovered ? 0.13 : 0.08),
+                specularColor: Color.white.opacity(hovered ? 0.88 : 0.78),
+                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                primaryInkRGB: ink,
+                mutedInk: Color(red: 30 / 255, green: 31 / 255, blue: 34 / 255).opacity(0.62),
+                defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                defaultAccentRGB: acc,
+                shadowColor: .black.opacity(hovered ? 0.11 : 0.07)
+            )
+        case .obsidian:
+            let rgb = (18.0 / 255.0, 20.0 / 255.0, 26.0 / 255.0)
+            let ink = (248.0 / 255.0, 250.0 / 255.0, 252.0 / 255.0)
+            let acc = (243.0 / 255.0, 201.0 / 255.0, 105.0 / 255.0)
+            return CaptionBackdropPalette(
+                darkSurface: true,
+                fillRGB: rgb,
+                fillAlpha: alpha,
+                fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                borderColor: Color.white.opacity(hovered ? 0.17 : 0.11),
+                specularColor: Color.white.opacity(hovered ? 0.10 : 0.07),
+                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                primaryInkRGB: ink,
+                mutedInk: Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255).opacity(0.66),
+                defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                defaultAccentRGB: acc,
+                shadowColor: .black.opacity(hovered ? 0.34 : 0.22)
+            )
+        case .paper:
+            let rgb = (248.0 / 255.0, 243.0 / 255.0, 233.0 / 255.0)
+            let ink = (38.0 / 255.0, 32.0 / 255.0, 25.0 / 255.0)
+            let acc = (140.0 / 255.0, 94.0 / 255.0, 52.0 / 255.0)
+            return CaptionBackdropPalette(
+                darkSurface: false,
+                fillRGB: rgb,
+                fillAlpha: alpha,
+                fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                borderColor: Color(red: 124 / 255, green: 90 / 255, blue: 56 / 255).opacity(hovered ? 0.24 : 0.15),
+                specularColor: Color(red: 1, green: 253 / 255, blue: 248 / 255).opacity(hovered ? 0.92 : 0.82),
+                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                primaryInkRGB: ink,
+                mutedInk: Color(red: 58 / 255, green: 47 / 255, blue: 36 / 255).opacity(0.62),
+                defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                defaultAccentRGB: acc,
+                shadowColor: Color(red: 56 / 255, green: 38 / 255, blue: 18 / 255).opacity(hovered ? 0.14 : 0.09)
+            )
+        case .pine:
+            let rgb = (21.0 / 255.0, 35.0 / 255.0, 29.0 / 255.0)
+            let ink = (241.0 / 255.0, 240.0 / 255.0, 232.0 / 255.0)
+            let acc = (110.0 / 255.0, 231.0 / 255.0, 183.0 / 255.0)
+            return CaptionBackdropPalette(
+                darkSurface: true,
+                fillRGB: rgb,
+                fillAlpha: alpha,
+                fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                borderColor: Color(red: 214 / 255, green: 236 / 255, blue: 224 / 255).opacity(hovered ? 0.22 : 0.14),
+                specularColor: Color(red: 214 / 255, green: 236 / 255, blue: 224 / 255).opacity(hovered ? 0.12 : 0.08),
+                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                primaryInkRGB: ink,
+                mutedInk: Color(red: 226 / 255, green: 232 / 255, blue: 224 / 255).opacity(0.66),
+                defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                defaultAccentRGB: acc,
+                shadowColor: Color(red: 8 / 255, green: 18 / 255, blue: 14 / 255).opacity(hovered ? 0.36 : 0.24)
+            )
+        case .indigo:
+            let rgb = (22.0 / 255.0, 31.0 / 255.0, 47.0 / 255.0)
+            let ink = (238.0 / 255.0, 245.0 / 255.0, 255.0 / 255.0)
+            let acc = (125.0 / 255.0, 211.0 / 255.0, 252.0 / 255.0)
+            return CaptionBackdropPalette(
+                darkSurface: true,
+                fillRGB: rgb,
+                fillAlpha: alpha,
+                fillColor: Color(red: rgb.0, green: rgb.1, blue: rgb.2).opacity(alpha),
+                borderColor: Color(red: 186 / 255, green: 216 / 255, blue: 255 / 255).opacity(hovered ? 0.22 : 0.14),
+                specularColor: Color(red: 186 / 255, green: 216 / 255, blue: 255 / 255).opacity(hovered ? 0.12 : 0.08),
+                primaryInk: Color(red: ink.0, green: ink.1, blue: ink.2),
+                primaryInkRGB: ink,
+                mutedInk: Color(red: 206 / 255, green: 222 / 255, blue: 245 / 255).opacity(0.66),
+                defaultAccent: Color(red: acc.0, green: acc.1, blue: acc.2),
+                defaultAccentRGB: acc,
+                shadowColor: Color(red: 8 / 255, green: 14 / 255, blue: 28 / 255).opacity(hovered ? 0.38 : 0.26)
+            )
+        }
+    }
+
+    static func swatchGradient(for preset: CaptionBackdropPreset) -> LinearGradient {
+        switch preset {
+        case .frost:
+            LinearGradient(
+                colors: [Color(red: 246 / 255, green: 247 / 255, blue: 250 / 255), Color(red: 223 / 255, green: 228 / 255, blue: 236 / 255)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .obsidian:
+            LinearGradient(
+                colors: [Color(red: 34 / 255, green: 37 / 255, blue: 48 / 255), Color(red: 17 / 255, green: 19 / 255, blue: 26 / 255)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .paper:
+            LinearGradient(
+                colors: [Color(red: 249 / 255, green: 244 / 255, blue: 235 / 255), Color(red: 237 / 255, green: 228 / 255, blue: 210 / 255)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .pine:
+            LinearGradient(
+                colors: [Color(red: 33 / 255, green: 54 / 255, blue: 44 / 255), Color(red: 19 / 255, green: 33 / 255, blue: 26 / 255)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .indigo:
+            LinearGradient(
+                colors: [Color(red: 32 / 255, green: 45 / 255, blue: 66 / 255), Color(red: 20 / 255, green: 28 / 255, blue: 44 / 255)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         }
     }
 }
@@ -242,7 +420,12 @@ extension CaptionWeightMode {
 extension CaptionTriggerMode {
     var displayName: String {
         switch self {
-        case .whenReaderBackground: String(localized: "切出阅读窗时自动浮现")
+        case .whenReaderBackground:
+            #if os(macOS)
+            String(localized: "切出阅读窗时自动浮现")
+            #else
+            String(localized: "切到其他应用时自动浮现")
+            #endif
         case .alwaysWhilePlaying: String(localized: "朗读即始终显示")
         case .manualOnly: String(localized: "仅手动开启")
         }
@@ -287,7 +470,13 @@ struct CaptionPreset: Identifiable {
         CaptionPreset(
             id: "bilingual-ear",
             name: String(localized: "外语磨耳"),
-            subtitle: String(localized: "双语镜 · 译文柔焦 · 按住 ⌥ 键瞬间清晰对照"),
+            subtitle: {
+                #if os(macOS)
+                String(localized: "双语镜 · 译文柔焦 · 按住 ⌥ 键瞬间清晰对照")
+                #else
+                String(localized: "双语镜 · 译文柔焦 · 轻点即可清晰对照")
+                #endif
+            }(),
             apply: { s in
                 s.style = .prism
                 s.fontId = "system"
@@ -318,7 +507,13 @@ struct CaptionPreset: Identifiable {
         CaptionPreset(
             id: "vertical-margin",
             name: String(localized: "屏边竖笺"),
-            subtitle: String(localized: "竖笺 · 贴右侧屏幕留白 · 避开底部程序坞与任务栏"),
+            subtitle: {
+                #if os(macOS)
+                String(localized: "竖笺 · 贴右侧屏幕留白 · 避开底部程序坞")
+                #else
+                String(localized: "竖笺 · 贴右侧屏幕留白 · 简洁不挡屏")
+                #endif
+            }(),
             apply: { s in
                 s.style = .margin
                 s.fontId = "serif"
@@ -433,6 +628,51 @@ struct CaptionClothTone: Sendable {
     }
 }
 
+struct CaptionBookCollection: Identifiable, Equatable, Hashable {
+    let id: String
+    let name: String
+    let count: Int
+}
+
+enum CaptionBookFilter: Equatable, Hashable {
+    case all
+    case reading
+    case audiobook
+    case collection(String)
+}
+
+struct CaptionBookItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let author: String
+    let coverPath: String?
+    let format: BookFormat
+    let status: ReadingStatus
+    let progress: Double
+    let page: UInt32
+    let openedAt: Int64?
+    let addedAt: Int64
+    let collections: [String]
+
+    var metaLabel: String {
+        let pct = Int((max(0, min(1, progress)) * 100).rounded())
+        let statusText: String = {
+            switch format {
+            case .audio:
+                return pct > 0 ? String(localized: "有声书 · \(pct)%") : String(localized: "有声书")
+            case .pdf:
+                if page > 0 { return String(localized: "PDF · 第 \(page) 页") }
+                return pct > 0 ? String(localized: "PDF · \(pct)%") : "PDF"
+            default:
+                if status == .finished { return String(localized: "已读完") }
+                return pct > 0 ? String(localized: "已读 \(pct)%") : String(localized: "未读")
+            }
+        }()
+        if author.isEmpty { return statusText }
+        return "\(author) · \(statusText)"
+    }
+}
+
 // MARK: - Shared Desktop & Mobile Book-Lyrics Coordinator
 
 @Observable
@@ -453,9 +693,32 @@ final class CaptionEngine {
     private(set) var isMarkedHeard = false
     private(set) var savedPulse = false
     private(set) var toastText: String?
-    /// Live sample controls when previewing without an active book session.
+    /// Live sample index for the Settings `样张` preview.
     var sampleIndex: Int = 0
-    var previewPlaying: Bool = true
+    /// User's playable shelf catalog and booklists (collections) for the in-overlay Book Picker.
+    private(set) var catalogBooks: [CaptionBookItem] = []
+    private(set) var catalogCollections: [CaptionBookCollection] = []
+    /// Incremented when the book catalog changes (isolated from `stateRevision` so WKWebView never rebuilds).
+    private(set) var catalogRevision: Int = 0
+    @ObservationIgnored private var catalogRefreshTask: Task<Void, Never>?
+
+    var activeBookID: String? { isSessionActive ? line.bookID : nil }
+    var hasPlayableBooks: Bool { !catalogBooks.isEmpty }
+    var hasBookCoverContext: Bool { isSessionActive }
+    var effectiveShowCover: Bool { showCover && isSessionActive }
+    var canMarkHeard: Bool { isSessionActive && onMarkHeard != nil }
+    var jumpActionLabel: String {
+        isSessionActive ? String(localized: "回原书") : String(localized: "打开书架")
+    }
+    var shortJumpLabel: String {
+        isSessionActive ? String(localized: "原书") : String(localized: "书架")
+    }
+    /// The line rendered by the live floating overlay (active playback → honest empty idle state,
+    /// never arbitrarily picking an unsolicited book from the user's library).
+    var displayLine: CaptionLiveLine {
+        if isSessionActive && !line.text.isEmpty { return line }
+        return Self.emptyStandbyLine()
+    }
 
     // Local device window / overlay state (never synced across devices)
     private static let xRatioKey = "caption.local.xRatio"
@@ -505,6 +768,8 @@ final class CaptionEngine {
                 return
             }
             UserDefaults.standard.set(clamped, forKey: Self.backdropOpacityKey)
+            stateRevision &+= 1
+            onLineOrSettingsChanged?(false)
         }
     }
 
@@ -547,6 +812,11 @@ final class CaptionEngine {
     @ObservationIgnored var onMarkHeard: (() -> Void)?
     @ObservationIgnored var onJumpToSource: (() -> Void)?
     @ObservationIgnored var onChangeRate: ((Double) -> Void)?
+    // Navigation, headless book switching, and book-picker callbacks
+    @ObservationIgnored var onPlayBook: ((String, Bool) -> Bool)?
+    @ObservationIgnored var onRequestBookPicker: (() -> Void)?
+    @ObservationIgnored var onOpenBook: ((String) -> Void)?
+    @ObservationIgnored var onOpenShelf: (() -> Void)?
 
     #if os(macOS)
     /// Pending deep-link flag consumed by `MacSettings` on appear / receive so opening
@@ -555,6 +825,7 @@ final class CaptionEngine {
 
     func openCaptionSettings() {
         pendingOpenSettings = true
+        UserDefaults.standard.set(SettingsPage.tools.rawValue, forKey: "settings.page")
         if let open = MacMenuBar.openSettings {
             open()
         } else {
@@ -617,12 +888,174 @@ final class CaptionEngine {
 
     func attach(core: YuyueCore) {
         self.core = core
+        #if os(macOS)
+        if onOpenBook == nil {
+            onOpenBook = { bookID in
+                MacMenuBar.openWindow?(id: "reader", value: bookID)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+        if onOpenShelf == nil {
+            onOpenShelf = {
+                MacMenuBar.openWindow?(id: "library")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+        #endif
         reloadSettings()
+        refreshCatalogInBackground()
         #if os(macOS)
         MacCaptionPanelController.shared.attach(engine: self)
         #elseif os(iOS)
         IOSCaptionPiPController.shared.attach(engine: self)
         #endif
+    }
+
+    /// Updates the in-memory catalog directly from `Library.reload()` with zero extra SQLite I/O.
+    func syncCatalog(books: [BookSummary], collections: [BookCollection]) {
+        let loaded = Self.buildCatalog(books: books, collections: collections, activeBookID: activeBookID)
+        applyCatalog(loaded.books, collections: loaded.collections)
+    }
+
+    /// Refreshes the catalog asynchronously off the main thread so opening the Book Picker never stalls UI.
+    func refreshCatalogInBackground() {
+        guard let core else { return }
+        let activeID = activeBookID
+        catalogRefreshTask?.cancel()
+        catalogRefreshTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let loaded = CaptionEngine.loadCatalog(from: core, activeBookID: activeID)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.applyCatalog(loaded.books, collections: loaded.collections)
+            }
+        }
+    }
+
+    /// Synchronous catalog refresh (used by tests or when immediate read is required).
+    func refreshCatalog() {
+        let loaded = Self.loadCatalog(from: core, activeBookID: activeBookID)
+        applyCatalog(loaded.books, collections: loaded.collections)
+    }
+
+    private func applyCatalog(_ books: [CaptionBookItem], collections: [CaptionBookCollection]) {
+        guard books != catalogBooks || collections != catalogCollections else { return }
+        let hadBooks = !catalogBooks.isEmpty
+        catalogBooks = books
+        catalogCollections = collections
+        catalogRevision &+= 1
+        // Only notify overlay geometry if empty ↔ non-empty idle state actually flipped.
+        if hadBooks != !books.isEmpty && !isSessionActive {
+            onLineOrSettingsChanged?(false)
+        }
+    }
+
+    /// Pure deterministic catalog builder shared by synchronous and background paths.
+    nonisolated static func buildCatalog(
+        books rawBooks: [BookSummary],
+        collections rawCollections: [BookCollection],
+        activeBookID: String? = nil
+    ) -> (books: [CaptionBookItem], collections: [CaptionBookCollection]) {
+        let playable = rawBooks.filter { !$0.record && $0.available && $0.format != .podcast }
+        let items = playable.map { b in
+            CaptionBookItem(
+                id: b.id,
+                title: b.title,
+                author: b.authors.first ?? "",
+                coverPath: (b.coverPath?.isEmpty == false) ? b.coverPath : nil,
+                format: b.format,
+                status: b.status,
+                progress: b.progress,
+                page: b.page,
+                openedAt: b.openedAt,
+                addedAt: b.addedAt,
+                collections: b.collections
+            )
+        }.sorted { a, b in
+            let aActive = activeBookID != nil && a.id == activeBookID
+            let bActive = activeBookID != nil && b.id == activeBookID
+            if aActive != bActive { return aActive }
+            let aOpened = a.openedAt != nil
+            let bOpened = b.openedAt != nil
+            if aOpened != bOpened { return aOpened }
+            let aTime = a.openedAt ?? a.addedAt
+            let bTime = b.openedAt ?? b.addedAt
+            if aTime != bTime { return aTime > bTime }
+            return a.id < b.id
+        }
+
+        var counts: [String: Int] = [:]
+        for item in items {
+            for cid in item.collections {
+                counts[cid, default: 0] += 1
+            }
+        }
+        let collections: [CaptionBookCollection] = rawCollections.compactMap { c in
+            let playableCount = counts[c.id] ?? 0
+            guard playableCount > 0 else { return nil }
+            return CaptionBookCollection(id: c.id, name: c.name, count: playableCount)
+        }
+        return (items, collections)
+    }
+
+    /// Loads playable books and non-empty booklists from `core`, sorted with the active book first,
+    /// then recently opened books, then recently added books.
+    nonisolated static func loadCatalog(
+        from core: YuyueCore?,
+        activeBookID: String? = nil
+    ) -> (books: [CaptionBookItem], collections: [CaptionBookCollection]) {
+        guard let core, let rawBooks = try? core.books() else { return ([], []) }
+        let rawCollections = (try? core.collections()) ?? []
+        return buildCatalog(books: rawBooks, collections: rawCollections, activeBookID: activeBookID)
+    }
+
+    static func filterCatalog(
+        _ books: [CaptionBookItem],
+        filter: CaptionBookFilter,
+        query: String
+    ) -> [CaptionBookItem] {
+        let filtered: [CaptionBookItem] = switch filter {
+        case .all:
+            books
+        case .reading:
+            books.filter { $0.status == .reading }
+        case .audiobook:
+            books.filter { $0.format == .audio }
+        case .collection(let cid):
+            books.filter { $0.collections.contains(cid) }
+        }
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return filtered }
+        return filtered.filter {
+            $0.title.localizedCaseInsensitiveContains(needle)
+                || $0.author.localizedCaseInsensitiveContains(needle)
+        }
+    }
+
+    static func emptyStandbyLine() -> CaptionLiveLine {
+        CaptionLiveLine(
+            source: .book,
+            bookID: nil,
+            bookTitle: String(localized: "语阅"),
+            author: "",
+            coverPath: nil,
+            chapterTitle: String(localized: "桌面书词"),
+            text: String(localized: "暂未朗读"),
+            prevText: "",
+            nextText: String(localized: "选一本书，直接开始后台伴听"),
+            translation: String(localized: "Pick a book to start background listening."),
+            speaker: "",
+            speakerSide: "left",
+            timeLabel: "",
+            seqLabel: "",
+            lineIndex: 0
+        )
+    }
+
+    /// Line rendered in Settings `样张` preview: active playback when listening,
+    /// otherwise clean neutral `样张` samples (never arbitrarily pulling a user book).
+    func previewLine(for style: CaptionStyleId) -> CaptionLiveLine {
+        if isSessionActive && !line.text.isEmpty { return line }
+        return Self.sampleLine(for: style, index: sampleIndex)
     }
 
     /// v2 card-hosted caption width bounds (matching `core/yuyue-core/src/caption.rs`).
@@ -714,20 +1147,54 @@ final class CaptionEngine {
         onLineOrSettingsChanged?(true)
     }
 
+    /// Switches background read-aloud directly to `bookID` (or toggles play/pause if it is already active).
+    @discardableResult
+    func switchToBook(_ bookID: String) -> Bool {
+        if isSessionActive && line.bookID == bookID {
+            onTogglePlay?()
+            return true
+        }
+        if let book = catalogBooks.first(where: { $0.id == bookID }) {
+            ensureSourceEnabled(for: book.format)
+        }
+        manuallyHidden = false
+        pausedAutoFaded = false
+        if let playBook = onPlayBook, playBook(bookID, true) {
+            return true
+        }
+        if let openBook = onOpenBook {
+            showToast(String(localized: "无法后台朗读，正在打开原书"))
+            openBook(bookID)
+            return false
+        }
+        showToast(String(localized: "无法开始朗读这本书"))
+        return false
+    }
+
+    private func ensureSourceEnabled(for format: BookFormat) {
+        switch format {
+        case .audio:
+            if !settings.sourceAudiobook { updateSettings { $0.sourceAudiobook = true } }
+        case .pdf:
+            if !settings.sourcePdf { updateSettings { $0.sourcePdf = true } }
+        default:
+            if !settings.sourceBook { updateSettings { $0.sourceBook = true } }
+        }
+    }
+
     func togglePreviewOrLivePlay() {
         if isSessionActive {
             onTogglePlay?()
+        } else if hasPlayableBooks, let openPicker = onRequestBookPicker {
+            openPicker()
         } else {
-            previewPlaying.toggle()
+            onOpenShelf?()
         }
     }
 
     func stepPreviewOrLive(delta: Int) {
-        if isSessionActive {
-            if delta < 0 { onPrevious?() } else { onNext?() }
-        } else {
-            cycleSampleLine(delta: delta)
-        }
+        guard isSessionActive else { return }
+        if delta < 0 { onPrevious?() } else { onNext?() }
     }
 
     func styleParamsDict() -> [String: Any] {
@@ -828,13 +1295,26 @@ final class CaptionEngine {
         syncOverlayVisibility()
     }
 
-    func endPlayback(source: CaptionSourceKind? = nil) {
+    func endPlayback(source: CaptionSourceKind? = nil, bookID: String? = nil) {
         if let source, line.source != source { return }
+        if let bookID, let currentID = line.bookID, currentID != bookID { return }
         isSessionActive = false
         isPlaying = false
+        line = CaptionLiveLine()
+        tokenSpans = []
+        isMarkedHeard = false
+        onTogglePlay = nil
+        onPrevious = nil
+        onNext = nil
+        onMarkHeard = nil
+        onJumpToSource = nil
+        onChangeRate = nil
         pausedAutoFaded = false
         pauseFadeTask?.cancel()
         pauseFadeTask = nil
+        refreshCatalogInBackground()
+        stateRevision &+= 1
+        onLineOrSettingsChanged?(false)
         updateTickTimer()
         syncOverlayVisibility()
     }
@@ -852,6 +1332,9 @@ final class CaptionEngine {
     /// Turning it ON immediately shows the floating overlay (matching Windows) so the user
     /// sees instant feedback without needing to click a separate preview link; turning it OFF hides it.
     func setEnabledFromUI(_ on: Bool) {
+        if on {
+            refreshCatalogInBackground()
+        }
         updateSettings { $0.enabled = on }
         if on {
             manuallyHidden = false
@@ -876,6 +1359,7 @@ final class CaptionEngine {
     func toggleEnabledFromUI() {
         let next = !shouldDisplayOverlay
         if next {
+            refreshCatalogInBackground()
             if !settings.enabled {
                 updateSettings { $0.enabled = true }
             }
@@ -895,17 +1379,37 @@ final class CaptionEngine {
         syncOverlayVisibility()
     }
 
+    func triggerJumpToSource() {
+        if isSessionActive, let jump = onJumpToSource {
+            jump()
+            return
+        }
+        onOpenShelf?()
+    }
+
     func triggerMarkHeard() {
-        onMarkHeard?()
+        guard isSessionActive, let mark = onMarkHeard else {
+            showToast(String(localized: "开始朗读后可一键金句划线"))
+            return
+        }
+        mark()
         isMarkedHeard = true
         showToast(String(localized: "已加入金句划线"))
     }
 
     func triggerDoubleClick() {
+        guard isSessionActive else {
+            if hasPlayableBooks, let openPicker = onRequestBookPicker {
+                openPicker()
+            } else {
+                onOpenShelf?()
+            }
+            return
+        }
         switch settings.doubleClick {
-        case .jumpToBook: onJumpToSource?()
+        case .jumpToBook: triggerJumpToSource()
         case .markHeard: triggerMarkHeard()
-        case .playPause: onTogglePlay?()
+        case .playPause: togglePreviewOrLivePlay()
         }
     }
 
@@ -1048,7 +1552,7 @@ final class CaptionEngine {
         overrideLine: CaptionLiveLine? = nil,
         overridePlaying: Bool? = nil
     ) -> String {
-        let activeLine = overrideLine ?? (line.text.isEmpty ? Self.sampleLine(for: settings.style, index: sampleIndex) : line)
+        let activeLine = overrideLine ?? displayLine
         let spans = activeLine.text == line.text && !tokenSpans.isEmpty
             ? tokenSpans
             : captionTokenTimings(text: activeLine.text)
@@ -1124,66 +1628,53 @@ final class CaptionEngine {
         return str
     }
 
+    /// Neutral `样张` preview pool used only in Settings when the library is empty or `.prism`
+    /// needs a bilingual preview pair. Never pretends to be a book on the user's shelf.
     static let samplePool: [CaptionLiveLine] = [
         CaptionLiveLine(
             source: .book,
-            bookTitle: "红楼梦",
-            author: "曹雪芹",
-            chapterTitle: "第三回",
-            text: "我来迟了，不曾迎接远客！",
-            prevText: "你们听听，这可是咱们家有名的“凤辣子”来了。",
-            nextText: "黛玉纳罕道：“这些人个个敛声屏气，这来者系谁？”",
+            bookTitle: String(localized: "语阅样张"),
+            author: "",
+            chapterTitle: String(localized: "朗读预览"),
+            text: String(localized: "字句随声轻盈流淌，在案头留下一段安静的陪伴。"),
+            prevText: String(localized: "翻开书页，让声音带着思绪缓缓前行。"),
+            nextText: String(localized: "切换任意窗口工作时，当前朗读句都会清晰浮现。"),
             translation: "",
-            speaker: "王熙凤",
-            speakerSide: "right",
+            speaker: String(localized: "旁白"),
+            speakerSide: "left",
             timeLabel: "01:30",
-            seqLabel: "01 / 04",
+            seqLabel: "01 / 03",
             lineIndex: 0
         ),
         CaptionLiveLine(
             source: .book,
-            bookTitle: "红楼梦",
-            author: "曹雪芹",
-            chapterTitle: "第三回",
-            text: "天下真有这样标致的人物，我今儿才算见了！",
-            prevText: "我来迟了，不曾迎接远客！",
-            nextText: "况且这通身的气派，竟不像老祖宗的外孙女儿。",
+            bookTitle: String(localized: "语阅样张"),
+            author: "",
+            chapterTitle: String(localized: "朗读预览"),
+            text: String(localized: "听到心仪的句子时，不必切回书页也能一键收进笔记。"),
+            prevText: String(localized: "字句随声轻盈流淌，在案头留下一段安静的陪伴。"),
+            nextText: String(localized: "双语原著亦可悬停对照译文，磨耳阅读两不误。"),
             translation: "",
-            speaker: "王熙凤",
+            speaker: String(localized: "朗读者"),
             speakerSide: "right",
-            timeLabel: "01:42",
-            seqLabel: "02 / 04",
+            timeLabel: "01:46",
+            seqLabel: "02 / 03",
             lineIndex: 1
         ),
         CaptionLiveLine(
             source: .book,
-            bookTitle: "The Little Prince",
-            author: "Saint-Exupéry",
-            chapterTitle: "Ch. XXI",
+            bookTitle: String(localized: "双语样张"),
+            author: "",
+            chapterTitle: String(localized: "双语对照"),
             text: "It is only with the heart that one can see rightly.",
             prevText: "Here is my secret. It is very simple.",
             nextText: "What is essential is invisible to the eye.",
-            translation: "只有用心才能看得清。",
-            speaker: "The Fox",
+            translation: String(localized: "只有用心才能看得清。"),
+            speaker: "Speaker",
             speakerSide: "left",
             timeLabel: "02:04",
-            seqLabel: "03 / 04",
+            seqLabel: "03 / 03",
             lineIndex: 2
-        ),
-        CaptionLiveLine(
-            source: .book,
-            bookTitle: "三体 · 黑暗森林",
-            author: "刘慈欣",
-            chapterTitle: "宇宙社会学",
-            text: "给岁月以文明，而不是给文明以岁月。",
-            prevText: "弱小和无知不是生存的障碍，傲慢才是。",
-            nextText: "宇宙就是一座黑暗森林，每个文明都是带枪的猎人。",
-            translation: "",
-            speaker: "大史",
-            speakerSide: "left",
-            timeLabel: "04:08",
-            seqLabel: "04 / 04",
-            lineIndex: 3
         ),
     ]
 

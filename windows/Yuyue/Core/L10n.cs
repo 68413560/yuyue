@@ -133,6 +133,24 @@ public static partial class L10n
         m = RxBookCount().Match(s);
         if (m.Success) return m.Groups[1].Value == "1" ? "1 book" : $"{m.Groups[1].Value} books";
 
+        m = RxInProgressBooks().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} reading";
+
+        m = RxSelectedBooks().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} selected";
+
+        m = RxSelectedItems().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} selected";
+
+        m = RxReadPct().Match(s);
+        if (m.Success) return $"Read {m.Groups[1].Value}%";
+
+        m = RxSectionSingle().Match(s);
+        if (m.Success) return $"Section {m.Groups[1].Value}";
+
+        m = RxMatchIndexOf().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} / {m.Groups[2].Value} matches";
+
         m = RxHighlightCount().Match(s);
         if (m.Success) return m.Groups[1].Value == "1" ? "1 highlight" : $"{m.Groups[1].Value} highlights";
 
@@ -192,6 +210,7 @@ public static partial class L10n
                 "书文件" => "Books",
                 "有声书录音" => "Audio",
                 "语音模型" => "Models",
+                "排版缓存" => "Layout cache",
                 "已删除" => "Deleted",
                 _ => "Other",
             };
@@ -363,6 +382,15 @@ public static partial class L10n
         m = RxReadDays().Match(s);
         if (m.Success) return m.Groups[1].Value == "1" ? "Read 1 day" : $"Read {m.Groups[1].Value} days";
 
+        m = RxReadHours().Match(s);
+        if (m.Success) return $"Read {m.Groups[1].Value}h";
+
+        m = RxStartMonthDay().Match(s);
+        if (m.Success) return $"Started {m.Groups[1].Value}/{m.Groups[2].Value}";
+
+        m = RxDaysAgoRecap().Match(s);
+        if (m.Success) return $"Recap · {m.Groups[1].Value}d ago";
+
         m = RxListenedHoursMin().Match(s);
         if (m.Success) return $"Listened {m.Groups[1].Value}h {m.Groups[2].Value}m";
 
@@ -384,11 +412,17 @@ public static partial class L10n
         m = RxApproxHoursMin().Match(s);
         if (m.Success) return $"~{m.Groups[1].Value}h {m.Groups[2].Value}m";
 
+        m = RxApproxHours().Match(s);
+        if (m.Success) return $"~{m.Groups[1].Value}h";
+
         m = RxApproxMinutes().Match(s);
         if (m.Success) return $"~{m.Groups[1].Value} min";
 
         m = RxDurationHoursMin().Match(s);
         if (m.Success) return $"{m.Groups[1].Value}h {m.Groups[2].Value}m";
+
+        m = RxDurationHours().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value}h";
 
         m = RxDurationMinutes().Match(s);
         if (m.Success) return $"{m.Groups[1].Value} min";
@@ -396,8 +430,41 @@ public static partial class L10n
         m = RxBookRemainingHoursMin().Match(s);
         if (m.Success) return $"{m.Groups[1].Value}h {m.Groups[2].Value}m left in book";
 
+        m = RxBookRemainingHours().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value}h left in book";
+
         m = RxBookRemainingMin().Match(s);
         if (m.Success) return $"{m.Groups[1].Value} min left in book";
+
+        m = RxEpisodeRemainingMin().Match(s);
+        if (m.Success) return $"~{m.Groups[1].Value} min left in episode";
+
+        m = RxRemainingTimerMin().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} min · {m.Groups[2].Value}m left";
+
+        m = RxRestReminderCountdown().Match(s);
+        if (m.Success) return $"Read {m.Groups[1].Value}m · reminder in ~{m.Groups[2].Value}m";
+
+        m = RxRestReminderAlert().Match(s);
+        if (m.Success) return $"You've been reading for {m.Groups[1].Value} min — time to rest your eyes";
+
+        m = RxSyncedModelsCount().Match(s);
+        if (m.Success) return $"Synced {m.Groups[1].Value} available models";
+
+        m = RxAllModelsCount().Match(s);
+        if (m.Success) return $"All models ({m.Groups[1].Value})";
+
+        m = RxOnlineSearchQuery().Match(s);
+        if (m.Success) return $"Search \"{m.Groups[1].Value}\"";
+
+        m = RxAddedVoiceName().Match(s);
+        if (m.Success) return $"Added \"{m.Groups[1].Value}\"";
+
+        m = RxCopiedTextChars().Match(s);
+        if (m.Success) return $"Copy note ({m.Groups[1].Value} chars)";
+
+        m = RxExpandFullChars().Match(s);
+        if (m.Success) return $"Show full text · {m.Groups[1].Value} chars";
 
         m = RxRemainingClock().Match(s);
         if (m.Success) return $"{m.Groups[1].Value} left";
@@ -887,7 +954,28 @@ public static partial class L10n
     private static string? TryConvertDynamicToHant(string s)
     {
         var m = RxOtherBooks().Match(s);
-        if (m.Success) return $"其餘 {m.Groups[1].Value} 本";
+        if (m.Success) return $"其餘 {m.Groups[1].Value} {m.Groups[2].Value}";
+
+        m = RxInProgressBooks().Match(s);
+        if (m.Success) return $"在讀 {m.Groups[1].Value} 本";
+
+        m = RxSelectedBooks().Match(s);
+        if (m.Success) return $"已選 {m.Groups[1].Value} 本";
+
+        m = RxSelectedItems().Match(s);
+        if (m.Success) return $"已選 {m.Groups[1].Value} 條";
+
+        m = RxReadPct().Match(s);
+        if (m.Success) return $"已讀 {m.Groups[1].Value}%";
+
+        m = RxSectionSingle().Match(s);
+        if (m.Success) return $"第 {m.Groups[1].Value} 節";
+
+        m = RxMatchIndexOf().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} / {m.Groups[2].Value} 處匹配";
+
+        m = RxTotalBooks().Match(s);
+        if (m.Success) return s.EndsWith('书') ? $"共 {m.Groups[1].Value} 本書" : $"共 {m.Groups[1].Value} 本";
 
         m = RxHighlightCount().Match(s);
         if (m.Success) return $"{m.Groups[1].Value} 條劃線";
@@ -939,6 +1027,7 @@ public static partial class L10n
                 "书文件" => "書籍檔案",
                 "有声书录音" => "有聲書錄音",
                 "语音模型" => "語音模型",
+                "排版缓存" => "排版快取",
                 "已删除" => "已刪除",
                 _ => m.Groups[1].Value,
             };
@@ -1036,6 +1125,15 @@ public static partial class L10n
         m = RxReadDays().Match(s);
         if (m.Success) return $"讀了 {m.Groups[1].Value} 天";
 
+        m = RxReadHours().Match(s);
+        if (m.Success) return $"讀了 {m.Groups[1].Value} 小時";
+
+        m = RxStartMonthDay().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} 月 {m.Groups[2].Value} 日開始";
+
+        m = RxDaysAgoRecap().Match(s);
+        if (m.Success) return $"前情提要 · {m.Groups[1].Value} 天前";
+
         m = RxListenedHoursMin().Match(s);
         if (m.Success) return $"聽了 {m.Groups[1].Value} 小時 {m.Groups[2].Value} 分{(s.EndsWith('钟') ? "鐘" : "")}";
 
@@ -1048,11 +1146,17 @@ public static partial class L10n
         m = RxApproxHoursMin().Match(s);
         if (m.Success) return $"約 {m.Groups[1].Value} 小時 {m.Groups[2].Value} 分{(s.EndsWith('钟') ? "鐘" : "")}";
 
+        m = RxApproxHours().Match(s);
+        if (m.Success) return $"約 {m.Groups[1].Value} 小時";
+
         m = RxApproxMinutes().Match(s);
         if (m.Success) return $"約 {m.Groups[1].Value} 分{(s.EndsWith('钟') ? "鐘" : "")}";
 
         m = RxDurationHoursMin().Match(s);
         if (m.Success) return $"{m.Groups[1].Value} 小時 {m.Groups[2].Value} 分{(s.EndsWith('钟') ? "鐘" : "")}";
+
+        m = RxDurationHours().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} 小時";
 
         m = RxDurationMinutes().Match(s);
         if (m.Success && s.EndsWith('钟')) return $"{m.Groups[1].Value} 分鐘";
@@ -1060,8 +1164,41 @@ public static partial class L10n
         m = RxBookRemainingHoursMin().Match(s);
         if (m.Success) return $"全書還剩 {m.Groups[1].Value} 小時 {m.Groups[2].Value} 分{(s.EndsWith('钟') ? "鐘" : "")}";
 
+        m = RxBookRemainingHours().Match(s);
+        if (m.Success) return $"全書還剩 {m.Groups[1].Value} 小時";
+
         m = RxBookRemainingMin().Match(s);
         if (m.Success) return $"全書還剩 {m.Groups[1].Value} 分{(s.EndsWith('钟') ? "鐘" : "")}";
+
+        m = RxEpisodeRemainingMin().Match(s);
+        if (m.Success) return $"本集約剩 {m.Groups[1].Value} 分{(s.EndsWith('钟') ? "鐘" : "")}";
+
+        m = RxRemainingTimerMin().Match(s);
+        if (m.Success) return $"{m.Groups[1].Value} 分鐘 · 還剩 {m.Groups[2].Value} 分";
+
+        m = RxRestReminderCountdown().Match(s);
+        if (m.Success) return $"本次已讀 {m.Groups[1].Value} 分 · 約 {m.Groups[2].Value} 分後提醒";
+
+        m = RxRestReminderAlert().Match(s);
+        if (m.Success) return $"已連續閱讀 {m.Groups[1].Value} 分鐘，休息一下眼睛吧";
+
+        m = RxSyncedModelsCount().Match(s);
+        if (m.Success) return $"已同步 {m.Groups[1].Value} 個可用模型";
+
+        m = RxAllModelsCount().Match(s);
+        if (m.Success) return $"全部模型 ({m.Groups[1].Value})";
+
+        m = RxOnlineSearchQuery().Match(s);
+        if (m.Success) return $"搜尋「{m.Groups[1].Value}」";
+
+        m = RxAddedVoiceName().Match(s);
+        if (m.Success) return $"已新增「{m.Groups[1].Value}」";
+
+        m = RxCopiedTextChars().Match(s);
+        if (m.Success) return $"複製想法（{m.Groups[1].Value} 字）";
+
+        m = RxExpandFullChars().Match(s);
+        if (m.Success) return $"展開全文 · {m.Groups[1].Value} 字";
 
         m = RxRemainingClock().Match(s);
         if (m.Success) return $"還剩 {m.Groups[1].Value}";
@@ -1239,7 +1376,7 @@ public static partial class L10n
         return map;
     }
 
-    [GeneratedRegex(@"^其余\s*(\d+)\s*本$")]
+    [GeneratedRegex(@"^其余\s*(\d+)\s*(本|期)$")]
     private static partial Regex RxOtherBooks();
 
     [GeneratedRegex(@"^全部\s*(\d+)\s*本$")]
@@ -1299,7 +1436,7 @@ public static partial class L10n
     [GeneratedRegex(@"^截至第\s*(\d+)\s*页，不涉及后续情节$")]
     private static partial Regex RxNoSpoilersPage();
 
-    [GeneratedRegex(@"^(书文件|有声书录音|语音模型|已删除|其他)\s+(.+)$")]
+    [GeneratedRegex(@"^(书文件|有声书录音|语音模型|排版缓存|已删除|其他)\s+(.+)$")]
     private static partial Regex RxStorageLegend();
 
     [GeneratedRegex(@"^本机可用\s+(.+)$")]
@@ -1335,7 +1472,7 @@ public static partial class L10n
     [GeneratedRegex(@"^发现《(.+?)》电子书$")]
     private static partial Regex RxDiscoveredBook();
 
-    [GeneratedRegex(@"^(\d{4})年(\d{1,2})月(\d{1,2})日$")]
+    [GeneratedRegex(@"^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$")]
     private static partial Regex RxFullDateYmd();
 
     [GeneratedRegex(@"^(\d{4})年(\d{1,2})月$")]
@@ -1404,7 +1541,7 @@ public static partial class L10n
     [GeneratedRegex(@"^已导入\s*(\d+)\s*本$")]
     private static partial Regex RxImportedBooks();
 
-    [GeneratedRegex(@"^共\s*(\d+)\s*本$")]
+    [GeneratedRegex(@"^共\s*(\d+)\s*本书?$")]
     private static partial Regex RxTotalBooks();
 
     [GeneratedRegex(@"^正在导入\s*(\d+)\s*/\s*(\d+)[…\.]{0,3}$")]
@@ -1526,4 +1663,70 @@ public static partial class L10n
 
     [GeneratedRegex(@"^(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*(\d{1,2}:\d{2})\s*检查过$")]
     private static partial Regex RxCheckedMonthDayAt();
+
+    [GeneratedRegex(@"^在读\s*(\d+)\s*本$")]
+    private static partial Regex RxInProgressBooks();
+
+    [GeneratedRegex(@"^已选\s*(\d+)\s*本$")]
+    private static partial Regex RxSelectedBooks();
+
+    [GeneratedRegex(@"^已选\s*(\d+)\s*条$")]
+    private static partial Regex RxSelectedItems();
+
+    [GeneratedRegex(@"^已读\s*(\d+)%$")]
+    private static partial Regex RxReadPct();
+
+    [GeneratedRegex(@"^第\s*(\d+)\s*节$")]
+    private static partial Regex RxSectionSingle();
+
+    [GeneratedRegex(@"^(\d+)\s*/\s*(\d+)\s*处匹配$")]
+    private static partial Regex RxMatchIndexOf();
+
+    [GeneratedRegex(@"^读了\s*(\d+)\s*小时$")]
+    private static partial Regex RxReadHours();
+
+    [GeneratedRegex(@"^(\d{1,2})\s*月\s*(\d{1,2})\s*日开始$")]
+    private static partial Regex RxStartMonthDay();
+
+    [GeneratedRegex(@"^前情提要\s*·\s*(\d+)\s*天前$")]
+    private static partial Regex RxDaysAgoRecap();
+
+    [GeneratedRegex(@"^约\s*(\d+)\s*小时$")]
+    private static partial Regex RxApproxHours();
+
+    [GeneratedRegex(@"^(\d+)\s*小时$")]
+    private static partial Regex RxDurationHours();
+
+    [GeneratedRegex(@"^全书还剩\s*(\d+)\s*小时$")]
+    private static partial Regex RxBookRemainingHours();
+
+    [GeneratedRegex(@"^本集约剩\s*(\d+)\s*分钟?$")]
+    private static partial Regex RxEpisodeRemainingMin();
+
+    [GeneratedRegex(@"^(\d+)\s*分钟\s*·\s*还剩\s*(\d+)\s*分$")]
+    private static partial Regex RxRemainingTimerMin();
+
+    [GeneratedRegex(@"^本次已读\s*(\d+)\s*分\s*·\s*约\s*(\d+)\s*分后提醒$")]
+    private static partial Regex RxRestReminderCountdown();
+
+    [GeneratedRegex(@"^已连续阅读\s*(\d+)\s*分钟，(?:歇歇眼睛吧|休息一下眼睛吧)$")]
+    private static partial Regex RxRestReminderAlert();
+
+    [GeneratedRegex(@"^已同步\s*(\d+)\s*个可用模型$")]
+    private static partial Regex RxSyncedModelsCount();
+
+    [GeneratedRegex(@"^全部模型\s*\((\d+)\)$")]
+    private static partial Regex RxAllModelsCount();
+
+    [GeneratedRegex(@"^(?:在线)?搜索「(.+?)」$")]
+    private static partial Regex RxOnlineSearchQuery();
+
+    [GeneratedRegex(@"^已添加「(.+?)」$")]
+    private static partial Regex RxAddedVoiceName();
+
+    [GeneratedRegex(@"^复制想法（(\d+)\s*字）$")]
+    private static partial Regex RxCopiedTextChars();
+
+    [GeneratedRegex(@"^展开全文\s*·\s*(\d+)\s*字$")]
+    private static partial Regex RxExpandFullChars();
 }

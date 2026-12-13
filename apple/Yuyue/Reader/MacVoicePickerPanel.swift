@@ -311,7 +311,7 @@ struct MacVoicePickerPanel: View {
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
         case (.recommended, .unsupported?):
-            Text("这台设备带不动离线语音，可使用百度在线语音（免 Key）")
+            Text("当前设备内存不足，暂不支持离线语音，可使用百度在线语音（免密钥）")
                 .font(.yy(size: 11))
                 .foregroundStyle(YYColor.t3)
                 .padding(.horizontal, 8)
@@ -348,11 +348,11 @@ struct MacVoicePickerPanel: View {
                         .lineLimit(1)
                     if let badge = row.badge {
                         Text(badge)
-                            .font(.yy(size: 9.5, weight: row.narrator ? .semibold : .medium))
-                            .foregroundStyle(row.narrator ? tint.accent : YYColor.t2)
+                            .font(.yy(size: 9.5, weight: .medium))
+                            .foregroundStyle(YYColor.t2)
                             .padding(.horizontal, 5)
                             .frame(height: 15)
-                            .background(row.narrator ? tint.accentSoft : YYColor.inset, in: .rect(cornerRadius: 4))
+                            .background(YYColor.inset, in: .rect(cornerRadius: 4))
                     }
                 }
                 if !row.detail.isEmpty {
@@ -476,7 +476,7 @@ struct MacVoicePickerPanel: View {
         let failed = PreviewState.shared.failedID.flatMap { id in rowName(id) }
         return HStack {
             if let failed {
-                Text("\(failed)没试听出来，换一个试试")
+                Text("\(failed) 试听失败，请切换其他声音重试")
                     .foregroundStyle(YYColor.danger)
                     .lineLimit(1)
             } else {
@@ -563,7 +563,7 @@ struct MacVoicePickerPanel: View {
                     return Row(
                         id: k.id,
                         name: k.name,
-                        badge: isReady ? String(localized: "刚下好") : (isDefault ? String(localized: "默认旁白") : (k.speaker.narrator ? String(localized: "旁白") : nil)),
+                        badge: isReady ? String(localized: "已就绪") : (isDefault ? String(localized: "默认旁白") : (k.speaker.narrator ? String(localized: "旁白") : nil)),
                         narrator: isReady || isDefault,
                         detail: k.summaryLine,
                         female: Self.female(k.speaker.gender),
@@ -574,7 +574,7 @@ struct MacVoicePickerPanel: View {
                     return Row(
                         id: c.id,
                         name: c.name,
-                        badge: isReady ? String(localized: "刚下好") : (isDefault ? String(localized: "默认旁白") : (c.card.narrator ? String(localized: "角色旁白") : nil)),
+                        badge: isReady ? String(localized: "已就绪") : (isDefault ? String(localized: "默认旁白") : (c.card.narrator ? String(localized: "角色旁白") : nil)),
                         narrator: isReady || isDefault,
                         detail: c.summaryLine,
                         female: Self.female(c.card.gender),
@@ -582,7 +582,7 @@ struct MacVoicePickerPanel: View {
                         clone: nil
                     )
                 } else {
-                    return Row(id: v.id, name: v.name, badge: isReady ? String(localized: "刚下好") : v.qualityName, narrator: isReady || isDefault, detail: "", female: nil, voice: v, clone: nil)
+                    return Row(id: v.id, name: v.name, badge: isReady ? String(localized: "已就绪") : v.qualityName, narrator: isReady || isDefault, detail: "", female: nil, voice: v, clone: nil)
                 }
             }
         }

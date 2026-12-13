@@ -266,7 +266,7 @@ public sealed partial class SettingsView
         }
         catch (Exception ex)
         {
-            _ownerWindow.ShowToast($"注册文件关联失败：{ex.Message}");
+            _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "注册文件关联失败，请稍后重试"));
         }
     }
 
@@ -513,7 +513,7 @@ public sealed partial class SettingsView
     }
 
     /// <summary>
-    /// Windows 11 Fluent 2 × Telegram discrete 5-stop ticked text-size control (<c>A ──┼──◉──┼──┼── A</c>)
+    /// Windows 11 Fluent 2 discrete 5-stop ticked text-size control (<c>A ──┼──◉──┼──┼── A</c>)
     /// with <c>标准</c> anchored beneath the default stop, supporting both click-to-jump and smooth pointer drag.
     /// </summary>
     private FrameworkElement BuildFluentTextSizeSlider(int initialIndex, bool dark, Action<int> onSelectStop)

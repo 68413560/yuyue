@@ -54,7 +54,7 @@ nonisolated struct ClonedEntry: Identifiable, Sendable {
         if !LiveVoiceModel.isModelInstalled {
             return meta?.remote != nil && CloneEngine.available
                 ? "ElevenLabs"
-                : String(localized: "本机 · 等朗读声音下好后可用")
+                : String(localized: "本机 · 等待离线朗读语音下载完成后可用")
         }
         let extra = card.clips.filter { $0.style != .neutral }.count
         if extra > 0 {
@@ -347,7 +347,7 @@ nonisolated enum CloneEngine {
 
         var errorDescription: String? {
             switch self {
-            case .notReady: String(localized: "这个克隆的声音还不能念：要先下好朗读声音，或在设置里接上 ElevenLabs")
+            case .notReady: String(localized: "该克隆音色暂不可用，请先下载离线朗读语音或在设置中连接 ElevenLabs")
             case .engine(let m): m
             }
         }
@@ -381,7 +381,7 @@ nonisolated enum CloneEngine {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200 ..< 300).contains(code) else { throw CloudVoice.failure(.elevenlabs, code, data) }
         guard let id = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["voice_id"] as? String else {
-            throw Failure.engine(String(localized: "ElevenLabs 没有给回声音"))
+            throw Failure.engine(String(localized: "ElevenLabs 未返回音频数据，请稍后重试"))
         }
         return id
     }

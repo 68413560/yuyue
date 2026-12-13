@@ -18,6 +18,9 @@ import app.yuyue.library.Library
 import app.yuyue.t
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.yuyue_core.BookCollection
+import uniffi.yuyue_core.BookFormat
+import uniffi.yuyue_core.BookSummary
 import uniffi.yuyue_core.CaptionDoubleClickAction
 import uniffi.yuyue_core.CaptionFrame
 import uniffi.yuyue_core.CaptionSettings
@@ -26,6 +29,7 @@ import uniffi.yuyue_core.CaptionSubMode
 import uniffi.yuyue_core.CaptionTokenSpan
 import uniffi.yuyue_core.CaptionTriggerMode
 import uniffi.yuyue_core.CaptionWeightMode
+import uniffi.yuyue_core.ReadingStatus
 import uniffi.yuyue_core.YuyueCore
 import uniffi.yuyue_core.captionClampFrame
 import uniffi.yuyue_core.captionDefaultSettings
@@ -34,6 +38,51 @@ import uniffi.yuyue_core.captionTokenTimings
 import java.text.BreakIterator
 
 enum class CaptionSourceKind { BOOK, AUDIOBOOK, PODCAST, PDF }
+
+data class CaptionBookCollection(
+    val id: String,
+    val name: String,
+    val count: Int,
+)
+
+sealed interface CaptionBookFilter {
+    data object All : CaptionBookFilter
+    data object Reading : CaptionBookFilter
+    data object Audiobook : CaptionBookFilter
+    data class Collection(val id: String) : CaptionBookFilter
+}
+
+data class CaptionBookItem(
+    val id: String,
+    val title: String,
+    val author: String,
+    val coverPath: String?,
+    val format: BookFormat,
+    val status: ReadingStatus,
+    val progress: Double,
+    val page: UInt,
+    val openedAt: Long?,
+    val addedAt: Long,
+    val collections: List<String>,
+) {
+    fun metaLabel(): String {
+        val pct = (progress.coerceIn(0.0, 1.0) * 100.0).toInt()
+        val statusText = when (format) {
+            BookFormat.AUDIO -> if (pct > 0) "${t("有声书")} · $pct%" else t("有声书")
+            BookFormat.PDF -> when {
+                page > 0u -> "PDF · ${t("第 %lld 页", page.toLong())}"
+                pct > 0 -> "PDF · $pct%"
+                else -> "PDF"
+            }
+            else -> when {
+                status == ReadingStatus.FINISHED -> t("已读完")
+                pct > 0 -> "${t("已读")} $pct%"
+                else -> t("未读")
+            }
+        }
+        return if (author.isBlank()) statusText else "$author · $statusText"
+    }
+}
 
 enum class CaptionBackdropPreset(val key: String, val label: String) {
     FROST("frost", "冰雾"),
@@ -126,7 +175,7 @@ object CaptionManager {
         CaptionStyleInfo(CaptionStyleId.MIST, "mist", "雾现", "日系破雾", 0xFF94A3B8, defaultFontId = "serif", defaultFontSize = 24u, defaultTracking = 5),
         CaptionStyleInfo(CaptionStyleId.VERSE, "verse", "诗行", "宽距诗笺", 0xFFF3C969, defaultFontId = "serif", defaultFontSize = 21u, defaultTracking = 14),
         CaptionStyleInfo(CaptionStyleId.INK, "ink", "墨光", "书卷柔光", 0xFFF3C969, defaultFontId = "serif", defaultFontSize = 24u, defaultTracking = 4),
-        CaptionStyleInfo(CaptionStyleId.PRISM, "prism", "双语镜", "悬停破雾", 0xFF5B7E9E, defaultFontId = "system", defaultFontSize = 22u, defaultTracking = 2),
+        CaptionStyleInfo(CaptionStyleId.PRISM, "prism", "双语镜", "轻点显译", 0xFF5B7E9E, defaultFontId = "system", defaultFontSize = 22u, defaultTracking = 2),
         CaptionStyleInfo(CaptionStyleId.STAGE, "stage", "声剧", "角色声纹", 0xFF7DD3FC, defaultFontId = "system", defaultFontSize = 24u, defaultTracking = 1),
         CaptionStyleInfo(CaptionStyleId.MARGIN, "margin", "竖笺", "侧边竖排", 0xFF5B7E9E, isVertical = true, defaultFontId = "serif", defaultFontSize = 20u, defaultTracking = 6),
     )
@@ -208,6 +257,7 @@ object CaptionManager {
     )
 
     private var core: YuyueCore? = null
+    private var libraryRef: Library? = null
     private var appContext: Context? = null
 
     var settings by mutableStateOf(runCatching { captionDefaultSettings() }.getOrElse { fallbackDefaults() })
@@ -232,12 +282,36 @@ object CaptionManager {
         private set
     var line by mutableStateOf(CaptionLiveLine())
         private set
+    var catalogBooks by mutableStateOf<List<CaptionBookItem>>(emptyList())
+        private set
+    var catalogCollections by mutableStateOf<List<CaptionBookCollection>>(emptyList())
+        private set
     var progress by mutableDoubleStateOf(0.0)
         private set
     var playbackRate by mutableDoubleStateOf(1.0)
         private set
     var revision by mutableIntStateOf(0)
         private set
+    var catalogRevision by mutableIntStateOf(0)
+        private set
+
+    val activeBookId: String? get() = if (isSessionActive) line.bookId else null
+    val hasPlayableBooks: Boolean get() = catalogBooks.isNotEmpty()
+    val hasBookCoverContext: Boolean get() = isSessionActive
+    val effectiveShowCover: Boolean get() = showCover && isSessionActive
+    val canMarkHeard: Boolean get() = isSessionActive && onMarkHeard != null
+    val shortJumpLabel: String
+        get() = if (isSessionActive) t("原书") else t("书架")
+
+    fun displayLine(): CaptionLiveLine {
+        if (isSessionActive && line.text.isNotEmpty()) return line
+        return emptyStandbyLine()
+    }
+
+    fun previewLine(style: CaptionStyleId): CaptionLiveLine {
+        if (isSessionActive && line.text.isNotEmpty()) return line
+        return sampleLine(style)
+    }
 
     var xRatio: Double = 0.5
         private set
@@ -262,13 +336,17 @@ object CaptionManager {
     var onMarkHeard: (() -> Unit)? = null
     var onJumpToSource: (() -> Unit)? = null
     var onChangeRate: ((Double) -> Unit)? = null
+    var onPlayBook: ((String, Boolean) -> Boolean)? = null
+    var onRequestBookPicker: (() -> Unit)? = null
 
     // Service listeners
     var onStateChanged: ((animateLine: Boolean) -> Unit)? = null
+    var onCatalogChanged: (() -> Unit)? = null
     var onProgressChanged: ((Double) -> Unit)? = null
     var onLockChanged: ((Boolean) -> Unit)? = null
 
     fun attach(library: Library, context: Context? = null) {
+        libraryRef = library
         core = library.core
         appContext = context?.applicationContext ?: runCatching { app.yuyue.YuyueApp.instance }.getOrNull()
         xRatio = Prefs.float(KEY_X_RATIO, 0.5f).toDouble()
@@ -278,6 +356,174 @@ object CaptionManager {
         backdrop = CaptionBackdropPreset.parse(Prefs.string(KEY_BACKDROP, "frost"))
         backdropOpacity = Prefs.float(KEY_BACKDROP_OPACITY, 0.72f).toDouble().coerceIn(0.45, 0.96)
         reloadSettings()
+        refreshCatalog()
+    }
+
+    fun syncCatalog(rawBooks: List<BookSummary>, rawCollections: List<BookCollection>) {
+        val (books, cols) = buildCatalog(rawBooks, rawCollections, activeBookId)
+        applyLoadedCatalog(books, cols)
+    }
+
+    fun refreshCatalog() {
+        val (books, cols) = loadCatalogForCurrentCore()
+        applyLoadedCatalog(books, cols)
+    }
+
+    internal fun loadCatalogForCurrentCore(): Pair<List<CaptionBookItem>, List<CaptionBookCollection>> =
+        loadCatalog(core, activeBookId)
+
+    internal fun applyLoadedCatalog(books: List<CaptionBookItem>, cols: List<CaptionBookCollection>) {
+        if (books == catalogBooks && cols == catalogCollections) return
+        val hadBooks = catalogBooks.isNotEmpty()
+        catalogBooks = books
+        catalogCollections = cols
+        catalogRevision++
+        onCatalogChanged?.invoke()
+        if (hadBooks != books.isNotEmpty() && !isSessionActive) {
+            onStateChanged?.invoke(false)
+        }
+    }
+
+    internal fun buildCatalog(
+        rawBooks: List<BookSummary>,
+        rawCollections: List<BookCollection>,
+        activeId: String? = null,
+    ): Pair<List<CaptionBookItem>, List<CaptionBookCollection>> {
+        val items = rawBooks
+            .filter { !it.record && it.available && it.format != BookFormat.PODCAST }
+            .map { b ->
+                CaptionBookItem(
+                    id = b.id,
+                    title = b.title,
+                    author = b.authors.firstOrNull().orEmpty(),
+                    coverPath = b.coverPath?.takeIf { it.isNotBlank() },
+                    format = b.format,
+                    status = b.status,
+                    progress = b.progress,
+                    page = b.page,
+                    openedAt = b.openedAt,
+                    addedAt = b.addedAt,
+                    collections = b.collections,
+                )
+            }
+            .sortedWith(
+                compareByDescending<CaptionBookItem> { activeId != null && it.id == activeId }
+                    .thenByDescending { it.openedAt != null }
+                    .thenByDescending { it.openedAt ?: it.addedAt }
+                    .thenBy { it.id },
+            )
+        val counts = mutableMapOf<String, Int>()
+        for (item in items) {
+            for (cid in item.collections) {
+                counts[cid] = (counts[cid] ?: 0) + 1
+            }
+        }
+        val collections = rawCollections.mapNotNull { col ->
+            val cnt = counts[col.id] ?: 0
+            if (cnt > 0) CaptionBookCollection(id = col.id, name = col.name, count = cnt) else null
+        }
+        return items to collections
+    }
+
+    internal fun loadCatalog(
+        core: YuyueCore?,
+        activeId: String? = null,
+    ): Pair<List<CaptionBookItem>, List<CaptionBookCollection>> {
+        val c = core ?: return emptyList<CaptionBookItem>() to emptyList()
+        val rawBooks = runCatching { c.books() }.getOrNull() ?: return emptyList<CaptionBookItem>() to emptyList()
+        val rawCols = runCatching { c.collections() }.getOrDefault(emptyList())
+        return buildCatalog(rawBooks, rawCols, activeId)
+    }
+
+    fun filterCatalog(
+        books: List<CaptionBookItem>,
+        filter: CaptionBookFilter,
+        query: String,
+    ): List<CaptionBookItem> {
+        val byFilter = when (filter) {
+            CaptionBookFilter.All -> books
+            CaptionBookFilter.Reading -> books.filter { it.status == ReadingStatus.READING }
+            CaptionBookFilter.Audiobook -> books.filter { it.format == BookFormat.AUDIO }
+            is CaptionBookFilter.Collection -> books.filter { filter.id in it.collections }
+        }
+        val needle = query.trim()
+        if (needle.isEmpty()) return byFilter
+        return byFilter.filter {
+            it.title.contains(needle, ignoreCase = true) || it.author.contains(needle, ignoreCase = true)
+        }
+    }
+
+    fun emptyStandbyLine(): CaptionLiveLine = CaptionLiveLine(
+        source = CaptionSourceKind.BOOK,
+        bookId = null,
+        bookTitle = t("语阅"),
+        chapterTitle = t("悬浮书词"),
+        text = t("暂未朗读"),
+        nextText = t("选一本书，直接开始后台伴听"),
+        translation = "Pick a book to start background listening.",
+        lineIndex = 0,
+    )
+
+    fun triggerJumpToSource(context: Context? = appContext) {
+        if (isSessionActive) {
+            val fn = onJumpToSource
+            if (fn != null) {
+                fn()
+                return
+            }
+        }
+        val ctx = context ?: appContext ?: runCatching { app.yuyue.YuyueApp.instance }.getOrNull()
+        if (ctx != null) bringAppToFront(ctx)
+    }
+
+    fun triggerMarkHeard(): Boolean {
+        val fn = if (isSessionActive) onMarkHeard else null
+        if (fn == null) return false
+        fn()
+        return true
+    }
+
+    fun switchToBook(bookId: String, context: Context? = appContext): Boolean {
+        if (isSessionActive && line.bookId == bookId) {
+            onTogglePlay?.invoke()
+            return true
+        }
+        catalogBooks.firstOrNull { it.id == bookId }?.let { ensureSourceEnabled(it.format) }
+        pausedAutoFaded = false
+        val started = onPlayBook?.invoke(bookId, true)
+            ?: (libraryRef?.playInBackground(bookId, ensurePlaying = true) == true)
+        if (started) return true
+        val lib = libraryRef
+        val summary = lib?.books?.firstOrNull { it.id == bookId }
+        if (lib != null && summary != null) {
+            lib.open(summary, Library.OpenIntent.Listen)
+            val ctx = context ?: appContext ?: runCatching { app.yuyue.YuyueApp.instance }.getOrNull()
+            if (ctx != null) bringAppToFront(ctx)
+        }
+        return false
+    }
+
+    private fun ensureSourceEnabled(format: BookFormat) {
+        when (format) {
+            BookFormat.AUDIO -> if (!settings.sourceAudiobook) updateSettings { it.copy(sourceAudiobook = true) }
+            BookFormat.PDF -> if (!settings.sourcePdf) updateSettings { it.copy(sourcePdf = true) }
+            else -> if (!settings.sourceBook) updateSettings { it.copy(sourceBook = true) }
+        }
+    }
+
+    fun triggerPlayOrOpen(context: Context? = appContext) {
+        if (isSessionActive) {
+            onTogglePlay?.invoke()
+            return
+        }
+        if (hasPlayableBooks) {
+            val openPicker = onRequestBookPicker
+            if (openPicker != null) {
+                openPicker()
+                return
+            }
+        }
+        triggerJumpToSource(context)
     }
 
     fun reloadSettings() {
@@ -600,6 +846,7 @@ object CaptionManager {
             stopOverlay(context)
             return
         }
+        refreshCatalog()
         updateSettings { it.copy(enabled = true) }
         pausedAutoFaded = false
         if (canDrawOverlays(context)) {
@@ -619,6 +866,7 @@ object CaptionManager {
             openOverlayPermissionSettings(context)
             return false
         }
+        refreshCatalog()
         if (!settings.enabled) {
             updateSettings { it.copy(enabled = true) }
         }
@@ -707,10 +955,13 @@ object CaptionManager {
         syncOverlayVisibility(context ?: appContext)
     }
 
-    fun endPlayback(source: CaptionSourceKind? = null) {
+    fun endPlayback(source: CaptionSourceKind? = null, bookId: String? = null) {
         if (source != null && line.source != source) return
+        if (bookId != null && line.bookId != null && line.bookId != bookId) return
         isSessionActive = false
         isPlaying = false
+        line = CaptionLiveLine()
+        tokenSpans = emptyList()
         onTogglePlay = null
         onPrevious = null
         onNext = null
@@ -719,6 +970,7 @@ object CaptionManager {
         onChangeRate = null
         mainHandler?.removeCallbacks(pauseFadeRunnable)
         pausedAutoFaded = false
+        refreshCatalog()
         updateProgressTicker()
         onStateChanged?.invoke(false)
         syncOverlayVisibility()
@@ -735,30 +987,30 @@ object CaptionManager {
         if (style == CaptionStyleId.PRISM) {
             CaptionLiveLine(
                 source = CaptionSourceKind.BOOK,
-                bookTitle = "The Little Prince",
-                chapterTitle = "Ch. XXI",
+                bookTitle = t("双语样张"),
+                chapterTitle = t("双语对照"),
                 text = "It is only with the heart that one can see rightly.",
                 prevText = "Here is my secret. It is very simple.",
                 nextText = "What is essential is invisible to the eye.",
-                translation = "只有用心才能看得清。",
-                speaker = "The Fox",
+                translation = t("只有用心才能看得清。"),
+                speaker = "Speaker",
                 speakerSide = "left",
                 timeLabel = "02:04",
-                seqLabel = "02 / 05",
+                seqLabel = "02 / 03",
                 lineIndex = 1,
             )
         } else {
             CaptionLiveLine(
                 source = CaptionSourceKind.BOOK,
-                bookTitle = "红楼梦",
-                chapterTitle = "第三回",
-                text = "天下真有这样标致的人物，我今儿才算见了！",
-                prevText = "你们听听，这可是咱们家有名的“凤辣子”来了。",
-                nextText = "只听后院中有人笑声：“我来迟了，不曾迎接远客！”",
-                speaker = "王熙凤",
-                speakerSide = "right",
+                bookTitle = t("语阅样张"),
+                chapterTitle = t("朗读预览"),
+                text = t("字句随声轻盈流淌，在案头留下一段安静的陪伴。"),
+                prevText = t("翻开书页，让声音带着思绪缓缓前行。"),
+                nextText = t("切换到其他应用时，当前朗读句也会清晰浮现。"),
+                speaker = t("旁白"),
+                speakerSide = "left",
                 timeLabel = "01:30",
-                seqLabel = "01 / 05",
+                seqLabel = "01 / 03",
                 lineIndex = 0,
             )
         }
@@ -790,7 +1042,7 @@ object CaptionManager {
         overrideProgress: Double? = null,
         overridePlaying: Boolean? = null,
     ): String {
-        val activeLine = overrideLine ?: if (line.text.isEmpty()) sampleLine(overrideSettings.style) else line
+        val activeLine = overrideLine ?: if (previewMode) previewLine(overrideSettings.style) else displayLine()
         val spans = if (activeLine.text == line.text && tokenSpans.isNotEmpty()) {
             tokenSpans
         } else {
@@ -842,8 +1094,8 @@ object CaptionManager {
         }
 
         val labelsJson = JSONObject().apply {
-            put("prismPeek", t("译 · 悬停破雾"))
-            put("prismBilingual", t("EN ⇄ 中"))
+            put("prismPeek", t("译文 · 轻点查看"))
+            put("prismBilingual", t("双语对照"))
             put("nextLine", t("下句预告"))
             put("reading", t("朗读"))
             put("prevLine", t("上一句"))

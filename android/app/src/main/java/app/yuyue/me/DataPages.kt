@@ -120,7 +120,7 @@ fun SyncPage(sync: Sync) {
         YYLabel(t("同步方式"))
         YYGroup {
             row {
-                MethodRow(Icons.globe, "Google Drive", if (sync.method == "drive" && sync.on) sync.driveEmail ?: t("已连接") else t("用这台手机上的 Google 账号"),
+                MethodRow(Icons.globe, "Google Drive", if (sync.method == "drive" && sync.on) sync.driveEmail ?: t("已连接") else t("使用本机上的 Google 账号"),
                     on = sync.method == "drive" && sync.on, chevron = false, busy = driving) {
                     if (sync.method == "drive") return@MethodRow
                     driving = true
@@ -131,7 +131,7 @@ fun SyncPage(sync: Sync) {
                                 is DriveAuth.Either.Ask -> allow.launch(IntentSenderRequest.Builder(e.sender).build())
                                 is DriveAuth.Either.Token -> connect()
                             }
-                        }.onFailure { driving = false; driveProblem = t("Google 账号没连上（%@）", it.message ?: "") }
+                        }.onFailure { driving = false; driveProblem = t("无法连接 Google 账号，请检查网络或 Google 服务后重试") }
                     }
                 }
             }
@@ -152,9 +152,9 @@ fun SyncPage(sync: Sync) {
             row { DetailSwitch(t("设置和替换规则"), null, sync.includes(SyncPart.SETTINGS)) { sync.include(SyncPart.SETTINGS, it) } }
             row {
                 DetailSwitch(
-                    t("书文件"),
-                    if (sync.syncsFilesOnCellular) t("Wi‑Fi 和移动网络下都会自动传，占你自己网盘的空间")
-                    else t("只在 Wi‑Fi 下传，占你自己网盘的空间"),
+                    t("书籍文件"),
+                    if (sync.syncsFilesOnCellular) t("在 Wi‑Fi 与移动网络下自动同步，会占用个人网盘空间")
+                    else t("仅在 Wi‑Fi 下自动同步，会占用个人网盘空间"),
                     sync.syncsFiles,
                 ) { sync.syncFiles(it) }
             }
@@ -162,7 +162,7 @@ fun SyncPage(sync: Sync) {
                 row {
                     DetailSwitch(
                         t("允许使用移动网络"),
-                        t("用手机流量自动同步书文件，关闭时点书也能单独下载"),
+                        t("使用移动网络自动同步书籍文件，关闭时点击书籍仍可单独下载"),
                         sync.syncsFilesOnCellular,
                     ) { sync.syncFilesOnCellular(it) }
                 }
@@ -219,7 +219,7 @@ private fun StatusCard(sync: Sync, onCheckWebDAV: () -> Unit = {}) {
                         sync.state == Sync.State.Syncing -> t("正在同步…")
                         failed -> t("同步未成功")
                         !sync.on -> t("尚未开启同步")
-                        sync.lastSynced == null -> t("已连上")
+                        sync.lastSynced == null -> t("已连接")
                         else -> t("已同步")
                     },
                     style = YY.font(14f, FontWeight.Bold), color = if (failed) YY.c.danger else YY.c.t1,
@@ -233,7 +233,7 @@ private fun StatusCard(sync: Sync, onCheckWebDAV: () -> Unit = {}) {
             }
             if (sync.on) {
                 if (failed && sync.method == "webdav") {
-                    YYButton(t("查一查"), ButtonKind.Plain, ButtonSize.Small, onClick = onCheckWebDAV)
+                    YYButton(t("立即检查"), ButtonKind.Plain, ButtonSize.Small, onClick = onCheckWebDAV)
                 } else {
                     YYButton(t("立即同步"), ButtonKind.Plain, ButtonSize.Small, enabled = sync.state != Sync.State.Syncing) { sync.now(force = true) }
                 }
@@ -261,7 +261,7 @@ private fun StatusCard(sync: Sync, onCheckWebDAV: () -> Unit = {}) {
                         modifier = Modifier.size(YY.s(14)),
                     )
                     val label = if (d.thisDevice) {
-                        if (d.name.isEmpty() || d.name.equals("Android", ignoreCase = true) || d.name.startsWith("sdk_", ignoreCase = true)) t("这台 %@", t("手机"))
+                        if (d.name.isEmpty() || d.name.equals("Android", ignoreCase = true) || d.name.startsWith("sdk_", ignoreCase = true)) t("本机")
                         else t("%@ · 本机", d.name)
                     } else d.name.ifEmpty { t("设备") }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YY.s(1))) {
@@ -381,7 +381,7 @@ private fun WebDAVSheet(sync: Sync, checkNow: Boolean = false, dismiss: () -> Un
 
     val buttonTitle = when {
         checking -> t("正在检查…")
-        check?.passed == true -> t("好了")
+        check?.passed == true -> t("完成")
         check != null -> t("重试")
         sync.method == "webdav" -> t("重新连接")
         else -> t("连接")
@@ -467,7 +467,7 @@ private fun WebDAVSheet(sync: Sync, checkNow: Boolean = false, dismiss: () -> Un
                     },
                 )
             } else {
-                YYNote(t("密码存在这台设备上，加密保存。支持 http:// 与 https://；OpenList / AList 地址需填到具体网盘目录（如 http://地址:5244/dav/百度网盘/），并开启「WebDAV 管理」权限。"))
+                YYNote(t("密码加密保存在本机。支持 http:// 与 https://；OpenList / AList 地址需填到具体网盘目录（如 http://地址:5244/dav/百度网盘/），并开启「WebDAV 管理」权限。"))
             }
             Spacer(Modifier.height(18.dp))
             YYButton(buttonTitle, ButtonKind.Main, ButtonSize.Large, wide = true, enabled = !checking && urlValid) {
@@ -502,8 +502,8 @@ private fun S3Sheet(sync: Sync, dismiss: () -> Unit) {
             YYGroup {
                 row { YYField(t("接入点"), 72f) { Field(endpoint, "https://…") { endpoint = it } } }
                 row { YYField(t("存储桶"), 72f) { Field(bucket, "my-yuyue-sync") { bucket = it } } }
-                row { YYField("Key ID", 72f) { Field(accessKeyId, "AccessKey ID") { accessKeyId = it } } }
-                row { YYField("Secret", 72f) { Secret(secretAccessKey, "AccessKey Secret") { secretAccessKey = it } } }
+                row { YYField(t("密钥 ID"), 72f) { Field(accessKeyId, "AccessKey ID") { accessKeyId = it } } }
+                row { YYField(t("密钥"), 72f) { Secret(secretAccessKey, "AccessKey Secret") { secretAccessKey = it } } }
             }
             Spacer(Modifier.height(10.dp))
             YYGroup {
@@ -523,9 +523,9 @@ private fun S3Sheet(sync: Sync, dismiss: () -> Unit) {
                         )
                     })
                 }
-                row { YYField("User-Agent", 72f) { Field(userAgent, t("留空使用默认（如 S3Drive/1.0）")) { userAgent = it } } }
+                row { YYField("User-Agent", 72f) { Field(userAgent, t("留空使用默认（如 MyClient/1.0）")) { userAgent = it } } }
             }
-            YYNote(problem ?: t("密钥加密保存在这台设备上。支持 Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS、AWS S3 等 V4 签名服务。"), if (problem != null) YY.c.danger else YY.c.t3)
+            YYNote(problem ?: t("密钥加密保存在本机。支持 Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS、AWS S3 等 V4 签名服务。"), if (problem != null) YY.c.danger else YY.c.t3)
             Spacer(Modifier.height(18.dp))
             YYButton(if (checking) t("正在连接…") else t("连接"), ButtonKind.Main, ButtonSize.Large, wide = true, enabled = canConnect) {
                 checking = true
@@ -643,12 +643,12 @@ fun SnapshotPage(library: Library) {
             row { YYRow(t("笔记"), value = c?.let { t("%lld 条", it.notes.toInt()) }, trailing = { SettingSwitch(parts.notes, { parts = parts.copy(notes = it) }) }) }
             row { YYRow(t("生词"), value = c?.let { t("%lld 个词", it.words.toInt()) }, trailing = { SettingSwitch(parts.words, { parts = parts.copy(words = it) }) }) }
             row { YYRow(t("设置和替换规则"), trailing = { SettingSwitch(parts.settings, { parts = parts.copy(settings = it) }) }) }
-            row { YYRow(t("书文件"), value = c?.let { size(it.fileBytes.toLong()) }, trailing = { SettingSwitch(parts.files, { parts = parts.copy(files = it) }) }) }
+            row { YYRow(t("书籍文件"), value = c?.let { size(it.fileBytes.toLong()) }, trailing = { SettingSwitch(parts.files, { parts = parts.copy(files = it) }) }) }
             row {
                 Row(Modifier.fillMaxWidth().padding(vertical = YY.s(9)), verticalAlignment = Alignment.CenterVertically) {
                     val estimate = c?.let { (it.dataBytes.toDouble() * 0.15).toLong() + if (parts.files) it.fileBytes.toLong() else 0 }
                     Text(androidx.compose.ui.text.buildAnnotatedString {
-                        append(if (parts.files) t("含书文件 · 约 ") else t("不含书文件 · 约 "))
+                        append(if (parts.files) t("含书籍文件 · 约 ") else t("不含书籍文件 · 约 "))
                         pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = YY.c.t1)); append(estimate?.let(::size) ?: "…"); pop()
                     }, style = YY.font(10.5f, tnum = true), color = YY.c.t3, modifier = Modifier.weight(1f))
                     YYButton(t("导入"), ButtonKind.Plain, trailingIcon = Icons.external, modifier = Modifier.padding(end = YY.s(8))) { picker.launch(arrayOf("*/*")) }
@@ -657,7 +657,7 @@ fun SnapshotPage(library: Library) {
                         problem = null
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) {
+                                val missingBooks = withContext(Dispatchers.IO) {
                                     var cacheDirToPrune: File? = null
                                     var batchPinned = false
                                     try {
@@ -667,23 +667,26 @@ fun SnapshotPage(library: Library) {
                                             val (missing, cacheDir) = library.prepareExternalBooksForSnapshot()
                                             cacheDirToPrune = cacheDir
                                             if (missing.isNotEmpty()) {
-                                                throw IllegalStateException(
-                                                    t(
-                                                        "以下关联书的原文件已移走或权限失效，无法打包进快照：%@。请重新授权监听文件夹，或关闭“书文件”仅备份进度与笔记。",
-                                                        missing.take(3).joinToString("、"),
-                                                    ),
-                                                )
+                                                return@withContext missing
                                             }
                                         }
                                         library.core.makeSnapshot(File(snapshotsDir(), snapshotName()).path, parts)
+                                        emptyList<String>()
                                     } finally {
                                         if (batchPinned) {
                                             app.yuyue.library.ExternalSourceCache.endBatch(cacheDirToPrune)
                                         }
                                     }
                                 }
-                                version++
-                                library.note(Library.Toast.Icon.Check, t("已生成快照"), "")
+                                if (missingBooks.isNotEmpty()) {
+                                    problem = t(
+                                        "以下关联书籍的原文件已移走或权限失效，无法打包进快照：%@。请重新授权自动导入文件夹，或关闭「书籍文件」仅备份进度与笔记。",
+                                        missingBooks.take(3).joinToString("、"),
+                                    )
+                                } else {
+                                    version++
+                                    library.note(Library.Toast.Icon.Check, t("已生成快照"), "")
+                                }
                             } catch (e: Exception) {
                                 problem = Library.message(e)
                             }
@@ -703,7 +706,7 @@ fun SnapshotPage(library: Library) {
                 }
             }
         }
-        YYNote(t("快照为单个 .yuyue 文件，在 Mac、iPhone 与 Android 上打开即可恢复书库。"))
+        YYNote(t("快照为单个 .yuyue 文件，在各端设备上的语阅中打开即可恢复书库。"))
         if (saved.isNotEmpty()) {
             YYLabel(t("历史快照"))
             YYGroup {
@@ -711,7 +714,7 @@ fun SnapshotPage(library: Library) {
                     Row(Modifier.fillMaxWidth().padding(vertical = YY.s(9)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(8))) {
                         Column(Modifier.weight(1f).clickable { scope.launch { runCatching { importing = s.file to withContext(Dispatchers.IO) { library.core.readSnapshot(s.file.path) } } } }) {
                             Text(when_(s.about.madeAt), style = YY.font(11.5f, FontWeight.Medium, tnum = true), color = YY.c.t1)
-                            Text(listOfNotNull(from(s.about.deviceName), if (s.about.parts.files) t("含书文件") else null, size(s.about.bytes.toLong())).joinToString(" · "), style = YY.font(10f, tnum = true), color = YY.c.t3, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(listOfNotNull(from(s.about.deviceName), if (s.about.parts.files) t("含书籍文件") else null, size(s.about.bytes.toLong())).joinToString(" · "), style = YY.font(10f, tnum = true), color = YY.c.t3, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         // As on iPhone: send it on; long-press for the rest.
                         var menu by remember { mutableStateOf(false) }
@@ -739,7 +742,7 @@ fun SnapshotPage(library: Library) {
     }
     importing?.let { (file, info) -> SnapshotImportSheet(library, file, info, { importing = null; version++ }) }
     if (exporting) ReadingExportSheet(library) { exporting = false }
-    deleting?.let { f -> ConfirmDialog(t("删除这份快照？"), t("删了就找不回来；已经发出去、存到别处的不受影响。"), t("删除"), { f.delete(); version++ }) { deleting = null } }
+    deleting?.let { f -> ConfirmDialog(t("删除这份快照？"), t("删除后无法恢复；已分享或另存的副本不受影响。"), t("删除"), { f.delete(); version++ }) { deleting = null } }
 }
 
 /** 导出阅读记录: the shelf as a CSV for Goodreads or StoryGraph — how many of each, the first lines
@@ -770,7 +773,7 @@ private fun ReadingExportSheet(library: Library, dismiss: () -> Unit) {
                         color = if (i == 0) YY.c.t1 else YY.c.t2, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
-            if (e != null && e.withoutIsbn > 0u) YYNote(t("没有 ISBN 的 %lld 本按书名和作者对，导进去后可能要在网站上确认一下。", e.withoutIsbn.toInt()))
+            if (e != null && e.withoutIsbn > 0u) YYNote(t("其中 %lld 本缺少 ISBN，将按书名与作者匹配，导入后可能需要在网站上核对。", e.withoutIsbn.toInt()))
             Spacer(Modifier.height(YY.s(16)))
             val n = e?.let { (it.want + it.reading + it.finished).toInt() } ?: 0
             YYButton(if (e == null) t("导出 · CSV") else t("导出 %lld 本 · CSV", n), ButtonKind.Main, ButtonSize.Large, wide = true, enabled = e != null && n > 0) {
@@ -786,7 +789,7 @@ private fun ReadingExportSheet(library: Library, dismiss: () -> Unit) {
     }
 }
 
-private fun from(device: String) = if (device == Library.deviceName(YuyueApp.instance)) t("这台 %@", t("手机")) else device
+private fun from(device: String) = if (device == Library.deviceName(YuyueApp.instance)) t("本机") else device
 
 private fun share(file: File) {
     val ctx = YuyueApp.instance
@@ -821,7 +824,7 @@ fun SnapshotImportSheet(library: Library, file: File, info: SnapshotInfo, dismis
                     if (info.parts.notes) t("笔记") + " " + t("%lld 条", c.notes.toInt()) else null,
                     if (info.parts.words) t("生词") + " " + t("%lld 个词", c.words.toInt()) else null,
                     if (info.parts.settings) t("设置") else null,
-                    if (info.parts.files) t("书文件") + " " + size(c.fileBytes.toLong()) else null,
+                    if (info.parts.files) t("书籍文件") + " " + size(c.fileBytes.toLong()) else null,
                 )
                 Text(tags.joinToString(" · "), style = YY.font(11f, FontWeight.Medium, tnum = true), color = YY.c.t1, modifier = Modifier.padding(top = 8.dp))
             }

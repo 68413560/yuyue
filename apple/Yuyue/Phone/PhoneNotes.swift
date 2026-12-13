@@ -576,7 +576,7 @@ struct PhoneNotes: View {
                     withAnimation(YYMotion.quick) {
                         if allSelected { selected = [] } else { selected = Set(allItems.map(\.id)) }
                     }
-                } label: { barLabel(allSelected ? String(localized: "全不选") : String(localized: "全选"), allSelected ? "checkmark.circle.fill" : "checkmark.circle") }
+                } label: { barLabel(allSelected ? String(localized: "取消全选") : String(localized: "全选"), allSelected ? "checkmark.circle.fill" : "checkmark.circle") }
                 Button {
                     showingStylePicker = true
                 } label: { barLabel(String(localized: "改样式"), "drop.halffull") }
@@ -667,11 +667,11 @@ struct PhoneNotes: View {
         ContentUnavailableView {
             switch kind {
             case .thoughts:
-                Label(String(localized: "还没有想法"), systemImage: "pencil.line")
+                Label(String(localized: "暂无想法"), systemImage: "pencil.line")
             case .plain:
                 Label(String(localized: "没有仅划线的标注"), systemImage: "quote.opening")
             case .all, .words:
-                Label(String(localized: "还没有笔记"), systemImage: "quote.opening")
+                Label(String(localized: "暂无笔记"), systemImage: "quote.opening")
             }
         } description: {
             switch kind {
@@ -723,6 +723,7 @@ struct PhoneBookNotes: View {
     @State private var confirmingDelete = false
     @State private var showingStylePicker = false
     @State private var openDrawerID: String?
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
     private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
 
@@ -928,7 +929,7 @@ struct PhoneBookNotes: View {
                     withAnimation(YYMotion.quick) {
                         if allSelected { selected = [] } else { selected = Set(allIDs) }
                     }
-                } label: { bookBarLabel(allSelected ? String(localized: "全不选") : String(localized: "全选"), allSelected ? "checkmark.circle.fill" : "checkmark.circle") }
+                } label: { bookBarLabel(allSelected ? String(localized: "取消全选") : String(localized: "全选"), allSelected ? "checkmark.circle.fill" : "checkmark.circle") }
                 Button {
                     showingStylePicker = true
                 } label: { bookBarLabel(String(localized: "改样式"), "drop.halffull") }
@@ -1022,7 +1023,10 @@ struct PhoneBookNotes: View {
 
     private func chip(_ value: NoteFilter, _ text: String, dot: MarkStyle? = nil) -> some View {
         let on = only == value
-        // The chip's wash moves, and the notes it leaves out close up.
+        let border = scheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10)
+        let shadow = scheme == .dark ? Color.black.opacity(0.28) : Color(yy: YYRGBA(51, 46, 41, 0.06))
+        let idleFill = scheme == .dark ? Color.white.opacity(0.06) : YYColor.inset.opacity(0.85)
+        // Capsule chip with crisp porcelain-white lifted selection, matching macOS and Android.
         return Button { withAnimation(YYMotion.layout) { only = on && value != .all ? .all : value } } label: {
             HStack(spacing: 6) {
                 if let dot {
@@ -1035,11 +1039,12 @@ struct PhoneBookNotes: View {
                 Text(text).monospacedDigit()
             }
             .font(.yy(size: 13, weight: on ? .semibold : .regular))
-            .foregroundStyle(on ? tint.accent : YYColor.t2)
+            .foregroundStyle(on ? YYColor.t1 : YYColor.t2)
             .padding(.horizontal, 13).frame(height: 30)
-            // As the Mac's: the one chosen in the theme's wash and hairline, the rest warm white with a hairline.
-            .background(on ? tint.black : YYColor.pill, in: .capsule)
-            .overlay(Capsule().strokeBorder(on ? tint.edge : YYColor.pillLine, lineWidth: 0.5))
+            .background(on ? YYColor.card : idleFill, in: .capsule)
+            .overlay(Capsule().strokeBorder(on ? border : Color.clear, lineWidth: 0.5))
+            .shadow(color: on ? shadow : .clear, radius: 2, y: 1)
+            .contentShape(.capsule)
         }
         .buttonStyle(.plain)
     }
@@ -1189,7 +1194,7 @@ struct NoteRow<Footer: View>: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: mark.note == nil ? String(localized: "写想法") : String(localized: "改想法")) {
+        .accessibilityAction(named: mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法")) {
             if !selecting { act(.write) }
         }
         .accessibilityAction(named: String(localized: "分享")) {
@@ -1221,7 +1226,7 @@ struct NoteRow<Footer: View>: View {
         if let onStartSelect {
             Button("多选…", systemImage: "checkmark.circle") { onStartSelect() }
         }
-        Button(mark.note == nil ? String(localized: "写想法") : String(localized: "改想法"), systemImage: "pencil") { act(.write) }
+        Button(mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法"), systemImage: "pencil") { act(.write) }
         Button("复制", systemImage: "doc.on.doc") { act(.copy) }
         Button("分享书摘…", systemImage: "square.and.arrow.up") { act(.share) }
         Divider()
@@ -1231,9 +1236,9 @@ struct NoteRow<Footer: View>: View {
     private var actionDrawer: some View {
         VStack(spacing: 0) {
             drawerAction(
-                mark.note == nil ? String(localized: "写想法") : String(localized: "改想法"),
+                mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法"),
                 symbol: "square.and.pencil",
-                iconColor: tint.accent,
+                iconColor: YYColor.t2,
                 textColor: YYColor.t1
             ) { runFromDrawer(.write) }
             Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 12)
@@ -1717,7 +1722,7 @@ struct PhoneWords: View {
             if words.isEmpty {
                 ContentUnavailableView {
                     Label {
-                        Text("还没有生词")
+                        Text("暂无生词")
                     } icon: {
                         Image("vocab")
                             .resizable()

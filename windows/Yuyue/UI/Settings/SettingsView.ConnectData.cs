@@ -93,7 +93,7 @@ public sealed partial class SettingsView
         _library.Prefs.AiModel = "";
         _library.Prefs.AiProviderUrls[newId] = _library.Prefs.AiBaseUrl;
         _library.SavePrefs();
-        ShowSettingsSavedToast($"已添加服务商“{name.Trim()}”");
+        ShowSettingsSavedToast($"已添加服务商「{name.Trim()}」");
         RenderActivePage();
     }
 
@@ -123,10 +123,10 @@ public sealed partial class SettingsView
             bool isLocal = preset is { NeedsKey: false };
 
             string statusPart = isLocal
-                ? L10n.T("本机 / 局域网免 Key")
+                ? L10n.T("本机 / 局域网免密钥")
                 : hasKey
-                    ? L10n.T("Key 已加密保存")
-                    : L10n.T("未填 Key");
+                    ? L10n.T("密钥已加密保存")
+                    : L10n.T("未填密钥");
             string cardDesc = string.IsNullOrWhiteSpace(savedModel)
                 ? statusPart
                 : $"{savedModel} · {statusPart}";
@@ -137,8 +137,8 @@ public sealed partial class SettingsView
                 rowActs.Children.Add(new Border
                 {
                     CornerRadius = new CornerRadius(4),
-                    Background = ThemeHelper.Brush(tc.Soft),
-                    BorderBrush = ThemeHelper.Brush(tc.Edge),
+                    Background = ThemeHelper.Brush(Color.FromArgb(dark ? (byte)32 : (byte)24, p.Ok.R, p.Ok.G, p.Ok.B)),
+                    BorderBrush = ThemeHelper.Brush(Color.FromArgb(dark ? (byte)76 : (byte)64, p.Ok.R, p.Ok.G, p.Ok.B)),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(8, 2, 8, 2),
                     VerticalAlignment = VerticalAlignment.Center,
@@ -147,7 +147,7 @@ public sealed partial class SettingsView
                         Text = L10n.T("当前使用"),
                         FontSize = 11,
                         FontWeight = FontWeights.SemiBold,
-                        Foreground = ThemeHelper.Brush(tc.Accent),
+                        Foreground = ThemeHelper.Brush(p.Ok),
                     },
                 });
             }
@@ -219,7 +219,7 @@ public sealed partial class SettingsView
                     {
                         _library.SavePrefs();
                     }
-                    ShowSettingsSavedToast($"已移除“{displayName}”");
+                    ShowSettingsSavedToast($"已移除「{displayName}」");
                     RenderActivePage();
                 };
                 rowActs.Children.Add(rmBtn);
@@ -284,7 +284,7 @@ public sealed partial class SettingsView
                     if (!_library.Prefs.ConfiguredAiProviders.Contains("openrouter", StringComparer.OrdinalIgnoreCase))
                         _library.Prefs.ConfiguredAiProviders.Insert(0, "openrouter");
                     _library.SavePrefs();
-                    _ownerWindow.ShowToast("OpenRouter 账号授权成功，已加密保存 API Key");
+                    _ownerWindow.ShowToast("OpenRouter 账号授权成功，已加密保存 API 密钥");
                 }
                 catch (OperationCanceledException)
                 {
@@ -292,7 +292,7 @@ public sealed partial class SettingsView
                 }
                 catch (Exception ex)
                 {
-                    if (!_disposed) _ownerWindow.ShowToast($"OpenRouter 授权失败：{ex.Message}");
+                    if (!_disposed) _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "OpenRouter 授权失败，请重试"));
                 }
                 finally
                 {
@@ -311,7 +311,7 @@ public sealed partial class SettingsView
             orActs.Children.Add(orSignBtn);
             PageBodyStack.Children.Add(new FluentSettingsCard(
                 "用 OpenRouter 账号登录",
-                "登录就能用，几百个模型一个账号",
+                "登录即可使用，一个账号支持数百款模型",
                 "globe",
                 orActs,
                 dark: dark,
@@ -346,7 +346,7 @@ public sealed partial class SettingsView
                 MinHeight = 28,
                 Content = L10n.T("获取 ↗"),
             };
-            ToolTipService.SetToolTip(getKeyBtn, L10n.T("在浏览器打开服务商控制台获取 API Key"));
+            ToolTipService.SetToolTip(getKeyBtn, L10n.T("在浏览器打开服务商控制台获取 API 密钥"));
             getKeyBtn.Click += (_, _) =>
             {
                 try { Process.Start(new ProcessStartInfo(keyUrl) { UseShellExecute = true }); } catch { }
@@ -354,7 +354,7 @@ public sealed partial class SettingsView
             keyRow.Children.Add(getKeyBtn);
         }
         PageBodyStack.Children.Add(new FluentSettingsCard(
-            "API Key",
+            "API 密钥",
             curPreset is { NeedsKey: false } ? "本机服务通常可留空；若在局域网启用鉴权再填写" : "仅在本机加密保存，从不上传服务器",
             "lock",
             keyRow,
@@ -511,7 +511,7 @@ public sealed partial class SettingsView
             var cmdBadge = new Border
             {
                 CornerRadius = new CornerRadius(4),
-                Background = ThemeHelper.Brush(tc.Soft),
+                Background = ThemeHelper.Brush(p.Inset),
                 Padding = new Thickness(7, 2, 7, 2),
                 Margin = new Thickness(0, 0, 4, 0),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -520,8 +520,8 @@ public sealed partial class SettingsView
                     Text = $"/{qpCap.Command}",
                     FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                     FontSize = 11,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = ThemeHelper.Brush(tc.Accent),
+                    FontWeight = FontWeights.Medium,
+                    Foreground = ThemeHelper.Brush(p.T2),
                 }),
             };
             var editQpBtn = new Button
@@ -587,7 +587,7 @@ public sealed partial class SettingsView
 
         var tierSw = new ToggleSwitch { IsOn = _library.Prefs.AiTierRoutingEnabled };
         tierSw.Toggled += (_, _) => { _library.Prefs.AiTierRoutingEnabled = tierSw.IsOn; _library.SavePrefs(); };
-        PageBodyStack.Children.Add(new FluentSettingsCard("批量任务自动用轻量模型", "认人、整理错字和提要优先用轻量模型并启用缓存", "sliders", tierSw, dark: dark));
+        PageBodyStack.Children.Add(new FluentSettingsCard("批量任务自动用轻量模型", "角色识别、错字整理和章节提要优先使用轻量模型并启用缓存", "sliders", tierSw, dark: dark));
 
         var llmCapSeg = YYChrome.MakeSegmentedBar(
             [("0", "不限"), ("200000", "20 万"), ("500000", "50 万"), ("1000000", "100 万")],
@@ -763,7 +763,7 @@ public sealed partial class SettingsView
                     }));
                     meta.Children.Add(new TextBlock
                     {
-                        Text = L10n.T(prCap.Blurb ?? "登录就能用，几百个模型一个账号"),
+                        Text = L10n.T(prCap.Blurb ?? "登录即可使用，一个账号支持数百款模型"),
                         FontSize = 11.5,
                         Foreground = ThemeHelper.Brush(p.T2),
                     });
@@ -849,7 +849,7 @@ public sealed partial class SettingsView
         customFooterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         customFooterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         customFooterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var plusIcon = YYIcons.Make("plus", 14, ThemeHelper.Brush(tc.Accent));
+        var plusIcon = YYIcons.Make("plus", 14, ThemeHelper.Brush(p.T2));
         Grid.SetColumn(plusIcon, 0);
         customFooterRow.Children.Add(plusIcon);
 
@@ -1329,7 +1329,7 @@ public sealed partial class SettingsView
                     titleBtn.Click += (_, _) => PickModel(mCap);
 
                     var rightMeta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-                    if (maker != "其它")
+                    if (maker != "其他")
                     {
                         rightMeta.Children.Add(L10n.Skip(new TextBlock
                         {
@@ -1451,7 +1451,7 @@ public sealed partial class SettingsView
             catch (Exception ex)
             {
                 if (!_disposed && dialogOpen)
-                    statusTb.Text = L10n.T($"拉取失败：{ex.Message}");
+                    statusTb.Text = UserErrorFormatter.Format(ex, "拉取模型列表失败，请检查密钥与网络后重试");
             }
             finally
             {
@@ -1515,7 +1515,7 @@ public sealed partial class SettingsView
         PageBodyStack.Children.Add(MakeSectionHeader("同步方式", dark, first: true));
 
         var methodCombo = new ComboBox { Width = 260 };
-        (string Key, string Lbl)[] methods = [("none", "停止同步"), ("webdav", "WebDAV（坚果云、群晖、Nextcloud…）"), ("s3", "S3 对象存储（R2、MinIO、OSS、AWS S3…）"), ("folder", "同步文件夹（OneDrive / iCloud）"), ("gdrive", "Google Drive")];
+        (string Key, string Lbl)[] methods = [("none", "停止同步"), ("webdav", "WebDAV（坚果云、群晖、Nextcloud…）"), ("s3", "S3 对象存储（R2、MinIO、OSS、AWS S3…）"), ("folder", "同步文件夹（OneDrive / 坚果云等）"), ("gdrive", "Google Drive")];
         foreach (var (_, l) in methods) methodCombo.Items.Add(L10n.T(l));
         methodCombo.SelectedIndex = Math.Max(0, Array.FindIndex(methods, x => x.Key == _library.Prefs.SyncMethod));
         methodCombo.SelectionChanged += (_, _) =>
@@ -1636,7 +1636,7 @@ public sealed partial class SettingsView
                 }
                 catch (Exception ex)
                 {
-                    if (!_disposed) _ownerWindow.ShowToast($"WebDAV 检查失败：{ex.Message}");
+                    if (!_disposed) _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "WebDAV 连接检查失败，请检查地址与网络后重试"));
                     return;
                 }
                 finally
@@ -1755,10 +1755,10 @@ public sealed partial class SettingsView
                 Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
                 Width = 260,
                 Text = _library.Prefs.S3UserAgent,
-                PlaceholderText = L10n.T("留空使用默认（如 S3Drive/1.0）"),
+                PlaceholderText = L10n.T("留空使用默认（如 MyClient/1.0）"),
             };
             s3UserAgent.TextChanged += (_, _) => { _library.Prefs.S3UserAgent = (s3UserAgent.Text ?? "").Trim(); _library.SavePrefs(); };
-            PageBodyStack.Children.Add(new FluentSettingsCard("User-Agent", "留空使用默认标识；若服务端校验客户端标识（如 S3Drive/1.0）可在此填写", "sliders", s3UserAgent, dark: dark));
+            PageBodyStack.Children.Add(new FluentSettingsCard("User-Agent", "留空使用默认标识；若服务端校验客户端标识（如 MyClient/1.0）可在此填写", "sliders", s3UserAgent, dark: dark));
 
             var checkS3Btn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("检查连接") };
             checkS3Btn.Click += async (_, _) =>
@@ -1772,7 +1772,7 @@ public sealed partial class SettingsView
                 }
                 catch (Exception ex)
                 {
-                    if (!_disposed) _ownerWindow.ShowToast($"S3 检查失败：{ex.Message}");
+                    if (!_disposed) _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "S3 连接检查失败，请检查接入点与网络后重试"));
                     return;
                 }
                 finally
@@ -1900,7 +1900,7 @@ public sealed partial class SettingsView
                 catch (Exception ex)
                 {
                     if (!_disposed)
-                        _ownerWindow.ShowToast($"Google Drive 连接失败：{ex.Message}");
+                        _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "Google Drive 连接失败，请检查网络与授权设置后重试"));
                 }
                 finally
                 {
@@ -2044,7 +2044,7 @@ public sealed partial class SettingsView
                 var (b, m) = await _library.NoteExports.ExportToObsidianAsync();
                 _ownerWindow.ShowToast($"已导出 {b} 本书、{m} 条笔记到 Obsidian");
             }
-            catch (Exception ex) { _ownerWindow.ShowToast($"Obsidian 导出失败：{ex.Message}"); }
+            catch (Exception ex) { _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "Obsidian 导出失败，请检查目录权限后重试")); }
         };
         obsPanel.Children.Add(obsPickBtn);
         obsPanel.Children.Add(obsExportBtn);
@@ -2064,7 +2064,7 @@ public sealed partial class SettingsView
             Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
             Width = 220,
             Text = curFlomo,
-            PlaceholderText = "API 链接",
+            PlaceholderText = "flomo 专属写入链接",
         };
         flomoBox.TextChanged += (_, _) =>
         {
@@ -2076,7 +2076,7 @@ public sealed partial class SettingsView
         {
             if (!NoteExportService.ValidateFlomoWebhook((flomoBox.Text ?? "").Trim()))
             {
-                _ownerWindow.ShowToast("请先输入有效的 flomo API 链接（以 https://flomoapp.com/iwh/ 开头）");
+                _ownerWindow.ShowToast("请先输入有效的 flomo 专属写入链接（以 https://flomoapp.com/iwh/ 开头）");
                 return;
             }
             try
@@ -2084,7 +2084,7 @@ public sealed partial class SettingsView
                 var (b, m) = await _library.NoteExports.ExportToFlomoAsync();
                 _ownerWindow.ShowToast($"已发送 {b} 本书、{m} 条笔记到 flomo");
             }
-            catch (Exception ex) { _ownerWindow.ShowToast($"flomo 发送失败：{ex.Message}"); }
+            catch (Exception ex) { _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "flomo 发送失败，请检查写入链接与网络后重试")); }
         };
         flomoPanel.Children.Add(flomoBox);
         flomoPanel.Children.Add(flomoExportBtn);
@@ -2111,7 +2111,7 @@ public sealed partial class SettingsView
             PlaceholderText = "ntn_… / secret_…",
         };
         notionTokenBox.PasswordChanged += (_, _) => _library.Secrets.Set("export.notion.token", notionTokenBox.Password);
-        notionExp.AddKeyValueRow("令牌", "在 Notion Integrations 中创建并授权给目标页面", notionTokenBox);
+        notionExp.AddKeyValueRow("访问令牌", "在 Notion Integrations 中创建并授权给目标页面", notionTokenBox);
 
         var notionPageBox = new TextBox
         {
@@ -2144,7 +2144,7 @@ public sealed partial class SettingsView
                 var (b, m) = await _library.NoteExports.ExportToNotionAsync();
                 _ownerWindow.ShowToast($"已导出 {b} 本书、{m} 条笔记到 Notion");
             }
-            catch (Exception ex) { _ownerWindow.ShowToast($"Notion 导出失败：{ex.Message}"); }
+            catch (Exception ex) { _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "Notion 导出失败，请检查访问令牌与网络后重试")); }
         };
         notionBtns.Children.Add(notionVerifyBtn);
         notionBtns.Children.Add(notionSyncBtn);
@@ -2158,7 +2158,7 @@ public sealed partial class SettingsView
             Style = (Style)Application.Current.Resources["YYCompactPasswordBoxStyle"],
             Width = 210,
             Password = _library.Secrets.Get("export.xinzhi.token") ?? "",
-            PlaceholderText = "令牌",
+            PlaceholderText = "访问令牌",
         };
         xzTokenBox.PasswordChanged += (_, _) => _library.Secrets.Set("export.xinzhi.token", xzTokenBox.Password);
         var xzExportBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Content = L10n.T("导出") };
@@ -2169,13 +2169,13 @@ public sealed partial class SettingsView
                 var (b, m) = await _library.NoteExports.ExportToXinzhiAsync();
                 _ownerWindow.ShowToast($"已导出 {b} 本书、{m} 条笔记到新枝");
             }
-            catch (Exception ex) { _ownerWindow.ShowToast($"新枝导出失败：{ex.Message}"); }
+            catch (Exception ex) { _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "新枝导出失败，请检查访问令牌与网络后重试")); }
         };
         xzPanel.Children.Add(xzTokenBox);
         xzPanel.Children.Add(xzExportBtn);
         PageBodyStack.Children.Add(new FluentSettingsCard(
             "新枝",
-            "填入令牌后可将笔记增量发到新枝",
+            "填入访问令牌后可将笔记增量发到新枝",
             "doc-lines",
             xzPanel,
             dark: dark,
@@ -2227,10 +2227,27 @@ public sealed partial class SettingsView
             dark: dark);
         PageBodyStack.Children.Add(libraryStatsCard);
 
+        long cohereStorageBytes = Speech.CohereListener.InstalledTotalBytes(_library.DataDir);
+        Button? clearCohereModelsBtn = null;
+        if (cohereStorageBytes > 0)
+        {
+            clearCohereModelsBtn = new Button
+            {
+                Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+                Content = L10n.T("清理 Cohere 模型"),
+            };
+            clearCohereModelsBtn.Click += (_, _) =>
+            {
+                Speech.CohereListener.DeleteAllManagedModels(_library.DataDir);
+                _ownerWindow.ShowToast(L10n.T("已清理 Cohere 2.0 离线识别相关模型"));
+                RenderActivePage();
+            };
+        }
         var storageModelsCard = new FluentSettingsCard(
             "朗读模型与声音包",
             null,
             "wave",
+            clearCohereModelsBtn,
             dark: dark);
         _storageModelsCard = storageModelsCard;
         UpdateVoiceModelCards();
@@ -2307,7 +2324,7 @@ public sealed partial class SettingsView
                 if (!_disposed)
                 {
                     cleanSectionBtn.IsEnabled = true;
-                    _ownerWindow.ShowToast(L10n.Tr($"清理失败：{ex.Message}", $"Clean failed: {ex.Message}"));
+                    _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "清理排版缓存失败，请稍后重试"));
                 }
             }
         };
@@ -2338,7 +2355,7 @@ public sealed partial class SettingsView
             catch (Exception ex)
             {
                 if (!_disposed)
-                    _ownerWindow.ShowToast(L10n.Tr($"重建失败：{ex.Message}", $"Rebuild failed: {ex.Message}"));
+                    _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "重建笔记索引失败，请稍后重试"));
             }
             finally
             {
@@ -2480,7 +2497,7 @@ public sealed partial class SettingsView
                     }
                     catch (Exception ex)
                     {
-                        _ownerWindow.ShowToast(L10n.Tr($"恢复失败：{ex.Message}", $"Restore failed: {ex.Message}"));
+                        _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "恢复书籍失败，请稍后重试"));
                     }
                 };
                 Grid.SetColumn(restoreBookBtn, 2);
@@ -2580,7 +2597,7 @@ public sealed partial class SettingsView
             ("portable", L10n.T("便携模式（相对程序目录，随软件一起移动）")),
         };
         if (currentLoc.Kind != LibraryLocationKind.Default)
-            modeItems.Add(("default", L10n.T("恢复默认位置（%LocalAppData%\\Yuyue）")));
+            modeItems.Add(("default", L10n.T("恢复默认书库位置")));
         foreach (var (_, lbl) in modeItems) modeCombo.Items.Add(lbl);
         modeCombo.SelectedIndex = Math.Max(0, modeItems.FindIndex(m => m.Key == mode));
 
@@ -2784,7 +2801,7 @@ public sealed partial class SettingsView
             _ = Task.Run(() => LibraryLocation.VerifyTargetWritable(resolvedTarget, requiresAppWrite))
                 .ContinueWith(t =>
                 {
-                    string? writeErr = t.IsCompletedSuccessfully ? t.Result : t.Exception?.GetBaseException().Message;
+                    string? writeErr = t.IsCompletedSuccessfully ? t.Result : UserErrorFormatter.Format(t.Exception, "目标目录无法写入，请检查权限后重试");
                     _uiQueue.TryEnqueue(() =>
                     {
                         confirming = false;
@@ -2810,7 +2827,7 @@ public sealed partial class SettingsView
                         catch (Exception ex)
                         {
                             if (confirmBtn is not null) confirmBtn.IsEnabled = true;
-                            _ownerWindow.ShowToast($"安排书库迁移失败：{ex.Message}");
+                            _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "安排书库迁移失败，请检查目录权限后重试"));
                         }
                     });
                 });
@@ -2837,7 +2854,7 @@ public sealed partial class SettingsView
                 _library.MakeSnapshot(path, new SnapshotParts(Progress: true, Notes: true, Words: true, Settings: true, Files: true));
                 _ownerWindow.ShowToast($"已保存快照：{Path.GetFileName(path)}");
             }
-            catch (Exception ex) { _ownerWindow.ShowToast($"生成快照失败：{ex.Message}"); }
+            catch (Exception ex) { _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "生成快照失败，请确认磁盘空间充足后重试")); }
         };
         PageBodyStack.Children.Add(new FluentSettingsCard("生成快照", "打包全部书、进度、划线想法、生词与设置", "cube", backupBtn, dark: dark));
 

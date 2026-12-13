@@ -104,6 +104,14 @@ import app.yuyue.reader.Dictionary
 import app.yuyue.reader.READ_HIGHLIGHT_STYLES
 import app.yuyue.reader.ReadHighlightPreviewCard
 import app.yuyue.reader.ReadHighlightStyleRow
+import app.yuyue.reader.ShadowingPracticeItem
+import app.yuyue.reader.ShadowingPracticeMode
+import app.yuyue.reader.ShadowingPracticeRequest
+import app.yuyue.reader.SHADOWING_FEATURE_ENABLED
+import app.yuyue.reader.ShadowingPracticeSheet
+import app.yuyue.reader.ShadowingTextSplitter
+import app.yuyue.reader.ShadowingTtsPlayer
+import app.yuyue.reader.ShadowingWordInfo
 import app.yuyue.reader.StepModeCapsule
 import app.yuyue.reader.WordDefinition
 import app.yuyue.reader.detail
@@ -170,7 +178,7 @@ fun PodcastReaderScreen(
         Box(Modifier.fillMaxSize().background(YY.c.bg), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.headphones, null, tint = YY.c.t3, modifier = Modifier.size(36.dp))
-                Text(t("这期节目不在了"), fontSize = 14.sp, color = YY.c.t2)
+                Text(t("该期节目已不存在或已被移除"), fontSize = 14.sp, color = YY.c.t2)
                 PodcastPaperPill(t("返回收听台"), onClick = onClose)
             }
         }
@@ -193,6 +201,115 @@ fun PodcastReaderScreen(
     var vocabCard by remember { mutableStateOf<ActiveVocabCard?>(null) }
     var subtitleMenuOpen by remember { mutableStateOf(false) }
     var listenSheetOpen by remember { mutableStateOf(false) }
+    var shadowingRequest by remember(issueID) { mutableStateOf<ShadowingPracticeRequest?>(null) }
+    var shadowingClipJob by remember(issueID) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var shadowingSavedRate by remember(issueID) { mutableStateOf<Float?>(null) }
+    val shadowingWordPlayer = remember(issueID) { ShadowingTtsPlayer(context) }
+    val shadowing = shadowingRequest != null
+
+    fun stopPodcastShadowingPlayback() {
+        val wasShadowingAudio = shadowingClipJob != null || shadowingSavedRate != null
+        shadowingClipJob?.cancel()
+        shadowingClipJob = null
+        shadowingWordPlayer.stop()
+        shadowingSavedRate?.let { saved ->
+            shadowingSavedRate = null
+            hub.setPlaybackRate(saved)
+        }
+        if (wasShadowingAudio && hub.isPlaying) hub.pause()
+    }
+
+    fun openPodcastShadowing(targetIssue: PodcastIssue, sentences: List<MagazineSentence>) {
+        if (sentences.isEmpty()) return
+        if (interrupting || hub.isDucked || hub.isListeningInterrupt || hub.isSpeakingInterruptReply) {
+            interrupting = false
+            latestInterruptReply = null
+            hub.clearInterruptAudioState()
+        }
+        hub.pause()
+        val activeId = hub.activeSentence(targetIssue.id)?.id
+        val startIdx = sentences.indexOfFirst { it.id == activeId }.coerceAtLeast(0)
+        val byId = sentences.associateBy { it.id }
+        val items = sentences.map { s ->
+            val sub = listOfNotNull(
+                PodcastFormat.clock(s.t0),
+                s.speaker?.trim()?.takeIf { it.isNotEmpty() },
+            ).joinToString(" · ")
+            ShadowingPracticeItem(
+                id = s.id,
+                text = s.textOrig,
+                durationSec = (s.t1 - s.t0).coerceAtLeast(0.0),
+                subtitle = sub,
+            )
+        }
+        shadowingRequest = ShadowingPracticeRequest(
+            mode = ShadowingPracticeMode.Stream,
+            items = items,
+            initialIndex = startIdx,
+            fullText = items[startIdx].text,
+            language = targetIssue.language,
+            dataDir = library.dataDir,
+            onPlayOriginal = { item, rate, isWordDrill, onFinish ->
+                shadowingClipJob?.cancel()
+                shadowingClipJob = null
+                shadowingWordPlayer.stop()
+                if (isWordDrill) {
+                    if (hub.isPlaying) hub.pause()
+                    val lang = ShadowingTextSplitter.effectiveLanguage(targetIssue.language, item.text)
+                    shadowingWordPlayer.speak(item.text, lang, rate, onFinish)
+                } else {
+                    val seg = byId[item.id]
+                    if (seg == null) {
+                        onFinish()
+                    } else {
+                        if (shadowingSavedRate == null) shadowingSavedRate = hub.rate
+                        hub.setPlaybackRate(rate)
+                        hub.jumpToSentence(targetIssue, seg, seg.t0)
+                        val expectedMs = (((seg.t1 - seg.t0).coerceAtLeast(0.35) / rate.coerceAtLeast(0.5f)) * 1000.0).toLong()
+                        val maxWaitMs = maxOf(expectedMs + 12_000L, expectedMs * 3L)
+                        val deadline = android.os.SystemClock.elapsedRealtime() + maxWaitMs
+                        shadowingClipJob = scope.launch {
+                            try {
+                                var sawNearStart = false
+                                while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                                    val pos = hub.currentTime
+                                    if (pos >= seg.t0 - 0.5 && pos <= seg.t1 + 0.5) sawNearStart = true
+                                    if (sawNearStart && pos >= seg.t1 - 0.04) break
+                                    if (!hub.isPlaying && sawNearStart && pos > seg.t0 + 0.1) break
+                                    kotlinx.coroutines.delay(45L)
+                                }
+                                if (hub.isPlaying) hub.pause()
+                            } finally {
+                                shadowingSavedRate?.let { saved ->
+                                    shadowingSavedRate = null
+                                    hub.setPlaybackRate(saved)
+                                }
+                                if (shadowingClipJob === coroutineContext[kotlinx.coroutines.Job]) {
+                                    shadowingClipJob = null
+                                }
+                            }
+                            onFinish()
+                        }
+                    }
+                }
+            },
+            onStopOriginal = ::stopPodcastShadowingPlayback,
+            onLookupWord = { word ->
+                val clean = ShadowingTextSplitter.cleanLookupToken(word)
+                if (clean.isEmpty()) null
+                else runCatching { library.core.lookUp(clean) }.getOrNull()?.let {
+                    ShadowingWordInfo(meaning = it.summary)
+                }
+            },
+        )
+    }
+
+    DisposableEffect(issueID) {
+        onDispose {
+            stopPodcastShadowingPlayback()
+            shadowingWordPlayer.release()
+        }
+    }
 
     // Unified Reader highlight style + color synced with global ReaderSettings
     var readerSettings by remember { mutableStateOf(runCatching { library.core.readerSettings() }.getOrNull()) }
@@ -216,8 +333,15 @@ fun PodcastReaderScreen(
         library.note(Library.Toast.Icon.Check, msg, "")
     }
 
-    LaunchedEffect(issueID) {
-        hub.fetchRemoteTranscriptIfNeeded(issue)
+    var autoCheckPending by remember(issueID) { mutableStateOf(true) }
+    val transcriberIdle = hub.isTranscribingIssueID == null
+    LaunchedEffect(issueID, transcriberIdle) {
+        autoCheckPending = true
+        try {
+            hub.ensureTranscriptIfNeeded(issue)
+        } finally {
+            autoCheckPending = false
+        }
     }
 
     val subtitleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -249,6 +373,10 @@ fun PodcastReaderScreen(
     BackHandler {
         when {
             vocabCard != null -> vocabCard = null
+            shadowing -> {
+                stopPodcastShadowingPlayback()
+                shadowingRequest = null
+            }
             drawerTab != null -> drawerTab = null
             interrupting -> closeInterrupt()
             else -> onClose()
@@ -391,17 +519,10 @@ fun PodcastReaderScreen(
                             horizontalPadding = 9.dp,
                         ) { subtitleMenuOpen = true }
                         DropdownMenu(subtitleMenuOpen, { subtitleMenuOpen = false }, containerColor = YY.c.card, shape = RoundedCornerShape(14.dp)) {
-                            DropdownMenuItem(
-                                text = { Text(t("导入字幕文件（SRT / VTT / LRC / JSON）"), color = YY.c.t1, fontSize = 13.sp) },
-                                onClick = {
-                                    subtitleMenuOpen = false
-                                    subtitleLauncher.launch(arrayOf("*/*"))
-                                },
-                            )
                             if (hasAudio) {
                                 if (hub.isTranscribingIssueID == issue.id) {
                                     DropdownMenuItem(
-                                        text = { Text(t("取消本机生成字幕"), color = YY.c.danger, fontSize = 13.sp) },
+                                        text = { Text(t("取消生成字幕"), color = YY.c.danger, fontSize = 13.sp) },
                                         onClick = {
                                             subtitleMenuOpen = false
                                             hub.cancelTranscription()
@@ -412,7 +533,7 @@ fun PodcastReaderScreen(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                if (shownSentences.isEmpty()) t("本机生成逐字字幕") else t("重新本机生成逐字字幕"),
+                                                if (shownSentences.isEmpty()) t("立即生成逐字字幕") else t("重新生成逐字字幕"),
                                                 color = YY.c.t1,
                                                 fontSize = 13.sp,
                                             )
@@ -439,6 +560,14 @@ fun PodcastReaderScreen(
                                     },
                                 )
                             }
+                            HorizontalDivider(color = YY.c.line, thickness = 0.5.dp)
+                            DropdownMenuItem(
+                                text = { Text(t("改用本地字幕文件（SRT / VTT / LRC / JSON）"), color = YY.c.t2, fontSize = 13.sp) },
+                                onClick = {
+                                    subtitleMenuOpen = false
+                                    subtitleLauncher.launch(arrayOf("*/*"))
+                                },
+                            )
                         }
                     }
 
@@ -477,28 +606,31 @@ fun PodcastReaderScreen(
                                 issue.studioKind != null -> "${issue.studioKind!!.title} · ${t("防剧透锁")}"
                                 else -> t("原声播放中")
                             }
-                            Text(accentNote, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tint.accent)
+                            Text(accentNote, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t2)
                             Spacer(Modifier.weight(1f))
                         }
 
                         if (shownSentences.isEmpty() && (!issue.localAudioPath.isNullOrBlank() || !issue.audioUrl.isNullOrBlank())) {
                             val transcribing = hub.isTranscribingIssueID == issue.id
-                            PodcastPaperPill(
-                                title = if (transcribing) t("生成中…") else t("本机生成字幕"),
-                                icon = Icons.waveform,
-                                accent = true,
-                                enabled = !transcribing,
-                                height = 24.dp,
-                                horizontalPadding = 9.dp,
-                            ) {
-                                scope.launch {
-                                    hub.transcribeOnDevice(issue.id)
-                                    hub.lastNotice?.let(::showToast)
-                                }
+                            val fetching = hub.fetchingTranscriptIssueID == issue.id
+                            val willAuto = !transcribing && !fetching && hub.canAutoTranscribe(issue) &&
+                                issue.id !in hub.autoTranscribeSkippedIDs && hub.isTranscribingIssueID == null
+                            if (transcribing || fetching || willAuto) {
+                                Text(
+                                    if (fetching) t("正在拉取节目官方字幕…") else t("正在自动生成字幕…"),
+                                    fontSize = 11.sp,
+                                    color = YY.c.t2,
+                                )
+                            } else {
+                                Text(
+                                    t("无字幕时自动生成"),
+                                    fontSize = 11.sp,
+                                    color = YY.c.t3,
+                                )
                             }
                         } else if (shownSentences.isEmpty()) {
                             Text(
-                                if (issue.studioKind != null) t("防剧透锁生效") else t("可导入字幕文件"),
+                                if (issue.studioKind != null) t("防剧透锁生效") else t("改用导入字幕"),
                                 fontSize = 11.sp,
                                 color = YY.c.t3,
                             )
@@ -581,17 +713,17 @@ fun PodcastReaderScreen(
                                     .fillMaxWidth()
                                     .padding(bottom = 12.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(tint.accentSoft)
-                                    .border(0.5.dp, tint.accent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .background(YY.c.inset)
+                                    .border(0.5.dp, YY.c.line, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = tint.accent)
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = YY.c.t2)
                                 Text(
                                     hub.transcribeStatus ?: t("正在本机识别逐字字幕…"),
                                     fontSize = 12.sp,
-                                    color = tint.accent,
+                                    color = YY.c.t2,
                                     modifier = Modifier.weight(1f),
                                 )
                                 PodcastPaperPill(t("取消"), height = 24.dp, horizontalPadding = 9.dp) {
@@ -604,6 +736,7 @@ fun PodcastReaderScreen(
                             L0ShownotesView(
                                 library = library,
                                 issue = issue,
+                                autoCheckPending = autoCheckPending,
                                 onImportSubtitle = { subtitleLauncher.launch(arrayOf("*/*")) },
                                 onNotice = ::showToast,
                             )
@@ -718,15 +851,34 @@ fun PodcastReaderScreen(
                         }
                     }
                 },
+                interrupting = interrupting,
                 onStartInterrupt = {
+                    stopPodcastShadowingPlayback()
+                    shadowingRequest = null
                     interrupting = true
                     hub.beginInterruptSession()
+                },
+                shadowing = shadowing,
+                onToggleShadowing = {
+                    if (shadowing) {
+                        stopPodcastShadowingPlayback()
+                        shadowingRequest = null
+                    } else {
+                        openPodcastShadowing(issue, shownSentences)
+                    }
                 },
             )
         }
 
+        shadowingRequest?.let { req ->
+            ShadowingPracticeSheet(req) {
+                stopPodcastShadowingPlayback()
+                shadowingRequest = null
+            }
+        }
+
         // Unified Book Reader StepModeCapsule (draggable Liquid Glass edge capsule for `逐句模式`)
-        if (!interrupting && shownSentences.isNotEmpty() && hub.stepMode) {
+        if (!interrupting && !shadowing && shownSentences.isNotEmpty() && hub.stepMode) {
             StepModeCapsule(
                 paper = paper,
                 playing = isActiveIssue && hub.isPlaying,
@@ -775,7 +927,7 @@ fun PodcastReaderScreen(
                             }
                         }
                         Text(
-                            card.definition?.lines?.joinToString("\n") ?: t("词典中暂无离线释义，仍可收进生词本"),
+                            card.definition?.lines?.joinToString("\n") ?: t("词典中暂无离线释义，仍可加入生词本"),
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = YY.c.t2,
@@ -784,7 +936,7 @@ fun PodcastReaderScreen(
                             Text(t("播客语境点词"), fontSize = 11.sp, color = YY.c.t3)
                             Spacer(Modifier.weight(1f))
                             PodcastPaperPill(
-                                title = if (card.saved) t("已在生词本") else t("+ 收进生词本"),
+                                title = if (card.saved) t("已加入生词本") else t("加入生词本"),
                                 accent = !card.saved,
                                 enabled = !card.saved,
                                 height = 26.dp,
@@ -802,7 +954,7 @@ fun PodcastReaderScreen(
                                 }
                                 library.notesChanged()
                                 vocabCard = card.copy(saved = true)
-                                showToast(t("已把「%@」收进生词本", card.word))
+                                showToast(t("已将「%@」加入生词本", card.word))
                             }
                         }
                     }
@@ -829,6 +981,10 @@ fun PodcastReaderScreen(
                 listenOnly = !listenOnly
                 peekedSentenceID = null
             },
+            onOpenShadowing = {
+                listenSheetOpen = false
+                openPodcastShadowing(issue, shownSentences)
+            },
             onDismiss = { listenSheetOpen = false },
         )
     }
@@ -851,7 +1007,7 @@ fun PodcastReaderScreen(
                 latestReply = latestInterruptReply,
                 onMicTap = {
                     if (hub.isListeningInterrupt) {
-                        hub.stopVoiceInterrupt()
+                        hub.finishVoiceInterrupt()
                     } else if (hub.hasMicPermission()) {
                         hub.startVoiceInterrupt { partial -> interruptQuestion = partial }
                     } else {
@@ -894,6 +1050,7 @@ fun PodcastReaderScreen(
 private fun L0ShownotesView(
     library: Library,
     issue: PodcastIssue,
+    autoCheckPending: Boolean,
     onImportSubtitle: () -> Unit,
     onNotice: (String) -> Unit,
 ) {
@@ -903,43 +1060,48 @@ private fun L0ShownotesView(
     val hasAudio = !issue.localAudioPath.isNullOrBlank() || !issue.audioUrl.isNullOrBlank()
     val busy = hub.isTranscribingIssueID == issue.id
     val fetching = hub.fetchingTranscriptIssueID == issue.id
+    val canAuto = hub.canAutoTranscribe(issue)
+    val willAutoStart = autoCheckPending && hasAudio && !busy && !fetching && canAuto &&
+        issue.id !in hub.autoTranscribeSkippedIDs && hub.isTranscribingIssueID == null
+    val isWorking = busy || fetching || willAutoStart
+    val headline = when {
+        busy -> hub.transcribeStatus ?: t("正在自动生成逐字字幕…")
+        fetching -> t("正在拉取节目官方字幕…")
+        willAutoStart -> t("正在自动准备字幕…")
+        hasAudio && !canAuto -> t("准备离线模型后将自动生成字幕")
+        issue.id in hub.autoTranscribeSkippedIDs -> t("已暂停自动生成字幕")
+        else -> t("原声播放中 · 字幕尚未就绪")
+    }
+    val fallbackBody = when {
+        isWorking -> t("无字幕时默认自动生成，首屏片刻即出；如需使用外部字幕可随时替换。")
+        hasAudio && !canAuto -> t("完成一次准备后，打开无字幕节目会自动生成；少数场景也可手动导入替换。")
+        else -> t("可随时重新生成逐字字幕，或手动导入外部字幕文件（SRT / VTT / LRC / JSON）替换。")
+    }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (busy || fetching) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = YY.tint.accent)
-                Text(
-                    if (busy) (hub.transcribeStatus ?: t("正在本机识别逐字字幕…")) else t("正在拉取节目官方字幕…"),
-                    fontSize = 12.sp,
-                    color = YY.tint.accent,
-                )
-            }
-        } else if (hub.lastNotice != null) {
-            Text(hub.lastNotice!!, fontSize = 12.sp, color = YY.tint.accent)
+        if (!isWorking && hub.lastNotice != null) {
+            Text(hub.lastNotice!!, fontSize = 12.sp, color = YY.c.t2)
         }
         PodcastStationeryCard(cornerRadius = 14.dp) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isWorking) {
+                        CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.8.dp, color = YY.c.t2)
+                    }
+                    Text(
+                        headline,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = YY.c.t1,
+                    )
+                }
                 Text(
-                    t("原声播放中 · 字幕尚未就绪"),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = YY.c.t1,
-                )
-                Text(
-                    body.ifBlank { t("可导入外部字幕文件（SRT / VTT / LRC / JSON），或用 SenseVoice 本机离线生成逐字字幕并逐字逐行跟读。") },
+                    body.ifBlank { fallbackBody },
                     fontFamily = YY.serif,
                     fontSize = 14.5.sp,
                     lineHeight = 23.sp,
                     color = YY.c.t2,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PodcastPaperPill(
-                        title = t("导入字幕"),
-                        height = 28.dp,
-                        onClick = onImportSubtitle,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (hasAudio) {
                         if (busy) {
                             PodcastPaperPill(
@@ -949,9 +1111,9 @@ private fun L0ShownotesView(
                                 hub.cancelTranscription()
                                 onNotice(t("已取消生成字幕"))
                             }
-                        } else {
+                        } else if (!isWorking) {
                             PodcastPaperPill(
-                                title = t("本机生成字幕"),
+                                title = if (!canAuto) t("下载并生成字幕") else t("重新生成字幕"),
                                 icon = Icons.waveform,
                                 accent = true,
                                 height = 28.dp,
@@ -963,6 +1125,14 @@ private fun L0ShownotesView(
                             }
                         }
                     }
+                    Text(
+                        t("改用导入字幕"),
+                        fontSize = 12.sp,
+                        color = YY.c.t3,
+                        modifier = Modifier
+                            .clickable(onClick = onImportSubtitle)
+                            .padding(vertical = 4.dp),
+                    )
                 }
             }
         }
@@ -1200,7 +1370,7 @@ private fun TranscriptTurnItem(
                         sentence.speaker!!,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isActive) tint.accent else YY.c.t2,
+                        color = YY.c.t2,
                     )
                 }
 
@@ -1286,12 +1456,12 @@ private fun TranscriptTurnItem(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(Icons.book, null, tint = tint.accent, modifier = Modifier.size(12.dp))
+                        Icon(Icons.book, null, tint = YY.c.t2, modifier = Modifier.size(12.dp))
                         Text(
                             t("《%@》 · 打开原书 ›", sentence.bookTitle!!),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = tint.accent,
+                            color = YY.c.t1,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1310,7 +1480,7 @@ private fun TranscriptTurnItem(
                             .padding(horizontal = 11.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Text("${t("插话")} · ${intr.question}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tint.accent)
+                        Text("${t("插话")} · ${intr.question}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
                         Text(intr.answer, fontSize = 12.5.sp, lineHeight = 18.sp, color = YY.c.t2)
                     }
                 }
@@ -1332,7 +1502,10 @@ private fun PodcastReaderPlayerDock(
     onOpenListenSheet: () -> Unit,
     clipFlash: Boolean,
     onClipCurrentMoment: () -> Unit,
+    interrupting: Boolean = false,
     onStartInterrupt: () -> Unit,
+    shadowing: Boolean = false,
+    onToggleShadowing: () -> Unit = {},
 ) {
     val hub = library.podcastHub
     val tint = YY.tint
@@ -1437,16 +1610,16 @@ private fun PodcastReaderPlayerDock(
                 }
 
                 // Transport controls
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape).clickable { hub.skip(-15.0) },
+                        Modifier.size(32.dp).clip(CircleShape).clickable { hub.skip(-15.0) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.back15, t("后退 15 秒"), tint = YY.c.t1, modifier = Modifier.size(20.dp))
+                        Icon(Icons.back15, t("后退 15 秒"), tint = YY.c.t1, modifier = Modifier.size(18.dp))
                     }
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(YY.c.t1)
                             .pressable(label = if (isPlaying) t("暂停") else t("播放"), scale = 0.93f) {
@@ -1458,19 +1631,19 @@ private fun PodcastReaderPlayerDock(
                             if (isPlaying) Icons.pause else Icons.play,
                             contentDescription = null,
                             tint = YY.c.card,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape).clickable { hub.skip(15.0) },
+                        Modifier.size(32.dp).clip(CircleShape).clickable { hub.skip(15.0) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("+15s", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, style = YY.tnum)
+                        Text("+15s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, style = YY.tnum)
                     }
                 }
 
-                // Right: touch-only step-mode clip icon + Cut-in Q&A ("插话")
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Right: step-mode clip icon + Shadowing ("跟读") + Cut-in Q&A ("插话")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (hub.stepMode && hasSentences) {
                         PodcastCircleIconButton(
                             icon = if (clipFlash) Icons.bookmark else Icons.bookmarkOutline,
@@ -1480,12 +1653,24 @@ private fun PodcastReaderPlayerDock(
                             onClick = onClipCurrentMoment,
                         )
                     }
+                    if (SHADOWING_FEATURE_ENABLED && hasSentences) {
+                        PodcastPaperPill(
+                            title = if (shadowing) t("跟读中") else t("跟读"),
+                            icon = Icons.waveform,
+                            accent = shadowing,
+                            selected = shadowing,
+                            height = 28.dp,
+                            horizontalPadding = 8.dp,
+                            onClick = onToggleShadowing,
+                        )
+                    }
                     PodcastPaperPill(
-                        title = t("插话"),
+                        title = if (interrupting) t("插话中") else t("插话"),
                         icon = Icons.microphoneFill,
-                        accent = true,
-                        height = 30.dp,
-                        horizontalPadding = 12.dp,
+                        accent = interrupting,
+                        selected = interrupting,
+                        height = 28.dp,
+                        horizontalPadding = 9.dp,
                         onClick = onStartInterrupt,
                     )
                 }
@@ -1516,6 +1701,7 @@ private fun PodcastListenSheet(
     onUpdateHighlight: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onToggleStepMode: (Boolean) -> Unit,
     onToggleListenOnly: () -> Unit,
+    onOpenShadowing: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val hub = library.podcastHub
@@ -1553,8 +1739,8 @@ private fun PodcastListenSheet(
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.chevronLeft, null, tint = YY.tint.accent, modifier = Modifier.size(16.dp))
-                            Text(t("播客"), fontSize = 13.sp, color = YY.tint.accent)
+                            Icon(Icons.chevronLeft, null, tint = YY.c.t2, modifier = Modifier.size(16.dp))
+                            Text(t("播客"), fontSize = 13.sp, color = YY.c.t2)
                         }
                     }
                 }
@@ -1700,6 +1886,16 @@ private fun PodcastListenSheet(
                         onClick = onToggleListenOnly,
                     )
                 }
+                if (SHADOWING_FEATURE_ENABLED && hasSentences) {
+                    PodcastListenTile(
+                        icon = Icons.waveform,
+                        title = t("跟读"),
+                        detail = t("专注练句"),
+                        on = false,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onOpenShadowing,
+                    )
+                }
             }
         }
     }
@@ -1767,7 +1963,7 @@ private fun PodcastInterruptSheetCard(
                 Text(
                     hub.interruptVoiceHint ?: t("节目已压低音量 · 说完或问完后自动回退 3 秒接着听"),
                     fontSize = 11.5.sp,
-                    color = if (hub.isListeningInterrupt) tint.accent else YY.c.t3,
+                    color = if (hub.isListeningInterrupt) YY.c.t2 else YY.c.t3,
                 )
             }
             PodcastPaperPill(t("继续听"), height = 26.dp, onClick = onResume)
@@ -1810,7 +2006,7 @@ private fun PodcastInterruptSheetCard(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(reply.question, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tint.accent)
+                Text(reply.question, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
                 Text(reply.answer, fontFamily = YY.serif, fontSize = 14.sp, lineHeight = 21.sp, color = YY.c.t1)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     PodcastPaperPill(
@@ -1837,14 +2033,19 @@ private fun PodcastInterruptSheetCard(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(if (hub.isListeningInterrupt) tint.accent else tint.accentSoft)
+                    .background(if (hub.isListeningInterrupt) tint.accentSoft else YY.c.card)
+                    .border(
+                        if (hub.isListeningInterrupt) 0.75.dp else 0.5.dp,
+                        if (hub.isListeningInterrupt) tint.edge else YY.c.pillLine,
+                        CircleShape,
+                    )
                     .pressable(label = t("语音插话"), scale = 0.93f, onClick = onMicTap),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (hub.isListeningInterrupt) Icons.stop else Icons.microphoneFill,
                     contentDescription = t("语音插话"),
-                    tint = if (hub.isListeningInterrupt) YY.c.card else tint.accent,
+                    tint = if (hub.isListeningInterrupt) tint.accent else YY.c.t2,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -1876,12 +2077,15 @@ private fun PodcastInterruptSheetCard(
                 )
             }
 
+            val bp = app.yuyue.design.currentButtonPalette()
+            val canSend = question.isNotBlank() && !sending
             Box(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(if (question.isNotBlank() && !sending) YY.c.t1 else YY.c.inset)
-                    .pressable(label = t("提问"), enabled = question.isNotBlank() && !sending, scale = 0.93f, onClick = onSend),
+                    .background(if (canSend) bp.dryFill else YY.c.inset)
+                    .border(if (canSend) bp.mainBorderDp.dp else 0.5.dp, if (canSend) bp.stroke else YY.c.line, CircleShape)
+                    .pressable(label = t("提问"), enabled = canSend, scale = 0.93f, onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
                 if (sending) {
@@ -1890,7 +2094,7 @@ private fun PodcastInterruptSheetCard(
                     Icon(
                         Icons.send,
                         contentDescription = t("提问"),
-                        tint = if (question.isNotBlank()) YY.c.card else YY.c.t3,
+                        tint = if (canSend) bp.ink else YY.c.t3,
                         modifier = Modifier.size(17.dp),
                     )
                 }

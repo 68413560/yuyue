@@ -15,6 +15,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import uniffi.yuyue_core.LayoutMode
 import uniffi.yuyue_core.PageGeometry
 import uniffi.yuyue_core.Served
 import uniffi.yuyue_core.YuyueCore
@@ -138,7 +139,12 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
     /** In scrolled mode, the first sentence in view (from `scroll`). */
     var scrolledTo: Int? = null
     private var target: Target? = null
+    /** Preserved until the section settles so renderer-crash recovery returns to the original destination. */
+    internal var pendingTarget: Target? = null
+        private set
     private var settled = false
+    var closed = false
+        private set
     var generation = 0
         private set
     var layoutGeneration = 0
@@ -187,10 +193,12 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
     fun setBackground(color: Int) = webView.setBackgroundColor(color)
 
     fun load(bookID: String, section: Int, target: Target) {
+        if (closed) return
         generation++
         layoutGeneration = 0
         this.section = section
         this.target = target
+        this.pendingTarget = target
         layout = null
         page = 0
         scrolledTo = null
@@ -207,16 +215,52 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
 
     /** Forget the section, so the view can be reused. */
     fun clear() {
+        if (closed) return
         generation++
         section = null
         layout = null
         target = null
+        pendingTarget = null
         scrolledTo = null
         settled = false
         lastLoadError = null
         webView.stopLoading()
         webView.loadUrl("about:blank")
     }
+
+    /** Detaches and destroys the underlying WebView safely (must be removed from its parent before destroy). */
+    fun destroy() {
+        if (closed) return
+        closed = true
+        generation++
+        section = null
+        layout = null
+        target = null
+        pendingTarget = null
+        scrolledTo = null
+        settled = false
+        lastLoadError = null
+        onReady = null
+        onLoadFailed = null
+        onRendererGone = null
+        webView.scrolled = null
+        runCatching { webView.stopLoading() }
+        runCatching { webView.removeJavascriptInterface("yyNative") }
+        runCatching { webView.webChromeClient = null }
+        runCatching { webView.webViewClient = WebViewClient() }
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        runCatching { webView.destroy() }
+    }
+
+    /** Best destination to reload when Android kills this WebView's renderer process. */
+    internal fun recoveryTarget(mode: LayoutMode): Target =
+        resolveRecoveryTarget(
+            isReady = isReady,
+            mode = mode,
+            page = page,
+            scrolledTo = scrolledTo,
+            pendingTarget = pendingTarget,
+        )
 
     /** Takes the pages a `ready` or `layout` message describes, as it arrives. */
     fun take(m: ReaderMessage) {
@@ -230,26 +274,33 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
     /** After `take`: a newly loaded section goes to its target and shows itself (returns true);
      *  one laid out again learns which page the reader kept in view. */
     suspend fun settle(): Boolean {
+        if (closed) return false
         val layout = layout ?: return false
         val g = generation
         val t = target
         if (t != null) {
             target = null
             go(t)
-            if (g != generation) return false
+            if (closed || g != generation) return false
+            pendingTarget = null
             settled = true
             webView.alpha = 1f
             onReady?.invoke(this)
             return true
         }
         if (!settled) return false
-        (ask("yy.currentPage()") as? Number)?.toInt()?.let { if (g == generation) page = minOf(it, layout.pageCount - 1) }
+        (ask("yy.currentPage()") as? Number)?.toInt()?.let { if (!closed && g == generation) page = minOf(it, layout.pageCount - 1) }
         return false
     }
 
     /** Puts the page in view at once: the pager animates by moving the views, never the reader. */
     suspend fun go(t: Target) {
-        val layout = layout ?: run { target = t; return }
+        if (closed) return
+        val layout = layout ?: run {
+            target = t
+            pendingTarget = t
+            return
+        }
         val g = generation
         val last = layout.pageCount - 1
         // Across pages the page only finds where the target is and the pager moves the view
@@ -264,16 +315,21 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
             is Target.Anchor -> ask(find("yy.scrollToAnchor(${JSONObject.quote(t.id)}, false, {align: '${t.align}'})"))
         }
         val p = (landed as? Number)?.toInt() ?: return
-        if (p >= 0 && g == generation) page = minOf(p, last)
+        if (!closed && p >= 0 && g == generation) page = minOf(p, last)
     }
 
     /** Runs `expression` with `window.yy`. */
     fun call(expression: String) {
+        if (closed) return
         webView.evaluateJavascript("if (window.yy) { $expression; }", null)
     }
 
     /** Like `call`, for calls whose answer matters: a number, string, boolean, or JSON. */
     suspend fun ask(expression: String): Any? = suspendCancellableCoroutine { cont ->
+        if (closed) {
+            cont.resume(null)
+            return@suspendCancellableCoroutine
+        }
         webView.evaluateJavascript("(function(){ return window.yy ? ($expression) : null; })()") { raw ->
             if (!cont.isActive) return@evaluateJavascript
             val value = runCatching { JSONTokener(raw ?: "null").nextValue() }.getOrNull()
@@ -283,10 +339,17 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
 
     private inner class Bridge {
         @JavascriptInterface
-        fun postMessage(body: String) {
+        fun postMessage(body: String) = dispatch(body, null)
+
+        @JavascriptInterface
+        fun postMessageFrom(body: String, href: String) = dispatch(body, href)
+
+        private fun dispatch(body: String, href: String?) {
             val json = runCatching { JSONObject(body) }.getOrNull() ?: return
             webView.post {
-                if (generationOfUrl(webView.url) != generation) return@post
+                if (!shouldAcceptMessage(href = href, webViewUrl = webView.url, currentGeneration = generation, closed = closed)) {
+                    return@post
+                }
                 received(this@SectionPage, ReaderMessage(json))
             }
         }
@@ -376,19 +439,19 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
             if (request.isForMainFrame) true else request.url.host != HOST
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-            if (request.isForMainFrame && generationOfUrl(request.url?.toString()) == generation) {
+            if (!closed && request.isForMainFrame && generationOfUrl(request.url?.toString()) == generation) {
                 onLoadFailed?.invoke(this@SectionPage, lastLoadError ?: t("无法读取此书，文件可能已损坏"))
             }
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-            if (request.isForMainFrame && errorResponse.statusCode >= 400 && generationOfUrl(request.url?.toString()) == generation) {
+            if (!closed && request.isForMainFrame && errorResponse.statusCode >= 400 && generationOfUrl(request.url?.toString()) == generation) {
                 onLoadFailed?.invoke(this@SectionPage, lastLoadError ?: t("无法读取此书，文件可能已损坏"))
             }
         }
 
         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-            onRendererGone?.invoke(this@SectionPage)
+            if (!closed) onRendererGone?.invoke(this@SectionPage)
             return true
         }
     }
@@ -416,6 +479,35 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
                 if (part.startsWith("g=")) return part.substring(2).toIntOrNull()
             }
             return null
+        }
+
+        /** Validates a bridge message against the page's active load generation, preferring the
+         *  posting frame's own `location.href` over Android WebView's potentially lagging `url`. */
+        internal fun shouldAcceptMessage(
+            href: String?,
+            webViewUrl: String?,
+            currentGeneration: Int,
+            closed: Boolean,
+        ): Boolean {
+            if (closed || currentGeneration <= 0) return false
+            val candidateUrl = if (!href.isNullOrEmpty()) href else webViewUrl
+            return generationOfUrl(candidateUrl) == currentGeneration
+        }
+
+        /** Resolves the target to reload after Android terminates a WebView renderer process. */
+        internal fun resolveRecoveryTarget(
+            isReady: Boolean,
+            mode: LayoutMode,
+            page: Int,
+            scrolledTo: Int?,
+            pendingTarget: Target?,
+        ): Target {
+            if (!isReady) return pendingTarget ?: Target.Start
+            return if (mode == LayoutMode.SCROLLED) {
+                scrolledTo?.takeIf { it >= 0 }?.let { Target.Sentence(it, "top") } ?: pendingTarget ?: Target.Start
+            } else {
+                Target.Page(maxOf(0, page))
+            }
         }
 
         private fun notFound() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))

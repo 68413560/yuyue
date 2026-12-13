@@ -371,7 +371,7 @@ final class SectionPage: NSObject, WKNavigationDelegate {
     private func reportFailure(navigation: WKNavigation?, error: any Error) {
         guard let navigation, navigation === self.navigation,
               (error as? URLError)?.code != .cancelled else { return }
-        onLoadFailure?(self, error.localizedDescription)
+        onLoadFailure?(self, String(localized: "书页加载失败，请返回书架后重新打开"))
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -409,10 +409,32 @@ final class SectionPage: NSObject, WKNavigationDelegate {
     /// laid out again learns which page the reader kept in view.
     func settle() async -> Bool {
         guard let layout else { return false }
+        // A second layout can arrive while the initial target is in flight. Only the
+        // task that took that target may end the initial settling period.
+        guard target != nil || settled else { return false }
         let generation = generation
         defer { if generation == self.generation { settling = false } }
         if let target {
             self.target = nil
+            #if os(macOS)
+            // The script reports geometry before WebKit paints. Scrolling to another
+            // column in that same frame can leave the window white even though the
+            // DOM and WKWebView snapshots already show the right page. Keep the paper
+            // curtain up for one paint before positioning the visible document.
+            if target != .start, !webView.isHidden {
+                _ = await ask("""
+                    new Promise(resolve => {
+                        // An occluded window can suspend animation frames.
+                        const fallback = setTimeout(resolve, 200);
+                        requestAnimationFrame(() => requestAnimationFrame(() => {
+                            clearTimeout(fallback);
+                            resolve();
+                        }));
+                    })
+                    """)
+                guard generation == self.generation else { return false }
+            }
+            #endif
             await go(to: target, animated: false)
             // Recycled meanwhile: the new section shows itself when it is ready.
             guard generation == self.generation else { return false }
@@ -426,7 +448,6 @@ final class SectionPage: NSObject, WKNavigationDelegate {
             onReady?(self)
             return true
         }
-        guard settled else { return false }
         // A re-layout keeps the first visible sentence in view, which may move it to another page.
         if let p = await ask("yy.currentPage()") as? Int, generation == self.generation {
             page = min(p, layout.pageCount - 1)

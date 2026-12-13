@@ -55,7 +55,14 @@ final class Feedback {
 
     static let endpoint = URL(string: "https://apps.air.build/v1/ingest/feedback")!
     static let crashEndpoint = "https://apps.air.build/v1/ingest/crashes"
-    static let appKey = "ak_production_Qs0hTAYx4hLMr8ZINF6vA5UkGx06nSplVhloydvhOyg"
+    /// Build-time AirFeedback / AirTraffic app key read from Info.plist (`YYAirAppKey`).
+    /// Empty in open-source local builds so forks never send traffic or feedback to the upstream project.
+    static var appKey: String {
+        guard let raw = Bundle.main.object(forInfoDictionaryKey: "YYAirAppKey") as? String else { return "" }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.hasPrefix("$(") else { return "" }
+        return value
+    }
 
     static var teamID: String? {
         #if os(iOS)
@@ -159,6 +166,10 @@ final class Feedback {
     func send(text: String, withInfo: Bool, files: [Attachment]) async throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !files.isEmpty else { return }
+        let key = Self.appKey
+        guard !key.isEmpty else {
+            throw Problem.rejected(String(localized: "当前构建未配置反馈密钥，请通过 GitHub Issues 或邮件联系开发者。"))
+        }
 
         let body: [String: Any] = [
             "message": trimmed,
@@ -174,12 +185,12 @@ final class Feedback {
 
         let bytes = try JSONSerialization.data(withJSONObject: body)
         let proof = await AirDeviceProof.headers(
-            for: bytes, endpoint: Self.endpoint, appKey: Self.appKey, teamID: Self.teamID
+            for: bytes, endpoint: Self.endpoint, appKey: key, teamID: Self.teamID
         )
 
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(Self.appKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         for (name, value) in proof {
             request.setValue(value, forHTTPHeaderField: name)
@@ -618,7 +629,7 @@ struct FeedbackForm: View {
                 MacFeedbackEditor(text: $text, writing: $writing)
                     .padding(.top, YYUI.s(4))
                 if text.isEmpty {
-                    Text("遇到什么问题、想要什么功能，或哪本书打开不对，都可以直接写")
+                    Text("遇到什么问题、想要什么功能，或哪本书打开异常，都可以直接写")
                         .font(YYUI.font(14))
                         .foregroundStyle(YYColor.t3)
                         .padding(.top, YYUI.s(4))
@@ -633,7 +644,7 @@ struct FeedbackForm: View {
             TextField(
                 String(localized: "反馈内容"),
                 text: $text,
-                prompt: Text("遇到什么问题、想要什么功能，或哪本书打开不对，都可以直接写")
+                prompt: Text("遇到什么问题、想要什么功能，或哪本书打开异常，都可以直接写")
                     .foregroundStyle(YYColor.t3),
                 axis: .vertical
             )

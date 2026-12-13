@@ -451,7 +451,7 @@ struct PhoneBottomNavSettings: View {
                     .zIndex(50)
             }
 
-            // In-page Telegram-style frosted context popover (strictly inside viewport)
+            // In-page frosted context popover (strictly inside viewport)
             if let anchor = popover {
                 Color.black.opacity(0.14)
                     .ignoresSafeArea()
@@ -767,10 +767,10 @@ struct PhoneBottomNavSettings: View {
                     Text("点书架切换")
                         .font(.system(size: 10, weight: .medium))
                 }
-                .foregroundStyle(tint.accent)
+                .foregroundStyle(YYColor.t2)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2.5)
-                .background(tint.accentSoft, in: .capsule)
+                .background(YYColor.inset, in: .capsule)
 
                 Spacer(minLength: 4)
                 Text(shelfOn ? "轻点放到底栏 · 拖入可插位" : "需先开启书架")
@@ -816,7 +816,7 @@ struct PhoneBottomNavSettings: View {
         return HStack(spacing: 5) {
             HStack(spacing: 7) {
                 tabIcon(tab, active: false, size: 15)
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                     .frame(width: 28, height: 28)
                     .background(YYColor.card, in: .rect(cornerRadius: 9, style: .continuous))
                     .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
@@ -1038,7 +1038,7 @@ struct PhoneBottomNavSettings: View {
                     if removable {
                         Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 6).padding(.vertical, 2)
                         if tab.isShelfSub && shelfOn {
-                            popoverActionRow("arrow.down", title: String(localized: "收起进书架 ⌃⌄"), color: tint.accent) {
+                            popoverActionRow("arrow.down", title: String(localized: "收起进书架 ⌃⌄"), color: YYColor.t1) {
                                 dismissPopover()
                                 commit(BottomNavPrefs.foldIntoShelf(tab, in: config), feedback: String(localized: "「\(tab.title)」已收起进书架 ⌃⌄"))
                             }
@@ -1067,7 +1067,7 @@ struct PhoneBottomNavSettings: View {
 
                 if anchor.source == .hidden && tab.isShelfSub && shelfOn {
                     Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 6).padding(.vertical, 2)
-                    popoverActionRow("arrow.down", title: String(localized: "先收起进书架 ⌃⌄"), color: tint.accent) {
+                    popoverActionRow("arrow.down", title: String(localized: "先收起进书架 ⌃⌄"), color: YYColor.t1) {
                         dismissPopover()
                         commit(BottomNavPrefs.foldIntoShelf(tab, in: config), feedback: String(localized: "「\(tab.title)」已收起进书架 ⌃⌄"))
                     }

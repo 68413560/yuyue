@@ -142,8 +142,9 @@ object Aligner {
     }
 
     /** A file's sound, one channel at 16 kHz, decoded by the system's codecs as it's asked for.
-     *  Holds only what hasn't been dropped. Sample `i` of the whole file is `copy(i, i + 1)`. */
-    internal class Wave(audio: File) : java.io.Closeable {
+     *  Holds only what hasn't been dropped. Sample `i` of the whole file is `copy(i, i + 1)`.
+     *  When [startSec] > 0, seeks the extractor to the previous sync frame so range decoding stays O(N). */
+    internal class Wave(audio: File, startSec: Double = 0.0) : java.io.Closeable {
         private val ex = MediaExtractor()
         private val codec: MediaCodec
         private var rate: Int
@@ -151,10 +152,12 @@ object Aligner {
         private val info = MediaCodec.BufferInfo()
         private var inputDone = false
         private var outputDone = false
+        private var anchored = startSec <= 0.0
         /** 16 kHz samples kept, from `base`. */
         private var buf = FloatArray(1 shl 20)
         private var base = 0
         private var n = 0
+        val position: Int get() = base
         val end: Int get() = base + n
         // Resampling state: the moving average (against aliasing) and where the next output falls.
         private var ring = FloatArray(1)
@@ -169,6 +172,10 @@ object Aligner {
             val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
                 ?: throw java.io.IOException("no audio")
             ex.selectTrack(track)
+            if (startSec > 0.0) {
+                val targetUs = (startSec * 1_000_000.0).toLong().coerceAtLeast(0L)
+                ex.seekTo(targetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
             val format = ex.getTrackFormat(track)
             rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -176,6 +183,11 @@ object Aligner {
             codec.configure(format, null, null, 0)
             codec.start()
             setRate(rate)
+        }
+
+        /** Decodes until the seeked starting timestamp is anchored (or EOF), so [position] reflects actual file time. */
+        fun ensureAnchored() {
+            while (!anchored && !outputDone) step()
         }
 
         private fun setRate(r: Int) {
@@ -249,6 +261,11 @@ object Aligner {
                 o >= 0 -> {
                     val shorts = codec.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder()).asShortBuffer()
                     val frames = shorts.remaining() / channels
+                    if (!anchored && frames > 0) {
+                        val ptsUs = info.presentationTimeUs.takeIf { it >= 0L } ?: ex.sampleTime.coerceAtLeast(0L)
+                        base = ((ptsUs.toDouble() / 1_000_000.0) * RATE).toInt().coerceAtLeast(0)
+                        anchored = true
+                    }
                     for (k in 0 until frames) {
                         var sum = 0f
                         for (c in 0 until channels) sum += shorts.get(k * channels + c)

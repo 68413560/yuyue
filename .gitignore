@@ -20,6 +20,9 @@ apple/YuyueCore/Sources/YuyueCoreFFI/
 apple/OnnxRuntime/.build/
 apple/OnnxRuntime/.swiftpm/
 apple/OnnxRuntime/onnxruntime.xcframework/
+apple/TranscribeCpp/.build/
+apple/TranscribeCpp/.swiftpm/
+apple/TranscribeCpp/TranscribeCpp.xcframework/
 DerivedData/
 xcuserdata/
 

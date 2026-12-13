@@ -52,7 +52,7 @@ object OpenRouterSignIn {
                     val ok = target.startsWith("/callback") && query["state"] == state && !query["code"].isNullOrEmpty()
                     // A button back: Chrome opens an intent: link on a tap.
                     val back = "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${context.packageName};end"
-                    val page = (if (ok) t("已经登录 OpenRouter，可以回到语阅了。") else t("没有登录成功，回到语阅再试一次。")) +
+                    val page = (if (ok) t("已登录 OpenRouter，可以返回语阅。") else t("登录未成功，请返回语阅重试。")) +
                         "<p><a href=\"$back\" style=\"display:inline-block;margin-top:20px;padding:12px 22px;border-radius:999px;background:#2B4C7E;color:#fff;text-decoration:none\">${t("回到语阅")}</a>"
                     val body = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font:16px sans-serif;padding:48px 24px;text-align:center'>$page"
                         .toByteArray()
@@ -61,17 +61,17 @@ object OpenRouterSignIn {
                         write(body)
                         flush()
                     }
-                    if (target.startsWith("/callback")) found = if (ok) query["code"] else throw CompanionError(t("OpenRouter 没给 Key，再登录一次"))
+                    if (target.startsWith("/callback")) found = if (ok) query["code"] else throw CompanionError(t("未能获取 OpenRouter 授权密钥，请重新登录"))
                 }
             }
-            found!!
+            found
         }
         val body = JSONObject().put("code", code).put("code_verifier", verifier).put("code_challenge_method", "S256")
         val request = Request.Builder().url("https://openrouter.ai/api/v1/auth/keys")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         OkHttpClient().newCall(request).execute().use { response ->
             val key = runCatching { JSONObject(response.body?.string() ?: "").optString("key") }.getOrDefault("")
-            if (!response.isSuccessful || key.isEmpty()) throw CompanionError(t("OpenRouter 没给 Key，再登录一次"))
+            if (!response.isSuccessful || key.isEmpty()) throw CompanionError(t("未能获取 OpenRouter 授权密钥，请重新登录"))
             key
         }
     }

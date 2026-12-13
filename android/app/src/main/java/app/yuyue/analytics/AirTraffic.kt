@@ -1,6 +1,7 @@
 package app.yuyue.analytics
 
 import android.content.Context
+import app.yuyue.BuildConfig
 import app.yuyue.design.Prefs
 import app.yuyue.speech.BookVoice
 import app.yuyue.speech.CardVoice
@@ -25,7 +26,7 @@ import uniffi.yuyue_core.BookFormat
 object AirTraffic {
     const val PREF_KEY = "analytics.enabled"
 
-    private const val APP_KEY = "ak_production_Qs0hTAYx4hLMr8ZINF6vA5UkGx06nSplVhloydvhOyg"
+    private val appKey: String get() = BuildConfig.AIR_APP_KEY.trim()
     private const val TRAFFIC_HOST = "https://apps.air.build/traffic"
     private const val PLATFORM = "android"
 
@@ -71,12 +72,18 @@ object AirTraffic {
     fun init(context: Context) {
         synchronized(lock) {
             if (ready && sink === postHogSink) return
+            val key = appKey
+            if (key.isEmpty()) {
+                enabled = false
+                ready = false
+                return
+            }
             val current = if (Prefs.isReady) Prefs.bool(PREF_KEY, true) else true
             enabled = current
             lastScreen = null
             sink = postHogSink
             val config = PostHogAndroidConfig(
-                projectToken = APP_KEY,
+                projectToken = key,
                 host = TRAFFIC_HOST,
             ).apply {
                 captureApplicationLifecycleEvents = true

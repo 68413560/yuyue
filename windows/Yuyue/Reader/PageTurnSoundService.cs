@@ -83,8 +83,8 @@ public sealed class CustomSoundException : Exception
     public static string MessageFor(CustomSoundErrorKind kind) => kind switch
     {
         CustomSoundErrorKind.Unreadable => L10n.T("无法解析该音频文件，请更换其他音频重试"),
-        CustomSoundErrorKind.SilentOrEmpty => L10n.T("没有检测到明显声音，再试一次"),
-        CustomSoundErrorKind.TooShort => L10n.T("声音太短了，换一段试试"),
+        CustomSoundErrorKind.SilentOrEmpty => L10n.T("未检测到明显声音，请重试"),
+        CustomSoundErrorKind.TooShort => L10n.T("声音过短，请换一段音频重试"),
         CustomSoundErrorKind.SaveFailed => L10n.T("保存自定义音效失败，请重试"),
         _ => L10n.T("处理音效失败，请重试"),
     };

@@ -184,6 +184,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
     private StackPanel? _slimClipBtnContent;
     private StackPanel? _topClipBtnContent;
     private Button? _slimInterruptBtn;
+    private Button? _slimShadowBtn;
     private Button? _slimVolumeBtn;
     private bool _clipFlashActive;
 
@@ -198,19 +199,33 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
     private Action<double>? _redrawDeskScrubber;
     private Button? _deskVolumeBtn;
     private readonly Dictionary<string, float> _lastNonZeroVolumes = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _autoTranscribeSkippedIds = new(StringComparer.Ordinal);
+    private string? _autoStartingIssueId;
+    private bool _suppressNextCancelToast;
+    private bool _pendingDeferredRefresh;
+    private TextBlock? _transcribeStatusHeadline;
 
     // Non-modal floating bottom 插话 (Cut-In Q&A) state
     private bool _interruptOpen;
     private bool _interruptSending;
     private bool _interruptListening;
+    private bool _interruptVoiceBusy;
     private bool _interruptWasPlayingExternal;
     private bool _interruptWasPlayingTts;
     private string _interruptQuestion = "";
     private string? _interruptVoiceHint;
     private PodcastInterrupt? _latestInterruptReply;
     private CancellationTokenSource? _interruptMicCts;
+    private OfflineMicCapture? _interruptOfflineCapture;
     private Border? _interruptCardHost;
     private TextBox? _interruptInputBox;
+
+    // Unified focused 专注跟读 (Shadowing Practice) centered overlay state
+    private bool _shadowingOpen;
+    private Border? _shadowingCardHost;
+    private Action? _shadowingDispose;
+    private CancellationTokenSource? _shadowingClipCts;
+    private double? _shadowingSavedRate;
 
     public PodcastWorkspaceBuilder(UI.Shell.ILibraryHost shelf, LibraryService library)
     {
@@ -331,8 +346,28 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
     }
 
+    private void RequestSafeSubPageRefresh()
+    {
+        if (_disposed) return;
+        if (_shadowingOpen || _interruptOpen)
+        {
+            _pendingDeferredRefresh = true;
+            return;
+        }
+        _pendingDeferredRefresh = false;
+        _shelf.RefreshCurrentSubPage();
+    }
+
+    private void FlushDeferredSubPageRefresh()
+    {
+        if (_disposed || !_pendingDeferredRefresh || _shadowingOpen || _interruptOpen) return;
+        _pendingDeferredRefresh = false;
+        _shelf.RefreshCurrentSubPage();
+    }
+
     public void OpenIssueAt(string issueId, double? seekSec = null, bool autoPlay = false)
     {
+        if (_shadowingOpen) CloseShadowing();
         if (_interruptOpen) CloseInterrupt(resumeAudio: false);
         OpenIssueId = issueId;
         var issue = _library.Podcasts.GetIssues().FirstOrDefault(x => x.Id == issueId);
@@ -375,9 +410,9 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             _followSentenceId = _stepMode && sents.Length > 0
                 ? sents[Math.Clamp(_readerTurnIdx, 0, sents.Length - 1)].Id
                 : null;
-            if (sents.Length == 0 && !string.IsNullOrWhiteSpace(issue.TranscriptUrl))
+            if (sents.Length == 0 && issue.StudioKind is null)
             {
-                _ = FetchRemoteTranscriptForIssueAsync(issue, silentIfEmpty: true);
+                _ = EnsureTranscriptIfNeededAsync(issue);
             }
             if (autoPlay)
             {
@@ -448,6 +483,13 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         AudioPlayer.StopActivePreview();
         try { _transcribeCts?.Cancel(); _transcribeCts?.Dispose(); } catch { }
         try { _interruptMicCts?.Cancel(); _interruptMicCts?.Dispose(); } catch { }
+        try { _interruptOfflineCapture?.Dispose(); } catch { }
+        try { _shadowingClipCts?.Cancel(); _shadowingClipCts?.Dispose(); } catch { }
+        _shadowingClipCts = null;
+        try { _shadowingDispose?.Invoke(); } catch { }
+        _shadowingDispose = null;
+        _shadowingOpen = false;
+        _shadowingCardHost = null;
         _ttsPlayer.SentenceFinished -= OnStudioTurnFinished;
         _ttsPlayer.Dispose();
         _library.SystemIntegration.SetAudioPlaying(_shelf, false);
@@ -595,6 +637,11 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     if (SupportsTrackSwitch(issue, sents)) SwitchTrack(issue.Id, issue, PodcastTrack.Coach);
                     return true;
                 case VirtualKey.Escape:
+                    if (_shadowingOpen)
+                    {
+                        CloseShadowing();
+                        return true;
+                    }
                     if (_interruptOpen)
                     {
                         CloseInterrupt(resumeAudio: true);
@@ -743,6 +790,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             };
             backBtn.Click += (_, _) =>
             {
+                if (_shadowingOpen) CloseShadowing();
                 if (_interruptOpen) CloseInterrupt(resumeAudio: false);
                 OpenIssueId = null;
                 _shelf.RefreshCurrentSubPage();
@@ -773,20 +821,20 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 bool hasAudio = !string.IsNullOrWhiteSpace(curIssue.LocalAudioPath) || !string.IsNullOrWhiteSpace(curIssue.AudioUrl);
                 bool subBusy = _transcribingIssueId == issueId || _fetchingTranscriptIssueId == issueId;
                 var subMenu = new MenuFlyout();
-                var importSubMi = new MenuFlyoutItem { Text = L10n.T("导入字幕文件 (.srt/.vtt/.lrc/.json)…") };
-                importSubMi.Click += async (_, _) => await PickAndImportSubtitleAsync(issueId);
-                subMenu.Items.Add(importSubMi);
                 if (hasAudio)
                 {
                     if (_transcribingIssueId == issueId)
                     {
-                        var cancelTrMi = new MenuFlyoutItem { Text = L10n.T("取消本机转写") };
+                        var cancelTrMi = new MenuFlyoutItem { Text = L10n.T("取消生成字幕") };
                         cancelTrMi.Click += (_, _) => CancelOnDeviceTranscribe();
                         subMenu.Items.Add(cancelTrMi);
                     }
                     else
                     {
-                        var genSubMi = new MenuFlyoutItem { Text = L10n.T("本机生成逐字字幕") };
+                        var genSubMi = new MenuFlyoutItem
+                        {
+                            Text = _readerSentences.Length == 0 ? L10n.T("立即生成逐字字幕") : L10n.T("重新生成逐字字幕"),
+                        };
                         genSubMi.Click += async (_, _) => await RunOnDeviceTranscribeAsync(issueId);
                         subMenu.Items.Add(genSubMi);
                     }
@@ -798,6 +846,13 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     fetchSubMi.Click += async (_, _) => await FetchRemoteTranscriptForIssueAsync(issueRef, silentIfEmpty: false);
                     subMenu.Items.Add(fetchSubMi);
                 }
+                if (subMenu.Items.Count > 0)
+                {
+                    subMenu.Items.Add(new MenuFlyoutSeparator());
+                }
+                var importSubMi = new MenuFlyoutItem { Text = L10n.T("改用本地字幕文件 (.srt/.vtt/.lrc/.json)…") };
+                importSubMi.Click += async (_, _) => await PickAndImportSubtitleAsync(issueId);
+                subMenu.Items.Add(importSubMi);
                 var subBtn = MakePaperPill(subBusy ? L10n.T("字幕生成中…") : L10n.T("字幕"), accent: subBusy, p, tint);
                 subBtn.Height = 28;
                 subBtn.Flyout = subMenu;
@@ -845,7 +900,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             BorderBrush = allOn ? ThemeHelper.Brush(dark ? Color.FromArgb(24, 255, 255, 255) : p.Line) : null,
             BorderThickness = new Thickness(allOn ? 1 : 0),
             UseSystemFocusVisuals = false,
-            Content = YYIcons.Make("grid-all", 13.5, ThemeHelper.Brush(allOn ? tint.Accent : p.T3)),
+            Content = YYIcons.Make("grid-all", 13.5, ThemeHelper.Brush(allOn ? p.T1 : p.T3)),
         };
         ToolTipService.SetToolTip(allBtn, L10n.T("全部节目"));
         allBtn.Click += (_, _) => { _selectedShowKey = "all"; _shelf.RefreshCurrentSubPage(); };
@@ -976,6 +1031,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             OpenIssueId = null;
         }
 
+        if (_shadowingOpen) CloseShadowing();
         if (_interruptOpen) CloseInterrupt(resumeAudio: false);
         _shelf.SetBottomDock(null);
         var deskBody = BuildStationWorkspace(dark);
@@ -1024,9 +1080,20 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         _redrawSlimScrubber = null;
         _slimClipBtnContent = null;
         _slimInterruptBtn = null;
+        _slimShadowBtn = null;
         _slimVolumeBtn = null;
         _interruptCardHost = null;
         _interruptInputBox = null;
+        _shadowingCardHost = null;
+        _transcribeStatusHeadline = null;
+        if (OpenIssueId is null && _shadowingOpen)
+        {
+            _shadowingOpen = false;
+            var disp = _shadowingDispose;
+            _shadowingDispose = null;
+            try { disp?.Invoke(); } catch { }
+            StopPodcastShadowingPlayback();
+        }
         _activeListenFlyout = null;
         _listenCardOpen = false;
         _transcriptScroll = null;
@@ -1322,8 +1389,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             Width = 4,
             Height = 4,
             CornerRadius = new CornerRadius(2),
-            Background = ThemeHelper.Brush(tint.Accent),
-            Opacity = 0.72,
+            Background = ThemeHelper.Brush(p.T3),
+            Opacity = 0.45,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 6, 0, 0),
         });
@@ -1529,18 +1596,18 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
         // 5 Circular Quick-Launch Buttons (MacPodcastView.swift:1344-1392)
         var quickGrid = new Grid { ColumnSpacing = 6, Margin = new Thickness(0, 16, 0, 0) };
-        (string Icon, string Label, bool Accent, Func<Task> Act)[] quicks =
+        (string Icon, string Label, Func<Task> Act)[] quicks =
         [
-            ("plus", L10n.T("生成一期"), true, () => ShowStudioSheetAsync()),
-            ("checklist-lines", L10n.T("书房周刊"), false, () => OpenOrBrewStudioAsync(StudioKind.WeeklyDigest)),
-            ("circles-venn", L10n.T("跨书圆桌"), false, () => OpenOrBrewStudioAsync(StudioKind.Roundtable)),
-            ("translate", L10n.T("生词伴听"), false, () => OpenOrBrewStudioAsync(StudioKind.VocabRadio)),
-            ("link-chain", L10n.T("贴单集"), false, () => PasteLinkOrFocusSearchAsync(cmdBox)),
+            ("plus", L10n.T("生成一期"), () => ShowStudioSheetAsync()),
+            ("checklist-lines", L10n.T("书房周刊"), () => OpenOrBrewStudioAsync(StudioKind.WeeklyDigest)),
+            ("circles-venn", L10n.T("跨书圆桌"), () => OpenOrBrewStudioAsync(StudioKind.Roundtable)),
+            ("translate", L10n.T("生词伴听"), () => OpenOrBrewStudioAsync(StudioKind.VocabRadio)),
+            ("link-chain", L10n.T("粘贴单集链接"), () => PasteLinkOrFocusSearchAsync(cmdBox)),
         ];
         for (int i = 0; i < quicks.Length; i++)
         {
             quickGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var (icon, lbl, acc, act) = quicks[i];
+            var (icon, lbl, act) = quicks[i];
             var sp = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
             var circle = new Button
             {
@@ -1548,17 +1615,17 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 Height = 42,
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(21),
-                Background = ThemeHelper.Brush(acc ? tint.Soft : p.Card),
-                BorderBrush = ThemeHelper.Brush(acc ? tint.Edge : p.Line),
+                Background = ThemeHelper.Brush(p.Card),
+                BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(0.5),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 UseSystemFocusVisuals = false,
-                Content = YYIcons.Make(icon, 15, ThemeHelper.Brush(acc ? tint.Accent : p.T1)),
+                Content = YYIcons.Make(icon, 15, ThemeHelper.Brush(p.T1)),
             };
             var fn = act;
             circle.Click += async (_, _) => await fn();
             sp.Children.Add(circle);
-            sp.Children.Add(new TextBlock { Text = lbl, FontSize = 11, Foreground = ThemeHelper.Brush(acc ? tint.Accent : p.T3), HorizontalAlignment = HorizontalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = lbl, FontSize = 11, Foreground = ThemeHelper.Brush(p.T3), HorizontalAlignment = HorizontalAlignment.Center });
             Grid.SetColumn(sp, i);
             quickGrid.Children.Add(sp);
         }
@@ -1618,7 +1685,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             Grid.SetColumn(m, 1);
             g.Children.Add(m);
 
-            var trailTb = new TextBlock { Text = trailing, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(tint.Accent), VerticalAlignment = VerticalAlignment.Center };
+            var trailTb = new TextBlock { Text = trailing, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T2), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(trailTb, 2);
             g.Children.Add(trailTb);
 
@@ -1800,11 +1867,11 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             if (cmdBox is not null) cmdBox.Text = "";
             if (single is not null) OpenIssueAt(single.Id);
             _shelf.RefreshBooks();
-            _shelf.ShowToast(L10n.T("已导入并放到收听台"), canUndo: false);
+            _shelf.ShowToast(L10n.T("已导入并加入收听台"), canUndo: false);
         }
         catch (Exception ex)
         {
-            _shelf.ShowToast($"解析失败：{ex.Message}", canUndo: false);
+            _shelf.ShowToast(UserErrorFormatter.Format(ex, "解析失败，请确认链接有效后重试"), canUndo: false);
         }
     }
 
@@ -1816,11 +1883,11 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         {
             var iss = await _library.Podcasts.ImportLocalAudioAsync(path);
             _shelf.RefreshBooks();
-            _shelf.ShowToast($"已将《{iss.Title}》放上收听台", canUndo: false);
+            _shelf.ShowToast($"已将《{iss.Title}》加入收听台", canUndo: false);
         }
         catch (Exception ex)
         {
-            _shelf.ShowToast($"导入失败：{ex.Message}", canUndo: false);
+            _shelf.ShowToast(UserErrorFormatter.Format(ex, "导入失败，请确认音频文件完整后重试"), canUndo: false);
         }
     }
 
@@ -1836,7 +1903,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
         catch (Exception ex)
         {
-            _shelf.ShowToast($"OPML 导入失败：{ex.Message}", canUndo: false);
+            _shelf.ShowToast(UserErrorFormatter.Format(ex, "OPML 导入失败，请确认文件格式完整"), canUndo: false);
         }
     }
 
@@ -1915,7 +1982,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 Padding = new Thickness(11, 0, 11, 0),
                 FontSize = 11.5,
                 FontWeight = on ? FontWeights.SemiBold : FontWeights.Medium,
-                Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T3),
+                Foreground = ThemeHelper.Brush(on ? p.T1 : p.T3),
                 Background = on ? ThemeHelper.Brush(p.Card) : new SolidColorBrush(Colors.Transparent),
                 BorderBrush = on ? ThemeHelper.Brush(p.Line) : null,
                 BorderThickness = new Thickness(on ? 0.5 : 0),
@@ -1986,7 +2053,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 if (clips.Length == 0)
                 {
                     var emptySp = new StackPanel { Spacing = 6 };
-                    emptySp.Children.Add(new TextBlock { Text = L10n.T("还没有原声书摘"), FontFamily = serif, FontSize = 14.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T1) });
+                    emptySp.Children.Add(new TextBlock { Text = L10n.T("暂无原声书摘"), FontFamily = serif, FontSize = 14.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T1) });
                     emptySp.Children.Add(new TextBlock
                     {
                         Text = L10n.T("逐句模式下按 H，即可截取当前句子的原声片段永久留存，整集音频清理后也不丢失。"),
@@ -2186,7 +2253,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 {
                     bodyStack.Children.Add(new TextBlock
                     {
-                        Text = L10n.T("稍后听空着 · 在搜索条粘贴单集链接或点书签即可存到这里"),
+                        Text = L10n.T("「稍后听」暂无内容 · 在搜索栏粘贴单集链接或点击书签即可收藏"),
                         FontSize = 12.5,
                         Foreground = ThemeHelper.Brush(p.T3),
                         TextWrapping = TextWrapping.Wrap,
@@ -2383,7 +2450,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 {
                     Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Content = YYChrome.MakeOpenContent("克隆一个声音", ThemeHelper.Brush(p.T1), iconSize: 10.5, fontSize: 11.5),
+                    Content = YYChrome.MakeOpenContent("克隆一个声音", ThemeHelper.Brush(p.T1), iconSize: 8.5, fontSize: 11.5),
                     FontSize = 11.5,
                 };
                 cloneBtn.Click += async (_, _) =>
@@ -2404,7 +2471,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 int clipCnt = clips.Length;
                 var stats = _cachedStorageStats ?? (0, 0L, 0, 0L);
                 string FormatStorageSummary((int AudioFiles, long AudioBytes, int ClipFiles, long ClipBytes) st) =>
-                    $"单集缓存：{st.AudioFiles} 个文件 · {st.AudioBytes / (1024.0 * 1024.0):F1} MB\n原声书摘片段：{st.ClipFiles} 段 WAV · {st.ClipBytes / (1024.0 * 1024.0):F1} MB";
+                    $"单集缓存：{st.AudioFiles} 个文件 · {st.AudioBytes / (1024.0 * 1024.0):F1} MB\n原声书摘片段：{st.ClipFiles} 段音频 · {st.ClipBytes / (1024.0 * 1024.0):F1} MB";
 
                 var transcribable = (OpenIssueId is not null
                     ? _library.Podcasts.GetIssues().FirstOrDefault(x => x.Id == OpenIssueId)
@@ -2417,7 +2484,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     trSp.Children.Add(new TextBlock { Text = L10n.T("本机语音转逐字稿"), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(p.T1) });
                     trSp.Children.Add(new TextBlock
                     {
-                        Text = $"当前目标：《{transcribable.Title}》（支持 SenseVoice 离线模型 / 本地 Whisper / 已配置转写 API）",
+                        Text = $"当前目标：《{transcribable.Title}》（支持 Cohere 2.0 / SenseVoice 离线模型、本机 Whisper / 已配置转写 API）",
                         FontSize = 11,
                         Foreground = ThemeHelper.Brush(p.T3),
                         TextWrapping = TextWrapping.Wrap,
@@ -2496,7 +2563,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 (string Title, string Detail)[] items =
                 [
                     (L10n.T("防剧透保护"), L10n.T("书房电台默认仅读取你已翻阅到的章节与划线，未读后文不会发送给模型")),
-                    (L10n.T("本机离线语音合成"), _library.LiveVoice.IsReady ? L10n.T("已安装 24kHz 离线自然人声，双人交替演绎零云端费用") : L10n.T("可在「设置 → 朗读」下载离线自然人声模型")),
+                    (L10n.T("本机离线语音合成"), _library.LiveVoice.IsReady ? L10n.T("已安装离线自然人声，双人交替演绎无需云端费用") : L10n.T("可在「设置 · 朗读」下载离线自然人声模型")),
                     (L10n.T("订阅列表零红点"), $"已订阅 {chCnt} 档节目 · 共 {issCnt} 期单集 · 已收 {clipCnt} 条原声书摘"),
                 ];
                 foreach (var (itTitle, itDetail) in items)
@@ -2542,17 +2609,53 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         if (string.IsNullOrEmpty(path)) return;
         try
         {
+            _autoTranscribeSkippedIds.Add(issueId);
+            if (_transcribingIssueId == issueId)
+            {
+                _suppressNextCancelToast = true;
+                CancelOnDeviceTranscribe();
+            }
             int count = await _library.Podcasts.ImportSubtitleFileAsync(issueId, path);
             if (_disposed) return;
             var refreshed = _library.Core.PodcastTranscript(issueId);
             if (OpenIssueId == issueId) _readerSentences = refreshed;
             if (_playingIssueId == issueId) _playingSentences = refreshed;
-            _shelf.ShowToast($"已导入字幕：共 {count} 行，支持逐字跟读", canUndo: false);
+            _shelf.ShowToast($"已导入字幕：共 {count} 句，支持逐字跟读", canUndo: false);
             _shelf.RefreshCurrentSubPage();
         }
         catch (Exception ex)
         {
-            _shelf.ShowToast($"字幕导入失败：{ex.Message}", canUndo: false);
+            _shelf.ShowToast(UserErrorFormatter.Format(ex, "字幕导入失败，请确认文件格式有效"), canUndo: false);
+        }
+    }
+
+    private async Task EnsureTranscriptIfNeededAsync(PodcastIssue issue)
+    {
+        if (issue.StudioKind is not null) return;
+        if (_autoStartingIssueId == issue.Id) return;
+        if (_library.Core.PodcastTranscript(issue.Id).Length > 0) return;
+        _autoStartingIssueId = issue.Id;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(issue.TranscriptUrl))
+            {
+                await FetchRemoteTranscriptForIssueAsync(issue, silentIfEmpty: true);
+            }
+            if (_disposed) return;
+            if (_library.Core.PodcastTranscript(issue.Id).Length > 0) return;
+            if (!_library.Podcasts.CanAutoTranscribe(issue)) return;
+            if (_autoTranscribeSkippedIds.Contains(issue.Id) || _transcribingIssueId is not null) return;
+            _autoTranscribeSkippedIds.Add(issue.Id);
+            await RunOnDeviceTranscribeAsync(issue.Id, automatic: true);
+        }
+        finally
+        {
+            if (_autoStartingIssueId == issue.Id)
+            {
+                _autoStartingIssueId = null;
+                if (!_disposed && OpenIssueId == issue.Id && _transcribingIssueId != issue.Id)
+                    RequestSafeSubPageRefresh();
+            }
         }
     }
 
@@ -2568,21 +2671,27 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             if (_disposed) return;
             if (count > 0)
             {
+                _autoTranscribeSkippedIds.Add(issue.Id);
+                if (_transcribingIssueId == issue.Id)
+                {
+                    _suppressNextCancelToast = true;
+                    CancelOnDeviceTranscribe();
+                }
                 var refreshed = _library.Core.PodcastTranscript(issue.Id);
                 if (OpenIssueId == issue.Id) _readerSentences = refreshed;
                 if (_playingIssueId == issue.Id) _playingSentences = refreshed;
-                _shelf.ShowToast($"已拉取官方字幕：共 {count} 行", canUndo: false);
+                _shelf.ShowToast($"已拉取官方字幕：共 {count} 句", canUndo: false);
                 _shelf.RefreshCurrentSubPage();
             }
             else if (!silentIfEmpty)
             {
-                _shelf.ShowToast(L10n.T("未在节目官方字幕链接中解析出有效字幕行"), canUndo: false);
+                _shelf.ShowToast(L10n.T("未在节目官方字幕链接中解析出有效字幕"), canUndo: false);
             }
         }
         catch (Exception ex)
         {
             if (!silentIfEmpty)
-                _shelf.ShowToast($"拉取字幕失败：{ex.Message}", canUndo: false);
+                _shelf.ShowToast(UserErrorFormatter.Format(ex, "拉取字幕失败，请稍后重试"), canUndo: false);
         }
         finally
         {
@@ -2595,57 +2704,121 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
     private void CancelOnDeviceTranscribe()
     {
+        if (_transcribingIssueId is string activeId)
+            _autoTranscribeSkippedIds.Add(activeId);
         try { _transcribeCts?.Cancel(); } catch { }
     }
 
-    private async Task RunOnDeviceTranscribeAsync(string issueId)
+    private async Task RunOnDeviceTranscribeAsync(string issueId, bool automatic = false)
     {
         if (_transcribingIssueId == issueId) return;
-        try { _transcribeCts?.Cancel(); _transcribeCts?.Dispose(); } catch { }
-        _transcribeCts = new CancellationTokenSource();
-        var ct = _transcribeCts.Token;
+        if (!automatic)
+        {
+            _autoTranscribeSkippedIds.Remove(issueId);
+            if (_transcribingIssueId is string otherId && otherId != issueId)
+            {
+                _autoTranscribeSkippedIds.Add(otherId);
+                _suppressNextCancelToast = true;
+            }
+        }
+        else if (_transcribingIssueId is not null)
+        {
+            return;
+        }
+        var prevCts = _transcribeCts;
+        var cts = new CancellationTokenSource();
+        _transcribeCts = cts;
+        try { prevCts?.Cancel(); } catch { }
+        var ct = cts.Token;
         _transcribingIssueId = issueId;
-        _transcribeStatus = L10n.T("正在准备单集音频…");
-        _shelf.RefreshCurrentSubPage();
+        _transcribeStatus = automatic ? L10n.T("正在自动准备字幕…") : L10n.T("正在准备单集音频…");
+        RequestSafeSubPageRefresh();
         try
         {
-            int count = await _library.Podcasts.TranscribeIssueOnDeviceAsync(issueId, msg =>
-            {
-                if (string.Equals(_transcribeStatus, msg, StringComparison.Ordinal)) return;
-                _transcribeStatus = msg;
-                _shelf.DispatcherQueue.TryEnqueue(() =>
+            double? focusSec = _playingIssueId == issueId && _usingExternalMedia && _mediaOpened
+                ? _mediaPlayer.PlaybackSession.Position.TotalSeconds
+                : (double?)null;
+            int count = await _library.Podcasts.TranscribeIssueOnDeviceAsync(
+                issueId,
+                msg =>
                 {
-                    if (_disposed) return;
-                    if (OpenIssueId == issueId || _drawerOpen)
-                        _shelf.RefreshCurrentSubPage();
+                    if (_transcribingIssueId != issueId || !ReferenceEquals(_transcribeCts, cts)) return;
+                    if (string.Equals(_transcribeStatus, msg, StringComparison.Ordinal)) return;
+                    _transcribeStatus = msg;
+                    _shelf.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_disposed || _transcribingIssueId != issueId || !ReferenceEquals(_transcribeCts, cts)) return;
+                        if (_shadowingOpen || _interruptOpen)
+                        {
+                            if (_transcribeStatusHeadline is not null)
+                                _transcribeStatusHeadline.Text = msg;
+                            _pendingDeferredRefresh = true;
+                            return;
+                        }
+                        if (OpenIssueId == issueId || _drawerOpen)
+                            _shelf.RefreshCurrentSubPage();
+                    });
+                },
+                ct,
+                focusSec: focusSec,
+                onChunkUpdated: _ =>
+                {
+                    _shelf.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (_disposed || !ReferenceEquals(_transcribeCts, cts)) return;
+                        var partial = _library.Core.PodcastTranscript(issueId);
+                        if (OpenIssueId == issueId) _readerSentences = partial;
+                        if (_playingIssueId == issueId) _playingSentences = partial;
+                        if (OpenIssueId == issueId || _drawerOpen)
+                            RequestSafeSubPageRefresh();
+                    });
                 });
-            }, ct);
-            if (_disposed) return;
+            if (_disposed || _transcribingIssueId != issueId || !ReferenceEquals(_transcribeCts, cts)) return;
             _transcribingIssueId = null;
             _transcribeStatus = "";
             var refreshed = _library.Core.PodcastTranscript(issueId);
             if (OpenIssueId == issueId) _readerSentences = refreshed;
             if (_playingIssueId == issueId) _playingSentences = refreshed;
             if (OpenIssueId is null) OpenIssueId = issueId;
-            _shelf.ShowToast($"逐字字幕已生成：共 {count} 行", canUndo: false);
-            _shelf.RefreshCurrentSubPage();
+            _shelf.ShowToast($"逐字字幕已生成：共 {count} 句", canUndo: false);
+            RequestSafeSubPageRefresh();
         }
         catch (OperationCanceledException)
         {
-            _transcribingIssueId = null;
-            _transcribeStatus = "";
-            if (!_disposed)
+            bool isCurrent = _transcribingIssueId == issueId && ReferenceEquals(_transcribeCts, cts);
+            if (isCurrent)
             {
-                _shelf.ShowToast(L10n.T("已取消语音转写"), canUndo: false);
-                _shelf.RefreshCurrentSubPage();
+                _transcribingIssueId = null;
+                _transcribeStatus = "";
+            }
+            bool suppress = _suppressNextCancelToast;
+            _suppressNextCancelToast = false;
+            if (!_disposed && isCurrent)
+            {
+                if (!suppress)
+                    _shelf.ShowToast(L10n.T("已取消生成字幕"), canUndo: false);
+                RequestSafeSubPageRefresh();
             }
         }
         catch (Exception ex)
         {
-            _transcribingIssueId = null;
-            _transcribeStatus = "";
-            _shelf.ShowToast($"转写失败：{ex.Message}", canUndo: false);
-            _shelf.RefreshCurrentSubPage();
+            bool isCurrent = _transcribingIssueId == issueId && ReferenceEquals(_transcribeCts, cts);
+            if (isCurrent)
+            {
+                _transcribingIssueId = null;
+                _transcribeStatus = "";
+            }
+            if (!_disposed && isCurrent)
+            {
+                _shelf.ShowToast(UserErrorFormatter.Format(ex, "转写未完成，请重试以继续"), canUndo: false);
+                RequestSafeSubPageRefresh();
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_transcribeCts, cts))
+                _transcribeCts = null;
+            try { cts.Dispose(); } catch { }
         }
     }
 
@@ -2696,7 +2869,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     var m = new StackPanel { Spacing = 2 };
                     m.Children.Add(new TextBlock { Text = title, FontSize = 13.5, Foreground = ThemeHelper.Brush(p.T1), MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
                     var subTb = new TextBlock { FontSize = 11.5, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
-                    subTb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = tag, Foreground = ThemeHelper.Brush(tint.Accent) });
+                    subTb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = tag, Foreground = ThemeHelper.Brush(p.T2) });
                     subTb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $" · {meta}", Foreground = ThemeHelper.Brush(p.T3) });
                     m.Children.Add(subTb);
                     Grid.SetColumn(m, 2);
@@ -2781,7 +2954,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                         Text = loading ? L10n.T("正在加载往期…") : L10n.T("加载更多往期"),
                         FontSize = 12,
                         FontWeight = FontWeights.Medium,
-                        Foreground = ThemeHelper.Brush(loading ? p.T3 : tint.Accent),
+                        Foreground = ThemeHelper.Brush(loading ? p.T3 : p.T2),
                     },
                 };
                 var chCapture = loadMoreChannel;
@@ -2797,7 +2970,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     }
                     catch (Exception ex)
                     {
-                        _shelf.ShowToast($"加载往期失败：{ex.Message}");
+                        _shelf.ShowToast(UserErrorFormatter.Format(ex, "加载往期节目失败，请稍后重试"));
                     }
                     finally
                     {
@@ -2974,7 +3147,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         {
             metaTb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $"{issue.ShowTitle} · ", Foreground = ThemeHelper.Brush(p.T3) });
         }
-        metaTb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = noteText, Foreground = ThemeHelper.Brush(tint.Accent) });
+        metaTb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = noteText, Foreground = ThemeHelper.Brush(p.T2) });
         metaTb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $" · {tailMeta}", Foreground = ThemeHelper.Brush(p.T3) });
         mid.Children.Add(metaTb);
 
@@ -3201,7 +3374,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     }
                     else
                     {
-                        var subBtn = MakePaperPill(busy ? L10n.T("订阅中") : L10n.T("订阅"), accent: true, p, tint);
+                        var subBtn = MakePaperPill(busy ? L10n.T("订阅中") : L10n.T("订阅"), accent: false, p, tint);
                         subBtn.Height = 24;
                         subBtn.IsEnabled = !busy;
                         string feedUrl = hit.FeedUrl;
@@ -3223,7 +3396,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                                 _subscribingFeedUrls.Remove(feedUrl);
                                 subBtn.IsEnabled = true;
                                 subBtn.Content = L10n.T("订阅");
-                                _shelf.ShowToast($"订阅失败：{ex.Message}", canUndo: false);
+                                _shelf.ShowToast(UserErrorFormatter.Format(ex, "订阅失败，请检查网络或链接后重试"), canUndo: false);
                             }
                         };
                         Grid.SetColumn(subBtn, 2);
@@ -3384,7 +3557,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
         var quoteBox = new StackPanel { Spacing = 5 };
         var qHead = new Grid();
-        var spkTb = new TextBlock { Text = speakerLabel, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(tint.Accent), MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+        var spkTb = new TextBlock { Text = speakerLabel, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T2), MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
         qHead.Children.Add(spkTb);
         qHead.Children.Add(new TextBlock { Text = rightBadgeLabel, FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T3), HorizontalAlignment = HorizontalAlignment.Right });
         quoteBox.Children.Add(qHead);
@@ -3620,7 +3793,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 Text = dynamicFootNote,
                 FontSize = 10.5,
                 FontWeight = FontWeights.Medium,
-                Foreground = ThemeHelper.Brush(tint.Accent),
+                Foreground = ThemeHelper.Brush(p.T3),
                 MaxLines = 1,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
@@ -3758,8 +3931,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             ? $"当前声轨：{TrackLabel(_track, issue)}"
             : (issue.StudioKind is StudioKind sk ? $"{StudioKindTitle(sk)} · 防剧透锁" : L10n.T("原声播放中"));
         string metaRight = canDub
-            ? L10n.T("点任意句子或字词即刻跳播跟读，点虚线词查词收进生词本")
-            : L10n.T("点任意句子或字词即刻跳播跟读，顶部可导入或生成逐字字幕");
+            ? L10n.T("点击任意句子或字词即刻跳播跟读，点击虚线词查词并加入生词本")
+            : L10n.T("点任意句子或字词即刻跳播跟读，无字幕时默认自动生成");
         sheet.Children.Add(new TextBlock
         {
             Text = $"{metaLeft}  ·  {metaRight}",
@@ -3782,7 +3955,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             {
                 Text = progMsg,
                 FontSize = 12,
-                Foreground = ThemeHelper.Brush(tint.Accent),
+                Foreground = ThemeHelper.Brush(p.T2),
                 VerticalAlignment = VerticalAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
             });
@@ -3798,8 +3971,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             sheet.Children.Add(new Border
             {
                 CornerRadius = new CornerRadius(10),
-                Background = ThemeHelper.Brush(tint.Soft),
-                BorderBrush = ThemeHelper.Brush(tint.Edge),
+                Background = ThemeHelper.Brush(p.Inset),
+                BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(0.5),
                 Padding = new Thickness(12, 8, 12, 8),
                 Child = progRow,
@@ -3915,7 +4088,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                         Text = s.Speaker,
                         FontSize = 11.5,
                         FontWeight = FontWeights.SemiBold,
-                        Foreground = ThemeHelper.Brush(tint.Accent),
+                        Foreground = ThemeHelper.Brush(p.T2),
                     });
                     clippedBadge = new TextBlock
                     {
@@ -4002,9 +4175,10 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                             Padding = new Thickness(8, 0, 8, 0),
                             CornerRadius = new CornerRadius(11),
                             FontSize = 10.5,
-                            Foreground = ThemeHelper.Brush(tint.Accent),
-                            Background = ThemeHelper.Brush(tint.Soft),
-                            BorderThickness = new Thickness(0),
+                            Foreground = ThemeHelper.Brush(p.T2),
+                            Background = ThemeHelper.Brush(p.Inset),
+                            BorderBrush = ThemeHelper.Brush(p.Line),
+                            BorderThickness = new Thickness(0.5),
                             HorizontalAlignment = HorizontalAlignment.Left,
                             UseSystemFocusVisuals = false,
                         };
@@ -4012,7 +4186,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                         {
                             var flyout = new Flyout();
                             var pop = new StackPanel { Width = 310, Spacing = 8 };
-                            pop.Children.Add(new TextBlock { Text = $"原书锚点 · {srcBook.Title}", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(tint.Accent) });
+                            pop.Children.Add(new TextBlock { Text = $"原书锚点 · {srcBook.Title}", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(p.T1) });
                             pop.Children.Add(new TextBlock { Text = $"“{s.BookQuote}”", FontFamily = serif, FontSize = 13, LineHeight = 20, Foreground = ThemeHelper.Brush(p.T1), TextWrapping = TextWrapping.Wrap });
                             var openOrigBtn = MakePaperPill(L10n.T("打开原书 →"), accent: true, p, tint);
                             openOrigBtn.HorizontalAlignment = HorizontalAlignment.Right;
@@ -4198,6 +4372,20 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
         readerViewport.Children.Add(interruptHost);
 
+        // Centered pure-white 专注跟读 (Shadowing Practice) modal host
+        var shadowingHost = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Visibility = _shadowingOpen && !_interruptOpen && sentences.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
+        };
+        _shadowingCardHost = shadowingHost;
+        if (_shadowingOpen && !_interruptOpen && sentences.Length > 0)
+        {
+            MountShadowingPracticeOverlay(issue, sentences);
+        }
+        readerViewport.Children.Add(shadowingHost);
+
         // Single-row 44px bottom slim player bar mounted in ShelfWindow's BottomDock
         var slimDock = BuildSlimPlayerBar(issue, sentences, dark, p, tint);
         _shelf.SetBottomDock(slimDock);
@@ -4215,69 +4403,93 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         bannerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bannerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var waveIcon = YYIcons.Make("wave", 14, ThemeHelper.Brush(tint.Accent));
+        var waveIcon = YYIcons.Make("wave", 14, ThemeHelper.Brush(p.T2));
         waveIcon.VerticalAlignment = VerticalAlignment.Center;
         bannerGrid.Children.Add(waveIcon);
 
+        bool hasAudio = !string.IsNullOrWhiteSpace(issue.LocalAudioPath) || !string.IsNullOrWhiteSpace(issue.AudioUrl);
         bool busy = _transcribingIssueId == issue.Id;
         bool fetchingRemote = _fetchingTranscriptIssueId == issue.Id;
-        var textCol = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        textCol.Children.Add(new TextBlock
+        bool canAuto = _library.Podcasts.CanAutoTranscribe(issue);
+        bool autoStarting = _autoStartingIssueId == issue.Id;
+        if (hasAudio && !busy && !fetchingRemote && !autoStarting && canAuto
+            && !_autoTranscribeSkippedIds.Contains(issue.Id) && _transcribingIssueId is null)
         {
-            Text = L10n.T("原声播放中 · 字幕尚未就绪"),
+            autoStarting = true;
+            _ = EnsureTranscriptIfNeededAsync(issue);
+        }
+        bool isWorking = busy || fetchingRemote || autoStarting;
+        string headline = busy
+            ? (string.IsNullOrWhiteSpace(_transcribeStatus) ? L10n.T("正在自动生成逐字字幕…") : _transcribeStatus)
+            : (fetchingRemote
+                ? L10n.T("正在拉取节目官方字幕…")
+                : (autoStarting
+                    ? L10n.T("正在自动准备字幕…")
+                    : (hasAudio && !canAuto
+                        ? L10n.T("准备离线模型后将自动生成字幕")
+                        : (_autoTranscribeSkippedIds.Contains(issue.Id)
+                            ? L10n.T("已暂停自动生成字幕")
+                            : L10n.T("原声播放中 · 字幕尚未就绪")))));
+        string subline = isWorking
+            ? L10n.T("无字幕时默认自动生成，首屏片刻即出；如需使用外部字幕可随时替换。")
+            : (hasAudio && !canAuto
+                ? L10n.T("完成一次准备后，打开无字幕节目会自动生成；少数场景也可手动导入替换。")
+                : L10n.T("可随时重新生成逐字字幕，或手动导入外部字幕文件（SRT / VTT / LRC / JSON）替换。"));
+
+        var textCol = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var headlineTb = new TextBlock
+        {
+            Text = headline,
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = ThemeHelper.Brush(p.T1),
-        });
+        };
+        _transcribeStatusHeadline = headlineTb;
+        textCol.Children.Add(headlineTb);
         textCol.Children.Add(new TextBlock
         {
-            Text = busy && !string.IsNullOrWhiteSpace(_transcribeStatus)
-                ? _transcribeStatus
-                : (fetchingRemote
-                    ? L10n.T("正在拉取节目官方字幕…")
-                    : L10n.T("支持导入 .srt / .vtt / .lrc / .json 外部字幕，或一键本机生成逐字字幕并逐行跟读。")),
+            Text = subline,
             FontSize = 11.5,
-            Foreground = ThemeHelper.Brush((busy || fetchingRemote) ? tint.Accent : p.T3),
+            Foreground = ThemeHelper.Brush(p.T3),
             TextWrapping = TextWrapping.Wrap,
         });
         Grid.SetColumn(textCol, 1);
         bannerGrid.Children.Add(textCol);
 
-        var actionsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var actionsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         string targetId = issue.Id;
-        var importBtn = MakePaperPill(L10n.T("导入字幕"), accent: false, p, tint);
-        importBtn.Height = 26;
-        importBtn.Click += async (_, _) => await PickAndImportSubtitleAsync(targetId);
-        actionsRow.Children.Add(importBtn);
-
-        if (!string.IsNullOrWhiteSpace(issue.TranscriptUrl))
-        {
-            var fetchBtn = MakePaperPill(fetchingRemote ? L10n.T("拉取中…") : L10n.T("拉取官方字幕"), accent: false, p, tint);
-            fetchBtn.Height = 26;
-            fetchBtn.IsEnabled = !fetchingRemote;
-            var issueRef = issue;
-            fetchBtn.Click += async (_, _) => await FetchRemoteTranscriptForIssueAsync(issueRef, silentIfEmpty: false);
-            actionsRow.Children.Add(fetchBtn);
-        }
-
-        bool hasAudio = !string.IsNullOrWhiteSpace(issue.LocalAudioPath) || !string.IsNullOrWhiteSpace(issue.AudioUrl);
         if (hasAudio)
         {
             if (busy)
             {
-                var cancelBtn = MakePaperPill(L10n.T("取消转写"), accent: false, p, tint);
+                var cancelBtn = MakePaperPill(L10n.T("取消"), accent: false, p, tint);
                 cancelBtn.Height = 26;
                 cancelBtn.Click += (_, _) => CancelOnDeviceTranscribe();
                 actionsRow.Children.Add(cancelBtn);
             }
-            else
+            else if (!isWorking)
             {
-                var trBtn = MakePaperPill(L10n.T("本机生成字幕"), accent: true, p, tint);
+                var trBtn = MakePaperPill(!canAuto ? L10n.T("下载并生成字幕") : L10n.T("重新生成字幕"), accent: true, p, tint);
                 trBtn.Height = 26;
                 trBtn.Click += async (_, _) => await RunOnDeviceTranscribeAsync(targetId);
                 actionsRow.Children.Add(trBtn);
             }
         }
+
+        var importLink = new Button
+        {
+            Content = L10n.T("改用导入字幕"),
+            Height = 26,
+            MinHeight = 26,
+            Padding = new Thickness(4, 0, 4, 0),
+            FontSize = 11.5,
+            Foreground = ThemeHelper.Brush(p.T3),
+            Background = new SolidColorBrush(Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            UseSystemFocusVisuals = false,
+        };
+        importLink.Click += async (_, _) => await PickAndImportSubtitleAsync(targetId);
+        actionsRow.Children.Add(importLink);
         Grid.SetColumn(actionsRow, 2);
         bannerGrid.Children.Add(actionsRow);
 
@@ -4316,7 +4528,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             Text = $"🎙 插话：{intr.Question}",
             FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = ThemeHelper.Brush(tint.Accent),
+            Foreground = ThemeHelper.Brush(p.T1),
             TextWrapping = TextWrapping.Wrap,
         });
         intrCard.Children.Add(new TextBlock
@@ -4997,7 +5209,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             Button MakeModeTile(string iconName, string title, string detail, bool on, Action onClick)
             {
                 var fgBrush = ThemeHelper.Brush(on ? tint.Accent : p.T1);
-                var subBrush = ThemeHelper.Brush(on ? tint.Accent : p.T2);
+                var subBrush = ThemeHelper.Brush(p.T2);
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
                 sp.Children.Add(YYIcons.Make(iconName, 13.5, fgBrush));
                 var txt = new StackPanel { Spacing = 1 };
@@ -5050,6 +5262,24 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             Grid.SetColumn(blindTile, 1);
             tilesGrid.Children.Add(blindTile);
 
+            if (OfflineVoiceControls.ShadowingFeatureEnabled && sentences.Length > 0)
+            {
+                tilesGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                tilesGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                tilesGrid.RowSpacing = 6;
+                var shadowTile = MakeModeTile("waveform", L10n.T("跟读"), L10n.T("专注练句"), _shadowingOpen, () =>
+                {
+                    _activeListenFlyout = null;
+                    _listenCardOpen = false;
+                    listenFlyout.Hide();
+                    OpenShadowing(issue, sentences);
+                });
+                Grid.SetRow(shadowTile, 1);
+                Grid.SetColumn(shadowTile, 0);
+                Grid.SetColumnSpan(shadowTile, 2);
+                tilesGrid.Children.Add(shadowTile);
+            }
+
             mainStack.Children.Add(tilesGrid);
             cardContentHost.Content = mainStack;
         }
@@ -5059,8 +5289,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             var subStack = new StackPanel { Spacing = 10 };
             var navGrid = new Grid();
             var backSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-            backSp.Children.Add(YYIcons.Make("chevron-left", 11, ThemeHelper.Brush(tint.Accent)));
-            backSp.Children.Add(new TextBlock { Text = L10n.T("播客"), FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(tint.Accent) });
+            backSp.Children.Add(YYIcons.Make("chevron-left", 11, ThemeHelper.Brush(p.T2)));
+            backSp.Children.Add(new TextBlock { Text = L10n.T("播客"), FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T2) });
             var backBtn = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Left,
@@ -5156,6 +5386,34 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         ToolTipService.SetToolTip(listenCardBtn, L10n.T("播客：速度、音量、朗读高亮、逐句模式、盲听"));
         rightTools.Children.Add(listenCardBtn);
 
+        Button? shadowBtnRef = null;
+        if (OfflineVoiceControls.ShadowingFeatureEnabled && sentences.Length > 0)
+        {
+            var shadowBtn = new Button
+            {
+                Height = 26,
+                MinHeight = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                CornerRadius = new CornerRadius(13),
+                UseSystemFocusVisuals = false,
+            };
+            StyleSlimShadowButton(shadowBtn, _shadowingOpen, p, tint);
+            ToolTipService.SetToolTip(shadowBtn, L10n.T("跟读当前句，离线评估准确度与语速"));
+            shadowBtn.Click += (_, _) =>
+            {
+                if (_shadowingOpen)
+                {
+                    CloseShadowing();
+                }
+                else
+                {
+                    OpenShadowing(issue, sentences);
+                }
+            };
+            shadowBtnRef = shadowBtn;
+            rightTools.Children.Add(shadowBtn);
+        }
+
         var interBtn = new Button
         {
             Height = 26,
@@ -5229,6 +5487,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         _redrawSlimScrubber = RenderSegmentedScrubber;
         _slimClipBtnContent = null;
         _slimInterruptBtn = interBtn;
+        _slimShadowBtn = shadowBtnRef;
         _slimVolumeBtn = slimVolumeBtn;
 
         var playerCard = new Border
@@ -5292,21 +5551,38 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
     }
 
+    private static void StyleSlimShadowButton(Button btn, bool active, YYPalette p, YYTintColors tint)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(YYIcons.Make("waveform", 10.5, ThemeHelper.Brush(active ? tint.Accent : p.T2)));
+        sp.Children.Add(new TextBlock
+        {
+            Text = active ? L10n.T("跟读中") : L10n.T("跟读"),
+            FontSize = 11,
+            FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium,
+            Foreground = ThemeHelper.Brush(active ? tint.Accent : p.T1),
+        });
+        btn.Content = sp;
+        btn.Background = ThemeHelper.Brush(active ? tint.Soft : p.Card);
+        btn.BorderBrush = ThemeHelper.Brush(active ? tint.Edge : p.Line);
+        btn.BorderThickness = new Thickness(active ? 0.75 : 0.5);
+    }
+
     private static void StyleSlimInterruptButton(Button btn, bool active, YYPalette p, YYTintColors tint)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        sp.Children.Add(YYIcons.Make("mic", 10.5, ThemeHelper.Brush(active ? p.Card : tint.Accent)));
+        sp.Children.Add(YYIcons.Make("mic", 10.5, ThemeHelper.Brush(active ? tint.Accent : p.T2)));
         sp.Children.Add(new TextBlock
         {
             Text = active ? L10n.T("插话中") : L10n.T("插话"),
             FontSize = 11,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = ThemeHelper.Brush(active ? p.Card : tint.Accent),
+            FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium,
+            Foreground = ThemeHelper.Brush(active ? tint.Accent : p.T1),
         });
         btn.Content = sp;
-        btn.Background = ThemeHelper.Brush(active ? tint.Accent : p.Card);
-        btn.BorderBrush = ThemeHelper.Brush(active ? tint.Accent : tint.Edge);
-        btn.BorderThickness = new Thickness(active ? 0 : 0.75);
+        btn.Background = ThemeHelper.Brush(active ? tint.Soft : p.Card);
+        btn.BorderBrush = ThemeHelper.Brush(active ? tint.Edge : p.Line);
+        btn.BorderThickness = new Thickness(active ? 0.75 : 0.5);
     }
 
     // ---------- Lightweight Transcript Word Rendering (ZERO Button-per-word!) ----------
@@ -5622,7 +5898,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
         pop.Children.Add(new TextBlock
         {
-            Text = !string.IsNullOrWhiteSpace(combinedMeaning) ? combinedMeaning : L10n.T("词典中未查到该词，仍可收进生词本稍后复习。"),
+            Text = !string.IsNullOrWhiteSpace(combinedMeaning) ? combinedMeaning : L10n.T("词典中未查到该词，仍可加入生词本稍后复习。"),
             FontSize = 12,
             LineHeight = 18,
             Foreground = ThemeHelper.Brush(p.T2),
@@ -5663,7 +5939,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             _lastClosedVocab = (anchor, word);
             _lastClosedVocabUtc = DateTime.UtcNow;
         };
-        var saveBtn = MakePaperPill(alreadySaved ? L10n.T("✓ 已在生词本") : L10n.T("+ 收进生词本"), accent: !alreadySaved, p, tint);
+        var saveBtn = MakePaperPill(alreadySaved ? L10n.T("✓ 已加入生词本") : L10n.T("加入生词本"), accent: !alreadySaved, p, tint);
         saveBtn.Height = 24;
         saveBtn.FontSize = 11;
         saveBtn.Click += (_, _) =>
@@ -5674,8 +5950,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 {
                     _library.Core.DeleteWord(headword);
                     alreadySaved = false;
-                    saveBtn.Content = L10n.T("+ 收进生词本");
-                    _shelf.ShowToast(L10n.T("已从生词本移出"), canUndo: false);
+                    saveBtn.Content = L10n.T("加入生词本");
+                    _shelf.ShowToast(L10n.T("已从生词本移除"), canUndo: false);
                 }
                 else
                 {
@@ -5684,8 +5960,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     _library.Core.AddWord(headword, hit?.Phonetic, combinedMeaning, podcastBookKey, 0, sentSec, context);
                     _library.Core.SetWordKnown(headword, false);
                     alreadySaved = true;
-                    saveBtn.Content = L10n.T("✓ 已收进生词本");
-                    _shelf.ShowToast(L10n.T("已收进生词本 · 下期生词伴听自动融入"), canUndo: false);
+                    saveBtn.Content = L10n.T("✓ 已加入生词本");
+                    _shelf.ShowToast(L10n.T("已加入生词本 · 下期生词伴听自动融入"), canUndo: false);
                 }
             }
             catch { }
@@ -6020,6 +6296,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
     private void RebuildFollowStripInPlace()
     {
         bool showStepGuide = !_interruptOpen
+            && !_shadowingOpen
             && !_listenCardOpen
             && _renderedReaderIssue is not null
             && _readerSentences.Length > 0
@@ -6214,7 +6491,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         SetStepMode(next);
         if (next && !hasTranscript)
         {
-            _shelf.ShowToast(L10n.T("已开启逐句模式 · 请先在「字幕」中导入或本机生成字幕，字幕就绪后自动生效"), canUndo: false);
+            _shelf.ShowToast(L10n.T("已开启逐句模式 · 字幕生成就绪后自动生效"), canUndo: false);
         }
     }
 
@@ -7362,6 +7639,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
         _interruptWasPlayingExternal = _playing && _usingExternalMedia && _playingIssueId == issue.Id;
         _interruptWasPlayingTts = _playing && !_usingExternalMedia && _playingIssueId == issue.Id;
+        if (_shadowingOpen) CloseShadowing();
         if (_interruptWasPlayingExternal)
         {
             ApplyCurrentPodcastVolume();
@@ -7398,6 +7676,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         AudioPlayer.StopActivePreview();
         try { _interruptMicCts?.Cancel(); _interruptMicCts?.Dispose(); } catch { }
         _interruptMicCts = null;
+        try { _interruptOfflineCapture?.Dispose(); } catch { }
+        _interruptOfflineCapture = null;
         _interruptListening = false;
         _interruptSending = false;
         _interruptOpen = false;
@@ -7482,6 +7762,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
         RefreshPlayButtonsInPlace();
         RebuildFollowStripInPlace();
+        FlushDeferredSubPageRefresh();
     }
 
     private void RebuildFloatingInterruptCard(PodcastIssue issue)
@@ -7510,8 +7791,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             headRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var headLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            headLeft.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(tint.Accent) });
-            headLeft.Children.Add(new TextBlock { Text = L10n.T("书伴已答"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(tint.Accent) });
+            headLeft.Children.Add(new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(p.Ok) });
+            headLeft.Children.Add(new TextBlock { Text = L10n.T("书伴已答"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(p.T1) });
             headLeft.Children.Add(new TextBlock { Text = L10n.T("· 已存入当前句旁"), FontSize = 11, Foreground = ThemeHelper.Brush(p.T3) });
             headRow.Children.Add(headLeft);
 
@@ -7588,15 +7869,17 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             composerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var micSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-            micSp.Children.Add(YYIcons.Make("mic", 10.5, ThemeHelper.Brush(_interruptListening ? p.Card : tint.Accent)));
+            micSp.Children.Add(YYIcons.Make("mic", 10.5, ThemeHelper.Brush(_interruptListening ? tint.Accent : p.T2)));
             micSp.Children.Add(new TextBlock
             {
                 Text = _interruptListening
-                    ? (!string.IsNullOrWhiteSpace(_interruptQuestion) ? L10n.T("说完发送") : L10n.T("聆听中…"))
+                    ? (_interruptOfflineCapture is not null
+                        ? L10n.T("停止并发送")
+                        : (!string.IsNullOrWhiteSpace(_interruptQuestion) ? L10n.T("说完发送") : L10n.T("聆听中…")))
                     : L10n.T("语音说"),
                 FontSize = 11.5,
-                FontWeight = FontWeights.Medium,
-                Foreground = ThemeHelper.Brush(_interruptListening ? p.Card : tint.Accent),
+                FontWeight = _interruptListening ? FontWeights.SemiBold : FontWeights.Medium,
+                Foreground = ThemeHelper.Brush(_interruptListening ? tint.Accent : p.T1),
             });
             var micBtn = new Button
             {
@@ -7604,9 +7887,9 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 MinHeight = 26,
                 Padding = new Thickness(10, 0, 10, 0),
                 CornerRadius = new CornerRadius(13),
-                Background = ThemeHelper.Brush(_interruptListening ? tint.Accent : p.Card),
-                BorderBrush = ThemeHelper.Brush(_interruptListening ? tint.Accent : tint.Edge),
-                BorderThickness = new Thickness(_interruptListening ? 0 : 0.75),
+                Background = ThemeHelper.Brush(_interruptListening ? tint.Soft : p.Card),
+                BorderBrush = ThemeHelper.Brush(_interruptListening ? tint.Edge : p.Line),
+                BorderThickness = new Thickness(_interruptListening ? 0.75 : 0.5),
                 UseSystemFocusVisuals = false,
                 Content = micSp,
             };
@@ -7635,24 +7918,27 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             }
             else
             {
+                var sendBp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
                 var sendBtn = new Button
                 {
+                    Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
                     Content = L10n.T("发送"),
                     Height = 26,
                     MinHeight = 26,
                     Padding = new Thickness(12, 0, 12, 0),
-                    CornerRadius = new CornerRadius(13),
+                    CornerRadius = new CornerRadius(8),
                     FontSize = 11.5,
                     FontWeight = FontWeights.Medium,
-                    BorderThickness = new Thickness(0),
                     UseSystemFocusVisuals = false,
                 };
                 void StyleSendBtn()
                 {
                     bool canSend = !string.IsNullOrWhiteSpace(qBox.Text);
                     sendBtn.IsEnabled = canSend;
-                    sendBtn.Background = ThemeHelper.Brush(canSend ? p.T1 : p.Inset);
-                    sendBtn.Foreground = ThemeHelper.Brush(canSend ? p.Card : p.T3);
+                    sendBtn.Background = ThemeHelper.Brush(canSend ? sendBp.DryFill : p.Inset);
+                    sendBtn.BorderBrush = ThemeHelper.Brush(canSend ? sendBp.Stroke : p.Line);
+                    sendBtn.BorderThickness = new Thickness(canSend ? sendBp.MainBorderWidth : 0.5);
+                    sendBtn.Foreground = ThemeHelper.Brush(canSend ? sendBp.Ink : p.T3);
                 }
                 StyleSendBtn();
                 qBox.TextChanged += (_, _) =>
@@ -7690,7 +7976,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             // Lower warm-leaf status & quick-ask chips strip
             var lowerStrip = new Grid { Height = 34, Padding = new Thickness(14, 0, 14, 0), Background = ThemeHelper.Brush(leafSurface), CornerRadius = new CornerRadius(0, 0, 14, 14) };
             var hintLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            hintLeft.Children.Add(new Border { Width = 5, Height = 5, CornerRadius = new CornerRadius(2.5), Background = ThemeHelper.Brush(tint.Accent) });
+            hintLeft.Children.Add(new Border { Width = 5, Height = 5, CornerRadius = new CornerRadius(2.5), Background = ThemeHelper.Brush(_interruptListening ? tint.Accent : p.T3) });
             hintLeft.Children.Add(new TextBlock
             {
                 Text = _interruptVoiceHint ?? (_interruptListening ? L10n.T("节目已压低 · 端侧实时转写中") : L10n.T("已压低声 · 语音或一键追问")),
@@ -7737,10 +8023,97 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
     private async Task ToggleInterruptVoiceDictationAsync(PodcastIssue issue)
     {
+        if (_disposed || !_interruptOpen || _interruptVoiceBusy) return;
+
+        // If already recording with offline Cohere capture, stop & transcribe in Clean mode.
+        if (_interruptListening && _interruptOfflineCapture is { IsRecording: true } activeCap)
+        {
+            _interruptVoiceBusy = true;
+            _interruptOfflineCapture = null;
+            _interruptListening = false;
+            _interruptVoiceHint = L10n.T("正在离线整理语音…");
+            RebuildFloatingInterruptCard(issue);
+            try
+            {
+                var captured = await activeCap.StopAsync();
+                if (!_interruptOpen || _disposed) return;
+                string lang = CohereListener.NormalizeRequestLanguage(issue.Language);
+                if (captured is { } cap && cap.Samples.Length > 0)
+                {
+                    string? text = await CohereListener.TranscribeBufferTextAsync(
+                        _library.DataDir, cap.Samples, cap.SampleRate, lang, AsrTranscriptStyle.Clean);
+                    if (!_interruptOpen || _disposed) return;
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        _interruptQuestion = string.IsNullOrWhiteSpace(_interruptQuestion) ? text.Trim() : $"{_interruptQuestion.Trim()} {text.Trim()}";
+                        _interruptVoiceHint = null;
+                        await SubmitInterruptAsync(issue);
+                        return;
+                    }
+                }
+                _interruptVoiceHint = L10n.T("未识别到清晰语音，请重试或改用文字提问");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                if (_interruptOpen && !_disposed)
+                    _interruptVoiceHint = UserErrorFormatter.Format(ex, "语音识别失败，请重试或改用文字提问");
+            }
+            finally
+            {
+                _interruptVoiceBusy = false;
+                activeCap.Dispose();
+                if (_interruptOpen && !_disposed) RebuildFloatingInterruptCard(issue);
+            }
+            return;
+        }
+
         if (_interruptListening)
         {
             try { _interruptMicCts?.Cancel(); } catch { }
             return;
+        }
+
+        string normLang = CohereListener.NormalizeRequestLanguage(issue.Language);
+        if (CohereListener.ShouldUse(_library, normLang))
+        {
+            _interruptVoiceBusy = true;
+            var cap = new OfflineMicCapture();
+            try
+            {
+                bool started = await cap.StartAsync();
+                if (started && _interruptOpen && !_disposed)
+                {
+                    _interruptOfflineCapture = cap;
+                    _interruptListening = true;
+                    _interruptVoiceHint = L10n.T("离线录音中，再点「停止并发送」结束并转文字…");
+                    RebuildFloatingInterruptCard(issue);
+                    return;
+                }
+                cap.Dispose();
+                if (!_interruptOpen || _disposed) return;
+            }
+            catch (OperationCanceledException)
+            {
+                cap.Dispose();
+                return;
+            }
+            catch (Exception ex)
+            {
+                cap.Dispose();
+                if (_interruptOpen && !_disposed)
+                {
+                    _interruptVoiceHint = UserErrorFormatter.Format(ex, "无法打开麦克风，请检查系统麦克风权限");
+                    RebuildFloatingInterruptCard(issue);
+                }
+                return;
+            }
+            finally
+            {
+                _interruptVoiceBusy = false;
+            }
         }
 
         _interruptMicCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -7750,9 +8123,10 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
         try
         {
-            string lang = string.IsNullOrWhiteSpace(issue.Language) ? "zh-CN" : issue.Language;
+            string lang = string.IsNullOrWhiteSpace(issue.Language) || issue.Language == "auto" ? "zh-CN" : issue.Language;
             var (text, err) = await WindowsTranscriber.RecognizeMicrophoneOnceAsync(lang, _interruptMicCts.Token);
             _interruptListening = false;
+            if (!_interruptOpen || _disposed) return;
             if (!string.IsNullOrWhiteSpace(text))
             {
                 _interruptQuestion = string.IsNullOrWhiteSpace(_interruptQuestion) ? text.Trim() : $"{_interruptQuestion.Trim()} {text.Trim()}";
@@ -7765,13 +8139,224 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 _interruptVoiceHint = err;
             }
         }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (_interruptOpen && !_disposed)
+                _interruptVoiceHint = UserErrorFormatter.Format(ex, "语音识别失败，请重试或改用文字提问");
+        }
         finally
         {
             try { _interruptMicCts?.Dispose(); } catch { }
             _interruptMicCts = null;
             _interruptListening = false;
-            if (_interruptOpen) RebuildFloatingInterruptCard(issue);
+            if (_interruptOpen && !_disposed) RebuildFloatingInterruptCard(issue);
         }
+    }
+
+    private void StopPodcastShadowingPlayback()
+    {
+        try { _shadowingClipCts?.Cancel(); } catch { }
+        try { _shadowingClipCts?.Dispose(); } catch { }
+        _shadowingClipCts = null;
+        AudioPlayer.StopActivePreview();
+        if (_shadowingSavedRate is double saved)
+        {
+            _shadowingSavedRate = null;
+            SetPlaybackRate(saved);
+        }
+        if (_playing)
+        {
+            if (_usingExternalMedia) _mediaPlayer.Pause();
+            else _ttsPlayer.Pause();
+            _playing = false;
+        }
+    }
+
+    private void OpenShadowing(PodcastIssue issue, MagazineSentence[] sentences)
+    {
+        if (sentences.Length == 0) return;
+        if (_interruptOpen) CloseInterrupt(resumeAudio: false);
+        StopPodcastShadowingPlayback();
+        _shadowingOpen = true;
+        if (_slimShadowBtn is not null)
+        {
+            var curP = ThemeHelper.Palette(_readerDarkTheme);
+            var curTint = ThemeHelper.TintColors(_library.Prefs.Tint, _readerDarkTheme);
+            StyleSlimShadowButton(_slimShadowBtn, true, curP, curTint);
+        }
+        RebuildFollowStripInPlace();
+        if (_shadowingCardHost is not null)
+        {
+            MountShadowingPracticeOverlay(issue, sentences);
+            _shadowingCardHost.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void CloseShadowing()
+    {
+        _shadowingOpen = false;
+        var dispose = _shadowingDispose;
+        _shadowingDispose = null;
+        try { dispose?.Invoke(); } catch { }
+        StopPodcastShadowingPlayback();
+        if (_shadowingCardHost is not null)
+        {
+            _shadowingCardHost.Visibility = Visibility.Collapsed;
+            _shadowingCardHost.Child = null;
+        }
+        if (_slimShadowBtn is not null)
+        {
+            var p = ThemeHelper.Palette(_readerDarkTheme);
+            var tint = ThemeHelper.TintColors(_library.Prefs.Tint, _readerDarkTheme);
+            StyleSlimShadowButton(_slimShadowBtn, false, p, tint);
+        }
+        RebuildFollowStripInPlace();
+        FlushDeferredSubPageRefresh();
+    }
+
+    private void MountShadowingPracticeOverlay(PodcastIssue issue, MagazineSentence[] sentences)
+    {
+        if (_shadowingCardHost is null || sentences.Length == 0) return;
+        var prevDispose = _shadowingDispose;
+        _shadowingDispose = null;
+        try { prevDispose?.Invoke(); } catch { }
+
+        int startIdx = Math.Clamp(_readerTurnIdx, 0, sentences.Length - 1);
+        var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
+        var items = new List<ShadowingPracticeItem>(sentences.Length);
+        for (int i = 0; i < sentences.Length; i++)
+        {
+            var s = sentences[i];
+            indexById[s.Id] = i;
+            string sub = string.IsNullOrWhiteSpace(s.Speaker)
+                ? FormatClock(s.T0)
+                : $"{FormatClock(s.T0)} · {s.Speaker.Trim()}";
+            items.Add(new ShadowingPracticeItem(s.Id, s.TextOrig, Math.Max(0.0, s.T1 - s.T0), sub));
+        }
+
+        var request = new ShadowingPracticeRequest
+        {
+            Library = _library,
+            Mode = ShadowingPracticeMode.Stream,
+            Items = items,
+            InitialIndex = startIdx,
+            FullText = items[startIdx].Text,
+            Language = issue.Language,
+            OnPlayOriginal = (item, rate, isWordDrill, onFinish) =>
+            {
+                try { _shadowingClipCts?.Cancel(); } catch { }
+                try { _shadowingClipCts?.Dispose(); } catch { }
+                _shadowingClipCts = null;
+                AudioPlayer.StopActivePreview();
+                if (isWordDrill)
+                {
+                    if (_playing)
+                    {
+                        if (_usingExternalMedia) _mediaPlayer.Pause();
+                        else _ttsPlayer.Pause();
+                        _playing = false;
+                    }
+                    string effLang = ShadowingTextSplitter.EffectiveLanguage(issue.Language, item.Text);
+                    string? voiceId = _library.Prefs.GetVoiceForLanguage(effLang);
+                    _ = Task.Run(async () =>
+                    {
+                        try { await AudioPlayer.PreviewVoiceAsync(_library, voiceId, rate, item.Text); }
+                        catch { }
+                        finally { onFinish(); }
+                    });
+                    return;
+                }
+                if (!indexById.TryGetValue(item.Id, out int segIdx))
+                {
+                    onFinish();
+                    return;
+                }
+                var seg = sentences[segIdx];
+                _shadowingSavedRate ??= _rate;
+                SetPlaybackRate(rate);
+                PlayIssueAtTurn(issue, sentences, segIdx);
+                double span = Math.Max(0.35, seg.T1 - seg.T0);
+                int maxWaitMs = Math.Max((int)(span / Math.Max(0.5, rate) * 1000.0) + 5000, 12000);
+                var cts = new CancellationTokenSource();
+                _shadowingClipCts = cts;
+                var dq = _shadowingCardHost.DispatcherQueue;
+                var startUtc = DateTime.UtcNow;
+                bool usingExt = _usingExternalMedia;
+                double endSec = seg.T1;
+                double startSec = seg.T0;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        bool sawPlaybackReachStart = !usingExt;
+                        while (!cts.IsCancellationRequested && !_disposed)
+                        {
+                            await Task.Delay(40, cts.Token);
+                            if (cts.IsCancellationRequested || _disposed) return;
+                            double elapsedWallMs = (DateTime.UtcNow - startUtc).TotalMilliseconds;
+                            if (elapsedWallMs >= maxWaitMs) break;
+                            if (!_playing) break;
+                            if (usingExt)
+                            {
+                                double posNow = -1;
+                                try
+                                {
+                                    if (_mediaOpened && _mediaPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+                                        posNow = _mediaPlayer.PlaybackSession.Position.TotalSeconds;
+                                }
+                                catch { }
+                                if (posNow >= 0)
+                                {
+                                    if (!sawPlaybackReachStart && posNow >= Math.Max(0.0, startSec - 0.6))
+                                        sawPlaybackReachStart = true;
+                                    if (sawPlaybackReachStart && posNow >= endSec - 0.03)
+                                        break;
+                                }
+                            }
+                            else if (_playingTurnIdx != segIdx)
+                            {
+                                break;
+                            }
+                        }
+                        if (cts.IsCancellationRequested || _disposed) return;
+                        if (dq is not null)
+                        {
+                            dq.TryEnqueue(() =>
+                            {
+                                if (cts.IsCancellationRequested || _disposed) return;
+                                if (_playing)
+                                {
+                                    if (_usingExternalMedia) _mediaPlayer.Pause();
+                                    else _ttsPlayer.Pause();
+                                    _playing = false;
+                                }
+                                onFinish();
+                            });
+                        }
+                        else
+                        {
+                            onFinish();
+                        }
+                    }
+                    catch (OperationCanceledException) { }
+                });
+            },
+            OnStopOriginal = StopPodcastShadowingPlayback,
+            OnLookupWord = word =>
+            {
+                string clean = ShadowingTextSplitter.CleanLookupToken(word);
+                if (string.IsNullOrEmpty(clean)) return null;
+                var hit = _library.LookUpWordRich(clean);
+                return hit is null ? null : new ShadowingWordInfo(hit.Phonetic, hit.Summary);
+            },
+        };
+
+        var (overlay, dispose) = OfflineVoiceControls.CreateShadowingPracticeOverlay(request, _readerDarkTheme, CloseShadowing);
+        _shadowingDispose = dispose;
+        _shadowingCardHost.Child = overlay;
     }
 
     private async Task SubmitInterruptAsync(PodcastIssue issue)
@@ -7801,7 +8386,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     $"播客《{issue.Title}》听众在 {FormatClock(atSec)} 处插话问：{q}\n当前原文：{contextLine}",
                     "你是语阅书房电台的主播，请简明亲切地回答听众插话（120字以内），绝不剧透未读后文。",
                     source: UsageSource.Podcast)
-                : L10n.T("请先在「设置 · 书伴」中连接大模型 API Key 或本地 Ollama 后即可实时插话问答。");
+                : L10n.T("请先在「设置 · 书伴」中配置模型密钥或本地 Ollama，即可开启实时插话问答。");
 
             if (_disposed) return;
             string cleanReply = reply.Trim();
@@ -7828,7 +8413,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
         }
         catch (Exception ex)
         {
-            _interruptVoiceHint = $"提问失败：{ex.Message}";
+            _interruptVoiceHint = UserErrorFormatter.Format(ex, "提问失败，请稍后重试");
         }
         finally
         {
@@ -8081,7 +8666,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     Text = stops[idx].ToString(),
                     FontSize = 10,
                     FontWeight = activeStop ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = ThemeHelper.Brush(activeStop ? tint.Accent : p.T3),
+                    Foreground = ThemeHelper.Brush(activeStop ? p.T1 : p.T3),
                 };
                 Canvas.SetLeft(lbl, lx - (stops[idx] >= 10 ? 6 : 3));
                 Canvas.SetTop(lbl, 22);
@@ -8286,10 +8871,10 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 var row = new Grid { ColumnSpacing = 9 };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.Children.Add(YYIcons.Make(ic, 13.5, ThemeHelper.Brush(on ? tint.Accent : p.T2)));
+                row.Children.Add(YYIcons.Make(ic, 13.5, ThemeHelper.Brush(on ? p.T1 : p.T2)));
                 var sp = new StackPanel { Spacing = 1.5 };
-                sp.Children.Add(new TextBlock { Text = nm, FontSize = 12.5, FontWeight = on ? FontWeights.Medium : FontWeights.Normal, Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T1) });
-                sp.Children.Add(new TextBlock { Text = sub, FontSize = 10, Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T3) });
+                sp.Children.Add(new TextBlock { Text = nm, FontSize = 12.5, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = ThemeHelper.Brush(p.T1) });
+                sp.Children.Add(new TextBlock { Text = sub, FontSize = 10, Foreground = ThemeHelper.Brush(p.T3) });
                 Grid.SetColumn(sp, 1);
                 row.Children.Add(sp);
                 var b = new Button
@@ -8299,7 +8884,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     Height = 44,
                     Padding = new Thickness(10, 0, 10, 0),
                     CornerRadius = new CornerRadius(8.5),
-                    Background = on ? ThemeHelper.Brush(tint.Soft) : new SolidColorBrush(Colors.Transparent),
+                    Background = on ? ThemeHelper.Brush(p.Inset) : new SolidColorBrush(Colors.Transparent),
                     BorderThickness = new Thickness(0),
                     UseSystemFocusVisuals = false,
                     Content = row,
@@ -8326,8 +8911,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             {
                 bool on = noSpoiler == isSafe;
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                if (isSafe) sp.Children.Add(YYIcons.Make("lock", 10, ThemeHelper.Brush(on ? tint.Accent : p.T3)));
-                sp.Children.Add(new TextBlock { Text = lbl, FontSize = 11, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T3) });
+                if (isSafe) sp.Children.Add(YYIcons.Make("lock", 10, ThemeHelper.Brush(on ? p.T1 : p.T3)));
+                sp.Children.Add(new TextBlock { Text = lbl, FontSize = 11, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = ThemeHelper.Brush(on ? p.T1 : p.T3) });
                 var sb = new Button
                 {
                     Content = sp,
@@ -8353,11 +8938,11 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 refRightPanel.Children.Clear();
                 if (words.Length > 0)
                 {
-                    refRightPanel.Children.Add(new TextBlock { Text = $"共 {Math.Min(15, words.Length)} 词", FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(tint.Accent) });
+                    refRightPanel.Children.Add(new TextBlock { Text = $"共 {Math.Min(15, words.Length)} 词", FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T2) });
                 }
                 selectedTokenHost.Visibility = Visibility.Collapsed;
 
-                var vStack = new StackPanel { Spacing = 8, Padding = new Thickness(14), MinHeight = 158 };
+                var vStack = new StackPanel { Spacing = 8, Padding = new Thickness(14), MinHeight = 248 };
                 vStack.Children.Add(new TextBlock
                 {
                     Text = words.Length == 0
@@ -8386,7 +8971,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             refRightPanel.Children.Clear();
             if (selectedBookIds.Count > 0)
             {
-                refRightPanel.Children.Add(new TextBlock { Text = $"已选 {selectedBookIds.Count} 本", FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(tint.Accent), VerticalAlignment = VerticalAlignment.Center });
+                refRightPanel.Children.Add(new TextBlock { Text = $"已选 {selectedBookIds.Count} 本", FontSize = 11, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T2), VerticalAlignment = VerticalAlignment.Center });
                 if (selectedBookIds.Count > 1 || chosenKind != StudioKind.BookGuide)
                 {
                     var clearBtn = new Button
@@ -8460,8 +9045,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     if (sbk is null) continue;
                     int pct = (int)Math.Round(sbk.Progress * 100);
                     var chipSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-                    chipSp.Children.Add(new TextBlock { Text = sbk.Title, FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(tint.Accent), MaxWidth = 140, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
-                    if (pct > 0) chipSp.Children.Add(new TextBlock { Text = $"{pct}%", FontSize = 10, Foreground = ThemeHelper.Brush(tint.Accent), Opacity = 0.78, VerticalAlignment = VerticalAlignment.Center });
+                    chipSp.Children.Add(new TextBlock { Text = sbk.Title, FontSize = 11.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T1), MaxWidth = 140, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
+                    if (pct > 0) chipSp.Children.Add(new TextBlock { Text = $"{pct}%", FontSize = 10, Foreground = ThemeHelper.Brush(p.T3), VerticalAlignment = VerticalAlignment.Center });
                     var rmBtn = new Button
                     {
                         Width = 14,
@@ -8472,7 +9057,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                         Background = new SolidColorBrush(Colors.Transparent),
                         BorderThickness = new Thickness(0),
                         UseSystemFocusVisuals = false,
-                        Content = YYIcons.Make("xmark", 8.5, ThemeHelper.Brush(tint.Accent)),
+                        Content = YYIcons.Make("xmark", 8.5, ThemeHelper.Brush(p.T3)),
                     };
                     string removeId = sid;
                     rmBtn.Click += (_, _) => { if (!isBrewing) { selectedBookIds.Remove(removeId); RebuildForm(); } };
@@ -8483,7 +9068,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                         Height = 24,
                         CornerRadius = new CornerRadius(12),
                         Background = ThemeHelper.Brush(p.Card),
-                        BorderBrush = ThemeHelper.Brush(tint.Edge),
+                        BorderBrush = ThemeHelper.Brush(p.Line),
                         BorderThickness = new Thickness(0.75),
                         Padding = new Thickness(10, 0, 6, 0),
                         Child = chipSp,
@@ -8510,12 +9095,12 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     FontSize = 12,
                     Foreground = ThemeHelper.Brush(p.T3),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(14, 48, 14, 48),
+                    Margin = new Thickness(14, 96, 14, 96),
                 };
             }
             else if (filtered.Length == 0)
             {
-                var emptyFiltered = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(14, 38, 14, 38) };
+                var emptyFiltered = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(14, 82, 14, 82) };
                 emptyFiltered.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(q) ? L10n.T("当前分组暂时没有书") : $"没有找到「{q}」", FontSize = 12, Foreground = ThemeHelper.Brush(p.T3), HorizontalAlignment = HorizontalAlignment.Center });
                 var showAllBtn = MakePaperPill(L10n.T("看全部书目"), accent: false, p, tint);
                 showAllBtn.HorizontalAlignment = HorizontalAlignment.Center;
@@ -8573,14 +9158,14 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     string stName = bk.Status == ReadingStatus.Finished ? L10n.T("读过") : (pct > 0 ? $"{pct}%" : (bk.Status == ReadingStatus.Want ? L10n.T("想读") : L10n.T("未读")));
                     string authorPrefix = bk.Authors.FirstOrDefault() is { Length: > 0 } au ? $"{au} · {stName}" : stName;
                     var bMeta = new StackPanel { Spacing = 1.5, VerticalAlignment = VerticalAlignment.Center };
-                    bMeta.Children.Add(new TextBlock { Text = bk.Title, FontSize = 12.5, FontWeight = checkedOn ? FontWeights.Medium : FontWeights.Normal, Foreground = ThemeHelper.Brush(checkedOn ? tint.Accent : p.T1), MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
-                    bMeta.Children.Add(new TextBlock { Text = authorPrefix, FontSize = 10.5, Foreground = ThemeHelper.Brush(checkedOn ? tint.Accent : p.T3), Opacity = checkedOn ? 0.8 : 1.0, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
+                    bMeta.Children.Add(new TextBlock { Text = bk.Title, FontSize = 12.5, FontWeight = checkedOn ? FontWeights.SemiBold : FontWeights.Normal, Foreground = ThemeHelper.Brush(p.T1), MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
+                    bMeta.Children.Add(new TextBlock { Text = authorPrefix, FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T3), MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
                     Grid.SetColumn(bMeta, 1);
                     cell.Children.Add(bMeta);
 
                     if (checkedOn)
                     {
-                        var chk = YYIcons.Make("checkmark", 10.5, ThemeHelper.Brush(tint.Accent));
+                        var chk = YYIcons.Make("checkmark", 10.5, ThemeHelper.Brush(p.T1));
                         Grid.SetColumn(chk, 2);
                         cell.Children.Add(chk);
                     }
@@ -8592,9 +9177,9 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                         Height = 46,
                         Padding = new Thickness(9, 0, 9, 0),
                         CornerRadius = new CornerRadius(10),
-                        Background = ThemeHelper.Brush(checkedOn ? tint.Soft : leafSurface),
-                        BorderBrush = ThemeHelper.Brush(checkedOn ? tint.Edge : p.Line),
-                        BorderThickness = new Thickness(0.5),
+                        Background = ThemeHelper.Brush(checkedOn ? p.Inset : leafSurface),
+                        BorderBrush = ThemeHelper.Brush(checkedOn ? p.PillLine : p.Line),
+                        BorderThickness = new Thickness(checkedOn ? 0.75 : 0.5),
                         UseSystemFocusVisuals = false,
                         Content = cell,
                     };
@@ -8624,7 +9209,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
                 booksListHost.Content = new ScrollViewer
                 {
-                    MaxHeight = showPinnedTokens ? 136 : 160,
+                    MinHeight = 220,
+                    MaxHeight = showPinnedTokens ? 240 : 272,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
                     Content = bGrid,
                 };
@@ -8745,7 +9331,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             voiceMenu.Items.Add(mi);
         }
         var hostSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        hostSp.Children.Add(YYIcons.Make("wave", 12, ThemeHelper.Brush(tint.Accent)));
+        hostSp.Children.Add(YYIcons.Make("wave", 12, ThemeHelper.Brush(p.T2)));
         hostSp.Children.Add(hostVoiceLabel);
         hostSp.Children.Add(YYIcons.Make("chevron-down", 9.5, ThemeHelper.Brush(p.T3)));
         var hostVoiceBtn = new Button
@@ -8825,7 +9411,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 brewRing.IsActive = false;
                 brewRing.Visibility = Visibility.Collapsed;
                 hostVoiceBtn.Visibility = Visibility.Visible;
-                statusNote.Text = $"生成失败：{ex.Message}";
+                statusNote.Text = UserErrorFormatter.Format(ex, "生成失败，请稍后重试");
                 statusNote.Foreground = ThemeHelper.Brush(p.Danger);
                 if (cancelBtn is not null) cancelBtn.IsEnabled = true;
                 if (startBtn is not null)
@@ -8875,7 +9461,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
         var headTitles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         headTitles.Children.Add(new TextBlock { Text = L10n.T("添加节目"), FontFamily = serif, FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(p.T1) });
-        headTitles.Children.Add(new TextBlock { Text = L10n.T("搜播客目录、贴单集或导入本地音频"), FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T3), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) });
+        headTitles.Children.Add(new TextBlock { Text = L10n.T("搜索播客目录、粘贴单集链接或导入本地音频"), FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T3), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) });
         topHead.Children.Add(headTitles);
 
         var closeBtn = YYChrome.MakeDialogCloseButton(() => dlgRef?.Hide(), dark);
@@ -8974,7 +9560,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 }
                 else
                 {
-                    var subBtn = MakePaperPill(L10n.T("订阅"), accent: true, p, tint);
+                    var subBtn = MakePaperPill(L10n.T("订阅"), accent: false, p, tint);
                     subBtn.Height = 25;
                     string feedUrl = hit.FeedUrl;
                     string showTitle = hit.Title;
@@ -8987,8 +9573,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                             await _library.Podcasts.AddUrlOrFeedAsync(feedUrl, putLatestOnDesk: true);
                             subscribedFeeds.Add(feedUrl);
                             subBtn.Content = L10n.T("已订阅");
-                            statusTb.Text = $"已订阅《{showTitle}》，最新一期已放到收听台";
-                            statusTb.Foreground = ThemeHelper.Brush(tint.Accent);
+                            statusTb.Text = $"已订阅《{showTitle}》，最新一期已加入收听台";
+                            statusTb.Foreground = ThemeHelper.Brush(p.Ok);
                             statusTb.Visibility = Visibility.Visible;
                             _shelf.RefreshBooks();
                         }
@@ -8996,7 +9582,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                         {
                             subBtn.IsEnabled = true;
                             subBtn.Content = L10n.T("订阅");
-                            statusTb.Text = $"订阅失败：{ex.Message}";
+                            statusTb.Text = UserErrorFormatter.Format(ex, "订阅失败，请检查网络后重试");
                             statusTb.Foreground = ThemeHelper.Brush(p.Danger);
                             statusTb.Visibility = Visibility.Visible;
                         }
@@ -9017,7 +9603,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             (string Icon, string Lead, string Detail)[] hints =
             [
                 ("grid-all", L10n.T("搜节目名"), L10n.T("直连公开播客目录找到 RSS，回车即可搜索并一键订阅。")),
-                ("link-chain", L10n.T("贴单集链接"), L10n.T("支持小宇宙、Apple Podcasts、网页或音频直链，不强迫订阅整档节目。")),
+                ("link-chain", L10n.T("粘贴单集链接"), L10n.T("支持小宇宙、Apple Podcasts、网页或音频直链，不强迫订阅整档节目。")),
                 ("wave", L10n.T("导入 OPML / 音频"), L10n.T("一键迁入现有订阅或本地 .mp3 / .m4a 讲座录音，零未读红点焦虑。")),
             ];
             foreach (var (ic, lead, det) in hints)
@@ -9030,9 +9616,9 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     Width = 24,
                     Height = 24,
                     CornerRadius = new CornerRadius(7),
-                    Background = ThemeHelper.Brush(tint.Soft),
+                    Background = ThemeHelper.Brush(p.Inset),
                     VerticalAlignment = VerticalAlignment.Top,
-                    Child = YYIcons.Make(ic, 12.5, ThemeHelper.Brush(tint.Accent)),
+                    Child = YYIcons.Make(ic, 12.5, ThemeHelper.Brush(p.T2)),
                 });
                 var hText = new StackPanel { Spacing = 2 };
                 hText.Children.Add(new TextBlock { Text = lead, FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(p.T1) });
@@ -9079,12 +9665,12 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     var (_, single) = await _library.Podcasts.AddUrlOrFeedAsync(q, putLatestOnDesk: true);
                     if (single is not null) OpenIssueAt(single.Id);
                     _shelf.RefreshBooks();
-                    _shelf.ShowToast(L10n.T("已放入收听台"), canUndo: false);
+                    _shelf.ShowToast(L10n.T("已加入收听台"), canUndo: false);
                     dlgRef?.Hide();
                 }
                 catch (Exception ex)
                 {
-                    statusTb.Text = $"解析失败：{ex.Message}";
+                    statusTb.Text = UserErrorFormatter.Format(ex, "解析失败，请确认链接有效后重试");
                     statusTb.Foreground = ThemeHelper.Brush(p.Danger);
                 }
                 finally
@@ -9129,7 +9715,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
             if (isUrl)
             {
-                var putBtn = YYChrome.MakeDialogButton(busyAdding ? L10n.T("解析中…") : L10n.T("放入收听台"), () => _ = SubmitQueryAsync(), dark, _library.Prefs.Tint, "dark", height: 24, horizontalPadding: 11);
+                var putBtn = YYChrome.MakeDialogButton(busyAdding ? L10n.T("解析中…") : L10n.T("加入收听台"), () => _ = SubmitQueryAsync(), dark, _library.Prefs.Tint, "dark", height: 24, horizontalPadding: 11);
                 putBtn.FontSize = 11.5;
                 putBtn.IsEnabled = !busyAdding;
                 rightActionHost.Content = putBtn;
@@ -9248,7 +9834,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             }
             catch (Exception ex)
             {
-                statusTb.Text = $"OPML 导入失败：{ex.Message}";
+                statusTb.Text = UserErrorFormatter.Format(ex, "OPML 导入失败，请确认文件格式完整");
                 statusTb.Foreground = ThemeHelper.Brush(p.Danger);
             }
         };
@@ -9268,7 +9854,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             }
             catch (Exception ex)
             {
-                statusTb.Text = ex.Message;
+                statusTb.Text = UserErrorFormatter.Format(ex, "导入本地音频失败，请确认文件完整后重试");
                 statusTb.Foreground = ThemeHelper.Brush(p.Danger);
                 statusTb.Visibility = Visibility.Visible;
             }
@@ -9359,7 +9945,7 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 CornerRadius = new CornerRadius(11),
                 FontSize = compact ? 10.5 : 11,
                 FontWeight = on ? FontWeights.SemiBold : FontWeights.Medium,
-                Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T3),
+                Foreground = ThemeHelper.Brush(on ? p.T1 : p.T3),
                 Background = on ? ThemeHelper.Brush(p.Card) : new SolidColorBrush(Colors.Transparent),
                 BorderBrush = on ? ThemeHelper.Brush(p.Line) : null,
                 BorderThickness = new Thickness(on ? 0.5 : 0),
@@ -9391,10 +9977,10 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                 Width = size,
                 Height = size,
                 CornerRadius = new CornerRadius(radius),
-                Background = ThemeHelper.Brush(tint.Soft),
-                BorderBrush = ThemeHelper.Brush(tint.Edge),
+                Background = ThemeHelper.Brush(p.Inset),
+                BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(0.5),
-                Child = YYIcons.Make("book-open", Math.Max(10, size * 0.5), ThemeHelper.Brush(tint.Accent)),
+                Child = YYIcons.Make("book-open", Math.Max(10, size * 0.5), ThemeHelper.Brush(p.T2)),
             };
         }
 
@@ -9536,15 +10122,16 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
 
     private static Button MakePaperPill(string text, bool accent, YYPalette p, YYTintColors tint) => new()
     {
+        Style = (Style)Application.Current.Resources[accent ? "YYFluentAccentButtonStyle" : "YYFluentButtonStyle"],
         Content = text,
         Height = 28,
         MinHeight = 28,
         Padding = new Thickness(11, 0, 11, 0),
-        CornerRadius = new CornerRadius(6),
+        CornerRadius = new CornerRadius(8),
         FontSize = 11.5,
-        FontWeight = accent ? FontWeights.SemiBold : FontWeights.Medium,
+        FontWeight = accent ? FontWeights.Medium : FontWeights.Normal,
         Foreground = ThemeHelper.Brush(accent ? tint.Accent : p.T1),
-        Background = ThemeHelper.Brush(accent ? tint.Soft : p.Card),
+        Background = ThemeHelper.Brush(p.Card),
         BorderBrush = ThemeHelper.Brush(accent ? tint.Edge : p.Line),
         BorderThickness = new Thickness(1),
         UseSystemFocusVisuals = false,

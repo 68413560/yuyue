@@ -29,6 +29,7 @@ let previous: Strip | null = null;
 let next: Strip | null = null;
 let crossing = false;
 let crossingReset = 0;
+let crossingRaf = 0;
 let touching = false;
 let touchGlide = false;
 let lastScrollAt = 0;
@@ -41,6 +42,23 @@ let cachedScrollH = 0;
 
 export function invalidateBounds(): void {
   boundsDirty = true;
+}
+
+export function hasNext(): boolean {
+  return next !== null;
+}
+
+export function suppressCrossing(): void {
+  crossing = true;
+  if (crossingReset) {
+    clearTimeout(crossingReset);
+    crossingReset = 0;
+  }
+  if (crossingRaf) cancelAnimationFrame(crossingRaf);
+  crossingRaf = requestAnimationFrame(() => {
+    crossingRaf = 0;
+    crossing = false;
+  });
 }
 
 function ensureBounds(): void {
@@ -291,11 +309,7 @@ export function configure(content: HTMLElement, prevSpec: NeighborSpec, nextSpec
     destroyStrip(next);
     next = nextPaths.length ? createStrip(nextPaths, false) : null;
   }
-  crossing = false;
-  if (crossingReset) {
-    clearTimeout(crossingReset);
-    crossingReset = 0;
-  }
+  suppressCrossing();
   let reparented = false;
   if (previous || next) {
     if (!chapter) {
@@ -376,7 +390,7 @@ export function join(edge: 'start' | 'end', offset: number, allowOverflow = fals
     }
   }
   window.scrollTo(0, target);
-  requestAnimationFrame(() => { crossing = false; });
+  suppressCrossing();
   return overflow;
 }
 

@@ -20,43 +20,90 @@ namespace Yuyue.Design;
 /// </summary>
 public static class ThemeHelper
 {
-    /// <summary>
-    /// Optional Windows 11 System Accent Blue tint alongside Yuyue's 4 oriental low-chroma tints.
-    /// </summary>
-    public static readonly YYTint WinBlue = new(
-        Id: "winblue",
-        Name: "系统蓝",
-        Light: new YYTintColors(
-            Black: Color.FromArgb(255, 224, 238, 250),
-            OnBlack: Color.FromArgb(255, 0, 103, 192),
-            Accent: Color.FromArgb(255, 0, 103, 192),
-            AccentSoft: Color.FromArgb(255, 224, 238, 250),
-            Edge: Color.FromArgb(255, 152, 196, 235),
-            Fill: Color.FromArgb(255, 0, 103, 192),
-            Soft: Color.FromArgb(255, 224, 238, 250),
-            OnSoft: Color.FromArgb(255, 0, 103, 192)),
-        Dark: new YYTintColors(
-            Black: Color.FromArgb(255, 26, 44, 62),
-            OnBlack: Color.FromArgb(255, 96, 205, 255),
-            Accent: Color.FromArgb(255, 96, 205, 255),
-            AccentSoft: Color.FromArgb(255, 26, 44, 62),
-            Edge: Color.FromArgb(255, 52, 92, 128),
-            Fill: Color.FromArgb(255, 27, 123, 194),
-            Soft: Color.FromArgb(255, 26, 44, 62),
-            OnSoft: Color.FromArgb(255, 96, 205, 255)),
-        PaperAccentLight: Color.FromArgb(255, 0, 103, 192),
-        PaperAccentDark: Color.FromArgb(255, 96, 205, 255),
-        PlayPlain: Color.FromArgb(255, 0, 103, 192),
-        PlayKami: Color.FromArgb(255, 0, 103, 192),
-        PlayDark: Color.FromArgb(255, 96, 205, 255),
-        PlayKaminight: Color.FromArgb(255, 96, 205, 255),
-        PlaySage: Color.FromArgb(255, 0, 103, 192));
+    public static readonly IReadOnlyList<YYTint> AllTints = [.. YYTints.All];
 
-    public static readonly IReadOnlyList<YYTint> AllTints = [.. YYTints.All, WinBlue];
+    public readonly record struct YYButtonPalette(
+        Color Ink,
+        Color InkSoft,
+        Color Stroke,
+        Color StrokeHi,
+        Color StrokeSoft,
+        Color StrokeFaint,
+        Color WashSoft,
+        Color WashHover,
+        Color WashPress,
+        Color DryFill,
+        Color Stone,
+        Color StoneHover,
+        Color NeutralStroke,
+        Color NeutralStrokeSoft,
+        Color DangerInk,
+        Color DangerStroke,
+        double MainBorderWidth);
+
+    private static Color WithAlpha(Color c, double a) =>
+        Color.FromArgb((byte)Math.Clamp((int)Math.Round(a * 255), 0, 255), c.R, c.G, c.B);
+
+    /// <summary>
+    /// Exact matte palette tokens for the 「细笔清框」 button system across all 4 tints
+    /// (暖纸 / 草木 / 烟雨 / 海棠).
+    /// </summary>
+    public static YYButtonPalette ButtonPalette(string? tintId, bool dark)
+    {
+        string id = (tintId ?? "").ToLowerInvariant();
+        Color dryFill = dark ? WithAlpha(Colors.White, 0.02) : WithAlpha(Colors.White, 0.68);
+        Color stone = dark ? WithAlpha(Colors.White, 0.06) : Color.FromArgb(255, 240, 236, 228);
+        Color stoneHover = dark ? WithAlpha(Colors.White, 0.095) : Color.FromArgb(255, 232, 226, 215);
+        var warmBase = Color.FromArgb(255, 80, 68, 54);
+        Color neutralStroke = dark ? WithAlpha(Colors.White, 0.14) : WithAlpha(warmBase, 0.17);
+        Color neutralStrokeSoft = dark ? WithAlpha(Colors.White, 0.10) : WithAlpha(warmBase, 0.13);
+        Color dangerInk = dark ? Color.FromArgb(255, 228, 141, 126) : Color.FromArgb(255, 180, 75, 64);
+        Color dangerStroke = WithAlpha(dangerInk, dark ? 0.38 : 0.35);
+        double mainBw = 1.0;
+
+        if (dark)
+        {
+            (Color b, Color soft) = id switch
+            {
+                "sage" => (Color.FromArgb(255, 164, 207, 175), Color.FromArgb(255, 137, 178, 148)),
+                "mist" => (Color.FromArgb(255, 168, 198, 220), Color.FromArgb(255, 142, 170, 192)),
+                "blush" => (Color.FromArgb(255, 226, 180, 187), Color.FromArgb(255, 198, 153, 160)),
+                _ => (Color.FromArgb(255, 219, 183, 144), Color.FromArgb(255, 190, 160, 126)),
+            };
+            return new YYButtonPalette(
+                b, soft,
+                WithAlpha(b, 0.44),
+                WithAlpha(b, 0.78),
+                WithAlpha(b, 0.28),
+                WithAlpha(b, 0.22),
+                WithAlpha(b, 0.11),
+                WithAlpha(b, 0.115),
+                WithAlpha(b, 0.18),
+                dryFill, stone, stoneHover,
+                neutralStroke, neutralStrokeSoft,
+                dangerInk, dangerStroke,
+                mainBw);
+        }
+
+        (Color ink, Color inkSoft, Color stroke, Color strokeHi, Color washBase, double ws, double wh, double wp) = id switch
+        {
+            "sage" => (Color.FromArgb(255, 68, 106, 77), Color.FromArgb(255, 93, 128, 101), Color.FromArgb(255, 143, 176, 151), Color.FromArgb(255, 79, 118, 87), Color.FromArgb(255, 79, 118, 87), 0.08, 0.09, 0.15),
+            "mist" => (Color.FromArgb(255, 68, 98, 124), Color.FromArgb(255, 95, 122, 146), Color.FromArgb(255, 143, 169, 191), Color.FromArgb(255, 79, 109, 136), Color.FromArgb(255, 79, 109, 136), 0.08, 0.09, 0.15),
+            "blush" => (Color.FromArgb(255, 140, 78, 89), Color.FromArgb(255, 155, 101, 111), Color.FromArgb(255, 190, 137, 146), Color.FromArgb(255, 149, 86, 97), Color.FromArgb(255, 165, 101, 111), 0.078, 0.085, 0.145),
+            _ => (Color.FromArgb(255, 123, 89, 55), Color.FromArgb(255, 142, 111, 78), Color.FromArgb(255, 191, 160, 126), Color.FromArgb(255, 138, 101, 63), Color.FromArgb(255, 138, 101, 63), 0.08, 0.09, 0.15),
+        };
+        return new YYButtonPalette(
+            ink, inkSoft, stroke, strokeHi, WithAlpha(strokeHi, 0.36), WithAlpha(strokeHi, 0.22),
+            WithAlpha(washBase, ws), WithAlpha(washBase, wh), WithAlpha(washBase, wp),
+            dryFill, stone, stoneHover,
+            neutralStroke, neutralStrokeSoft,
+            dangerInk, dangerStroke,
+            mainBw);
+    }
 
     public static YYTint ResolveTint(string? id)
     {
-        if (string.Equals(id, WinBlue.Id, StringComparison.OrdinalIgnoreCase)) return WinBlue;
+        // 旧版「系统蓝」(winblue) 已移除，存过它的设置在这里和其他未知值一样回到默认主题色。
         return YYTints.All.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)) ?? YYTints.Default;
     }
 

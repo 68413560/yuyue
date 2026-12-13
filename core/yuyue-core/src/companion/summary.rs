@@ -332,7 +332,13 @@ impl YuyueCore {
         }
         let cleaned = clean_summary_text(&summary);
         if cleaned.is_empty() {
-            return Err(CoreError::Invalid { detail: "summary cannot be empty".into() });
+            return Err(CoreError::Invalid {
+                detail: match ui_lang.as_str() {
+                    "en" => "Summary cannot be empty".into(),
+                    "zh-Hant" => "摘要內容不能為空".into(),
+                    _ => "摘要内容不能为空".into(),
+                },
+            });
         }
         let text = load_book_text(self, &book_id)?;
         let Some(sents) = text.sentences.get(section as usize) else {
@@ -484,9 +490,9 @@ impl YuyueCore {
 
         let coverage_note = if hit_budget {
             Some(match ui_lang.as_str() {
-                "en" => "Long section summarized from the opening portion within character budget.".into(),
-                "zh-Hant" => "本章篇幅較長，僅依預算內的前半正文生成摘要。".into(),
-                _ => "本章篇幅较长，仅依预算内的前半正文生成摘要。".into(),
+                "en" => "Long chapter summarized from the opening portion.".into(),
+                "zh-Hant" => "本章篇幅較長，已基於前半部分正文生成摘要。".into(),
+                _ => "本章篇幅较长，已基于前半部分正文生成摘要。".into(),
             })
         } else if only_read_spans && !covers_full_section {
             Some(match ui_lang.as_str() {

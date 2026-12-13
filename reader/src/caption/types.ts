@@ -122,7 +122,9 @@ export interface CaptionStatePayload {
   style: CaptionStyleId;
   config?: CaptionConfigPayload;
   line: CaptionLinePayload;
+  demoLines?: CaptionLinePayload[];
   labels?: CaptionLabelsPayload;
+  uiLang?: string;
   playing?: boolean;
   progress?: number;
   lightBg?: boolean;

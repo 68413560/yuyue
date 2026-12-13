@@ -42,6 +42,11 @@ struct CompanionProviderSheet: View {
     private static let columns = 2
     #endif
 
+    #if os(macOS)
+    /// The picker is taller than the form and 管理服务商.
+    private static func paperHeight(picker: Bool) -> CGFloat { picker ? 540 : 468 }
+    #endif
+
     init(start: Start) {
         self.start = start
         switch start {
@@ -75,7 +80,10 @@ struct CompanionProviderSheet: View {
         .padding(.bottom, YYUI.s(16))
         .padding(.top, YYUI.sheetGrabberTop)
         #if os(macOS)
-        .frame(width: 480, height: picked == nil && adding ? 540 : 468)
+        .frame(width: 480, height: Self.paperHeight(picker: picked == nil && adding))
+        // The sheet's window keeps the height of the step it opened on; follow the step so no
+        // system-white band is left above or below the paper.
+        .background(MacPaperSize(width: 480, height: Self.paperHeight(picker: picked == nil && adding)))
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .presentationDetents([.large])

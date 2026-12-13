@@ -193,6 +193,7 @@ public partial class App : Application
     public void ShowDesktopCaption()
     {
         _captionLocallyHidden = false;
+        DesktopCaptionService.Shared.RefreshCatalog();
         if (_captionWindow is null)
         {
             _captionWindow = new DesktopCaptionWindow(Library);
@@ -342,6 +343,7 @@ public partial class App : Application
         {
             _libraryView?.RefreshBooks();
             DesktopCaptionService.Shared.ReloadSettings();
+            DesktopCaptionService.Shared.RefreshCatalog();
         });
         Library.Sync.StatusChanged += () => _mainWindow?.DispatcherQueue.TryEnqueue(() => _libraryView?.UpdateSyncFooter());
         Library.WatchedFolder.Imported += () => _mainWindow?.DispatcherQueue.TryEnqueue(() => _libraryView?.RefreshBooks());
@@ -403,16 +405,36 @@ public partial class App : Application
         });
         Library.SystemIntegration.PlayPodcastIssueCallback = id => uiQueue.TryEnqueue(() => OpenPodcastIssue(id));
         DesktopCaptionService.Shared.Attach(Library, uiQueue);
-        DesktopCaptionService.Shared.OnOpenSettings = () => uiQueue.TryEnqueue(() => OpenSettings("listening"));
+        DesktopCaptionService.Shared.OnOpenSettings = () => uiQueue.TryEnqueue(() => OpenSettings("tools"));
         DesktopCaptionService.Shared.OnPlaybackBecameActive = () => uiQueue.TryEnqueue(TryAutoShowDesktopCaption);
+        DesktopCaptionService.Shared.OnPlayBook = (bookId, ensurePlaying) =>
+        {
+            if (_uiQueue is not null && !_uiQueue.HasThreadAccess)
+            {
+                _uiQueue.TryEnqueue(() =>
+                {
+                    if (!PlayBookInBackground(bookId, ensurePlaying))
+                        OpenBook(bookId, autoListen: true);
+                });
+                return true;
+            }
+            return PlayBookInBackground(bookId, ensurePlaying);
+        };
         Library.SystemIntegration.ToggleCaptionCallback = () => uiQueue.TryEnqueue(ToggleDesktopCaption);
         Library.SystemIntegration.ToggleCaptionLockCallback = () => uiQueue.TryEnqueue(() =>
             DesktopCaptionService.Shared.SetLocked(!DesktopCaptionService.Shared.Locked));
         Library.SystemIntegration.MarkCaptionHeardCallback = () => uiQueue.TryEnqueue(() =>
-            DesktopCaptionService.Shared.OnMarkHeard?.Invoke());
+            DesktopCaptionService.Shared.TriggerMarkHeard());
         Library.SystemIntegration.JumpToCaptionSourceCallback = () => uiQueue.TryEnqueue(() =>
             DesktopCaptionService.Shared.TriggerJumpToSource());
-        Library.SystemIntegration.OpenCaptionSettingsCallback = () => uiQueue.TryEnqueue(() => OpenSettings("listening"));
+        Library.SystemIntegration.OpenCaptionSettingsCallback = () => uiQueue.TryEnqueue(() => OpenSettings("tools"));
+        Library.SystemIntegration.OpenCaptionBookPickerCallback = () => uiQueue.TryEnqueue(() =>
+        {
+            if (DesktopCaptionService.Shared.Locked)
+                DesktopCaptionService.Shared.SetLocked(false);
+            ShowDesktopCaption();
+            DesktopCaptionService.Shared.OnRequestBookPicker?.Invoke();
+        });
         Library.SystemIntegration.IsCaptionVisible = () => IsDesktopCaptionOpen;
         Library.SystemIntegration.IsCaptionLocked = () => DesktopCaptionService.Shared.Locked;
         Library.SystemIntegration.RegisterCaptionHotKeys();
@@ -831,6 +853,7 @@ public partial class App : Application
         if (_exitingApp) return;
         _exitingApp = true;
         try { _syncTimer?.Stop(); } catch { }
+        try { _headlessAudioSession?.Dispose(); _headlessAudioSession = null; } catch { }
         try { _pauseActiveAudio?.Invoke(); } catch { }
         try { _mainWindow?.SaveWindowGeometry(flush: true); } catch { }
         if (_mainWindow is not null && Library.Prefs.RestoreLastTabs)
@@ -1059,6 +1082,64 @@ public partial class App : Application
         };
     }
 
+    private HeadlessBookAudioSession? _headlessAudioSession;
+
+    /// <summary>
+    /// Starts or toggles background playback for <paramref name="bookId"/> directly from Desktop
+    /// Book-Lyrics without opening or focusing any reader/shelf window.
+    /// </summary>
+    public bool PlayBookInBackground(string bookId, bool ensurePlaying = true)
+    {
+        if (string.IsNullOrEmpty(bookId)) return false;
+        if (_headlessAudioSession is { } existing && string.Equals(existing.BookId, bookId, StringComparison.Ordinal))
+        {
+            if (!ensurePlaying || !existing.IsPlaying)
+                existing.TogglePlayPause();
+            return true;
+        }
+        foreach (var w in EnumerateAllShellWindows())
+        {
+            var tab = w.FindTabByBookId(bookId);
+            if (tab is ReaderTabView rtab)
+            {
+                try { _headlessAudioSession?.Dispose(); } catch { }
+                _headlessAudioSession = null;
+                if (ensurePlaying) rtab.PrimaryPane.TriggerListen();
+                else rtab.PrimaryPane.TriggerToggleListen();
+                return true;
+            }
+            if (tab is PdfTabView ptab)
+            {
+                try { _headlessAudioSession?.Dispose(); } catch { }
+                _headlessAudioSession = null;
+                ptab.TriggerListen();
+                return true;
+            }
+            if (tab is AudiobookTabView atab)
+            {
+                try { _headlessAudioSession?.Dispose(); } catch { }
+                _headlessAudioSession = null;
+                atab.EnsurePlaying();
+                return true;
+            }
+        }
+        BookSummary? summary = null;
+        try { summary = Library.GetKeptBooks().FirstOrDefault(b => string.Equals(b.Id, bookId, StringComparison.Ordinal)); }
+        catch { }
+        if (summary is null || !summary.Available || summary.Record || summary.Format == BookFormat.Podcast)
+            return false;
+        if (summary.Format is BookFormat.Audio or BookFormat.Pdf)
+            return false;
+
+        try { _headlessAudioSession?.Dispose(); } catch { }
+        _headlessAudioSession = null;
+
+        var session = HeadlessBookAudioSession.TryStart(Library, bookId, _uiQueue);
+        if (session is null) return false;
+        _headlessAudioSession = session;
+        return true;
+    }
+
     public void OpenBook(
         string bookId,
         bool autoListen = false,
@@ -1069,6 +1150,17 @@ public partial class App : Application
         string? splitBookId = null,
         bool forceNewWindow = false)
     {
+        // Hand off an active headless background session seamlessly to the newly opened tab.
+        if (_headlessAudioSession is { } hs && string.Equals(hs.BookId, bookId, StringComparison.Ordinal))
+        {
+            bool wasPlaying = hs.IsPlaying;
+            section ??= hs.CurrentSection;
+            sentence ??= hs.CurrentSentence;
+            autoListen = autoListen || wasPlaying;
+            _headlessAudioSession = null;
+            try { hs.Dispose(); } catch { }
+        }
+
         // 1. Focus existing open tab if already open in any window
         foreach (var w in EnumerateAllShellWindows())
         {
@@ -1270,11 +1362,23 @@ public partial class App : Application
         {
             var hover = ShiftShade(c.Fill, dark ? 14 : -12);
             var press = ShiftShade(c.Fill, dark ? -10 : -24);
+            var bp = ThemeHelper.ButtonPalette(tint.Id, dark);
             foreach (var k in baseKeys) SetDictBrush(dict, k, c.Fill);
             foreach (var k in hoverKeys) SetDictBrush(dict, k, hover);
             foreach (var k in pressKeys) SetDictBrush(dict, k, press);
-            SetDictBrush(dict, "YYAccentSoftBrush", c.Soft);
-            SetDictBrush(dict, "YYAccentEdgeBrush", c.Edge);
+            SetDictBrush(dict, "YYAccentSoftBrush", bp.WashSoft);
+            SetDictBrush(dict, "YYAccentEdgeBrush", bp.StrokeFaint);
+            SetDictBrush(dict, "YYAccentButtonBgBrush", bp.DryFill);
+            SetDictBrush(dict, "YYAccentButtonFgBrush", bp.Ink);
+            SetDictBrush(dict, "YYAccentButtonBorderBrush", bp.Stroke);
+            SetDictBrush(dict, "YYAccentButtonHoverBgBrush", bp.WashHover);
+            SetDictBrush(dict, "YYAccentButtonHoverBorderBrush", bp.StrokeHi);
+            SetDictBrush(dict, "YYAccentButtonPressBgBrush", bp.WashPress);
+            SetDictBrush(dict, "YYActiveButtonBgBrush", bp.Stone);
+            SetDictBrush(dict, "YYActiveButtonFgBrush", bp.InkSoft);
+            SetDictBrush(dict, "YYActiveButtonBorderBrush", bp.NeutralStroke);
+            SetDictBrush(dict, "YYActiveButtonHoverBgBrush", bp.StoneHover);
+            SetDictBrush(dict, "YYActiveButtonHoverBorderBrush", bp.StrokeSoft);
         }
 
         bool appDark = ThemeHelper.IsDark(Library.Prefs.ToElementTheme());

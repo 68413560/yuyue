@@ -177,7 +177,12 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
     val bottom = WindowInsets.navigationBars.getBottom(density)
     val model = remember(bookID) {
         // Still being read aloud with its pages closed: picked up as it is.
-        (library.nowPlaying as? ReaderModel)?.takeIf { it.bookID == bookID }?.also { library.nowPlaying = null } ?: run {
+        (library.nowPlaying as? ReaderModel)?.takeIf { it.bookID == bookID }?.also {
+            library.nowPlaying = null
+            it.pager.insetTop = top
+            it.pager.insetBottom = bottom
+            it.syncPagerToActivePlaybackIfNeeded()
+        } ?: run {
             val pager = ReaderPager(context, library.core, bookID)
             pager.insetTop = top
             pager.insetBottom = bottom
@@ -201,7 +206,9 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
     LaunchedEffect(pageTurnSound, pageTurnSoundStyleRaw) {
         if (pageTurnSound) PageTurnSound.prepareSelection(context, pageTurnSoundStyleRaw)
     }
-    LaunchedEffect(model, Papers.version, PaperAppearance.version) { model.papersChanged() }
+    val papersKey = Papers.version to PaperAppearance.version
+    val initialPapersKey = remember(model) { papersKey }
+    LaunchedEffect(model, papersKey) { if (papersKey != initialPapersKey) model.papersChanged() }
     LaunchedEffect(model, ScriptSettings.version) { model.defaultScriptChanged() }
     LaunchedEffect(model, bookID) { model.consumeIntent() }
     DisposableEffect(model) {
@@ -472,6 +479,13 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
             }
         }
 
+        var companionSettings by remember { mutableStateOf(false) }
+        var translateSettings by remember { mutableStateOf(false) }
+        var companionVersion by remember { mutableStateOf(0) }
+        LaunchedEffect(companionSettings, translateSettings) {
+            if (!companionSettings && !translateSettings) companionVersion++
+        }
+
         if (moreShown) {
             ReaderMoreSheet(
                 model = model,
@@ -481,6 +495,9 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
                 },
                 openToolbarSettings = {
                     toolbarSettingsShown = true
+                },
+                openTranslateSettings = {
+                    translateSettings = true
                 },
                 dismiss = { moreShown = false },
             )
@@ -498,6 +515,9 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
         if (model.tocShown) TocSheet(model, initialTab = tocInitialTab) { model.tocShown = false }
         if (model.settingsShown) TypesetSheet(model) { model.settingsShown = false }
         if (model.listenShown) ListenSheet(model) { model.listenShown = false }
+        model.shadowingRequest?.let { req ->
+            ShadowingPracticeSheet(req) { model.shadowingRequest = null }
+        }
         if (model.castShown && !app.yuyue.speech.DramaSynth.TEMPORARILY_UNAVAILABLE) CastSheet(model) { model.castShown = false }
         if (model.immersiveShown) ImmersiveSheet(model) { model.immersiveShown = false }
         if (model.rulesShown) ReplaceRulesSheet(library.core, bookID, changed = model::reloadBookText) { model.rulesShown = false }
@@ -534,13 +554,10 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
             library.scope.launch { kotlinx.coroutines.delay(150); library.presented = bookID }
         }) { model.txtShown = false }
         if (model.infoShown) library.books.firstOrNull { it.id == bookID }?.let { app.yuyue.shelf.BookInfoSheet(library, it) { model.infoShown = false } }
-        var companionSettings by remember { mutableStateOf(false) }
-        var companionVersion by remember { mutableStateOf(0) }
-        LaunchedEffect(companionSettings) { if (!companionSettings) companionVersion++ }
         if (model.companionShown) app.yuyue.companion.CompanionSheet(model, settings = { companionSettings = true }) { model.companionShown = false }
         val activeTranslating = translating ?: model.translatingSentence
         activeTranslating?.let { text ->
-            TranslateSheet(model, text, companionVersion, openSettings = { companionSettings = true }) {
+            TranslateSheet(model, text, companionVersion, openSettings = { translateSettings = true }) {
                 translating = null
                 model.translatingSentence = null
             }
@@ -549,6 +566,16 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
             WebSearchSheet(model = model, initial = req) {
                 webSearchRequest = null
             }
+        }
+        if (translateSettings) {
+            TranslateSettingsSheet(
+                core = library.core,
+                openCompanionSettings = {
+                    translateSettings = false
+                    companionSettings = true
+                },
+                dismiss = { translateSettings = false },
+            )
         }
         if (companionSettings) app.yuyue.companion.CompanionSettingsSheet { companionSettings = false }
         model.adjustingSentence?.let { (sec, sen) ->
@@ -907,10 +934,10 @@ private fun Chrome(
                         Modifier
                             .size(width = 30.dp, height = 34.dp)
                             .clip(CircleShape)
-                            .clickable(onClickLabel = t("留在这里")) { model.dismissReturn() },
+                            .clickable(onClickLabel = t("保持当前位置")) { model.dismissReturn() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.close, t("留在这里"), tint = paper.ink.copy(alpha = 0.5f), modifier = Modifier.size(11.dp))
+                        Icon(Icons.close, t("保持当前位置"), tint = paper.ink.copy(alpha = 0.5f), modifier = Modifier.size(11.dp))
                     }
                 }
             } }
@@ -1796,12 +1823,13 @@ private fun Cards(
                 Box(Modifier.fillMaxWidth().height(0.5.dp).background(YY.c.line))
 
                 // Ordered actions: primary 5 + circular ⌄ spring-expanding drawer for secondary actions
+                val shadowCtx = androidx.compose.ui.platform.LocalContext.current
                 val allActions = buildList<SelectionActionSpec> {
                     add(SelectionActionSpec.Standard(
                         id = "thought",
                         icon = Icons.noteEdit,
                         title = if (hasNote) t("改想法") else t("想法"),
-                        color = if (hasNote) tint.accent else YY.c.t1,
+                        color = YY.c.t1,
                     ) {
                         val m = current ?: model.mark()
                         model.dismissCards()
@@ -1810,7 +1838,7 @@ private fun Cards(
                     if (model.player != null) {
                         add(SelectionActionSpec.Standard("listen", Icons.speakerWave, t("从这听"), YY.c.t1) { model.readFrom(current) })
                     }
-                    add(SelectionActionSpec.Standard("ask", Icons.sparkle, t("问"), YY.tint.accent) {
+                    add(SelectionActionSpec.Standard("ask", Icons.sparkle, t("问"), YY.c.t1) {
                         model.captureCompanionAnchor()
                         val capturedAnchor = model.companionAnchor
                         model.dismissCards()
@@ -1835,6 +1863,11 @@ private fun Cards(
                         model.dismissCards()
                         translate(s)
                     })
+                    if (current != null && hasNote) {
+                        add(SelectionActionSpec.CopyMenu(current))
+                    } else {
+                        add(SelectionActionSpec.Standard("copy", Icons.copy, t("复制"), YY.c.t1) { model.copySelection() })
+                    }
                     if (current == null && text.isNotBlank()) {
                         add(SelectionActionSpec.Standard("color", Icons.dropHalffull, t("着色"), YY.c.t1) {
                             val picked = text
@@ -1843,19 +1876,26 @@ private fun Cards(
                             model.quickColorText = picked
                         })
                     }
-                    if (current != null && hasNote) {
-                        add(SelectionActionSpec.CopyMenu(current))
-                    } else {
-                        add(SelectionActionSpec.Standard("copy", Icons.copy, t("复制"), YY.c.t1) { model.copySelection() })
-                    }
                     add(SelectionActionSpec.Standard("share", Icons.share, t("分享"), YY.c.t1) {
                         model.dismissCards()
                         val book = model.detail?.summary
                         val quote = t("“%@”", text) + (current?.note?.let { "\n$it" } ?: "") + (book?.let { "\n" + t("——《%@》", it.title) } ?: "")
                         context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, quote), null))
                     })
+                    if (SHADOWING_FEATURE_ENABLED && text.isNotBlank()) {
+                        add(SelectionActionSpec.Standard("shadow", Icons.waveform, t("跟读"), YY.c.t1) {
+                            val picked = text
+                            val sec = current?.section?.toInt() ?: model.section
+                            model.shadowingRequest = buildBookSelectionShadowingRequest(
+                                model = model,
+                                context = shadowCtx,
+                                rawText = picked,
+                                section = sec,
+                            )
+                        })
+                    }
                     if (current == null && model.contextLine != null) {
-                        add(SelectionActionSpec.Standard("who", Icons.personCircle, t("谁说的"), YY.c.t1) { model.pickSpeakerFromSelection() })
+                        add(SelectionActionSpec.Standard("who", Icons.personCircle, t("说话人"), YY.c.t1) { model.pickSpeakerFromSelection() })
                     }
                     snap.sel?.takeIf { current == null }?.let { s ->
                         if (model.canPin) {
@@ -1890,13 +1930,13 @@ private fun Cards(
                                 modifier = Modifier
                                     .size(24.dp)
                                     .clip(CircleShape)
-                                    .background(if (expanded) tint.soft else YY.c.inset),
+                                    .background(YY.c.inset),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     Icons.chevronDown,
                                     contentDescription = if (expanded) t("收起") else t("更多操作"),
-                                    tint = if (expanded) tint.accent else YY.c.t2,
+                                    tint = if (expanded) YY.c.t1 else YY.c.t2,
                                     modifier = Modifier
                                         .size(12.dp)
                                         .graphicsLayer { rotationZ = chevronRot },
@@ -2607,7 +2647,7 @@ internal fun PlayerFailure(player: app.yuyue.speech.Player) {
     AlertDialog(
         onDismissRequest = { player.failure = null },
         containerColor = YY.c.card,
-        title = { Text(if (missing != null) t("这台手机还没有%@声音", missing) else t("朗读停下了"), color = YY.c.t1) },
+        title = { Text(if (missing != null) t("当前设备尚未安装%@声音", missing) else t("朗读已暂停"), color = YY.c.t1) },
         text = { Text(message, color = YY.c.t2) },
         confirmButton = when {
             missing != null && offlineFallback != null -> {
@@ -2796,7 +2836,7 @@ private fun ReaderFootnoteCard(
                 Modifier.size(28.dp).clip(CircleShape).clickable(onClick = done),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.close, t("关上注释"), tint = YY.c.t3, modifier = Modifier.size(12.dp))
+                Icon(Icons.close, t("关闭注释"), tint = YY.c.t3, modifier = Modifier.size(12.dp))
             }
         }
         Box(

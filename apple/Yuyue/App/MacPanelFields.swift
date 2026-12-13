@@ -433,7 +433,7 @@ final class AutoConnect {
     var busy: Bool { if case .checking = phase { true } else { false } }
 
     func start(_ checking: String, delay: Duration = .milliseconds(600),
-               describe: @escaping (Error) -> String = { $0.localizedDescription },
+               describe: @escaping (Error) -> String = { Library.message(for: $0) },
                work: @escaping @MainActor () async throws -> Outcome,
                done: @escaping @MainActor () -> Void) {
         task?.cancel()

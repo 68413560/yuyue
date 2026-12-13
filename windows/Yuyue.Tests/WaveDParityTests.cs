@@ -145,10 +145,10 @@ public sealed class WaveDParityTests
     [Fact]
     public void NoteExport_FormatsLocalizedHttpErrors()
     {
-        Assert.Contains("401", NoteExportService.FormatHttpError("Notion", HttpStatusCode.Unauthorized));
-        Assert.Contains("403", NoteExportService.FormatHttpError("Notion", HttpStatusCode.Forbidden));
-        Assert.Contains("404", NoteExportService.FormatHttpError("Notion", HttpStatusCode.NotFound));
-        Assert.Contains("429", NoteExportService.FormatHttpError("flomo", HttpStatusCode.TooManyRequests));
+        Assert.Equal("Notion 访问令牌无效或已过期，请重新生成并填写", NoteExportService.FormatHttpError("Notion", HttpStatusCode.Unauthorized));
+        Assert.Equal("Notion 没有目标页面的访问权限，请确认已完成授权", NoteExportService.FormatHttpError("Notion", HttpStatusCode.Forbidden));
+        Assert.Equal("Notion 目标页面或接口不存在，请检查页面链接及授权状态", NoteExportService.FormatHttpError("Notion", HttpStatusCode.NotFound));
+        Assert.Equal("flomo 请求过于频繁，请稍后重试", NoteExportService.FormatHttpError("flomo", HttpStatusCode.TooManyRequests));
     }
 
     [Fact]

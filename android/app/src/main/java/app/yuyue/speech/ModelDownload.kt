@@ -208,7 +208,22 @@ object ModelDownload {
         if (expectedBlake3.isNullOrEmpty()) return true
         if (!file.isFile) return false
         return runCatching {
-            uniffi.yuyue_core.fileDigest(file.path).equals(expectedBlake3, ignoreCase = true)
+            if (expectedBlake3.startsWith("sha256:", ignoreCase = true)) {
+                val want = expectedBlake3.substring("sha256:".length)
+                val md = java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buf = ByteArray(1 shl 20)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        md.update(buf, 0, n)
+                    }
+                }
+                val actual = md.digest().joinToString("") { "%02x".format(it) }
+                actual.equals(want, ignoreCase = true)
+            } else {
+                uniffi.yuyue_core.fileDigest(file.path).equals(expectedBlake3, ignoreCase = true)
+            }
         }.getOrDefault(false)
     }
 }

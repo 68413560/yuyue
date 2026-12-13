@@ -532,10 +532,10 @@ impl YuyueCore {
                 let deleted = is_book_deleted(self, &c.book_id) || load_book_text(self, &c.book_id).is_err();
                 c.source_removed = deleted;
                 if deleted {
-                    c.section_label = if ui_lang == "en" {
-                        "Source removed".into()
-                    } else {
-                        "来源已移除".into()
+                    c.section_label = match ui_lang.as_str() {
+                        "en" => "Source removed".into(),
+                        "zh-Hant" => "來源已移除".into(),
+                        _ => "来源已移除".into(),
                     };
                 } else if let Ok(text) = load_book_text(self, &c.book_id) {
                     if let Some(sents) = text.sentences.get(c.span.section as usize) {
@@ -561,9 +561,24 @@ impl YuyueCore {
         };
         let mut md = format!("# {}\n\n{}\n\n", note.title, note.content);
         if !note.citations.is_empty() {
-            md.push_str(if ui_lang == "en" { "## Citations\n\n" } else { "## 引用出处\n\n" });
+            md.push_str(match ui_lang.as_str() {
+                "en" => "## Citations\n\n",
+                "zh-Hant" => "## 引用出處\n\n",
+                _ => "## 引用出处\n\n",
+            });
             for c in &note.citations {
-                if c.source_removed {
+                if ui_lang == "en" {
+                    if c.source_removed {
+                        md.push_str(&format!("- *{}* — {}\n", c.book_title, c.section_label));
+                    } else {
+                        md.push_str(&format!(
+                            "- *{}* ({})\n  > {}\n",
+                            c.book_title,
+                            c.section_label,
+                            c.quote.trim()
+                        ));
+                    }
+                } else if c.source_removed {
                     md.push_str(&format!("- 《{}》 — {}\n", c.book_title, c.section_label));
                 } else {
                     md.push_str(&format!(

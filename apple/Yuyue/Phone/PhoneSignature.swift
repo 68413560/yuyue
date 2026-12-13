@@ -86,7 +86,7 @@ struct PencilSignature: View {
         .onTapGesture { write() }
         .onChange(of: run) { write() }
         .onDisappear { writing?.cancel() }
-        .accessibilityLabel(Text(verbatim: "CTT"))
+        .accessibilityLabel(Text("作者签名"))
     }
 
     /// One stroke after another, each as long as it is.

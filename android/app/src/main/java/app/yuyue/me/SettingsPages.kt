@@ -616,7 +616,7 @@ fun ReadingPage(library: Library, push: (MePage) -> Unit) {
                     }
                     val choices: List<Pair<String, YYPaper>?> =
                         paperPresets.map { it.tokens.id to it.tokens } +
-                        Papers.list.map { it.id to customTokens(it) } +
+                        Papers.list.map { it.id to (Papers.tokens(it.id) ?: customTokens(it)) } +
                         listOf(null)
                     Box(Modifier.alpha(if (eink) 0.45f else 1f)) {
                         TileGrid(choices, 3) { entry, m ->
@@ -846,6 +846,17 @@ fun ReadingPage(library: Library, push: (MePage) -> Unit) {
             }
         }
         YYLabel(t("沉浸阅读"))
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        var allowed by remember(context) { mutableStateOf(DoNotDisturb.allowed(context)) }
+        androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    allowed = DoNotDisturb.allowed(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
         YYGroup {
             row { DetailRow(t("进入与退出"), t("双击屏幕边缘进出，轻点中央临时唤出控制栏")) }
             row { DetailSwitch(t("打开书籍时自动进入"), null, always) { always = it } }
@@ -855,7 +866,6 @@ fun ReadingPage(library: Library, push: (MePage) -> Unit) {
             row { DetailSwitch(t("关闭翻页动画"), t("直接切换整页，无滑动过渡"), still) { still = it } }
             row { DetailSwitch(t("隐藏状态栏、时间和电量"), null, status) { status = it } }
             row { DetailSwitch(t("隐藏进度、页码和剩余时间"), null, progress) { progress = it } }
-            val allowed = DoNotDisturb.allowed(context)
             row { DetailSwitch(t("专注模式联动"), t("沉浸阅读时自动开启系统勿扰，退出后恢复；不影响手动开启的勿扰"), quiet) { quiet = it } }
             // Not let in yet: the way to the system page, as a row of its own under the switch.
             if (quiet && !allowed) row { YYRow(t("在系统设置中允许语阅管理勿扰"), titleColor = YY.c.warn, chevron = true) { DoNotDisturb.ask(context) } }
@@ -1645,7 +1655,7 @@ private fun HistoryFilterPill(title: String, count: Int, selected: Boolean, onCl
         horizontalArrangement = Arrangement.spacedBy(YY.s(4)),
     ) {
         Text(title, style = YY.font(10.5f, if (selected) FontWeight.SemiBold else FontWeight.Normal), color = if (selected) YY.c.t1 else YY.c.t2)
-        Text("$count", style = YY.font(9.5f, tnum = true), color = if (selected) YY.tint.accent else YY.c.t3)
+        Text("$count", style = YY.font(9.5f, tnum = true), color = if (selected) YY.c.t2 else YY.c.t3)
     }
 }
 
@@ -2001,7 +2011,7 @@ internal fun ChecksCard(items: List<String>, next: String?, failure: String?, do
             horizontalArrangement = Arrangement.spacedBy(YY.s(7)), verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.check, null, tint = YY.c.ok, modifier = Modifier.size(YY.s(12)))
-            Text(banner ?: t("已连上"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.ok)
+            Text(banner ?: t("已连接"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.ok)
         }
     }
 }

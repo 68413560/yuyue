@@ -9,7 +9,9 @@ struct YuyueApp: App {
 
     init() {
         AirTraffic.start()
-        AirCrashReports.start(apiKey: Feedback.appKey, endpoint: Feedback.crashEndpoint, teamID: Feedback.teamID)
+        if !Feedback.appKey.isEmpty {
+            AirCrashReports.start(apiKey: Feedback.appKey, endpoint: Feedback.crashEndpoint, teamID: Feedback.teamID)
+        }
         let loaded = Result { try Library() }
         _library = State(initialValue: loaded)
         #if os(macOS)

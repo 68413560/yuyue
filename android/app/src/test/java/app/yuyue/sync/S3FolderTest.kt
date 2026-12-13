@@ -122,7 +122,7 @@ class S3FolderTest {
     fun customUserAgentOverridesOkHttpDefaultAndPassesStrictGateway() {
         val emptyList = """<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>""".toByteArray()
         withServer({ req ->
-            if (req.userAgent != "S3Drive/1.0") {
+            if (req.userAgent != "MyClient/1.0") {
                 Triple(401, "application/xml", "<Error><Code>Unauthorized</Code><Message>Bad UA</Message></Error>".toByteArray())
             } else {
                 Triple(200, "application/xml", emptyList)
@@ -149,12 +149,12 @@ class S3FolderTest {
                     bucket = "books",
                     accessKeyId = "AKIA_TEST",
                     secretAccessKey = "SECRET_TEST",
-                    userAgent = "S3Drive/1.0",
+                    userAgent = "MyClient/1.0",
                 ),
             )
             customFolder.prepare()
             assertEquals("Yuyue/1.0", requests[0].userAgent)
-            assertEquals("S3Drive/1.0", requests[1].userAgent)
+            assertEquals("MyClient/1.0", requests[1].userAgent)
         }
     }
 

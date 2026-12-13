@@ -288,7 +288,7 @@ struct SyncSettings: View {
         case .failed: return String(localized: "同步未成功")
         case .idle:
             guard sync.isOn else { return String(localized: "尚未开启同步") }
-            guard let last = sync.lastSynced else { return String(localized: "已连上") }
+            guard let last = sync.lastSynced else { return String(localized: "已连接") }
             return String(localized: "已同步 · ") + Sync.ago(last)
         }
     }
@@ -362,20 +362,20 @@ struct SyncSettings: View {
                 HStack(alignment: .top) {
                     Image(systemName: symbol)
                         .font(.yy(size: 12.5, weight: .medium))
-                        .foregroundStyle(on || focused ? tint.accent : YYColor.t1)
+                        .foregroundStyle(YYColor.t1)
                         .frame(width: 28, height: 28)
-                        .background(on || focused ? tint.soft : YYColor.inset, in: .rect(cornerRadius: 8))
+                        .background(YYColor.inset, in: .rect(cornerRadius: 8))
                     Spacer()
                     if on {
-                        Image(systemName: "checkmark.circle").font(.yy(size: 14, weight: .semibold)).foregroundStyle(tint.accent)
+                        Image(systemName: "checkmark.circle").font(.yy(size: 14, weight: .semibold)).foregroundStyle(YYColor.ok)
                             .transition(.opacity)
                     } else if focused {
                         Text("配置中")
                             .font(.yy(size: 10, weight: .medium))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(tint.soft, in: .capsule)
+                            .background(YYColor.inset, in: .capsule)
                             .transition(.opacity)
                     }
                 }
@@ -549,7 +549,7 @@ private struct WebDAVInspector: View {
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(
                 title: isConnectedCurrent ? provider.title : String(localized: "连接 \(provider.short)"),
-                detail: isConnectedCurrent ? String(localized: "WebDAV · 已连上") : String(localized: "WebDAV · 填好后逐项检查连通")
+                detail: isConnectedCurrent ? String(localized: "WebDAV · 已连接") : String(localized: "WebDAV · 填写后逐项检查连通")
             ) {
                 WebDAVBrandTile(provider: provider, size: 30)
             }
@@ -614,7 +614,7 @@ private struct WebDAVInspector: View {
                     Spacer(minLength: 6)
                     if !checking {
                         if account == nil {
-                            Text("先填地址")
+                            Text("请先填写地址")
                                 .font(.yy(size: PanelScale.k * 11))
                                 .foregroundStyle(YYColor.t3)
                         } else {
@@ -639,7 +639,7 @@ private struct WebDAVInspector: View {
                     HStack(spacing: 7) {
                         Image(systemName: "checkmark")
                             .font(.yy(size: PanelScale.k * 10.5, weight: .bold))
-                        Text("已连上并开始同步")
+                        Text("已连接并开始同步")
                             .font(.yy(size: PanelScale.k * 12, weight: .medium))
                     }
                     .foregroundStyle(YYColor.ok)
@@ -1105,7 +1105,7 @@ private struct S3Inspector: View {
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(
                 title: isConnectedCurrent ? "S3 · \(bucket)" : String(localized: "连接 S3 对象存储"),
-                detail: isConnectedCurrent ? String(localized: "S3 V4 · 已连上") : String(localized: "S3 V4 · 填好后逐项检查连通")
+                detail: isConnectedCurrent ? String(localized: "S3 V4 · 已连接") : String(localized: "S3 V4 · 填写后逐项检查连通")
             ) {
                 SyncMethodTile(symbol: "cylinder.split.1x2", active: sync.method == .s3, size: 30)
             }
@@ -1127,16 +1127,30 @@ private struct S3Inspector: View {
                 PanelField(label: String(localized: "目录前缀"), text: $prefix, prompt: "yuyue", mono: true, bad: prefixAtFault, submit: run)
                 PanelField(label: String(localized: "区域"), text: $region, prompt: provider.regionPlaceholder, mono: true, bad: authAtFault, submit: run)
                 PanelRow { Text("寻址风格") } trailing: {
-                    Picker("", selection: $addressing) {
-                        Text("自动").tag(S3Addressing.auto)
-                        Text("路径风格").tag(S3Addressing.path)
-                        Text("虚拟主机").tag(S3Addressing.virtualHosted)
+                    let currentLabel: String = switch addressing {
+                    case .auto: String(localized: "自动")
+                    case .path: String(localized: "路径风格")
+                    case .virtualHosted: String(localized: "虚拟主机")
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
+                    YYPaperDropdown(
+                        entries: [
+                            .option(id: "auto", title: String(localized: "自动"), detail: String(localized: "按接入点推断"), selected: addressing == .auto) {
+                                addressing = .auto
+                            },
+                            .option(id: "path", title: String(localized: "路径风格"), detail: "R2 / MinIO", selected: addressing == .path) {
+                                addressing = .path
+                            },
+                            .option(id: "vhost", title: String(localized: "虚拟主机"), detail: "OSS / COS / S3", selected: addressing == .virtualHosted) {
+                                addressing = .virtualHosted
+                            },
+                        ],
+                        align: .trailing,
+                        minWidth: 192
+                    ) {
+                        YYPaperPickerLabel(title: currentLabel, compact: true)
+                    }
                 }
-                PanelField(label: "User-Agent", text: $userAgent, prompt: String(localized: "留空使用默认（如 S3Drive/1.0）"), mono: true, bad: authAtFault, submit: run)
+                PanelField(label: "User-Agent", text: $userAgent, prompt: String(localized: "留空使用默认（如 MyClient/1.0）"), mono: true, bad: authAtFault, submit: run)
             }
 
             let canRun = account != nil && !checking
@@ -1175,7 +1189,7 @@ private struct S3Inspector: View {
                     HStack(spacing: 7) {
                         Image(systemName: "checkmark")
                             .font(.yy(size: PanelScale.k * 10.5, weight: .bold))
-                        Text("已连上并开始同步")
+                        Text("已连接并开始同步")
                             .font(.yy(size: PanelScale.k * 12, weight: .medium))
                     }
                     .foregroundStyle(YYColor.ok)

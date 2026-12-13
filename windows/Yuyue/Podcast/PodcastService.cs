@@ -261,7 +261,7 @@ public sealed class PodcastService
             string fileName = Uri.UnescapeDataString(Path.GetFileNameWithoutExtension(lowerPath));
             if (string.IsNullOrWhiteSpace(fileName)) fileName = "外部音频单集";
             var single = await Task.Run(() => _library.Core.PodcastImportSingleIssue(
-                fileName, "单集直听", "从音频直链放入收听台", "", url, null, null, 900, "zh-CN", PodcastSourceKind.SingleImport));
+                fileName, "单集直听", "从音频直链放入收听台", "", url, null, null, 900, "auto", PodcastSourceKind.SingleImport));
             if (!isRefresh) _library.Analytics.TrackAudioFeatureUsed("podcast_added");
             return (null, single);
         }
@@ -306,7 +306,7 @@ public sealed class PodcastService
                 null,
                 webEp.ArtworkUrl,
                 webEp.DurationSec > 0 ? webEp.DurationSec : 1200u,
-                "zh-CN",
+                "auto",
                 PodcastSourceKind.SingleImport));
             if (!isRefresh) _library.Analytics.TrackAudioFeatureUsed("podcast_added");
             return (null, single);
@@ -342,7 +342,7 @@ public sealed class PodcastService
                 AddedAt: iss.AddedAt,
                 RefreshedAt: iss.AddedAt);
         }
-        throw new InvalidOperationException("未能识别该链接中的播客订阅或音频单集");
+        throw new UserFacingException("未能识别该链接中的播客订阅或音频单集");
     }
 
     public async Task<(int Added, bool Exhausted)> LoadMoreEpisodesAsync(PodcastChannel channel)
@@ -447,7 +447,7 @@ public sealed class PodcastService
         string hint = Path.GetFileName(filePath);
         uint count = await Task.Run(() => _library.Core.PodcastImportSubtitleBytes(issueId, bytes, hint), ct);
         if (count == 0)
-            throw new InvalidOperationException("未在字幕文件中解析出带时间轴的字幕行（支持 .srt / .vtt / .lrc / .json）。");
+            throw new UserFacingException("未在字幕文件中解析出带时间轴的字幕（支持 .srt / .vtt / .lrc / .json）。");
         return (int)count;
     }
 
@@ -521,7 +521,7 @@ public sealed class PodcastService
         catch { }
 
         var issue = await Task.Run(() => _library.Core.PodcastImportSingleIssue(
-            title, author, "从本机音频文件直接放入收听台", "", null, storedPath, null, durSec, "zh-CN", PodcastSourceKind.LocalAudio));
+            title, author, "从本机音频文件直接放入收听台", "", null, storedPath, null, durSec, "auto", PodcastSourceKind.LocalAudio));
         // Auto-attach a same-stem sidecar subtitle (.srt / .vtt / .lrc / .json) next to the imported audio file.
         try
         {
@@ -759,39 +759,189 @@ public sealed class PodcastService
     }
 
     /// <summary>
-    /// On-device transcription for an external/local podcast issue using <see cref="WindowsTranscriber.TranscribeFileAsync"/>
-    /// (local Whisper / configured Whisper API / offline SAPI 5) and stores result via <c>Core.PodcastSetTranscript</c>.
+    /// True when opening an episode without subtitles can auto-start offline ASR immediately
+    /// without kicking off an unprompted model download.
     /// </summary>
-    public async Task<int> TranscribeIssueOnDeviceAsync(string issueId, Action<string>? onStatus = null, CancellationToken ct = default)
+    public bool CanAutoTranscribe(PodcastIssue issue)
+    {
+        if (issue.StudioKind is not null) return false;
+        if (string.IsNullOrWhiteSpace(issue.LocalAudioPath) && string.IsNullOrWhiteSpace(issue.AudioUrl))
+            return false;
+        string lang = CohereListener.NormalizeRequestLanguage(issue.Language);
+        return CohereListener.ShouldUse(_library, lang)
+            || SenseVoiceListener.IsInstalled(_library.DataDir);
+    }
+
+    /// <summary>
+    /// On-device transcription for an external/local podcast issue.
+    /// When Cohere 2.0 is active, uses focus-first progressive slicing (30 s around current playback position first,
+    /// then 60 s chunks) with live <c>PodcastMergeTranscriptChunk</c> updates followed by a single full-episode
+    /// streaming Sortformer pass so speaker labels stay consistent across chunk boundaries.
+    /// </summary>
+    public async Task<int> TranscribeIssueOnDeviceAsync(
+        string issueId,
+        Action<string>? onStatus = null,
+        CancellationToken ct = default,
+        double? focusSec = null,
+        Action<int>? onChunkUpdated = null)
     {
         var issue = _library.Core.PodcastIssue(issueId);
-        onStatus?.Invoke("正在准备单集音频…");
+        onStatus?.Invoke(L10n.T("正在准备单集音频…"));
         string? localPath = await EnsureLocalAudioPathAsync(issue, downloadIfRemote: true, ct);
         if (string.IsNullOrWhiteSpace(localPath))
-            throw new InvalidOperationException("该单集没有可用的音频文件或直链，无法转写。");
+            throw new UserFacingException(L10n.T("该单集没有可用的音频文件或直链，无法转写。"));
 
-        string scratchDir = Path.Combine(CacheDir, "transcribe", issueId);
+        string scratchDir = Path.Combine(CacheDir, "transcribe", $"{issueId}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(scratchDir);
-        string lang = string.IsNullOrWhiteSpace(issue.Language) ? "zh-CN" : issue.Language;
+        string lang = CohereListener.NormalizeRequestLanguage(issue.Language);
 
         try
         {
-            string? senseVoiceError = null;
-            if (!SenseVoiceListener.IsInstalled(_library.DataDir))
+            string? asrPrepareError = null;
+            if (!CohereListener.ShouldUse(_library, lang))
             {
-                try
+                if (CohereListener.WillDownloadCohere(_library, lang))
                 {
-                    onStatus?.Invoke("正在准备 SenseVoice 离线语音转写模型 (~228 MB)…");
-                    await SenseVoiceListener.EnsureAsync(
-                        _library.DataDir,
-                        frac => onStatus?.Invoke($"正在下载 SenseVoice 离线转写模型 {(int)Math.Round(frac * 100)}%…"),
-                        ct);
+                    try
+                    {
+                        var tierSpec = CohereListener.SpecFor(CohereListener.ActiveTier(_library));
+                        onStatus?.Invoke(L10n.Tr(
+                            $"正在准备 Cohere 2.0 离线识别模型 (~{tierSpec.TotalMb} MB)…",
+                            $"Preparing Cohere 2.0 offline speech model (~{tierSpec.TotalMb} MB)…"));
+                        await CohereListener.EnsureAsync(
+                            _library.DataDir,
+                            frac => onStatus?.Invoke(L10n.Tr(
+                                $"正在下载 Cohere 2.0 离线识别模型 {(int)Math.Round(frac * 100)}%…",
+                                $"Downloading Cohere 2.0 offline speech model {(int)Math.Round(frac * 100)}%…")),
+                            ct,
+                            tierSpec.Tier);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        asrPrepareError = UserErrorFormatter.Format(ex, "离线语音识别模型准备失败");
+                    }
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
+                if (!CohereListener.ShouldUse(_library, lang) && !SenseVoiceListener.IsInstalled(_library.DataDir))
                 {
-                    senseVoiceError = ex.Message;
-                    // Offline or disk full: fall through to Whisper endpoint or built-in Windows SAPI
+                    try
+                    {
+                        onStatus?.Invoke(L10n.T("正在准备 SenseVoice 离线语音转写模型 (~228 MB)…"));
+                        await SenseVoiceListener.EnsureAsync(
+                            _library.DataDir,
+                            frac => onStatus?.Invoke(L10n.Tr(
+                                $"正在下载 SenseVoice 离线转写模型 {(int)Math.Round(frac * 100)}%…",
+                                $"Downloading SenseVoice offline speech model {(int)Math.Round(frac * 100)}%…")),
+                            ct);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        asrPrepareError = UserErrorFormatter.Format(ex, "离线语音识别模型准备失败");
+                        // Offline or disk full: fall through to Whisper endpoint or built-in Windows SAPI
+                    }
+                }
+            }
+
+            // Focus-first progressive transcription when Cohere 2.0 is ready:
+            if (CohereListener.ShouldUse(_library, lang))
+            {
+                string wavPath = await Aligner.EnsurePcm16kWavAsync(localPath, scratchDir, 0, ct);
+                if (Aligner.TryReadWavInfo(wavPath, out var wavInfo) && wavInfo.SampleCount > 0)
+                {
+                    double totalDur = Math.Max(issue.DurationSec, wavInfo.SampleCount / (double)wavInfo.SampleRate);
+                    double anchorSec = Math.Clamp(focusSec ?? issue.PositionSec, 0.0, Math.Max(0.0, totalDur));
+                    var slices = new List<(double Start, double End)>();
+                    if (totalDur > 35.0)
+                    {
+                        double firstStart = Math.Max(0.0, anchorSec - 2.0);
+                        double firstEnd = Math.Min(totalDur, firstStart + 30.0);
+                        slices.Add((firstStart, firstEnd));
+                        for (double c = firstEnd; c < totalDur - 0.5; c += 60.0)
+                            slices.Add((c, Math.Min(totalDur, c + 60.0)));
+                        if (firstStart > 0.5)
+                        {
+                            for (double b = 0.0; b < firstStart - 0.5; b += 60.0)
+                                slices.Add((b, Math.Min(firstStart, b + 60.0)));
+                        }
+                    }
+                    else
+                    {
+                        slices.Add((0.0, totalDur));
+                    }
+
+                    bool useDiarize = _library.Prefs.AsrDiarizeEnabled && CohereListener.IsDiarizeInstalled(_library.DataDir);
+                    string speakerPrefix = L10n.T("说话人");
+                    double covered = 0.0;
+                    int mergedTotal = 0;
+
+                    for (int idx = 0; idx < slices.Count; idx++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var (s0, s1) = slices[idx];
+                        double span = Math.Max(1.0, s1 - s0);
+                        onStatus?.Invoke(idx == 0
+                            ? L10n.T("正在优先转写当前位置字幕…")
+                            : L10n.Tr(
+                                $"正在后台转写其余段落 {(int)Math.Clamp(Math.Round(covered / Math.Max(1.0, totalDur) * 100.0), 1, 99)}%…",
+                                $"Transcribing remaining segments {(int)Math.Clamp(Math.Round(covered / Math.Max(1.0, totalDur) * 100.0), 1, 99)}%…"));
+
+                        var res = await CohereListener.TranscribePcm16kWavRangeDetailedAsync(
+                            _library.DataDir,
+                            wavPath,
+                            wavInfo,
+                            s0,
+                            s1,
+                            lang,
+                            globalOffsetSec: 0.0,
+                            cleanMode: _library.Prefs.AsrCleanMode,
+                            vadSplit: true,
+                            onLocalSecondsDone: null,
+                            ct: ct);
+
+                        string effLang = !string.IsNullOrWhiteSpace(res?.DetectedLanguage) ? res!.DetectedLanguage! : lang;
+                        string defaultSpeaker = useDiarize ? "" : issue.ShowTitle;
+                        MagazineSentence[] built = res is not null && res.Words.Length > 0
+                            ? await Task.Run(() => GroupWordsIntoMagazineSentences(res.Words, defaultSpeaker, effLang), ct)
+                            : [];
+                        double rangeEnd = s1 > s0 ? s1 : (built.Length > 0 ? built[^1].T1 : s0);
+                        var merged = await Task.Run(() => _library.Core.PodcastMergeTranscriptChunk(
+                            issueId,
+                            s0,
+                            rangeEnd,
+                            built,
+                            res?.DetectedLanguage,
+                            PodcastFidelity.L2Magazine), ct);
+                        mergedTotal = merged.Length;
+                        onChunkUpdated?.Invoke(mergedTotal);
+                        covered += span;
+                    }
+
+                    if (mergedTotal == 0)
+                        throw new UserFacingException(L10n.T("转写未识别出有效文字，请确认音频包含清晰人声。"));
+
+                    // Full-episode streaming Sortformer pass after all slices finish so speaker IDs never flip across chunk boundaries.
+                    if (useDiarize)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        onStatus?.Invoke(L10n.T("正在分析说话人角色…"));
+                        var turns = await CohereListener.DiarizePcm16kWavRangeAsync(
+                            _library.DataDir, wavPath, wavInfo, 0.0, 0.0, globalOffsetSec: 0.0, ct);
+                        if (turns.Length > 0)
+                        {
+                            var current = await Task.Run(() => _library.Core.PodcastTranscript(issueId), ct);
+                            if (current.Length > 0)
+                            {
+                                var assigned = await Task.Run(() => YuyueCoreMethods.PodcastAssignSpeakers(current, turns, speakerPrefix), ct);
+                                await Task.Run(() => _library.Core.PodcastSetTranscript(issueId, assigned, PodcastFidelity.L2Magazine), ct);
+                                mergedTotal = assigned.Length;
+                                onChunkUpdated?.Invoke(mergedTotal);
+                            }
+                        }
+                    }
+
+                    _library.Analytics.TrackAudioFeatureUsed("podcast_transcribe");
+                    return mergedTotal;
                 }
             }
 
@@ -810,17 +960,17 @@ public sealed class PodcastService
                     onLocalSecondsDone: sec => onStatus?.Invoke($"已转写 {System.TimeSpan.FromSeconds(sec):mm\\:ss}…"),
                     ct: ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException && !string.IsNullOrWhiteSpace(senseVoiceError))
+            catch (Exception ex) when (ex is not OperationCanceledException && !string.IsNullOrWhiteSpace(asrPrepareError))
             {
-                throw new InvalidOperationException($"SenseVoice 模型准备失败（{senseVoiceError}），且备选转写失败：{ex.Message}", ex);
+                throw new UserFacingException($"离线语音识别模型未就绪（{asrPrepareError}），且备选转写失败：{UserErrorFormatter.Format(ex, "请检查网络或离线语音识别模型后重试")}", ex);
             }
 
             if (words.Length == 0)
             {
-                string detail = !string.IsNullOrWhiteSpace(senseVoiceError)
-                    ? $"（SenseVoice 模型未就绪：{senseVoiceError}）"
+                string detail = !string.IsNullOrWhiteSpace(asrPrepareError)
+                    ? $"（{asrPrepareError}）"
                     : "";
-                throw new InvalidOperationException($"转写未识别出有效文字{detail}，请确认 SenseVoice 离线模型、本机 Whisper 服务或系统语音识别语言包可用。");
+                throw new UserFacingException($"转写未识别出有效文字{detail}，请确认离线语音识别模型或系统语音识别服务可用。");
             }
 
             var sentences = GroupWordsIntoMagazineSentences(words, issue.ShowTitle, lang);
@@ -831,6 +981,7 @@ public sealed class PodcastService
         }
         finally
         {
+            CohereListener.Unload();
             SenseVoiceListener.Unload();
             try { if (Directory.Exists(scratchDir)) Directory.Delete(scratchDir, recursive: true); } catch { }
         }

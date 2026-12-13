@@ -238,32 +238,22 @@ struct MacReviewSheet: View {
 
     private var top: some View {
         HStack {
-            roundButton("xmark") { dismiss() }.keyboardShortcut(.cancelAction)
+            YYSheetCloseButton(action: { dismiss() })
             Spacer()
             Text(heading).font(.yy(size: 13, weight: .bold)).monospacedDigit().foregroundStyle(YYColor.t1)
             Spacer()
             if let item = review.current {
                 ShareLink(item: shareText(item)) {
-                    Image(systemName: "square.and.arrow.up").font(.yy(size: 12, weight: .medium))
+                    Image(systemName: "square.and.arrow.up").font(YYUI.font(11, .medium))
                         .foregroundStyle(YYColor.t2)
-                        .frame(width: 30, height: 30)
-                        .background(YYColor.card, in: .circle)
+                        .frame(width: YYUI.sheetCloseSize, height: YYUI.sheetCloseSize)
+                        .background(YYColor.inset, in: .circle)
                 }
                 .buttonStyle(.plain)
             } else {
-                Color.clear.frame(width: 30, height: 30)
+                Color.clear.frame(width: YYUI.sheetCloseSize, height: YYUI.sheetCloseSize)
             }
         }
-    }
-
-    private func roundButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.yy(size: 11, weight: .semibold))
-                .foregroundStyle(YYColor.t2)
-                .frame(width: 30, height: 30)
-                .background(YYColor.card, in: .circle)
-        }
-        .buttonStyle(.plain)
     }
 
     private var dots: some View {
@@ -279,7 +269,7 @@ struct MacReviewSheet: View {
     private func card(_ item: ReviewItem) -> some View {
         let book = library.books.first { $0.id == item.book }
         return VStack(alignment: .leading, spacing: 0) {
-            Text("“").font(.custom("Georgia", size: 40)).foregroundStyle(tint.accent).frame(height: 22, alignment: .top)
+            Text("“").font(.custom("Georgia", size: 40)).foregroundStyle(YYColor.t3.opacity(0.5)).frame(height: 22, alignment: .top)
             VStack(alignment: .leading, spacing: 14) {
                     Text(item.mark.text)
                         .font(YYUI.serif(19, .semibold))
@@ -291,7 +281,7 @@ struct MacReviewSheet: View {
                         Text(note)
                             .font(.custom("Kaiti SC", size: 13))
                             .lineSpacing(6)
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t1.opacity(0.92))
                             .padding(.leading, 10)
                             .overlay(alignment: .leading) { Rectangle().fill(tint.accent).frame(width: 1.5) }
                     }

@@ -174,12 +174,7 @@ struct AudiobookScreen: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button("合成") { library.pair(player.summary, with: ebook) }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(YYColor.bg)
-                    .padding(.horizontal, 12)
-                    .frame(height: 26)
-                    .background(YYColor.t1, in: .capsule)
+                    .buttonStyle(YYButtonStyle(kind: .main, size: .small))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -355,7 +350,30 @@ struct AudiobookScreen: View {
 
     private var buttons: some View {
         HStack {
-            // One level, as 定时 beside it: the rates, the one in use ticked.
+            // One level, as 定时 beside it.
+            #if os(macOS)
+            YYPaperDropdown(
+                entries: ([0.75, 1, 1.1, 1.2, 1.25, 1.5, 1.75, 2, 2.5, 3] as [Float]).map { r in
+                    .option(
+                        id: "ab-rate-\(r)",
+                        title: Self.rate(r),
+                        detail: YYPlaybackRate.detail(Double(r)),
+                        monospacedDigits: true,
+                        selected: abs(player.rate - r) < 0.02
+                    ) {
+                        player.rate = r
+                    }
+                },
+                align: .leading,
+                minWidth: 162,
+                maxWidth: 196
+            ) {
+                Text(Self.rate(player.rate))
+                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .frame(width: 40, height: 40)
+            }
+            .fixedSize()
+            #else
             Menu {
                 ForEach([0.75, 1, 1.1, 1.2, 1.25, 1.5, 1.75, 2, 2.5, 3] as [Float], id: \.self) { r in
                     Button { player.rate = r } label: {
@@ -369,6 +387,7 @@ struct AudiobookScreen: View {
             }
             .menuIndicator(.hidden)
             .fixedSize()
+            #endif
             Spacer()
             Button("后退 15 秒", systemImage: "gobackward.15") { player.skip(-AudiobookPlayer.back) }
                 .font(.system(size: 22))
@@ -400,7 +419,7 @@ struct AudiobookScreen: View {
         Menu {
             Section {
                 if player.canStopAtSentence {
-                    sleepItem("念完这句", on: { if case .sentence = $0 { true } else { false } }) { player.sleepAtSentenceEnd() }
+                    sleepItem("本句读完", on: { if case .sentence = $0 { true } else { false } }) { player.sleepAtSentenceEnd() }
                 }
                 sleepItem("本集完", on: { $0 == .chapter }) { player.sleep = .chapter }
             }
@@ -442,7 +461,7 @@ struct AudiobookScreen: View {
             OutputTile()
         }
         .confirmationDialog("定时", isPresented: $timer) {
-            if player.canStopAtSentence { Button("念完这句") { player.sleepAtSentenceEnd() } }
+            if player.canStopAtSentence { Button("本句读完") { player.sleepAtSentenceEnd() } }
             Button("本集完") { player.sleep = .chapter }
             ForEach([15, 30, 45, 60, 90], id: \.self) { m in
                 Button("\(m) 分钟") { player.sleep = .until(Date().addingTimeInterval(Double(m) * 60), minutes: m) }
@@ -467,7 +486,7 @@ struct AudiobookScreen: View {
     private var sleepName: String {
         switch player.sleep {
         case .off: String(localized: "关")
-        case .sentence: String(localized: "念完这句")
+        case .sentence: String(localized: "本句读完")
         case .chapter: String(localized: "本集完")
         case .until(_, let m): String(localized: "\(m) 分钟")
         }
@@ -789,7 +808,11 @@ struct TextVersionCard: View {
 
     private func detail(_ job: Audiobooks.TextJob?) -> String {
         guard let job else {
-            return Transcriber.available ? String(localized: "把录音转成文字，能翻能搜能划线") : String(localized: "先在系统设置里开启语音识别，才能在这台设备上转写")
+            #if os(macOS)
+            return Transcriber.available ? String(localized: "将录音转为文字，支持翻页、搜索与划线") : String(localized: "请先在「系统设置」中开启语音识别，才能在此设备上转写")
+            #else
+            return Transcriber.available ? String(localized: "将录音转为文字，支持翻页、搜索与划线") : String(localized: "请先在「设置」中开启语音识别，才能在此设备上转写")
+            #endif
         }
         if let p = job.problem { return p }
         let left = job.left.map { String(localized: " · 还要约 \(Audiobook.length($0))") } ?? ""

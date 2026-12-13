@@ -336,9 +336,13 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         SidebarAddCollectionBtn.Content = YYIcons.Make("plus", 11.5, ThemeHelper.Brush(p.T3));
         IconFeedback.Content = YYIcons.Make("feedback", 14, ThemeHelper.Brush(p.T2));
         IconSettings.Content = YYIcons.Make("gear", 14, ThemeHelper.Brush(p.T2));
-        ImportBtnIcon.Content = YYIcons.Make("plus", 12.5, ThemeHelper.Brush(Colors.White));
-        ImportDropdownIcon.Content = YYIcons.Make("chevron-down", 10, ThemeHelper.Brush(Colors.White));
-        ImportSplitBorder.Background = ThemeHelper.Brush(tc.Fill);
+        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
+        ImportBtnIcon.Content = YYIcons.Make("plus", 12.5, ThemeHelper.Brush(bp.Ink));
+        ImportBtnText.Foreground = ThemeHelper.Brush(bp.Ink);
+        ImportDropdownIcon.Content = YYIcons.Make("chevron-down", 10, ThemeHelper.Brush(bp.Ink));
+        ImportSplitBorder.Background = ThemeHelper.Brush(bp.DryFill);
+        ImportSplitBorder.BorderBrush = ThemeHelper.Brush(bp.Stroke);
+        ImportSplitDivider.Background = ThemeHelper.Brush(bp.StrokeFaint);
         GridViewBtn.Content = YYIcons.Make("grid-view", 13.5, ThemeHelper.Brush(p.T2));
         ListViewBtn.Content = YYIcons.Make("list-view", 13.5, ThemeHelper.Brush(p.T2));
         SortBtnIcon.Content = YYIcons.Make(_sortAsc ? "sort-asc" : "sort-desc", 13, ThemeHelper.Brush(p.T2));
@@ -741,7 +745,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
                     statsBtn.Click += async (_, _) =>
                     {
                         try { await ShowReadingStatsDialogAsync(dark); }
-                        catch (Exception ex) { ShowToast($"打开阅读统计失败：{ex.Message}"); }
+                        catch (Exception ex) { ShowToast(UserErrorFormatter.Format(ex, "打开阅读统计失败，请重试")); }
                     };
 
                     HeaderRightExtras.Children.Add(statsBtn);
@@ -1171,17 +1175,19 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
 
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(btns, 1);
+        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
         var listenBtn = new Button
         {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
             Content = YYIcons.Make("headphones", 12.5, ThemeHelper.Brush(p.T2)),
             Width = 28,
             Height = 26,
             MinWidth = 28,
             MinHeight = 26,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(5),
-            Background = ThemeHelper.Brush(p.Inset),
-            BorderBrush = ThemeHelper.Brush(p.Line),
+            CornerRadius = new CornerRadius(8),
+            Background = ThemeHelper.Brush(Colors.Transparent),
+            BorderBrush = ThemeHelper.Brush(Colors.Transparent),
             BorderThickness = new Thickness(1),
             UseSystemFocusVisuals = false,
         };
@@ -1192,16 +1198,17 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
 
         var readBtn = new Button
         {
-            Style = (Style)Application.Current.Resources["YYFluentSoftAccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
             Content = L10n.T(book.Format == BookFormat.Audio ? "接着听" : "接着读"),
             Height = 26,
             MinHeight = 26,
             Padding = new Thickness(10, 0, 10, 0),
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(8),
             FontSize = 11.5,
-            Background = ThemeHelper.Brush(tc.Soft),
-            Foreground = ThemeHelper.Brush(tc.Accent),
-            BorderBrush = ThemeHelper.Brush(tc.Edge),
+            Background = ThemeHelper.Brush(Colors.Transparent),
+            Foreground = ThemeHelper.Brush(bp.Ink),
+            BorderBrush = ThemeHelper.Brush(bp.Stroke),
+            BorderThickness = new Thickness(bp.MainBorderWidth),
         };
         readBtn.Click += (_, _) => TryOpenBook(book);
         readBtn.Tapped += (_, e) => e.Handled = true;
@@ -1398,7 +1405,6 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
             Padding = new Thickness(7, 0, 7, 0),
             CornerRadius = new CornerRadius(4),
             FontSize = 11,
-            Background = ThemeHelper.Brush(tc.Fill),
         };
         qOpenBtn.Click += (_, _) => TryOpenBook(book);
         qOpenBtn.Tapped += (_, e) => e.Handled = true;
@@ -1965,11 +1971,11 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         };
         bool isAudioEmpty = _activeSection == "audio";
         bool isCollectionEmpty = _activeSection.StartsWith("col:", StringComparison.Ordinal);
-        stack.Children.Add(YYIcons.Make(isAudioEmpty ? "headphones" : "book-open", 36, ThemeHelper.Brush(tc.Accent)));
+        stack.Children.Add(YYIcons.Make(isAudioEmpty ? "headphones" : "book-open", 36, ThemeHelper.Brush(p.T3)));
         stack.Children.Add(new TextBlock
         {
             Text = L10n.T(trulyEmpty
-                ? (isAudioEmpty ? "还没有有声书" : isCollectionEmpty ? "还没有书" : "书架是空的")
+                ? (isAudioEmpty ? "暂无有声书" : isCollectionEmpty ? "暂无书籍" : "书架暂无书籍")
                 : "当前筛选条件下没有匹配的书"),
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
@@ -2552,7 +2558,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         }
         catch (Exception ex)
         {
-            ShowToast($"切换状态失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "切换阅读状态失败，请重试"));
             return;
         }
 
@@ -2590,25 +2596,25 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
     }
 
     private static (Color Dot, Color Fg, Color Bg, Color Edge) ResolveReadingStatusTone(
-        ReadingStatus status, bool dark, YYTintColors tc) => status switch
+        ReadingStatus status, bool dark, YYPalette p, YYTintColors tc) => status switch
     {
         ReadingStatus.Finished => dark
-            ? (Color.FromArgb(255, 74, 196, 130), Color.FromArgb(255, 108, 214, 156), Color.FromArgb(46, 56, 176, 112), Color.FromArgb(95, 74, 196, 130))
-            : (Color.FromArgb(255, 36, 138, 84), Color.FromArgb(255, 24, 112, 66), Color.FromArgb(30, 36, 138, 84), Color.FromArgb(88, 36, 138, 84)),
+            ? (Color.FromArgb(255, 107, 179, 139), Color.FromArgb(255, 107, 179, 139), p.Inset, p.Line)
+            : (Color.FromArgb(255, 61, 122, 90), Color.FromArgb(255, 61, 122, 90), p.Inset, p.Line),
         ReadingStatus.Want => dark
-            ? (Color.FromArgb(255, 104, 168, 245), Color.FromArgb(255, 138, 190, 252), Color.FromArgb(46, 72, 138, 224), Color.FromArgb(95, 104, 168, 245))
-            : (Color.FromArgb(255, 43, 108, 196), Color.FromArgb(255, 32, 88, 168), Color.FromArgb(26, 43, 108, 196), Color.FromArgb(82, 43, 108, 196)),
+            ? (Color.FromArgb(255, 142, 164, 184), p.T2, p.Inset, p.Line)
+            : (Color.FromArgb(255, 90, 112, 132), p.T2, p.Inset, p.Line),
         ReadingStatus.Paused => dark
-            ? (Color.FromArgb(255, 230, 168, 76), Color.FromArgb(255, 240, 188, 106), Color.FromArgb(46, 204, 138, 38), Color.FromArgb(95, 230, 168, 76))
-            : (Color.FromArgb(255, 183, 110, 18), Color.FromArgb(255, 148, 86, 10), Color.FromArgb(30, 183, 110, 18), Color.FromArgb(88, 183, 110, 18)),
+            ? (Color.FromArgb(255, 207, 160, 94), p.T2, p.Inset, p.Line)
+            : (Color.FromArgb(255, 158, 111, 52), p.T2, p.Inset, p.Line),
         ReadingStatus.Dropped => dark
-            ? (Color.FromArgb(255, 226, 124, 114), Color.FromArgb(255, 236, 148, 138), Color.FromArgb(46, 196, 86, 76), Color.FromArgb(95, 226, 124, 114))
-            : (Color.FromArgb(255, 181, 72, 62), Color.FromArgb(255, 152, 54, 46), Color.FromArgb(26, 181, 72, 62), Color.FromArgb(84, 181, 72, 62)),
+            ? (Color.FromArgb(255, 120, 116, 111), p.T3, p.Inset, p.Line)
+            : (Color.FromArgb(255, 155, 149, 142), p.T3, p.Inset, p.Line),
         _ => (
             tc.Accent,
-            tc.Accent,
-            tc.Soft,
-            tc.Edge),
+            p.T2,
+            p.Inset,
+            p.Line),
     };
 
     private Border? BuildGridStatusPill(BookSummary book, int pct, bool dark, YYPalette p, YYTintColors tc)
@@ -2616,18 +2622,18 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         if (book.Status == ReadingStatus.Reading)
         {
             if (!_library.Prefs.ShowProgress || pct <= 0) return null;
-            return BuildStatusBadgeCore(ReadingStatus.Reading, $"{pct}%", dark, tc, compact: true);
+            return BuildStatusBadgeCore(ReadingStatus.Reading, $"{pct}%", dark, p, tc, compact: true);
         }
         string label = book.Status == ReadingStatus.Finished ? L10n.T("读完") : FormatReadingStatus(book.Status);
-        return BuildStatusBadgeCore(book.Status, label, dark, tc, compact: true);
+        return BuildStatusBadgeCore(book.Status, label, dark, p, tc, compact: true);
     }
 
     private static Border BuildListStatusBadge(ReadingStatus status, bool dark, YYPalette p, YYTintColors tc) =>
-        BuildStatusBadgeCore(status, FormatReadingStatus(status), dark, tc, compact: false);
+        BuildStatusBadgeCore(status, FormatReadingStatus(status), dark, p, tc, compact: false);
 
-    private static Border BuildStatusBadgeCore(ReadingStatus status, string label, bool dark, YYTintColors tc, bool compact)
+    private static Border BuildStatusBadgeCore(ReadingStatus status, string label, bool dark, YYPalette p, YYTintColors tc, bool compact)
     {
-        var (dot, fg, bg, edge) = ResolveReadingStatusTone(status, dark, tc);
+        var (dot, fg, bg, edge) = ResolveReadingStatusTone(status, dark, p, tc);
         var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,

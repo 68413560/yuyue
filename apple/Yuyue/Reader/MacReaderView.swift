@@ -44,6 +44,7 @@ struct MacReaderView: View {
     @State private var multiTranslate: MultiTranslateRequest?
     @State private var translatePinned = false
     @State private var webSearchSheet: WebSearchRequest?
+    @State private var webSearchClipMark: Mark?
     @State private var sharing: QuoteShare?
     /// Bottom reading capsule auto-hide & lock state:
     /// hidden while pointer is away from the bottom edge unless locked (`capsulePinned`),
@@ -365,25 +366,33 @@ struct MacReaderView: View {
             .sheet(item: $listenSheet) { sheet in
                 listenSheetContent(sheet)
             }
-            .sheet(item: $webSearchSheet) { req in
+            .sheet(item: $webSearchSheet, onDismiss: { webSearchClipMark = nil }) { req in
                 WebSearchSheetView(
                     core: model.core,
                     request: req,
                     onClipToNote: { snippet in
-                        if let mark = model.openMark?.mark {
+                        if var mark = webSearchClipMark {
                             let merged = [mark.note, snippet].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: "\n")
                             model.setNote(merged, of: mark)
+                            mark.note = merged
+                            webSearchClipMark = mark
                         } else {
                             TranslatePrefs.copyToClipboard(snippet)
                         }
                         model.show(Library.Toast(icon: "square.and.pencil", title: String(localized: "已摘录查词记录"), detail: req.query))
                     },
-                    onClose: { webSearchSheet = nil }
+                    onClose: {
+                        webSearchClipMark = nil
+                        webSearchSheet = nil
+                    }
                 )
-                .frame(minWidth: 540, idealWidth: 640, minHeight: 520, idealHeight: 620)
-                .yySettingsSheetWindow()
+                .frame(width: 820, height: 640)
+                .background(MacPaperSize(width: 820, height: 640))
+                .buttonStyle(.automatic)
+                .paperWindow()
             }
             .yySystemTranslationRunner(model.translator)
+            .shadowingPracticeHost(request: Binding(get: { model.shadowingRequest }, set: { model.shadowingRequest = $0 }))
             .dramaUnavailableAlert(Binding(get: { model.dramaUnavailableNotice }, set: { model.dramaUnavailableNotice = $0 }))
     }
 
@@ -617,6 +626,8 @@ struct MacReaderView: View {
             // card giving way to another of the same kind just moves.
             ZStack { cards }
                 .animation(YYMotion.exit, value: cardKind)
+            ZStack { multiTranslateOverlay }
+                .animation(YYMotion.exit, value: multiTranslate?.id)
         }
         .overlay(alignment: .top) {
             if let toast = model.toast {
@@ -1061,7 +1072,7 @@ struct MacReaderView: View {
                     return .handled
                 }
             if !model.query.isEmpty {
-                Text(model.hits.isEmpty ? String(localized: "没找到") : (model.hitsCapped ? String(localized: "第 \((model.hitIndex ?? 0) + 1) / \(model.hits.count)+ 处") : String(localized: "第 \((model.hitIndex ?? 0) + 1) / \(model.hits.count) 处")))
+                Text(model.hits.isEmpty ? String(localized: "未找到匹配内容") : (model.hitsCapped ? String(localized: "第 \((model.hitIndex ?? 0) + 1) / \(model.hits.count)+ 处") : String(localized: "第 \((model.hitIndex ?? 0) + 1) / \(model.hits.count) 处")))
                     .font(.yy(size: 11.5, weight: .semibold))
                     .foregroundStyle(model.hits.isEmpty ? paper.ink2 : paper.ink)
                     .monospacedDigit()
@@ -1364,6 +1375,10 @@ struct MacReaderView: View {
                     openVoicePicker: {
                         listenShown = false
                         listenSheet = .voicePicker
+                    },
+                    openShadowing: {
+                        listenShown = false
+                        model.openBookShadowingStream()
                     }
                 )
                 .presentationBackground(YYColor.card)
@@ -1510,6 +1525,9 @@ struct MacReaderView: View {
                     model: model,
                     current: nil,
                     thought: { startThought() },
+                    shadow: ShadowingFeature.enabled && !selection.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? { model.openSelectionShadowing(selection.text, section: selection.section) }
+                        : nil,
                     translate: { translate(selection.text) },
                     ask: { ask(selection.text) },
                     colorRule: selection.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1529,6 +1547,9 @@ struct MacReaderView: View {
                     model: model,
                     current: open.mark,
                     thought: { openThought(open.mark); model.dismissCards() },
+                    shadow: ShadowingFeature.enabled && !open.mark.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? { model.openSelectionShadowing(open.mark.text, section: open.mark.section) }
+                        : nil,
                     translate: { translate(open.mark.text) },
                     ask: { ask(open.mark.text) },
                     share: { share(open.mark.text, note: open.mark.note, section: open.mark.section) },
@@ -1539,43 +1560,6 @@ struct MacReaderView: View {
                     .opacity(model.markDragging ? 0 : 1)
                     .allowsHitTesting(!model.markDragging)
                     .animation(YYMotion.quick, value: model.markDragging)
-            }
-            .transition(.opacity)
-        } else if let req = multiTranslate {
-            GeometryReader { g in
-                ZStack(alignment: .topTrailing) {
-                    if !translatePinned {
-                        Color.clear.contentShape(.rect).onTapGesture { multiTranslate = nil }
-                    }
-                    MultiTranslateView(
-                        core: model.core,
-                        initialText: req.text,
-                        bookLanguage: req.bookLanguage,
-                        isPhone: false,
-                        onSpeak: { model.say($0) },
-                        onSaveThought: { translated in
-                            TranslatePrefs.copyToClipboard(translated)
-                            model.show(Library.Toast(icon: "square.and.pencil", title: String(localized: "译文已复制到剪贴板"), detail: String(localized: "可直接粘贴至想法")))
-                        },
-                        onSaveVocab: { word, meaning in
-                            let sec = model.section ?? 0
-                            _ = try? model.core.addWord(word: word, phonetic: nil, meaning: meaning, book: model.bookID, section: sec, sentence: 0, context: req.text)
-                            NotificationCenter.default.post(name: .vocabChanged, object: nil)
-                        },
-                        onOpenSettings: {
-                            multiTranslate = nil
-                            openSettings()
-                        },
-                        onClose: { multiTranslate = nil },
-                        pinned: $translatePinned
-                    )
-                    .frame(width: 392)
-                    .clipShape(.rect(cornerRadius: 14))
-                    .yyFloatCard(.rect(cornerRadius: 14), shadow: ForeignCardShadow.layers)
-                    .padding(.top, 56)
-                    .padding(.trailing, 20)
-                }
-                .frame(width: g.size.width, height: g.size.height)
             }
             .transition(.opacity)
         } else if let pick = model.speakerPick {
@@ -1612,6 +1596,48 @@ struct MacReaderView: View {
         }
     }
 
+    /// Independent overlay for `MultiTranslateView` so pinning it never gets unmounted by
+    /// selection/mark cards and never blocks word lookup or double-click sentence translation.
+    @ViewBuilder private var multiTranslateOverlay: some View {
+        if let req = multiTranslate {
+            ZStack(alignment: .topTrailing) {
+                if !translatePinned {
+                    Color.clear.contentShape(.rect).onTapGesture { multiTranslate = nil }
+                }
+                MultiTranslateView(
+                    core: model.core,
+                    initialText: req.text,
+                    bookLanguage: req.bookLanguage,
+                    isPhone: false,
+                    onSpeak: { model.say($0) },
+                    onSaveThought: { translated in
+                        TranslatePrefs.copyToClipboard(translated)
+                        model.show(Library.Toast(icon: "square.and.pencil", title: String(localized: "已复制译文"), detail: String(localized: "可直接粘贴至想法")))
+                    },
+                    onSaveVocab: { word, meaning in
+                        let sec = model.section ?? 0
+                        _ = try? model.core.addWord(word: word, phonetic: nil, meaning: meaning, book: model.bookID, section: sec, sentence: 0, context: req.text)
+                        NotificationCenter.default.post(name: .vocabChanged, object: nil)
+                    },
+                    onOpenSettings: {
+                        multiTranslate = nil
+                        ToolsFocus.shared.openTools(module: .translate) { openSettings() }
+                    },
+                    onClose: { multiTranslate = nil },
+                    pinned: $translatePinned
+                )
+                .id(req.id)
+                .frame(width: 392)
+                .clipShape(.rect(cornerRadius: 14))
+                .yyFloatCard(.rect(cornerRadius: 14), shadow: ForeignCardShadow.layers)
+                .padding(.top, 56)
+                .padding(.trailing, 20)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .transition(.opacity)
+        }
+    }
+
     /// Which card is over the text, for its going.
     private var cardKind: Int {
         if model.selection != nil { return 1 }
@@ -1619,7 +1645,6 @@ struct MacReaderView: View {
         if model.speakerPick != nil { return 3 }
         if model.lookup != nil { return 4 }
         if model.sentenceTranslation != nil { return 5 }
-        if multiTranslate != nil { return 6 }
         return 0
     }
 
@@ -1648,8 +1673,10 @@ struct MacReaderView: View {
     }
 
     private func openWebSearch(_ engine: WebSearchEngine, query: String) {
+        let clipMark = model.openMark?.mark
         model.dismissCards()
         performWebSearch(engine: engine, query: query) { req in
+            webSearchClipMark = clipMark
             webSearchSheet = req
         }
     }
@@ -1683,7 +1710,12 @@ struct MacReaderView: View {
             items.append(ActionMenuItem(String(localized: "划下划线"), symbol: "underline") { model.mark(.underline) })
             items.append(.separator())
             items.append(ActionMenuItem(String(localized: "想法…"), symbol: "square.and.pencil") { startThought() })
-            items.append(ActionMenuItem(String(localized: "从这听"), symbol: "speaker.wave.2") { model.readFromSelection() })
+            items.append(ActionMenuItem(String(localized: "从此处朗读"), symbol: "speaker.wave.2") { model.readFromSelection() })
+            if ShadowingFeature.enabled && !selection.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                items.append(ActionMenuItem(String(localized: "跟读"), symbol: "waveform.and.mic") {
+                    model.openSelectionShadowing(selection.text, section: selection.section)
+                })
+            }
             if model.canPin {
                 items.append(ActionMenuItem(String(localized: "从这里对准"), symbol: "scope") { model.pinHere(section: selection.section, sentence: selection.start.s) })
             }
@@ -1695,24 +1727,32 @@ struct MacReaderView: View {
             return items
         }
         if let open = model.openMark {
-            return [
-                ActionMenuItem(open.mark.note == nil ? String(localized: "写想法…") : String(localized: "改想法…"), symbol: "pencil") { openThought(open.mark); model.dismissCards() },
+            var items: [NSMenuItem] = [
+                ActionMenuItem(open.mark.note == nil ? String(localized: "写想法…") : String(localized: "编辑想法…"), symbol: "pencil") { openThought(open.mark); model.dismissCards() },
+            ]
+            if ShadowingFeature.enabled {
+                items.append(ActionMenuItem(String(localized: "跟读"), symbol: "waveform.and.mic") {
+                    model.openSelectionShadowing(open.mark.text, section: open.mark.section)
+                })
+            }
+            items.append(contentsOf: [
                 ActionMenuItem(String(localized: "复制"), symbol: "doc.on.doc") { model.copySelection() },
                 ActionMenuItem(String(localized: "分享书摘…"), symbol: "square.and.arrow.up") { share(open.mark.text, note: open.mark.note, section: open.mark.section) },
                 .separator(),
                 ActionMenuItem(String(localized: "删除划线"), symbol: "trash") { model.deleteMark(open.mark) },
-            ]
+            ])
+            return items
         }
         let marked = model.bookmarkHere != nil
         // 正文模式: right-clicked inside a quote — who says it, at the top.
         var who: [NSMenuItem] = []
         if let c = model.contextLine {
-            who = [ActionMenuItem(String(localized: "谁说的：\(c.line.who ?? String(localized: "没认出"))…"), symbol: "person.crop.circle") { model.pickSpeakerFromMenu() }, .separator()]
+            who = [ActionMenuItem(String(localized: "说话人：\(c.line.who ?? String(localized: "未识别"))…"), symbol: "person.crop.circle") { model.pickSpeakerFromMenu() }, .separator()]
         }
         // Right-clicking a sentence: read right from this sentence (and optionally pause if already playing).
         var readItems: [NSMenuItem] = []
         if let c = model.contextSentence {
-            readItems.append(ActionMenuItem(String(localized: "从这句读"), symbol: "headphones") { model.read(from: c.section, sentence: c.sentence) })
+            readItems.append(ActionMenuItem(String(localized: "从此处朗读"), symbol: "headphones") { model.read(from: c.section, sentence: c.sentence) })
             if model.isPlaying {
                 readItems.append(ActionMenuItem(String(localized: "暂停朗读"), symbol: "pause") { model.togglePlay() })
             }
@@ -1850,7 +1890,6 @@ struct ThoughtSheet: View {
     @State private var copiedNote = false
     @State private var copiedQuote = false
     @State private var hoverCopy = false
-    @State private var hoverClose = false
     @State private var paper: CGFloat = 0
     @FocusState private var focused: Bool
     private let tint = YYTint.standard
@@ -2024,6 +2063,13 @@ struct ThoughtSheet: View {
                         .font(YYUI.font(11.5).monospacedDigit())
                         .foregroundStyle(YYColor.t3)
                         .padding(.leading, trimmedCount > 0 ? 0 : 2)
+                    OfflineVoiceMicButton(compact: true) { spoken in
+                        if text.isEmpty {
+                            text = spoken
+                        } else {
+                            text += (text.hasSuffix("\n") || text.hasSuffix(" ") ? "" : " ") + spoken
+                        }
+                    }
                     Spacer(minLength: YYUI.s(8))
                     HStack(spacing: YYUI.s(6)) {
                         Button("取消", action: requestCancel)
@@ -2063,15 +2109,15 @@ struct ThoughtSheet: View {
                     Text(subtitle.isEmpty ? String(localized: "想法") : subtitle)
                         .font(YYUI.font(11, .medium))
                         .monospacedDigit()
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(tint.accentSoft, in: .capsule)
+                .background(YYColor.inset, in: .capsule)
 
-                Text(mark.note == nil ? String(localized: "写想法") : String(localized: "改想法"))
+                Text(mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法"))
                     .font(YYUI.font(13.5, .semibold))
                     .foregroundStyle(YYColor.t1)
                     .lineLimit(1)
@@ -2079,21 +2125,11 @@ struct ThoughtSheet: View {
                 if isDirty {
                     Text("· 未保存")
                         .font(YYUI.font(11.5))
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.warn)
                 }
             }
             Spacer(minLength: YYUI.s(6))
-            Button(action: requestCancel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(hoverClose ? YYColor.t1 : YYColor.t2)
-                    .frame(width: YYUI.s(26), height: YYUI.s(26))
-                    .background(hoverClose ? YYColor.inset.opacity(1.2) : YYColor.inset, in: .circle)
-                    .contentShape(Circle().inset(by: -6))
-            }
-            .buttonStyle(YYPressStyle(scale: 0.94))
-            .onHover { hoverClose = $0 }
-            .accessibilityLabel("关闭")
+            YYSheetCloseButton(action: requestCancel, escape: false)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -2528,22 +2564,22 @@ private struct TocPanel: View {
             HStack(spacing: 6) {
                 Image(systemName: "doc.text")
                     .font(.yy(size: 10.5))
-                    .foregroundStyle(current ? tint.accent : YYColor.t3)
+                    .foregroundStyle(current ? YYColor.t1 : YYColor.t3)
                 Text(c.title)
                     .font(.yy(size: 11, weight: current ? .semibold : .regular))
-                    .foregroundStyle(current ? tint.accent : YYColor.t2)
+                    .foregroundStyle(current ? YYColor.t1 : YYColor.t2)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 Text("版权")
                     .font(.yy(size: 9.5))
-                    .foregroundStyle(current ? tint.accent : YYColor.t3)
+                    .foregroundStyle(YYColor.t3)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(current ? tint.accentSoft : YYColor.inset, in: .rect(cornerRadius: 5))
+                    .background(YYColor.inset, in: .rect(cornerRadius: 5))
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
-            .background(current ? tint.accentSoft : .clear, in: .rect(cornerRadius: 9))
+            .background(current ? YYColor.inset : .clear, in: .rect(cornerRadius: 9))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -2560,7 +2596,7 @@ private struct TocPanel: View {
                     Text(number)
                         .font(.yy(size: 11, weight: current ? .semibold : .regular))
                         .monospacedDigit()
-                        .foregroundStyle(current ? tint.accent : past ? YYColor.t3 : YYColor.t2)
+                        .foregroundStyle(current ? YYColor.t1 : past ? YYColor.t3 : YYColor.t2)
                         .lineLimit(1)
                         .frame(width: numberWidth, alignment: .leading)
                 }
@@ -2569,12 +2605,12 @@ private struct TocPanel: View {
                         .font(.yy(size: current ? 12.5 : 12, weight: current ? .semibold : .regular))
                         .lineSpacing(current ? 4 : 0)
                         .lineLimit(current ? nil : 1)
-                        .foregroundStyle(current ? tint.accent : past ? YYColor.t3 : YYColor.t1)
+                        .foregroundStyle(past ? YYColor.t3 : YYColor.t1)
                         .multilineTextAlignment(.leading)
                         .padding(.leading, CGFloat(c.depth) * 12)
                     Text(note(c, current: current, past: past))
                         .font(.yy(size: 10.5, weight: current ? .medium : .regular))
-                        .foregroundStyle(current ? tint.accent : YYColor.t3)
+                        .foregroundStyle(current ? YYColor.t2 : YYColor.t3)
                         .monospacedDigit()
                         .lineLimit(1)
                     if current {
@@ -2588,7 +2624,7 @@ private struct TocPanel: View {
             .padding(.top, current ? 11 : 9)
             .padding(.bottom, current ? 12 : 9)
             .opacity(past ? 0.85 : 1)
-            .background(current ? tint.accentSoft : .clear, in: .rect(cornerRadius: 11))
+            .background(current ? YYColor.inset : .clear, in: .rect(cornerRadius: 11))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -2621,7 +2657,7 @@ private struct BookmarkList: View {
     var body: some View {
         if model.bookmarks.isEmpty {
             VStack(spacing: 12) {
-                empty(String(localized: "还没有书签"), String(localized: "按 ⌘D 给这一页加一个"))
+                empty(String(localized: "暂无书签"), String(localized: "按 ⌘D 给当前页添加书签"))
                 Button(String(localized: "给这一页加书签")) { model.toggleBookmark() }
                     .buttonStyle(YYButtonStyle(kind: .main, size: .small))
             }
@@ -2778,7 +2814,7 @@ private struct NotesPanel: View {
                                 .lineLimit(1)
                                 .contentTransition(.numericText())
                                 .animation(YYMotion.quick, value: pickedMarks.count)
-                            Button(allSelected ? String(localized: "全不选") : String(localized: "全选")) {
+                            Button(allSelected ? String(localized: "取消全选") : String(localized: "全选")) {
                                 toggleSelectAll()
                             }
                             .buttonStyle(.plain)
@@ -2901,9 +2937,9 @@ private struct NotesPanel: View {
         case .plain:
             return (String(localized: "没有仅划线的标注"), String(localized: "当前这本书里的划线都带有想法，或尚未划线"))
         case .thoughts:
-            return (String(localized: "还没有想法"), String(localized: "划线后点“写想法”，想到的就记在这里"))
+            return (String(localized: "暂无想法"), String(localized: "划线后点「写想法」，想法将记录在此"))
         case .marks, .words:
-            return (String(localized: "还没有划线"), String(localized: "选中文字，按 1–4 就划上"))
+            return (String(localized: "暂无划线"), String(localized: "选中文字按 1–4 即可划线"))
         }
     }
 
@@ -3003,7 +3039,7 @@ private struct WordList: View {
     var body: some View {
         if model.bookWords.isEmpty {
             if model.isForeign {
-                empty(String(localized: "还没有生词"), String(localized: "点一个词，在卡片里点“加入生词本”"))
+                empty(String(localized: "暂无生词"), String(localized: "点击词句后，在卡片中选择「加入生词本」"))
             } else {
                 empty(String(localized: "没有生词"), String(localized: "读外文书时查过的词会记在这里"))
             }
@@ -3137,7 +3173,7 @@ private struct NoteList: View {
     private func item(_ mark: Mark) -> some View {
         let label = pageLabel(model, section: mark.section, sentence: Int(mark.start.sentence))
         let here = label.hasSuffix(String(localized: "这一页"))
-        let editTitle = mark.note == nil ? String(localized: "写想法") : String(localized: "改想法")
+        let editTitle = mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法")
         let rowHovered = hoveredRow == mark.id
         let justCopied = copiedID == mark.id
         let dotColor = styleDotColor(for: mark.style)
@@ -3605,7 +3641,7 @@ private struct SearchPanel: View {
             if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 empty(String(localized: "搜这本书"), String(localized: "在上面打字，回车或 ⌘G 下一处"))
             } else if model.hits.isEmpty {
-                empty(String(localized: "没找到"), String(localized: "换个说法试试"))
+                empty(String(localized: "未找到匹配内容"), String(localized: "请更换关键词重试"))
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {

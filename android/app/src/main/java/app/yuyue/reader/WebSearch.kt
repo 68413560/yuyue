@@ -915,7 +915,7 @@ private fun WebSearchAddSheet(
         ) {
             when (val cur = step) {
                 WebSearchAddStep.Pick -> {
-                    ForeignSheetHeader(title = t("添加搜索引擎"), subtitle = t("外文"), onClose = onDismiss)
+                    ForeignSheetHeader(title = t("添加搜索引擎"), subtitle = t("工具"), onClose = onDismiss)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1013,7 +1013,7 @@ private fun WebSearchAddSheet(
                         Icon(Icons.add, null, tint = YY.c.t2, modifier = Modifier.size(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t("自定义添加"), fontSize = 12.5.sp, color = YY.c.t1)
-                            Text(t("支持 {q}、%s 或 @ 占位符"), fontSize = 10.5.sp, color = YY.c.t3, maxLines = 1)
+                            Text(t("支持 {q}、%s 或 @ 查询占位符"), fontSize = 10.5.sp, color = YY.c.t3, maxLines = 1)
                         }
                         Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(11.dp))
                     }
@@ -1023,7 +1023,7 @@ private fun WebSearchAddSheet(
                     val canSave = name.isNotBlank() && remember(urlTemplate) { runCatching { resolveWebSearchUrl(urlTemplate.trim(), "q") }.isSuccess }
                     ForeignSheetHeader(
                         title = preset?.name ?: t("自定义添加"),
-                        subtitle = t("外文"),
+                        subtitle = t("工具"),
                         onBack = { step = WebSearchAddStep.Pick; errorMsg = null },
                         leading = preset?.let { p -> { WebSearchBrandOrb(engine = p, size = 20.dp) } },
                         onClose = onDismiss,

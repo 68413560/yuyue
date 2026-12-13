@@ -167,6 +167,7 @@
                             <Button
                                 x:Name="PlayPauseBtn"
                                 Style="{StaticResource YYFluentAccentButtonStyle}"
+                                BorderThickness="0"
                                 Width="42"
                                 Height="28"
                                 MinWidth="42"

@@ -219,7 +219,8 @@
           <li><b>同步</b>：连你选的网盘或对象存储。</li>
           <li><b>远程书库与播客订阅</b>：直接连你添加的 OPDS / WebDAV 书库，或拉取你订阅的播客 RSS 与单集音频。</li>
           <li><b>书伴与书房电台</b>：填了自己的云端 Key 时，你的提问、相关摘录与原文片段直接发给你选的服务商；没填云端 Key 时使用设备端侧模型或你自己的本机 / 局域网模型。</li>
-          <li><b>在线与云端声音</b>：使用内置免费在线声音时，当前要读的句子会直接发给对应在线语音服务（无需 Key）；自行配置云端声音（OpenAI、微软 Azure、ElevenLabs、火山引擎、阿里云百炼、硅基流动、MiniMax、Fish Audio、Deepgram、小米 MiMo 等）并填了 Key 时，要读的句子直接发给你选的服务商。读过的声音存在你的设备上。</li>
+          <li><b>在线与云端声音</b>：使用内置免费在线声音时，当前要读的句子会直接发给对应在线语音服务（无需 Key）；自行配置云端声音（OpenAI、微软 Azure、ElevenLabs、火山引擎、阿里云百炼、硅基流动、MiniMax、Fish Audio、Deepgram、小米 MiMo 等）并填了 Key 时，要读的句子直接发给你选的服务商。读过的声音存在你的设备上；声音试听页的每日名句会按需请求一言（hitokoto.cn）。</li>
+          <li><b>在线多引擎翻译与选词搜索</b>：离线词典查词在本地完成；当你主动点按翻译或开启双语对照时，仅将选中或当前段落文本直接发往你启用的翻译引擎；选词搜索会在浏览器中打开对应搜索引擎。</li>
           <li><b>克隆声音</b>：本机克隆全程在设备上完成、不上传录音；仅在你主动接上自己的 ElevenLabs 账号克隆时，那段录音才会传到你自己的账号。</li>
           <li><b>笔记导出</b>：填了 Notion、flomo 或新枝的令牌或链接时，你发出去的划线直接发给那个服务。</li>
           <li><b>按需模型、声音包与字体</b>：用到有声书对齐、本机离线语音或下载字体时，会从 GitHub Releases、魔搭（ModelScope）或 Hugging Face 下载对齐模型、离线语音模型、内置声音包和开源字体（字体预览样字按需从 Google Fonts 加载）；运行全在你的设备上完成，原文与录音不出本机。</li>
@@ -235,7 +236,7 @@
         <p>你填的 Key、令牌和密码只存在设备上，不同步、不上传。iPhone 和 iPad 存在系统钥匙串里，Android 存在由系统密钥库加密的存储里，Windows 使用 DPAPI（当前用户范围）加密保存在本机，Mac 存在 App 沙盒文件夹里的本机权限文件中，只有当前系统账号可读。</p>
 
         <h2 id="zh-ondevice">在设备上完成的</h2>
-        <p>有声书对齐、播客本地转写与语音插话提问时的语音转文字，以及翻译、本机和系统声音朗读、查词，都在你的设备上完成。</p>
+        <p>有声书对齐、播客本地转写与语音插话提问时的语音转文字，以及本机和系统声音朗读、离线词典查词，都在你的设备上完成。</p>
 
         <h2 id="zh-delete">保存和删除</h2>
         <p>开发者手里没有你的任何数据，所以不需要向我们申请删除。在 App 里删掉书或笔记，就从设备上删掉了；删掉 App，它在这台设备上存的东西会全部删除；你自己网盘里的同步文件会一直留着，直到你自己删。</p>
@@ -264,7 +265,8 @@
           <li><b>同步</b>：連你選的雲端硬碟或物件儲存。</li>
           <li><b>遠端書庫與播客訂閱</b>：直接連你加入的 OPDS / WebDAV 書庫，或拉取你訂閱的播客 RSS 與單集音訊。</li>
           <li><b>書伴與書房電台</b>：填了自己的雲端 Key 時，你的提問、相關摘錄與原文片段直接發給你選的服務商；沒填雲端 Key 時使用裝置端側模型或你自己的本機 / 區域網路模型。</li>
-          <li><b>線上與雲端聲音</b>：使用內建免費線上聲音時，目前要讀的句子會直接發給對應線上語音服務（無需 Key）；自行設定雲端聲音（OpenAI、微軟 Azure、ElevenLabs、火山引擎、阿里雲百鍊、硅基流動、MiniMax、Fish Audio、Deepgram、小米 MiMo 等）並填了 Key 時，要讀的句子直接發給你選的服務商。讀過的聲音存在你的裝置上。</li>
+          <li><b>線上與雲端聲音</b>：使用內建免費線上聲音時，目前要讀的句子會直接發給對應線上語音服務（無需 Key）；自行設定雲端聲音（OpenAI、微軟 Azure、ElevenLabs、火山引擎、阿里雲百鍊、硅基流動、MiniMax、Fish Audio、Deepgram、小米 MiMo 等）並填了 Key 時，要讀的句子直接發給你選的服務商。讀過的聲音存在你的裝置上；聲音試聽頁的每日名句會按需請求一言（hitokoto.cn）。</li>
+          <li><b>線上多引擎翻譯與選詞搜尋</b>：離線詞典查詞在本機完成；當你主動點按翻譯或開啟雙語對照時，僅將選取或目前段落文字直接發往你啟用的翻譯引擎；選詞搜尋會在瀏覽器中開啟對應搜尋引擎。</li>
           <li><b>複製聲音</b>：本機聲音複製全程在裝置上完成、不上傳錄音；僅在你主動接上自己的 ElevenLabs 帳號複製時，那段錄音才會傳到你自己的帳號。</li>
           <li><b>筆記匯出</b>：填了 Notion、flomo 或新枝的權杖或連結時，你發出去的劃線直接發給那個服務。</li>
           <li><b>按需模型、聲音包與字型</b>：用到有聲書對齊、本機離線語音或下載字型時，會從 GitHub Releases、魔搭（ModelScope）或 Hugging Face 下載對齊模型、離線語音模型、內建聲音包和開源字型（字型預覽樣字按需從 Google Fonts 載入）；執行全在你的裝置上完成，原文與錄音不出本機。</li>
@@ -280,7 +282,7 @@
         <p>你填的 Key、權杖和密碼只存在裝置上，不同步、不上傳。iPhone 和 iPad 存在系統鑰匙圈裡，Android 存在由系統金鑰庫加密的儲存空間裡，Windows 使用 DPAPI（目前使用者範圍）加密儲存在本機，Mac 存在 App 沙盒資料夾裡的本機權限檔案中，只有目前系統帳號可讀。</p>
 
         <h2 id="zh-hant-ondevice">在裝置上完成的</h2>
-        <p>有聲書對齊、播客本機轉寫與語音插話提問時的語音轉文字，以及翻譯、本機和系統聲音朗讀、查詞，都在你的裝置上完成。</p>
+        <p>有聲書對齊、播客本機轉寫與語音插話提問時的語音轉文字，以及本機和系統聲音朗讀、離線詞典查詞，都在你的裝置上完成。</p>
 
         <h2 id="zh-hant-delete">儲存與刪除</h2>
         <p>開發者手裡沒有你的任何資料，所以不需要向我們申請刪除。在 App 裡刪掉書或筆記，就從裝置上刪掉了；刪掉 App，它在這台裝置上存的東西會全部刪除；你自己雲端硬碟裡的同步檔案會一直留著，直到你自己刪。</p>
@@ -310,7 +312,8 @@
           <li><b>Sync</b> with the cloud drive or object storage you chose.</li>
           <li><b>Remote libraries</b> (OPDS or WebDAV) and <b>podcast feeds</b> (RSS or episode links) you added, fetched straight from their publishers.</li>
           <li><b>The reading companion and studio radio</b> with your own API key: your question or reading notes and related passages go directly to the AI provider you picked. Without a cloud key, they use an on-device or local LAN model.</li>
-          <li><b>Online &amp; cloud voices</b>: when you use the built-in free online voice, the sentence being read is sent directly to the online speech service without an API key; when you configure a cloud voice provider with your own key (such as OpenAI, Microsoft Azure, ElevenLabs, Volcengine, DashScope, SiliconFlow, MiniMax, Fish Audio, Deepgram, or Xiaomi MiMo), sentences go directly to the provider you picked. Audio already received is kept on your device.</li>
+          <li><b>Online &amp; cloud voices</b>: when you use the built-in free online voice, the sentence being read is sent directly to the online speech service without an API key; when you configure a cloud voice provider with your own key (such as OpenAI, Microsoft Azure, ElevenLabs, Volcengine, DashScope, SiliconFlow, MiniMax, Fish Audio, Deepgram, or Xiaomi MiMo), sentences go directly to the provider you picked. Audio already received is kept on your device; the daily sample quote on the voice audition screen optionally fetches from hitokoto.cn.</li>
+          <li><b>Online translation &amp; web lookup</b>: built-in and imported dictionaries run offline on your device; when you trigger multi-engine translation or bilingual mode, only the selected text or visible paragraphs are sent directly to the translation providers you enabled.</li>
           <li><b>Voice cloning</b> with your own ElevenLabs account: the short recording of you reading is kept on your device and sent to that account only when you explicitly clone a voice there; on-device voice cloning never uploads audio.</li>
           <li><b>Note export</b> to Notion, flomo or Xinzhi (新枝) with your own token or webhook: the highlights you send go directly to that service.</li>
           <li><b>On-demand models, voice packs and fonts</b>: alignment models, offline voice models, the built-in voice pack and optional open-source fonts are downloaded from GitHub Releases, ModelScope, or Hugging Face when you use those features (font preview samples load from Google Fonts on demand). They run locally on your device; your books and recordings never leave the device.</li>
@@ -326,7 +329,7 @@
         <p>Keys, tokens and passwords you enter stay on your device and are never synced or uploaded. On iPhone and iPad they are kept in the Keychain, on Android in a store encrypted by the system Keystore, on Windows encrypted locally with Windows DPAPI (CurrentUser scope), and on Mac in a local file inside the app’s sandbox folder readable only by your user account.</p>
 
         <h2 id="en-ondevice">On-device features</h2>
-        <p>Speech recognition (for audiobook alignment, local podcast transcription and spoken podcast Q&amp;A), translation, read-aloud with local and system voices and the dictionary all run on your device.</p>
+        <p>Speech recognition (for audiobook alignment, local podcast transcription and spoken podcast Q&amp;A), read-aloud with local and system voices, and offline dictionary lookups all run on your device.</p>
 
         <h2 id="en-delete">Keeping and deleting your data</h2>
         <p>Because the developer holds none of your data, there is nothing to request from us. Deleting a book or note in the app removes it from your device. Deleting the app removes everything it stored on that device; files in your own sync storage stay there until you delete them.</p>

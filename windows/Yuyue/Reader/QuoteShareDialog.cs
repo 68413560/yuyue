@@ -493,7 +493,7 @@ public static class QuoteShareDialog
                 statusText.Text = L10n.T($"✓ 已保存到 {Path.GetFileName(outPath)}");
                 statusText.Visibility = Visibility.Visible;
             }
-            catch (Exception ex) { statusText.Text = L10n.T($"保存失败：{ex.Message}"); statusText.Visibility = Visibility.Visible; }
+            catch (Exception ex) { statusText.Text = UserErrorFormatter.Format(ex, "保存失败，请检查路径权限或磁盘空间后重试"); statusText.Visibility = Visibility.Visible; }
         }, darkUi, tint, "secondary", height: 40, stretch: true);
 
         var shareBtn = YYChrome.MakeDialogButton(MakeActionLabel("share-up", "分享", tc.Accent), async () =>
@@ -527,7 +527,7 @@ public static class QuoteShareDialog
                     statusText.Visibility = Visibility.Visible;
                 }
             }
-            catch (Exception ex) { statusText.Text = L10n.T($"分享失败：{ex.Message}"); statusText.Visibility = Visibility.Visible; }
+            catch (Exception ex) { statusText.Text = UserErrorFormatter.Format(ex, "分享失败，请重试"); statusText.Visibility = Visibility.Visible; }
         }, darkUi, tint, "warm", height: 40, stretch: true);
 
         var actionGrid = new Grid { ColumnSpacing = 10, Margin = new Thickness(0, 2, 0, 0) };

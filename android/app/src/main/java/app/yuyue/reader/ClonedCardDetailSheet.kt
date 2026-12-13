@@ -216,7 +216,7 @@ fun ClonedCardDetailPanel(
                 if (previewingStyle == style) {
                     previewingStyle = null
                     previewLoading = false
-                    errorMsg = e.message?.ifBlank { null } ?: t("试听失败，请重试")
+                    errorMsg = (e as? CloudVoice.Failure)?.message?.ifBlank { null } ?: t("试听失败，请重试")
                 }
             }
         }
@@ -261,7 +261,7 @@ fun ClonedCardDetailPanel(
     }
 
     if (LiveVoiceModel.deviceUnsupported && !alsoEleven) {
-        YYNote(t("这台设备内存不足 6 GB，暂不支持用本机克隆声音朗读"), YY.c.t3)
+        YYNote(t("当前设备内存不足 6 GB，暂不支持使用本机克隆声音朗读"), YY.c.t3)
     } else if (!LiveVoiceModel.canRun(dataDir) && !alsoEleven && liveState !is LiveVoiceModel.State.Unsupported) {
         PrepareLiveVoiceRow(core, dataDir, Modifier.padding(bottom = 8.dp))
     }
@@ -350,7 +350,7 @@ fun ClonedCardDetailPanel(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(t("也用 ElevenLabs 念"), fontSize = 12.sp, color = YY.c.t1)
-                        Text(t("已填 ElevenLabs Key 时可用（默认关）"), fontSize = 10.5.sp, color = YY.c.t3)
+                        Text(t("已填写 ElevenLabs 密钥时可用（默认关）"), fontSize = 10.5.sp, color = YY.c.t3)
                     }
                     if (busyEleven) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.5.dp, color = YY.tint.accent)
@@ -368,7 +368,7 @@ fun ClonedCardDetailPanel(
                                             alsoEleven = on
                                         }
                                     } catch (e: Exception) {
-                                        errorMsg = e.message
+                                        errorMsg = (e as? CloudVoice.Failure)?.message?.ifBlank { null } ?: app.yuyue.library.Library.message(e)
                                     } finally {
                                         busyEleven = false
                                     }
@@ -497,8 +497,8 @@ private fun StyleClipRecorderPanel(
         if (samples.isEmpty()) return
         saving = true
         scope.launch {
-            val heard = if (Listener.installed(dataDir)) {
-                withContext(Dispatchers.Default) { Listener.text(dataDir, samples, rate, card.lang) }
+            val heard = if (Listener.preferredInstalled(dataDir, card.lang)) {
+                withContext(Dispatchers.Default) { Listener.textPreferred(dataDir, samples, rate, card.lang) }
             } else null
             val chk = withContext(Dispatchers.Default) {
                 core.cardCheck(samples.asList(), rate.toUInt(), script, heard)
@@ -522,7 +522,7 @@ private fun StyleClipRecorderPanel(
                 saving = false
                 onSaved(updated)
             } catch (e: Exception) {
-                errorMsg = e.message
+                errorMsg = app.yuyue.library.Library.message(e)
                 saving = false
             }
         }
@@ -662,8 +662,8 @@ private fun StyleClipRecorderPanel(
                 }
             }
             Text(
-                if (recording) t("正在录音 %@ · 念完停顿 1.2 秒自动停", "%02d:%02d".format(recSeconds.toInt() / 60, recSeconds.toInt() % 60))
-                else t("点一下开始录，念完停顿一秒自动结束"),
+                if (recording) t("正在录音 %@ · 读完停顿 1.2 秒自动停止", "%02d:%02d".format(recSeconds.toInt() / 60, recSeconds.toInt() % 60))
+                else t("轻点开始录音，读完停顿约 1 秒后自动结束"),
                 fontSize = 11.5.sp,
                 color = YY.c.t2,
                 style = YY.tnum,

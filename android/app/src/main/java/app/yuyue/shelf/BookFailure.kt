@@ -1,6 +1,7 @@
 package app.yuyue.shelf
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -41,12 +42,15 @@ fun BookFailure(reason: String?, close: () -> Unit) {
             Icon(Icons.book, null, tint = YY.c.t3, modifier = Modifier.size(40.dp))
             Text(t("无法打开此书"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
             Text(reason ?: t("无法读取此书，文件可能已损坏或格式不匹配"), fontSize = 13.sp, lineHeight = 20.sp, color = YY.c.t2, textAlign = TextAlign.Center)
+            val bp = app.yuyue.design.currentButtonPalette()
+            val btnShape = RoundedCornerShape(9.dp)
             Box(
-                Modifier.padding(top = 6.dp).height(40.dp).clip(CircleShape).background(YY.tint.black)
+                Modifier.padding(top = 6.dp).height(40.dp).clip(btnShape).background(bp.dryFill, btnShape)
+                    .border(bp.mainBorderDp.dp, bp.stroke, btnShape)
                     .clickable(role = Role.Button, onClick = close).padding(horizontal = 22.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(t("回到书架"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = YY.tint.onBlack)
+                Text(t("回到书架"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = bp.ink)
             }
         }
     }
@@ -57,7 +61,7 @@ fun BookFailure(reason: String?, close: () -> Unit) {
 fun FailureDialog(message: String, dismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss, containerColor = YY.c.card,
-        title = { Text(t("出错了"), color = YY.c.t1) }, text = { Text(message, color = YY.c.t2) },
+        title = { Text(t("操作未能完成"), color = YY.c.t1) }, text = { Text(message, color = YY.c.t2) },
         confirmButton = { TextButton(dismiss) { Text(t("确定"), color = YY.tint.accent) } },
     )
 }

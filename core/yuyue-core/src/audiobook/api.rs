@@ -281,6 +281,26 @@ impl YuyueCore {
         self.manifest(book).map(|m| m.language.starts_with("zh")).unwrap_or(true)
     }
 
+    /// Primary BCP-47 language code of a book (e.g. `"zh"`, `"en"`, `"ja"`, `"fr"`), or `"auto"`.
+    fn primary_lang_of_book(&self, book: &str) -> String {
+        let raw = self.manifest(book).map(|m| m.language.clone()).unwrap_or_default();
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return "auto".to_string();
+        }
+        trimmed
+            .split(['-', '_'])
+            .next()
+            .unwrap_or(trimmed)
+            .to_ascii_lowercase()
+    }
+
+    /// Meta MMS forced alignment (`forced.rs`) only models Chinese pinyin and English letters;
+    /// for the other 12 Cohere languages we finish directly from word-level timestamps.
+    fn mms_supports_book(&self, book: &str) -> bool {
+        matches!(self.primary_lang_of_book(book).as_str(), "zh" | "en" | "auto")
+    }
+
     fn book_sections(&self, book: &str) -> Vec<Vec<String>> {
         let n = self.manifest(book).map(|m| m.sections.len()).unwrap_or(0) as u32;
         (0..n).map(|i| self.sentences(book.to_string(), i).unwrap_or_default()).collect()
@@ -535,9 +555,14 @@ impl YuyueCore {
         Ok(self.indexed_map_of(id)?.map(|im| im.map.clone()))
     }
 
-    /// Windows the fine pass has still to do: the model is here, and they're neither done nor
-    /// given up on (failed three times).
+    /// Windows the fine pass has still to do: the model is here, the book's language is supported
+    /// by Meta MMS (`zh` / `en`), and they're neither done nor given up on (failed three times).
     fn fine_left(&self, book_id: &str, w: &Work) -> bool {
+        if let Some(book) = w.book.as_deref()
+            && !self.mms_supports_book(book)
+        {
+            return false;
+        }
         let rt = lock(&self.audiobook);
         rt.caps.align && (0..w.windows.len()).any(|i| !w.windows_done.contains(&(i as u32)) && rt.failures.get(&format!("align:{book_id}:{i}")).copied().unwrap_or(0) < 3)
     }
@@ -709,7 +734,12 @@ impl YuyueCore {
             let rest: Vec<u64> = (0..nblocks).filter(|b| !order.contains(b)).collect();
             order.extend(rest);
         }
-        let lang = w.book.as_deref().map(|b| if self.lang_of_book(b) { "zh" } else { "en" }).unwrap_or("auto").to_string();
+        let lang = w
+            .book
+            .as_deref()
+            .map(|b| self.primary_lang_of_book(b))
+            .unwrap_or_else(|| "auto".to_string());
+        let allow_mms_fine = w.book.as_deref().is_none_or(|b| self.mms_supports_book(b));
         for b in &order {
             let from = *b as f64 * BLOCK;
             let to = (from + BLOCK).min(total);
@@ -728,7 +758,7 @@ impl YuyueCore {
                 }
             }
         }
-        if caps.align && !w.windows.is_empty() {
+        if caps.align && allow_mms_fine && !w.windows.is_empty() {
             let book = w.book.clone().unwrap_or_default();
             let sections = self.book_sections(&book);
             for (i, win) in w.windows.iter().enumerate() {
@@ -815,9 +845,10 @@ impl YuyueCore {
         };
         let all_fine = !w.windows.is_empty() && w.windows_done.len() + given_up >= w.windows.len();
         let caps = lock(&self.audiobook).caps.clone();
-        // Without the fine pass, only when there's nothing better: a lay-out from the alignment
-        // model already here isn't replaced by coarse times.
-        let coarse_will_do = !caps.align && self.listening(book_id.clone())?.is_none_or(|l| l.sentences.is_empty());
+        let allow_mms_fine = w.book.as_deref().is_none_or(|b| self.mms_supports_book(b));
+        // Without the fine pass (or for the 12 non-zh/en languages that MMS cannot align), finish
+        // directly from Cohere's word-level timestamps.
+        let coarse_will_do = (!caps.align || !allow_mms_fine) && self.listening(book_id.clone())?.is_none_or(|l| l.sentences.is_empty());
         if all_heard && rec.chapters.len() <= 1 && w.units == Units::Sounds {
             let spoken = super::import::spoken_chapters(&w.words);
             if spoken.len() >= 2 {
@@ -1091,7 +1122,12 @@ impl YuyueCore {
     /// recording. The page says where its words came from (`audiobook_is_text_version`).
     pub fn audiobook_make_text_version(&self, book_id: String, words: Vec<HeardWord>, title: String) -> Result<crate::BookSummary> {
         if words.is_empty() {
-            return Err(CoreError::Invalid { detail: "nothing heard".into() });
+            return Err(CoreError::Invalid {
+                detail: crate::i18n::tr(
+                    "未识别到有效语音内容，无法生成文字版",
+                    "No speech was recognized, so a text edition couldn't be created.",
+                ),
+            });
         }
         let rec = self.audio_recording(book_id.clone())?;
         let mut marks: Vec<crate::audio::AudioMark> = rec.chapters.iter().map(|c| crate::audio::AudioMark { title: c.title.clone(), start: c.start }).collect();
@@ -1102,9 +1138,30 @@ impl YuyueCore {
                 marks = spoken;
             }
         }
-        let cjk = words.iter().flat_map(|w| w.text.chars()).filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c)).count();
-        let latin = words.iter().flat_map(|w| w.text.chars()).filter(char::is_ascii_alphabetic).count();
-        let chapters = super::textbook::make(&words, &marks, cjk * 3 >= latin);
+        let unspaced = words
+            .iter()
+            .flat_map(|w| w.text.chars())
+            .filter(|&c| {
+                matches!(
+                    c as u32,
+                    0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF
+                        | 0x3040..=0x30FF | 0x31F0..=0x31FF
+                )
+            })
+            .count();
+        let spaced = words
+            .iter()
+            .flat_map(|w| w.text.chars())
+            .filter(|&c| {
+                c.is_alphabetic()
+                    && !matches!(
+                        c as u32,
+                        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF
+                            | 0x3040..=0x30FF | 0x31F0..=0x31FF
+                    )
+            })
+            .count();
+        let chapters = super::textbook::make(&words, &marks, unspaced > 0 && unspaced * 3 >= spaced);
         let dir = std::env::temp_dir().join(format!("yuyue-text-{book_id}"));
         std::fs::create_dir_all(&dir)?;
         let name: String = title.chars().map(|c| if c == '/' || c == '\\' || c == ':' { '-' } else { c }).collect();

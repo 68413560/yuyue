@@ -952,7 +952,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         ThemeHelper.ApplyControlThemeResources(RootGrid.Resources, dark, _library.Prefs.Tint);
         L10n.ApplyTree(RootGrid);
 
-        TopAudioIcon.Content = YYIcons.Make("headphones", 15, ThemeHelper.Brush(tc.Accent));
+        TopAudioIcon.Content = YYIcons.Make("headphones", 15, ThemeHelper.Brush(p.T2));
         DetachBtn.Content = YYIcons.Make("detach", 13.5, ThemeHelper.Brush(p.T2));
         DetachBtn.Visibility = (_ownerWindow.IsPrimaryShell || _ownerWindow.CanTearOutTab(this))
             ? Visibility.Visible
@@ -997,6 +997,10 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
 
     private void UpdatePlayVisuals()
     {
+        bool dark = ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        var tc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
+        PlayPauseBtn.Background = ThemeHelper.Brush(tc.Fill);
+        PlayPauseBtn.BorderThickness = new Thickness(0);
         PlayPauseBtn.Content = YYIcons.Make(_playing ? "pause" : "play", 20, ThemeHelper.Brush(Colors.White), filled: true);
     }
 
@@ -1021,8 +1025,10 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
                 BorderThickness = new Thickness(0),
                 FontSize = 12,
                 FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal,
-                Background = on ? ThemeHelper.Brush(tc.Soft) : new SolidColorBrush(Colors.Transparent),
-                Foreground = ThemeHelper.Brush(on ? tc.Accent : p.T2),
+                Background = on ? ThemeHelper.Brush(p.Card) : new SolidColorBrush(Colors.Transparent),
+                BorderBrush = on ? ThemeHelper.Brush(p.Line) : null,
+                BorderThickness = new Thickness(on ? 0.5 : 0),
+                Foreground = ThemeHelper.Brush(on ? p.T1 : p.T2),
                 UseSystemFocusVisuals = false,
             };
             btn.Click += (_, _) => { _rightTab = cap; RenderRightPane(); };
@@ -1197,7 +1203,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
                         {
                             new TextBlock { Text = L10n.T("配对电子书"), FontSize = 11, Foreground = ThemeHelper.Brush(p.T3) },
                             L10n.Skip(new TextBlock { Text = $"《{ebook?.Title ?? pair.Book}》", FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(p.T1), TextWrapping = TextWrapping.Wrap }),
-                            new TextBlock { Text = alignDesc, FontSize = 11.5, Foreground = ThemeHelper.Brush(tc.Accent), TextWrapping = TextWrapping.Wrap },
+                            new TextBlock { Text = alignDesc, FontSize = 11.5, Foreground = ThemeHelper.Brush(alignDone && !workActive ? p.Ok : p.T2), TextWrapping = TextWrapping.Wrap },
                         },
                     },
                 });
@@ -1207,7 +1213,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
                 RightPaneStack.Children.Add(openEbookBtn);
 
                 string pairBookId = pair.Book;
-                var alignBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, Content = L10n.T(workActive ? "停下合成" : (alignDone ? "重新合成" : "开始合成")) };
+                var alignBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, Content = L10n.T(workActive ? "暂停对齐" : (alignDone ? "重新对齐" : "开始对齐")) };
                 alignBtn.Click += (_, _) =>
                 {
                     if (_library.AudiobookWork.IsRunning(_bookId)) _library.AudiobookWork.Stop(_bookId);
@@ -1247,7 +1253,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
                         }
                         catch (Exception ex)
                         {
-                            if (!_disposed) _ownerWindow.ShowToast($"快速对齐失败：{ex.Message}");
+                            if (!_disposed) _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "快速对齐失败，请重试"));
                         }
                         finally
                         {
@@ -1400,7 +1406,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         expMeta.Children.Add(new TextBlock { Text = L10n.T("导出带朗读时间的电子书"), FontSize = 12, Foreground = ThemeHelper.Brush(p.T1) });
         expMeta.Children.Add(new TextBlock { Text = L10n.T("一个 EPUB，别的阅读器也能跟读"), FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T3), TextWrapping = TextWrapping.Wrap });
         expRow.Children.Add(expMeta);
-        var expBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Height = 26, MinHeight = 26, Padding = new Thickness(10, 0, 10, 0), FontSize = 11.5, Content = YYChrome.MakeOpenContent("导出", ThemeHelper.Brush(p.T1), iconSize: 10.5, fontSize: 11.5) };
+        var expBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Height = 26, MinHeight = 26, Padding = new Thickness(10, 0, 10, 0), FontSize = 11.5, Content = YYChrome.MakeOpenContent("导出", ThemeHelper.Brush(p.T1), iconSize: 8.5, fontSize: 11.5) };
         expBtn.Click += async (_, _) =>
         {
             try
@@ -1412,7 +1418,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
             }
             catch (Exception ex)
             {
-                if (!_disposed) _ownerWindow.ShowToast($"导出失败：{ex.Message}");
+                if (!_disposed) _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "导出失败，请检查保存路径后重试"));
             }
         };
         Grid.SetColumn(expBtn, 1);
@@ -1453,11 +1459,11 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
             _recording = _library.Core.AudioRecording(_bookId);
             RenderRightPane();
             OnPositionTick();
-            _ownerWindow.ShowToast("已修改");
+            _ownerWindow.ShowToast("已重命名章节");
         }
         catch (Exception ex)
         {
-            _ownerWindow.ShowToast($"改名失败：{ex.Message}");
+            _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "重命名失败，请重试"));
         }
     }
 

@@ -1057,7 +1057,7 @@ struct MacShelfView: View {
                         .foregroundStyle(items.isEmpty ? YYColor.t2 : YYColor.ok)
                         .contentTransition(.numericText())
                         .animation(YYMotion.quick, value: items.count)
-                    Button(allSelected ? String(localized: "全不选") : String(localized: "全选")) {
+                    Button(allSelected ? String(localized: "取消全选") : String(localized: "全选")) {
                         selectAllVisibleShelfBooks()
                     }
                     .buttonStyle(.plain)
@@ -1840,13 +1840,15 @@ struct MacShelfView: View {
     }
 
     private var sortMenu: some View {
-        Menu {
-            Picker("排序", selection: $sort) {
-                ForEach(ShelfSort.allCases, id: \.self) { Text($0.name).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
+        YYPaperDropdown(
+            entries: ShelfSort.allCases.map { item in
+                .option(id: "\(item)", title: item.name, selected: sort == item) {
+                    sort = item
+                }
+            },
+            align: .trailing,
+            minWidth: 148
+        ) {
             HStack(spacing: 4) {
                 Text(sort.name)
                 Image(systemName: "chevron.up.chevron.down").font(.yy(size: 9, weight: .semibold))
@@ -1855,9 +1857,6 @@ struct MacShelfView: View {
             .foregroundStyle(YYColor.t2)
             .contentShape(.rect)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
     }
 
@@ -1867,7 +1866,7 @@ struct MacShelfView: View {
                 Image(systemName: "waveform")
                     .font(.yy(size: 28, weight: .light))
                     .foregroundStyle(YYColor.t3)
-                Text("还没有有声书")
+                Text("暂无有声书")
                     .font(.yy(size: 13, weight: .semibold))
                     .foregroundStyle(YYColor.t1)
                 Text("把 M4B、MP3、M4A 拖进窗口，或导入音频与书架上的电子书合成听读同步。")
@@ -2497,7 +2496,7 @@ struct MacShelfSelectionHeader: View {
                 .animation(YYMotion.quick, value: selectedCount)
                 .padding(.leading, headerInset)
 
-            Button(allSelected ? String(localized: "全不选") : String(localized: "全选"), action: onToggleAll)
+            Button(allSelected ? String(localized: "取消全选") : String(localized: "全选"), action: onToggleAll)
                 .buttonStyle(.plain)
                 .font(.yy(size: 13, weight: .medium))
                 .foregroundStyle(tint.accent)
@@ -2763,7 +2762,7 @@ struct ReadingCard: View {
         let titleColor: Color = useTint ? .white : YYColor.t1
         let authorColor: Color = useTint ? .white.opacity(0.85) : YYColor.t2
         let metaColor: Color = useTint ? .white.opacity(0.68) : YYColor.t3
-        let pctColor: Color = useTint ? .white.opacity(0.95) : tint.accent
+        let pctColor: Color = useTint ? .white.opacity(0.95) : YYColor.t2
 
         return HStack(spacing: 12) {
             BookCover(book: book)
@@ -2989,15 +2988,15 @@ struct ReadingCard: View {
                 HStack(spacing: 6) {
                     // 有声书 has only 接着听, moving while it plays.
                     if audio, listening {
-                        pill(String(localized: "正在听"), symbol: "waveform", fill: tint.accentSoft, text: tint.accent) { open(nil) }
+                        ReadingCardActionButton(title: String(localized: "正在听"), symbol: "waveform", role: .listening, tint: tint) { open(nil) }
                     } else if audio {
-                        pill(String(localized: "接着听"), fill: tint.black, text: tint.onBlack) { open(.listen) }
+                        ReadingCardActionButton(title: String(localized: "接着听"), role: .primary, tint: tint) { open(.listen) }
                     } else {
-                        pill(String(localized: "接着读"), fill: tint.black, text: tint.onBlack) { open(nil) }
+                        ReadingCardActionButton(title: String(localized: "接着读"), role: .primary, tint: tint) { open(nil) }
                         if listening {
-                            pill(String(localized: "正在听"), symbol: "waveform", fill: tint.accentSoft, text: tint.accent) { open(nil) }
+                            ReadingCardActionButton(title: String(localized: "正在听"), symbol: "waveform", role: .listening, tint: tint) { open(nil) }
                         } else {
-                            pill(String(localized: "听"), fill: YYColor.inset, text: YYColor.t1) { open(.listen) }
+                            ReadingCardActionButton(title: String(localized: "听"), role: .secondary, tint: tint) { open(.listen) }
                         }
                     }
                 }
@@ -3016,8 +3015,20 @@ struct ReadingCard: View {
         // The percentage is on 接着读 already; here, how long is left.
         return [book.author, book.remaining, listening ? String(localized: "正在听") : nil].compactMap { $0 }.joined(separator: " · ")
     }
+}
 
-    private func pill(_ title: String, symbol: String? = nil, fill: Color, text: Color, action: @escaping () -> Void) -> some View {
+private struct ReadingCardActionButton: View {
+    enum Role { case primary, secondary, listening }
+    let title: String
+    var symbol: String? = nil
+    let role: Role
+    let tint: YYTint
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var hover = false
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let symbol {
@@ -3025,14 +3036,59 @@ struct ReadingCard: View {
                 }
                 Text(title).fixedSize()
             }
+        }
+        .buttonStyle(ReadingCardActionStyle(role: role, tint: tint, scheme: scheme, hover: hover))
+        #if os(macOS)
+        .onHover { hover = $0 }
+        #endif
+    }
+}
+
+private struct ReadingCardActionStyle: ButtonStyle {
+    let role: ReadingCardActionButton.Role
+    let tint: YYTint
+    let scheme: ColorScheme
+    let hover: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let bp = YYButtonPalette.resolve(tint: tint, scheme: scheme)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let pressed = configuration.isPressed
+        let instant = EInk.on || YYMotion.reduce
+        let (fill, border, borderWidth, text): (Color, Color, CGFloat, Color) = switch role {
+        case .primary:
+            (
+                pressed ? bp.washPress : (hover ? bp.washHover : .clear),
+                (hover || pressed) ? bp.strokeHi : bp.stroke,
+                bp.mainBorderWidth,
+                bp.ink
+            )
+        case .secondary:
+            (
+                pressed ? bp.stone : (hover ? bp.neutralWash : .clear),
+                (hover || pressed) ? bp.neutralStrokeHi : bp.neutralStroke,
+                1,
+                YYColor.t1
+            )
+        case .listening:
+            (
+                pressed ? bp.washPress : (hover ? bp.washHoverStrong : bp.washSoft),
+                (hover || pressed) ? bp.stroke : bp.strokeFaint,
+                1,
+                bp.ink
+            )
+        }
+        configuration.label
             .font(.yy(size: 11.5, weight: .medium))
             .foregroundStyle(text)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .frame(height: 26)
-            .background(fill, in: .capsule)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(border, lineWidth: borderWidth))
+            .contentShape(shape)
+            .scaleEffect(pressed && !instant ? 0.975 : 1)
+            .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: pressed)
+            .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.18), value: hover)
     }
 }
 

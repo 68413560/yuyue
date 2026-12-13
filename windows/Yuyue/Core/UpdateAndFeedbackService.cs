@@ -237,7 +237,7 @@ public sealed class UpdateAndFeedbackService
                 }
             }
             if (string.IsNullOrWhiteSpace(updateJson))
-                throw lastErr ?? new HttpRequestException("未能读取 update.json");
+                throw lastErr ?? new UserFacingException("未能获取更新信息，请稍后重试");
             var info = YuyueCoreMethods.ParseUpdate(updateJson);
 
             _library.Prefs.UpdateLastCheckedMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -285,7 +285,7 @@ public sealed class UpdateAndFeedbackService
         }
         catch (Exception ex)
         {
-            return (false, null, $"暂时无法连接更新源（当前 v{CurrentVersion}）：{ex.Message}");
+            return (false, null, $"{L10n.Tr($"暂时无法检查更新（当前 v{CurrentVersion}）：", $"Unable to check for updates (current v{CurrentVersion}): ")}{UserErrorFormatter.Format(ex, "请检查网络后重试")}");
         }
     }
 
@@ -635,7 +635,7 @@ public sealed class UpdateAndFeedbackService
                 if (!string.Equals(actualHex, expectedSha256, StringComparison.OrdinalIgnoreCase))
                 {
                     try { File.Delete(partPath); } catch { }
-                    throw new InvalidOperationException("安装包 SHA-256 校验未通过，已取消安装以保护安全。");
+                    throw new UserFacingException("安装包签名校验未通过，已取消安装以保护安全。");
                 }
             }
 
@@ -648,7 +648,7 @@ public sealed class UpdateAndFeedbackService
         }
         catch (Exception ex)
         {
-            errorMsg = ex.Message;
+            errorMsg = UserErrorFormatter.Format(ex, "更新安装包下载失败，请稍后重试");
         }
         finally
         {
@@ -663,9 +663,9 @@ public sealed class UpdateAndFeedbackService
             {
                 Process.Start(new ProcessStartInfo(downloadedPath) { UseShellExecute = true });
             }
-            catch (Exception ex)
+            catch
             {
-                errorMsg = $"安装包已下载但启动失败：{ex.Message}";
+                errorMsg = L10n.T("安装包已下载，但无法启动安装程序，请打开下载目录手动运行。");
             }
         }
 
@@ -777,8 +777,8 @@ public sealed class UpdateAndFeedbackService
         (string Title, string Body)[] items =
         [
             ("没有账号，也没有广告", "语阅没有注册登录、广告或跨应用追踪。你的书、进度、划线想法与生词全部保存在本机目录中。为了解功能使用情况，应用默认开启匿名使用统计，仅记录功能使用形态，不关联个人身份，绝不收集书名、笔记、划线或搜索词，可随时在「关于」页关闭。"),
-            ("连接外部服务时直连服务商", "使用免费在线语音时，当前要读的句子会直接发给在线语音服务；当你主动配置 WebDAV 云盘、书伴（DeepSeek / OpenAI / Claude / Ollama 等）、云端语音或 Notion / flomo / 新枝笔记导出时，客户端直接向你指定的服务地址发起请求，API Key 仅在本机加密存储，从不经过语阅中转，也从不写入跨端同步包。"),
-            ("检查更新与模型下载", "检查更新与按需下载开源字体、离线语音模型、声音包时，仅向 GitHub Releases、魔搭（ModelScope）或 Hugging Face 发起普通 HTTPS GET 请求（字体预览按需访问 Google Fonts），不携带任何书库或设备标识。"),
+            ("连接外部服务时直连服务商", "使用百度在线语音、微软 Edge 语音或主动触发在线多引擎翻译时，当前朗读句子或选中文本会直接发给对应服务；当你主动配置 WebDAV / S3 / Google Drive 云盘、书伴（DeepSeek / OpenAI / Claude / Ollama 等）、云端语音或 Notion / flomo / 新枝笔记导出时，客户端直接向你指定的服务地址发起请求，API 密钥仅在本机加密存储，从不经过语阅中转，也从不写入跨端同步包。"),
+            ("检查更新与模型下载", "检查更新与按需下载开源字体、离线语音模型、声音包时，仅向 GitHub Releases、魔搭（ModelScope）或 Hugging Face 发起安全下载（字体预览按需访问 Google Fonts），不携带任何书库或设备标识。"),
             ("问题反馈", "只有在你主动提交反馈时才会联网，正文和截图仅发给开发者，不会公开，也不收集邮箱。"),
         ];
 
@@ -894,6 +894,7 @@ public sealed class UpdateAndFeedbackService
             ("SQLite / rusqlite", "Public Domain / MIT", "本地资料库与全文索引存储"),
             ("UniFFI (Mozilla)", "MPL-2.0", "Rust ↔ Swift / Kotlin / C# 跨语言绑定生成"),
             ("ONNX Runtime (Microsoft)", "MIT", "本地 Kokoro / ZipVoice / 对齐等离线模型推理"),
+            ("transcribe.cpp · ggml", "MIT", "本地 Cohere Transcribe 2.0 离线语音识别推理内核"),
             ("PdfPig", "Apache-2.0", "Windows 端 PDF 文档解析与文字提取"),
             ("Windows App SDK / WinUI 3", "MIT", "Windows 原生桌面界面与 WebView2 宿主"),
             ("霞鹜文楷 (LXGW WenKai)", "OFL-1.1", "开源中文字体排印支持"),
@@ -903,6 +904,8 @@ public sealed class UpdateAndFeedbackService
         var modelDeps = BuildDepGroup(
         [
             ("Kokoro-82M-v1.1-zh", "Apache-2.0", "按需下载的本地中英离线旁白语音模型"),
+            ("Cohere Transcribe 2.0 (Nano / Full)", "Apache-2.0", "按需下载的本地 14 语离线语音识别模型"),
+            ("Silero VAD v6.2 · NVIDIA Sortformer v2.1", "MIT · NVIDIA", "可选神经静音降噪与播客 4 说话人分离模型"),
             ("ZipVoice · Meta MMS · Vocos", "CC-BY-NC 4.0 · MIT", "按需下载的多角色语音、对齐模型与声码器"),
             ("3D-Speaker CAM++", "Apache-2.0", "按需下载的本地声纹识别模型"),
         ]);
@@ -1066,7 +1069,7 @@ public sealed class UpdateAndFeedbackService
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             Text = initialBody,
-            PlaceholderText = L10n.T("遇到什么问题、想要什么功能，或哪本书打开不对，都可以直接写"),
+            PlaceholderText = L10n.T("遇到什么问题、想要什么功能，或哪本书打开异常，都可以直接填写"),
             MinHeight = 128,
             MaxHeight = 220,
             BorderThickness = new Thickness(0),
@@ -1585,7 +1588,7 @@ public sealed class UpdateAndFeedbackService
                     checkCircle,
                     new TextBlock
                     {
-                        Text = L10n.T("已发给开发者，谢谢"),
+                        Text = L10n.T("反馈已发送，感谢你的支持"),
                         FontSize = 19,
                         FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                         Foreground = ThemeHelper.Brush(p.T1),

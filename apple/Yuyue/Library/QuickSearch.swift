@@ -347,16 +347,16 @@ struct QuickSearchPanel: View {
             content()
             if on, i > 0 {
                 Text("↩ 打开")
-                    .font(.yy(size: 10.5, weight: .semibold))
-                    .foregroundStyle(tint.accent)
+                    .font(.yy(size: 10.5, weight: .medium))
+                    .foregroundStyle(YYColor.t2)
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(YYColor.card, in: .rect(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tint.accent.opacity(0.3), lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(YYColor.line, lineWidth: 0.5))
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .frame(minHeight: i == 0 ? 46 : 38)
-        .background(on ? tint.soft : .clear, in: .rect(cornerRadius: 10))
+        .background(on ? YYColor.inset : .clear, in: .rect(cornerRadius: 10))
         .contentShape(.rect)
         .onTapGesture { choose(i) }
         .onHover { if $0 { search.selected = i } }
@@ -376,12 +376,12 @@ struct QuickSearchPanel: View {
     private var askRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "sparkle").font(.yy(size: 14))
-                .foregroundStyle(tint.accent)
+                .foregroundStyle(YYColor.t2)
                 .frame(width: 30, height: 30)
-                .background(tint.soft, in: .rect(cornerRadius: 9))
+                .background(YYColor.inset, in: .rect(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 2) {
                 Text(search.query.isEmpty ? String(localized: "问书伴") : String(localized: "问书伴：“\(search.query)”"))
-                    .font(.yy(size: 13, weight: .semibold)).foregroundStyle(tint.accent).lineLimit(1)
+                    .font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t1).lineLimit(1)
                 Text("只用你读过的部分回答，带出处").font(.yy(size: 10.5)).foregroundStyle(YYColor.t3)
             }
             Spacer(minLength: 0)
@@ -441,9 +441,9 @@ struct QuickSearchPanel: View {
                 MarkText(mark: n.mark)
                     .font(YYUI.serif(13)).foregroundStyle(YYColor.t1).lineLimit(1)
                 if let note = n.mark.note {
-                    Text(note)
+                    Text(hit(note))
                         .font(YYFontFamily.kaiti.font(size: 12.5 * TextScale.shared.factor))
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t1.opacity(0.92))
                         .lineLimit(1)
                         .padding(.leading, 8)
                         .overlay(alignment: .leading) { Rectangle().fill(tint.accent).frame(width: 1.5) }

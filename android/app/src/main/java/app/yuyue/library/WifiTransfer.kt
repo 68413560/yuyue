@@ -56,7 +56,7 @@ class WifiTransfer(private val context: Context, private val library: Library) {
     fun start() {
         if (server != null) return
         problem = null
-        val ip = wifiAddress() ?: run { problem = t("这台设备没有连上 Wi‑Fi"); return }
+        val ip = wifiAddress() ?: run { problem = t("当前设备未连接 Wi‑Fi"); return }
         val s = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(8080)) } }.getOrNull()
             // 8080 taken by something else: any free one will do.
             ?: runCatching { ServerSocket(0) }.getOrNull()
@@ -192,8 +192,8 @@ class WifiTransfer(private val context: Context, private val library: Library) {
             "drop" to t("将文件拖拽到此处，或点击选择文件"),
             "many" to t("支持一次选择多个文件"),
             "sending" to t("正在传输"),
-            "gone" to t("与手机的连接已断开。请回到语阅的「Wi‑Fi 传书」页面，传输将自动从断点继续。"),
-            "awake" to t("传输过程中请保持手机上的传书页面常亮。"),
+            "gone" to t("与设备的连接已断开。请回到语阅的「Wi‑Fi 传书」页面，传输将自动从断点继续。"),
+            "awake" to t("传输过程中请保持当前设备上的传书页面常亮。"),
             "files" to js(t("%d 个文件")),
             "done" to js(t("已加入书架")),
             "queued" to js(t("排队中")),

@@ -192,6 +192,7 @@ public sealed class SystemIntegrationService : IDisposable
     public Action? MarkCaptionHeardCallback { get; set; }
     public Action? JumpToCaptionSourceCallback { get; set; }
     public Action? OpenCaptionSettingsCallback { get; set; }
+    public Action? OpenCaptionBookPickerCallback { get; set; }
     public Func<bool>? IsCaptionVisible { get; set; }
     public Func<bool>? IsCaptionLocked { get; set; }
     public Action? ExitAppCallback { get; set; }
@@ -590,8 +591,8 @@ public sealed class SystemIntegrationService : IDisposable
                 uCallbackMessage = WM_APP_TRAY,
                 hIcon = iconToShow,
                 szTip = string.IsNullOrEmpty(ActivePlaybackTitle)
-                    ? "语阅"
-                    : $"语阅 · {(IsAudioPlaying ? "正在播放" : "已暂停")}：{ActivePlaybackTitle}",
+                    ? L10n.T("语阅")
+                    : $"{L10n.T("语阅")} · {(IsAudioPlaying ? L10n.T("正在播放") : L10n.T("已暂停"))}：{ActivePlaybackTitle}",
                 szInfo = "",
                 szInfoTitle = "",
             };
@@ -777,7 +778,7 @@ public sealed class SystemIntegrationService : IDisposable
 
             if (deskIssues.Length > 0)
             {
-                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L10n.Tr("收听台待听", "On Your Desk"));
+                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L10n.Tr("收听台待听", "Listening Queue"));
                 for (int i = 0; i < deskIssues.Length; i++)
                 {
                     string t = deskIssues[i].Title;
@@ -788,6 +789,7 @@ public sealed class SystemIntegrationService : IDisposable
             }
 
             AppendMenuW(menu, MF_STRING, 10, (IsCaptionVisible?.Invoke() == true) ? L10n.Tr("隐藏桌面书词 (Alt+Shift+D)", "Hide Book Lyrics") : L10n.Tr("显示桌面书词 (Alt+Shift+D)", "Show Book Lyrics"));
+            AppendMenuW(menu, MF_STRING, 13, L10n.Tr("切换朗读书籍…", "Switch Book…"));
             AppendMenuW(menu, MF_STRING, 11, (IsCaptionLocked?.Invoke() == true) ? L10n.Tr("解锁鼠标穿透 (Alt+Shift+L)", "Unlock Click-Through") : L10n.Tr("锁定鼠标穿透 (Alt+Shift+L)", "Lock Click-Through"));
             AppendMenuW(menu, MF_STRING, 12, L10n.Tr("桌面书词设置…", "Book Lyrics Settings…"));
             AppendMenuW(menu, MF_SEPARATOR, 0, null);
@@ -803,6 +805,7 @@ public sealed class SystemIntegrationService : IDisposable
             else if (cmd == 10) ToggleCaptionCallback?.Invoke();
             else if (cmd == 11) ToggleCaptionLockCallback?.Invoke();
             else if (cmd == 12) OpenCaptionSettingsCallback?.Invoke();
+            else if (cmd == 13) OpenCaptionBookPickerCallback?.Invoke();
             else if (cmd == 2) ShowShelfCallback?.Invoke();
             else if (cmd == 3) OpenSettingsCallback?.Invoke();
             else if (cmd == 4) ExitAppCallback?.Invoke();

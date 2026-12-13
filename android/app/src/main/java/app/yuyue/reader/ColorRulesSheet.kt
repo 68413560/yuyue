@@ -166,8 +166,8 @@ private fun ColorRule.patternSummary(): String = when (kind) {
 }
 
 private fun ColorRule.badgeGlyph(): String = when (kind) {
-    ColorRuleKind.PAIR -> if (includeDelimiters) "${pattern.take(1)}文${close.take(1)}" else "文字"
-    ColorRuleKind.KEYWORD -> keywordTerms().firstOrNull()?.take(2)?.ifEmpty { "词" } ?: "词"
+    ColorRuleKind.PAIR -> if (includeDelimiters) "${pattern.take(1)}${t("文")}${close.take(1)}" else t("文字")
+    ColorRuleKind.KEYWORD -> keywordTerms().firstOrNull()?.take(2)?.ifEmpty { t("词") } ?: t("词")
     ColorRuleKind.REGEX -> ".*"
 }
 
@@ -187,8 +187,8 @@ private data class QuickRegexSymbol(val insert: String, val label: String, val c
 
 private val QUICK_REGEX_SYMBOLS = listOf(
     QuickRegexSymbol("|", "或", 0),
-    QuickRegexSymbol("()", "捕获组", -1),
-    QuickRegexSymbol("[]", "字符集", -1),
+    QuickRegexSymbol("()", "分组", -1),
+    QuickRegexSymbol("[]", "候选字符", -1),
     QuickRegexSymbol(".*?", "任意字", 0),
     QuickRegexSymbol("\\d+", "数字", 0),
     QuickRegexSymbol("^", "段首", 0),
@@ -442,7 +442,7 @@ fun ColorRulesSheet(
                             Spacer(Modifier.height(10.dp))
                             YYGroup {
                                 row {
-                                    YYRow(t("全部书的 %lld 条也在生效", shared.size.toLong()), Icons.collection, t("看看"), chevron = true) {
+                                    YYRow(t("全部书的 %lld 条也在生效", shared.size.toLong()), Icons.collection, t("查看"), chevron = true) {
                                         forBook = false
                                     }
                                 }
@@ -973,7 +973,7 @@ private fun ColorRuleEditorSubpage(
                                 }
                                 if (rule.pattern.contains("(")) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(t("仅着色括号内第 1 组 ( )"), style = YY.font(11.5f), color = YY.c.t1, modifier = Modifier.weight(1f))
+                                        Text(t("仅着色第一对括号内的文字"), style = YY.font(11.5f), color = YY.c.t1, modifier = Modifier.weight(1f))
                                         Switch(!rule.includeDelimiters, { rule = rule.copy(includeDelimiters = !it) })
                                     }
                                 }
@@ -1358,7 +1358,7 @@ fun QuickColorRuleSheet(
             ) {
                 if (multiParagraph) {
                     Spacer(Modifier.weight(1f))
-                    YYButton(t("好了"), ButtonKind.Main, ButtonSize.Regular, onClick = dismiss)
+                    YYButton(t("完成"), ButtonKind.Main, ButtonSize.Regular, onClick = dismiss)
                 } else {
                     YYButton(t("更多设置"), ButtonKind.Plain, ButtonSize.Small) {
                         onOpenFullEditor(draftRule)

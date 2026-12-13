@@ -106,7 +106,7 @@ private fun Release(offer: UpdateOffer, download: () -> Unit) {
         Quiet(t("稍后提醒")) { Updates.remindLater() }
         Quiet(t("跳过此版本")) { Updates.skip() }
     }
-    Text(t("下好后核对签名，再交给系统安装。若还不允许安装未知应用，会先去系统设置打开。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
+    Text(t("下载完成后核对签名，再交由系统安装。若尚未允许安装未知应用，会先前往系统设置开启。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
 }
 
 @Composable
@@ -114,14 +114,14 @@ private fun Progress(done: Float) {
     val o = Updates.offer
     Head(t("正在下载"), o?.display ?: "")
     Bar(done, o?.size ?: 0)
-    Text(t("下完核对签名，再交给系统安装。书和笔记不受影响。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
+    Text(t("下载完成后核对签名，再交由系统安装。书籍和笔记不受影响。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
 }
 
 @Composable
 private fun FailedDownload(why: String, retry: () -> Unit) {
     val o = Updates.offer
     Head(t("下载未完成"), o?.display ?: "", danger = true)
-    Text(why.ifEmpty { t("网络断了。书和笔记不受影响。") }, style = YY.font(12.5f), color = YY.c.t2, modifier = Modifier.padding(top = YY.s(14)))
+    Text(why.ifEmpty { t("网络连接中断，请检查网络后重试。书籍和笔记不受影响。") }, style = YY.font(12.5f), color = YY.c.t2, modifier = Modifier.padding(top = YY.s(14)))
     YYButton(t("重试"), ButtonKind.Main, wide = true, modifier = Modifier.padding(top = YY.s(14))) { retry() }
     Text(t("当前网络环境下访问 GitHub 可能不稳定或下载中断，语阅未内置第三方镜像。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
 }
@@ -131,18 +131,18 @@ private fun Ready(install: () -> Unit) {
     val o = Updates.offer
     Head(t("已下载"), o?.display ?: "")
     Bar(1f, o?.size ?: 0)
-    Text(t("签名核对过了。交给系统安装，安装那一屏是系统的。"), style = YY.font(12.5f), color = YY.c.t2, modifier = Modifier.padding(top = YY.s(8)))
+    Text(t("签名核对通过，接下来将交由系统完成安装。"), style = YY.font(12.5f), color = YY.c.t2, modifier = Modifier.padding(top = YY.s(8)))
     YYButton(t("安装"), ButtonKind.Main, wide = true, modifier = Modifier.padding(top = YY.s(14))) { install() }
 }
 
 @Composable
 private fun Permission(openSettings: () -> Unit, later: () -> Unit) {
     Hero(kicker = t("先允许安装"), version = t("未知应用"), versionPx = 32f, meta = null)
-    Text(t("这一版已经下好。系统还不允许语阅安装应用，所以先去打开「允许来自此来源」。装完可以再关掉。"), style = YY.font(14.5f), color = YY.c.t1, modifier = Modifier.padding(top = YY.s(16)))
-    Note(t("打开的是系统设置，不是语阅的页面。允许之后，回到这里，把安装交给系统。"))
-    YYButton(t("去系统设置打开"), ButtonKind.Main, wide = true, modifier = Modifier.padding(top = YY.s(14))) { openSettings() }
+    Text(t("新版本已下载完成。系统尚未允许语阅安装应用，请先开启「允许来自此来源」，安装完成后可再关闭。"), style = YY.font(14.5f), color = YY.c.t1, modifier = Modifier.padding(top = YY.s(16)))
+    Note(t("接下来将跳转至系统设置。允许后返回语阅，即可交由系统完成安装。"))
+    YYButton(t("前往系统设置开启"), ButtonKind.Main, wide = true, modifier = Modifier.padding(top = YY.s(14))) { openSettings() }
     Ghost(t("稍后安装"), wide = true) { later() }
-    Text(t("安装包留在这台手机上，不用重新下。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
+    Text(t("安装包已保存在本机，无需重新下载。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
 }
 
 @Composable
@@ -205,14 +205,14 @@ private fun Later() {
             Text(u.offer?.display ?: "", fontFamily = YY.serif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = YY.c.t1, modifier = Modifier.weight(1f))
             Text(day, style = YY.font(12f), color = YY.c.t3)
         }
-        Text(t("你选了稍后。到那天之前，红点不出现。想现在看，从这里进。"), style = YY.font(13f), color = YY.c.t2, modifier = Modifier.padding(top = YY.s(8)))
+        Text(t("已设置稍后提醒，到期前不再显示红点。如需现在查看，可直接点击下方按钮。"), style = YY.font(13f), color = YY.c.t2, modifier = Modifier.padding(top = YY.s(8)))
         Row(Modifier.padding(top = YY.s(8))) {
             YYButton(t("现在查看"), ButtonKind.Main) { u.lookAnyway(context) }
             Spacer(Modifier.width(8.dp))
             Quiet(t("不再提醒")) { u.skip() }
         }
     }
-    Text(t("「稍后」是 3 天。日子只记在这台设备上，不进同步。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
+    Text(t("「稍后提醒」时长为 3 天，仅保存在本机，不参与同步。"), style = YY.font(11.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(10)))
     Toggles()
 }
 
@@ -260,7 +260,7 @@ private fun Toggles() {
 private fun Hero(kicker: String?, version: String?, meta: String?, versionPx: Float = 42f) {
     Column(Modifier.fillMaxWidth().padding(top = YY.s(8)), horizontalAlignment = Alignment.CenterHorizontally) {
         Mark(64)
-        if (kicker != null) Text(kicker, style = YY.font(12f, FontWeight.SemiBold), color = YY.tint.accent, letterSpacing = 2.sp, modifier = Modifier.padding(top = YY.s(12)))
+        if (kicker != null) Text(kicker, style = YY.font(12f, FontWeight.SemiBold), color = YY.c.t2, letterSpacing = 2.sp, modifier = Modifier.padding(top = YY.s(12)))
         if (version != null) Text(version, fontFamily = YY.serif, fontWeight = FontWeight.SemiBold, fontSize = versionPx.sp, color = YY.c.t1, modifier = Modifier.padding(top = YY.s(4)))
         if (meta != null) Text(meta, style = YY.font(12.5f), color = YY.c.t3, modifier = Modifier.padding(top = YY.s(6)))
     }
@@ -271,7 +271,7 @@ private fun Head(kicker: String, version: String, danger: Boolean = false) {
     Row(Modifier.padding(top = YY.s(8)), verticalAlignment = Alignment.CenterVertically) {
         Mark(44)
         Column(Modifier.padding(start = YY.s(12))) {
-            Text(kicker, style = YY.font(12f, FontWeight.SemiBold), color = if (danger) YY.c.danger else YY.tint.accent, letterSpacing = 1.5.sp)
+            Text(kicker, style = YY.font(12f, FontWeight.SemiBold), color = if (danger) YY.c.danger else YY.c.t2, letterSpacing = 1.5.sp)
             Text(version, fontFamily = YY.serif, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, color = YY.c.t1)
         }
     }
@@ -288,19 +288,19 @@ private fun NotesCard(offer: UpdateOffer) {
     ) {
         val many = offer.releases.size > 1
         val notes = offer.releases.map { r -> r to (if (L10n.chinese) r.notesZh.ifEmpty { r.notesEn } else r.notesEn.ifEmpty { r.notesZh }) }
-        if (notes.all { it.second.isEmpty() }) Text(t("这一版的说明写在发布页上。"), fontFamily = YY.serif, fontSize = 16.5.sp, lineHeight = 28.sp, color = ink)
+        if (notes.all { it.second.isEmpty() }) Text(t("此版本的更新说明请见发布页。"), fontFamily = YY.serif, fontSize = 16.5.sp, lineHeight = 28.sp, color = ink)
         notes.forEachIndexed { i, (r, items) ->
-            if (many) Text(Updates.monthDay(r.date)?.let { "${r.version} · $it" } ?: r.version, style = YY.font(11f, FontWeight.SemiBold, tnum = true), color = YY.tint.accent, letterSpacing = 2.sp, modifier = Modifier.padding(top = if (i == 0) 0.dp else YY.s(16), bottom = YY.s(6)))
+            if (many) Text(Updates.monthDay(r.date)?.let { "${r.version} · $it" } ?: r.version, style = YY.font(11f, FontWeight.SemiBold, tnum = true), color = YY.c.t2, letterSpacing = 2.sp, modifier = Modifier.padding(top = if (i == 0) 0.dp else YY.s(16), bottom = YY.s(6)))
             for (item in items) {
                 Row(Modifier.padding(vertical = 3.dp)) {
-                    Box(Modifier.padding(top = 7.dp).size(4.dp).clip(CircleShape).background(YY.tint.accent))
+                    Box(Modifier.padding(top = 7.dp).size(4.dp).clip(CircleShape).background(YY.c.t3))
                     Text(item, style = YY.font(13.5f), color = ink, modifier = Modifier.padding(start = 8.dp))
                 }
             }
         }
         val context = LocalContext.current
         if (offer.info.page.isNotEmpty()) Text(
-            t("完整说明在发布页。"),
+            t("在发布页查看完整说明"),
             style = YY.font(12f), color = YY.tint.accent,
             modifier = Modifier.padding(top = YY.s(12)).clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(offer.info.page))) },
         )

@@ -25,7 +25,7 @@ struct FootnoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text(open.label.isEmpty ? String(localized: "注") : String(localized: "注 \(open.label)")).font(.yy(size: 13, weight: .semibold)).foregroundStyle(tint.accent)
+                Text(open.label.isEmpty ? String(localized: "注") : String(localized: "注 \(open.label)")).font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t1)
                 if !open.before.isEmpty {
                     Text(open.before).font(.yy(size: 12)).foregroundStyle(YYColor.t3).lineLimit(1)
                 }
@@ -36,7 +36,7 @@ struct FootnoteCard: View {
                         .contentShape(Circle().inset(by: -8))
                 }
                 .buttonStyle(YYPressStyle(scale: 0.92))
-                .accessibilityLabel("关上注释")
+                .accessibilityLabel("关闭注释")
             }
             ScrollView {
                 Text(open.note.text)

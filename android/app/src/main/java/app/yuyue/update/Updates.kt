@@ -402,14 +402,14 @@ object Updates {
     fun checkedLine(): String {
         val at = lastSuccess ?: return ""
         val whenText = phrase(at)
-        if (lastWasCurrent) return t("已是最新 · %s 检查过", whenText)
+        if (lastWasCurrent) return t("已是最新 · %@ 检查过", whenText)
         return if (lastSuccessAuto) t("上次检查：%@ · 自动", whenText) else t("上次检查：%@", whenText)
     }
 
     fun offlineFine(): String {
         val at = lastSuccess
-        if (at == null || !lastWasCurrent) return t("书和笔记不受影响。")
-        return t("上次查到的还是%s，当时已是最新。书和笔记不受影响。", phrase(at))
+        if (at == null || !lastWasCurrent) return t("书籍和笔记不受影响。")
+        return t("上次检查于 %@，当时已是最新。书籍和笔记不受影响。", phrase(at))
     }
 
     private fun apkFile(context: Context, info: UpdateInfo, target: ResolvedApk): File {
@@ -427,6 +427,8 @@ object Updates {
         }
         return listOfNotNull(primaryUrl, alt).distinct()
     }
+
+    private class UpdateFailure(message: String) : Exception(message)
 
     /** 下载并安装: downloaded here, checked, then handed to the system's installer. */
     suspend fun download(context: Context) {
@@ -448,8 +450,8 @@ object Updates {
                         try {
                             part.delete()
                             http.newCall(Request.Builder().url(apkUrl).build()).execute().use { r ->
-                                if (!r.isSuccessful) error("HTTP ${r.code}")
-                                val body = r.body!!
+                                if (!r.isSuccessful) throw UpdateFailure(t("更新服务器返回异常（%lld），请稍后重试。", r.code))
+                                val body = r.body ?: throw UpdateFailure(t("更新下载失败，请稍后重试。"))
                                 val total = body.contentLength().takeIf { it > 0 } ?: target.size
                                 body.byteStream().use { input ->
                                     part.outputStream().use { output ->
@@ -479,9 +481,15 @@ object Updates {
                         }
                     }
                     if (!downloaded && lastErr != null) throw lastErr
-                    check(part.length() == target.size && sha256(part) == target.sha256.lowercase()) { t("安装包不完整，请重新下载") }
-                    check(sameSigner(context, part)) { t("安装包签名不对，不能安装") }
-                    check((!out.exists() || out.delete()) && part.renameTo(out)) { t("读写文件时出了问题，再试一次") }
+                    if (part.length() != target.size || sha256(part) != target.sha256.lowercase()) {
+                        throw UpdateFailure(t("安装包不完整，请重新下载"))
+                    }
+                    if (!sameSigner(context, part)) {
+                        throw UpdateFailure(t("安装包签名校验未通过，无法安装"))
+                    }
+                    if (!((!out.exists() || out.delete()) && part.renameTo(out))) {
+                        throw UpdateFailure(t("保存安装包失败，请重试"))
+                    }
                 } catch (e: Throwable) {
                     part.delete()
                     throw e
@@ -492,8 +500,10 @@ object Updates {
         } catch (e: kotlinx.coroutines.CancellationException) {
             phase = UpdatePhase.Release
             throw e
-        } catch (e: Exception) {
-            UpdatePhase.DownloadFailed(e.message ?: t("网络断了。书和笔记不受影响。"))
+        } catch (e: UpdateFailure) {
+            UpdatePhase.DownloadFailed(e.message ?: t("更新下载失败，请检查网络后重试。书籍和笔记不受影响。"))
+        } catch (_: Exception) {
+            UpdatePhase.DownloadFailed(t("网络连接中断，下载未完成。书籍和笔记不受影响。"))
         }
         if (phase == UpdatePhase.Ready) install(context)
     }
@@ -610,14 +620,14 @@ object Updates {
                 }
                 UpdateVerifier.InstallCheckResult.WrongSigner -> {
                     apk = null
-                    phase = UpdatePhase.DownloadFailed(t("安装包签名不对，不能安装"))
+                    phase = UpdatePhase.DownloadFailed(t("安装包签名校验未通过，无法安装"))
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!file.isFile) apk = null
-            phase = UpdatePhase.DownloadFailed(e.message ?: t("读写文件时出了问题，再试一次"))
+            phase = UpdatePhase.DownloadFailed(t("安装准备失败，请重试"))
         } finally {
             installing.set(false)
         }
@@ -650,8 +660,8 @@ object Updates {
         val date = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
         val clock = "%d:%02d".format(date.hour, date.minute)
         return when (date.toLocalDate()) {
-            now -> t("今天 %s", clock)
-            now.minusDays(1) -> t("昨天 %s", clock)
+            now -> t("今天 %@", clock)
+            now.minusDays(1) -> t("昨天 %@", clock)
             else -> t("%lld 月 %lld 日", date.monthValue, date.dayOfMonth) + " $clock"
         }
     }
@@ -780,7 +790,7 @@ class InstallResult : BroadcastReceiver() {
             else -> {
                 Updates.pendingConfirmIntent = null
                 Updates.cancelInstallConfirmNotification(context)
-                Updates.failed(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "")
+                Updates.failed(t("系统安装未能完成，请重试"))
             }
         }
     }

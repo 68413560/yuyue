@@ -396,7 +396,7 @@ public sealed partial class ReaderPaneView
         new("whole", "全书范围", "检索整本书（可能剧透）", "book-open", ["全书", "剧透", "整本"], TakesArg: true),
         new("model", "切换模型", "打开模型与服务商选择", "sparkle", ["模型", "服务商", "切换", "provider"]),
         new("clear", "清空对话", "清除当前这本书的对话记录", "trash", ["清空", "新对话", "清除", "重置"]),
-        new("settings", "书伴设置", "配置服务商与 API Key", "gear", ["设置", "配置", "key", "api"]),
+        new("settings", "书伴设置", "配置服务商与 API 密钥", "gear", ["设置", "配置", "key", "api"]),
     ];
 
     private CompanionSlashCmd[] GetAllCompanionSlashCommands()
@@ -754,7 +754,7 @@ public sealed partial class ReaderPaneView
         {
             stack.Children.Add(new TextBlock
             {
-                Text = L10n.T("还没有书签，按 Ctrl+D 随时记录当前位置。"),
+                Text = L10n.T("暂无书签，按 Ctrl+D 随时记录当前位置。"),
                 FontSize = 12,
                 Foreground = ThemeHelper.Brush(p.T3),
                 TextWrapping = TextWrapping.Wrap,
@@ -1296,7 +1296,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
         }
     }
 
@@ -1334,7 +1334,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"{L10n.T("删除失败")} · {ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "删除失败，请重试"));
         }
     }
 
@@ -1470,15 +1470,18 @@ public sealed partial class ReaderPaneView
             styleBtn.Flyout = FluentNoteUI.BuildBatchStylePickerFlyout(dark, _library.Prefs.Tint, ApplyNotesPaneBatchStyle);
             rightBtns.Children.Add(styleBtn);
 
+            var delBp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
             var delBtn = new Button
             {
-                Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
+                Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                 Height = 26,
                 MinHeight = 26,
                 Padding = new Thickness(10, 0, 10, 0),
-                CornerRadius = new CornerRadius(6),
-                Background = ThemeHelper.Brush(picked.Count > 0 ? p.Danger : p.Inset),
-                Foreground = ThemeHelper.Brush(picked.Count > 0 ? Colors.White : p.T3),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                Background = ThemeHelper.Brush(picked.Count > 0 ? delBp.DryFill : p.Inset),
+                BorderBrush = ThemeHelper.Brush(picked.Count > 0 ? delBp.DangerStroke : p.Line),
+                Foreground = ThemeHelper.Brush(picked.Count > 0 ? delBp.DangerInk : p.T3),
                 IsEnabled = picked.Count > 0,
                 Content = L10n.Skip(new TextBlock
                 {
@@ -1486,8 +1489,8 @@ public sealed partial class ReaderPaneView
                         ? L10n.T("删除")
                         : L10n.Tr($"删除 ({picked.Count})", $"Delete ({picked.Count})"),
                     FontSize = 11.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = ThemeHelper.Brush(picked.Count > 0 ? Colors.White : p.T3),
+                    FontWeight = FontWeights.Medium,
+                    Foreground = ThemeHelper.Brush(picked.Count > 0 ? delBp.DangerInk : p.T3),
                 }),
             };
             delBtn.Click += async (_, _) => await ConfirmAndDeleteNotesPaneSelectionAsync();
@@ -1547,19 +1550,22 @@ public sealed partial class ReaderPaneView
                     Text = L10n.T(label),
                     FontSize = 11,
                     FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = ThemeHelper.Brush(active ? tc.Accent : p.T2),
+                    Foreground = ThemeHelper.Brush(active ? p.T1 : p.T2),
                     VerticalAlignment = VerticalAlignment.Center,
                 });
+                var activeBorder = dark
+                    ? Color.FromArgb(46, 255, 255, 255)
+                    : Color.FromArgb(28, 0, 0, 0);
                 var pill = new Button
                 {
                     Content = inner,
                     Height = 24,
                     MinHeight = 24,
-                    Padding = new Thickness(7, 0, 7, 0),
-                    CornerRadius = new CornerRadius(5),
-                    Background = ThemeHelper.Brush(active ? tc.AccentSoft : p.Card),
-                    BorderBrush = ThemeHelper.Brush(active ? tc.Accent : p.Line),
-                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(9, 0, 9, 0),
+                    CornerRadius = new CornerRadius(12),
+                    Background = ThemeHelper.Brush(active ? p.Card : p.Inset),
+                    BorderBrush = active ? ThemeHelper.Brush(activeBorder) : new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(active ? 1 : 0),
                     UseSystemFocusVisuals = false,
                 };
                 pill.Click += (_, _) =>
@@ -1622,7 +1628,7 @@ public sealed partial class ReaderPaneView
                     var emptyWrap = new StackPanel { Spacing = 8, Margin = new Thickness(4, 18, 4, 0) };
                     emptyWrap.Children.Add(new TextBlock
                     {
-                        Text = L10n.T("没有匹配的标注"),
+                        Text = L10n.T("未找到匹配的标注"),
                         FontSize = 12,
                         Foreground = ThemeHelper.Brush(p.T3),
                         TextWrapping = TextWrapping.Wrap,
@@ -1654,7 +1660,7 @@ public sealed partial class ReaderPaneView
                 {
                     listStack.Children.Add(new TextBlock
                     {
-                        Text = L10n.T("还没有划线。选中文字，按 1–4 就划上"),
+                        Text = L10n.T("暂无划线。选中文字后按 1–4 即可标注"),
                         FontSize = 12,
                         Foreground = ThemeHelper.Brush(p.T3),
                         TextWrapping = TextWrapping.Wrap,
@@ -1754,7 +1760,7 @@ public sealed partial class ReaderPaneView
                 {
                     Text = _notesPaneSelecting && grpSel > 0 ? $"{grpSel} / {items.Count}" : $"{items.Count}",
                     FontSize = 10.5,
-                    Foreground = ThemeHelper.Brush(_notesPaneSelecting && grpSel > 0 ? tc.Accent : p.T3),
+                    Foreground = ThemeHelper.Brush(_notesPaneSelecting && grpSel > 0 ? p.T1 : p.T3),
                     VerticalAlignment = VerticalAlignment.Center,
                 });
                 Grid.SetColumn(chCount, 1);
@@ -1915,7 +1921,7 @@ public sealed partial class ReaderPaneView
                             return btn;
                         }
 
-                        var editBtn = CardFooterAction("square.and.pencil", string.IsNullOrWhiteSpace(captured.Note) ? "写想法" : "改想法", tc.Accent, medium: true);
+                        var editBtn = CardFooterAction("square.and.pencil", string.IsNullOrWhiteSpace(captured.Note) ? "写想法" : "编辑想法", tc.Accent, medium: true);
                         editBtn.Click += async (_, _) => await OpenThoughtEditorAsync(captured);
 
                         var copyBtn = CardFooterAction("copy", "复制", p.T2);
@@ -2143,7 +2149,7 @@ public sealed partial class ReaderPaneView
                 }
                 catch (Exception ex)
                 {
-                    ShowReaderAlert($"{L10n.T("保存失败")} · {ex.Message}");
+                    ShowReaderAlert(UserErrorFormatter.Format(ex, "保存失败，请重试"));
                 }
             },
             onShare: async () =>
@@ -2287,7 +2293,7 @@ public sealed partial class ReaderPaneView
             titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var sparkIc = YYIcons.Make("sparkle", 13.5, ThemeHelper.Brush(tc.Accent));
+            var sparkIc = YYIcons.Make("sparkle", 13.5, ThemeHelper.Brush(p.T2));
             sparkIc.VerticalAlignment = VerticalAlignment.Center;
             titleGrid.Children.Add(sparkIc);
 
@@ -2433,14 +2439,16 @@ public sealed partial class ReaderPaneView
                     metaRow.Children.Add(new Border
                     {
                         CornerRadius = new CornerRadius(10),
-                        Background = ThemeHelper.Brush(tc.Soft),
+                        Background = ThemeHelper.Brush(p.Inset),
+                        BorderBrush = ThemeHelper.Brush(p.Line),
+                        BorderThickness = new Thickness(0.5),
                         Padding = new Thickness(7, 2, 7, 2),
                         Child = new TextBlock
                         {
                             Text = L10n.Tr("只据原文", "Text only"),
                             FontSize = 10.5,
-                            FontWeight = FontWeights.SemiBold,
-                            Foreground = ThemeHelper.Brush(tc.Accent),
+                            FontWeight = FontWeights.Medium,
+                            Foreground = ThemeHelper.Brush(p.T2),
                         },
                     });
                 }
@@ -2542,7 +2550,7 @@ public sealed partial class ReaderPaneView
                     Margin = new Thickness(12, 0, 12, 2),
                     Padding = new Thickness(9, 7, 9, 7),
                     CornerRadius = new CornerRadius(8),
-                    Background = ThemeHelper.Brush(tc.Soft),
+                    Background = ThemeHelper.Brush(p.Inset),
                     Child = legGrid,
                 });
             }
@@ -2564,7 +2572,7 @@ public sealed partial class ReaderPaneView
                     Text = prevTitle,
                     FontSize = 11,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = ThemeHelper.Brush(tc.Accent),
+                    Foreground = ThemeHelper.Brush(p.T1),
                     MaxLines = 1,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -2635,7 +2643,7 @@ public sealed partial class ReaderPaneView
                     Padding = new Thickness(9, 7, 9, 7),
                     CornerRadius = new CornerRadius(8),
                     Background = ThemeHelper.Brush(p.Card),
-                    BorderBrush = ThemeHelper.Brush(tc.Accent),
+                    BorderBrush = ThemeHelper.Brush(p.Line),
                     BorderThickness = new Thickness(1),
                     Child = prevStack,
                 });
@@ -2706,7 +2714,7 @@ public sealed partial class ReaderPaneView
             cmpGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             cmpGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             cmpGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var cmpIc = YYIcons.Make("book-open", 13, ThemeHelper.Brush(tc.Accent));
+            var cmpIc = YYIcons.Make("book-open", 13, ThemeHelper.Brush(p.T2));
             cmpIc.VerticalAlignment = VerticalAlignment.Center;
             cmpGrid.Children.Add(cmpIc);
             var cmpTxt = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
@@ -2715,7 +2723,7 @@ public sealed partial class ReaderPaneView
                 Text = L10n.Tr("多书对照提问 (@)", "Compare with another book (@)"),
                 FontSize = 12,
                 FontWeight = FontWeights.Medium,
-                Foreground = ThemeHelper.Brush(tc.Accent),
+                Foreground = ThemeHelper.Brush(p.T1),
             });
             cmpTxt.Children.Add(new TextBlock
             {
@@ -2726,7 +2734,7 @@ public sealed partial class ReaderPaneView
             });
             Grid.SetColumn(cmpTxt, 1);
             cmpGrid.Children.Add(cmpTxt);
-            var cmpChev = YYIcons.Make("chevron-right", 10.5, ThemeHelper.Brush(tc.Accent));
+            var cmpChev = YYIcons.Make("chevron-right", 10.5, ThemeHelper.Brush(p.T3));
             cmpChev.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(cmpChev, 2);
             cmpGrid.Children.Add(cmpChev);
@@ -2737,8 +2745,8 @@ public sealed partial class ReaderPaneView
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(12, 9, 10, 9),
                 CornerRadius = new CornerRadius(7),
-                Background = ThemeHelper.Brush(tc.Soft),
-                BorderBrush = ThemeHelper.Brush(tc.Edge),
+                Background = ThemeHelper.Brush(p.Card),
+                BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(1),
                 UseSystemFocusVisuals = false,
                 Content = cmpGrid,
@@ -3550,7 +3558,7 @@ public sealed partial class ReaderPaneView
         Grid.SetRow(row2Stack, 2);
         g.Children.Add(row2Stack);
 
-        // Unified Windows 11 Fluent 2 Composer Card (book chips + quote + borderless input + Nanobot-style inline toolbar)
+        // Unified Windows 11 Fluent 2 Composer Card (book chips + quote + borderless input + inline toolbar)
         var composerCard = new Border
         {
             Margin = new Thickness(12, 4, 12, 12),
@@ -3786,7 +3794,7 @@ public sealed partial class ReaderPaneView
         RefreshBookChips();
 
         // Inline bottom toolbar inside the composer card:
-        // [@] [/] | [flat Nanobot access-permission trigger ▾] [provider/model ▾] [↑ Send]
+        // [@] [/] | [flat access-permission trigger ▾] [provider/model ▾] [↑ Send]
         var toolRow = new Grid
         {
             Padding = new Thickness(7, 2, 7, 7),
@@ -3797,7 +3805,8 @@ public sealed partial class ReaderPaneView
         toolRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 2: hairline
         toolRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 3: access permission
         toolRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // 4: model
-        toolRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 5: send
+        toolRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 5: offline voice mic
+        toolRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // 6: send
 
         var mentionGlyph = new TextBlock
         {
@@ -3857,7 +3866,7 @@ public sealed partial class ReaderPaneView
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        // Nanobot-style flat, borderless access-permission trigger (semantic amber-rust when elevated, no filled pill blob)
+        // Flat, borderless access-permission trigger (semantic amber-rust when elevated, no filled pill blob)
         Color amberColor = CompanionAmberColor(dark);
         bool isScopeElevated = IsWholeScope(_companionScope);
         Color scopeFgColor = isScopeElevated ? amberColor : p.T2;
@@ -3961,20 +3970,23 @@ public sealed partial class ReaderPaneView
         AutomationProperties.SetName(modelBtn, L10n.T("切换服务商与模型"));
         modelBtn.Click += (_, _) => ShowCompanionModelSwitcherFlyout(modelBtn, dark);
 
+        var sendBp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
         var sendIcon = _companionBusy
-            ? (FrameworkElement)new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = ThemeHelper.Brush(Colors.White) }
-            : YYIcons.Make("arrow-up", 13, ThemeHelper.Brush(Colors.White));
+            ? (FrameworkElement)new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = ThemeHelper.Brush(sendBp.DangerInk) }
+            : YYIcons.Make("arrow-up", 13, ThemeHelper.Brush(sendBp.Ink));
         sendIcon.VerticalAlignment = VerticalAlignment.Center;
         var sendBtn = new Button
         {
-            Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
+            Style = (Style)Application.Current.Resources[_companionBusy ? "YYFluentButtonStyle" : "YYFluentAccentButtonStyle"],
             Width = 28,
             MinWidth = 28,
             Height = 28,
             MinHeight = 28,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(6),
-            Background = ThemeHelper.Brush(_companionBusy ? p.Danger : tc.Fill),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(_companionBusy ? 1 : sendBp.MainBorderWidth),
+            Background = ThemeHelper.Brush(sendBp.DryFill),
+            BorderBrush = ThemeHelper.Brush(_companionBusy ? sendBp.DangerStroke : sendBp.Stroke),
             VerticalAlignment = VerticalAlignment.Center,
             Content = sendIcon,
         };
@@ -4513,17 +4525,35 @@ public sealed partial class ReaderPaneView
 
         UpdateSendEnabled();
 
+        var voiceMicBtn = OfflineVoiceControls.CreateMicButton(
+            _library,
+            _detail?.Summary?.Language ?? "auto",
+            dark,
+            spoken =>
+            {
+                string cur = inputBox.Text ?? "";
+                inputBox.Text = string.IsNullOrWhiteSpace(cur)
+                    ? spoken
+                    : (cur.EndsWith(' ') || cur.EndsWith('\n') ? cur + spoken : $"{cur} {spoken}");
+                inputBox.SelectionStart = inputBox.Text.Length;
+                UpdateSendEnabled();
+            },
+            size: 26);
+        voiceMicBtn.Visibility = _companionBusy ? Visibility.Collapsed : Visibility.Visible;
+
         Grid.SetColumn(mentionBtn, 0);
         Grid.SetColumn(slashBtn, 1);
         Grid.SetColumn(toolDivider, 2);
         Grid.SetColumn(scopeBtn, 3);
         Grid.SetColumn(modelBtn, 4);
-        Grid.SetColumn(sendBtn, 5);
+        Grid.SetColumn(voiceMicBtn, 5);
+        Grid.SetColumn(sendBtn, 6);
         toolRow.Children.Add(mentionBtn);
         toolRow.Children.Add(slashBtn);
         toolRow.Children.Add(toolDivider);
         toolRow.Children.Add(scopeBtn);
         toolRow.Children.Add(modelBtn);
+        toolRow.Children.Add(voiceMicBtn);
         toolRow.Children.Add(sendBtn);
         composerStack.Children.Add(toolRow);
 
@@ -5214,7 +5244,7 @@ public sealed partial class ReaderPaneView
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(8, 5, 8, 5),
-            Content = YYChrome.MakeOpenContent("管理服务商与密钥", ThemeHelper.Brush(tc.Accent), iconSize: 10.5, fontSize: 11.5, explicitTextBrush: true),
+            Content = YYChrome.MakeOpenContent("管理服务商与密钥", ThemeHelper.Brush(tc.Accent), iconSize: 8.5, fontSize: 11.5, explicitTextBrush: true),
             Foreground = ThemeHelper.Brush(tc.Accent),
             FontSize = 11.5,
         };
@@ -5876,7 +5906,7 @@ public sealed partial class ReaderPaneView
                 _companionMessages.Add(new CompanionChatMsg
                 {
                     IsUser = false,
-                    Text = $"书伴暂时无法回答：{CompanionClient.FormatErrorMessage(ex)}\n可在「设置 → 书伴」检查模型与密钥。",
+                    Text = $"书伴暂时无法回答：{CompanionClient.FormatErrorMessage(ex)}\n可在「设置 · 书伴」检查模型与密钥。",
                     Anchor = anchor,
                     AskedSection = askedSec,
                     AskedSentence = askedSent,
@@ -6134,7 +6164,7 @@ public sealed partial class ReaderPaneView
         }
         catch (Exception ex)
         {
-            ShowReaderAlert($"保存想法失败：{ex.Message}");
+            ShowReaderAlert(UserErrorFormatter.Format(ex, "保存想法失败，请重试"));
             return false;
         }
     }
@@ -6490,10 +6520,10 @@ public sealed partial class ReaderPaneView
                 Width = 28,
                 Height = 28,
                 CornerRadius = new CornerRadius(7),
-                Background = ThemeHelper.Brush(running ? tc.Accent : p.Inset),
+                Background = ThemeHelper.Brush(p.Inset),
                 Child = running
-                    ? new ProgressRing { IsActive = true, Width = 14, Height = 14, Foreground = ThemeHelper.Brush(Colors.White) }
-                    : YYIcons.Make("sparkle", 12.5, ThemeHelper.Brush(tc.Accent)),
+                    ? new ProgressRing { IsActive = true, Width = 14, Height = 14, Foreground = ThemeHelper.Brush(p.T2) }
+                    : YYIcons.Make("sparkle", 12.5, ThemeHelper.Brush(p.T2)),
             });
 
             int missing = Math.Max(0, snap.secLines - snap.secKnown);
@@ -6787,7 +6817,7 @@ public sealed partial class ReaderPaneView
                 ? (snap.borrowedFrom is not null
                     ? L10n.T($"已完成 {md.Made} / {md.Sections} 章 · 来自「{snap.borrowedFrom}」")
                     : L10n.T($"已完成 {md.Made} / {md.Sections} 章"))
-                : L10n.T("不开启也可即时听；开启后提前做好全书");
+                : L10n.T("不开启也可边听边生成；开启后将在后台预先合成全书");
             _ = snap.secLayer;
             _ = snap.sectionSpeakerCount;
             studioStack.Children.Add(makeToggleRow(
@@ -6829,7 +6859,7 @@ public sealed partial class ReaderPaneView
                 string? path = await NativePickerHelper.PickSaveFileAsync(_ownerWindow, $"{_detail.Summary.Title}", [("M4B 有声书", [".m4b"])]);
                 if (string.IsNullOrEmpty(path) || _disposed) return;
                 exportBtn.IsEnabled = false;
-                exportBtn.Content = L10n.T("正在混音和压缩，一章要几十秒…");
+                exportBtn.Content = L10n.T("正在混音与封装，每章约需数十秒…");
                 bool ok = await DramaSynthService.ExportM4bAsync(_library, _bookId, path, (cur, tot) =>
                     DispatcherQueue.TryEnqueue(() => { if (!_disposed) exportBtn.Content = L10n.T($"正在导出（{cur}/{tot}）…"); }));
                 if (_disposed) return;

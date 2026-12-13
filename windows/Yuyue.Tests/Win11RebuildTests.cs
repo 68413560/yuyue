@@ -75,19 +75,20 @@ public sealed class Win11RebuildTests : IDisposable
     }
 
     [Fact]
-    public void ThemeHelper_ResolvesAll4OrientalTintsPlusWindowsSystemBlue()
+    public void ThemeHelper_ResolvesAll4OrientalTints_AndMigratesLegacyWinBlue()
     {
-        Assert.Equal(5, ThemeHelper.AllTints.Count);
+        Assert.Equal(4, ThemeHelper.AllTints.Count);
         Assert.Equal("camel", ThemeHelper.ResolveTint("camel").Id);
         Assert.Equal("sage", ThemeHelper.ResolveTint("sage").Id);
         Assert.Equal("mist", ThemeHelper.ResolveTint("mist").Id);
         Assert.Equal("blush", ThemeHelper.ResolveTint("blush").Id);
-        Assert.Equal("winblue", ThemeHelper.ResolveTint("winblue").Id);
+        Assert.Equal("camel", ThemeHelper.ResolveTint("winblue").Id);
         Assert.Equal("camel", ThemeHelper.ResolveTint("unknown-id").Id);
 
         using var lib = new LibraryService(_tempDir);
         lib.Prefs.TintId = "winblue";
-        Assert.Equal("winblue", lib.Prefs.Tint.Id);
+        Assert.Equal("camel", lib.Prefs.TintId);
+        Assert.Equal("camel", lib.Prefs.Tint.Id);
     }
 
     [Fact]
@@ -95,7 +96,6 @@ public sealed class Win11RebuildTests : IDisposable
     {
         Assert.Contains(SettingsSearchIndex.Search("托盘"), e => e.PageId == "general");
         Assert.Contains(SettingsSearchIndex.Search("mica"), e => e.PageId == "appearance");
-        Assert.Contains(SettingsSearchIndex.Search("系统蓝"), e => e.PageId == "appearance");
         Assert.Contains(SettingsSearchIndex.Search("界面字体"), e => e.PageId == "appearance");
         Assert.Contains(SettingsSearchIndex.Search("文字大小"), e => e.PageId == "appearance");
         Assert.Contains(SettingsSearchIndex.Search("ui font"), e => e.PageId == "appearance");
@@ -107,6 +107,9 @@ public sealed class Win11RebuildTests : IDisposable
         Assert.Contains(SettingsSearchIndex.Search("obsidian"), e => e.PageId == "export");
         Assert.Contains(SettingsSearchIndex.Search("kokoro"), e => e.PageId == "listening");
         Assert.Contains(SettingsSearchIndex.Search("deepseek"), e => e.PageId == "companion");
+        Assert.Contains(SettingsSearchIndex.Search("bilibili"), e => e.PageId == "tools/translate");
+        Assert.Contains(SettingsSearchIndex.Search("搜索引擎"), e => e.PageId == "tools/search");
+        Assert.Contains(SettingsSearchIndex.Search("桌面书词"), e => e.PageId == "tools");
         Assert.Empty(SettingsSearchIndex.Search("   "));
     }
 

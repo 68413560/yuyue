@@ -35,6 +35,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,6 +75,9 @@ import kotlinx.coroutines.withContext
 import uniffi.yuyue_core.BookFormat
 import uniffi.yuyue_core.LayoutMode
 import uniffi.yuyue_core.Paper
+import uniffi.yuyue_core.TranslatePricingInfo
+import uniffi.yuyue_core.translateProviderPricing
+import uniffi.yuyue_core.translateSupportedLanguages
 import kotlin.math.roundToInt
 
 /**
@@ -89,6 +93,7 @@ fun ReaderMoreSheet(
     model: ReaderModel,
     openNotes: () -> Unit,
     openToolbarSettings: () -> Unit = {},
+    openTranslateSettings: () -> Unit = {},
     dismiss: () -> Unit,
 ) {
     val dark = YY.dark
@@ -115,6 +120,13 @@ fun ReaderMoreSheet(
     var exportMenuOpen by remember { mutableStateOf(false) }
     var dramaNotice by remember { mutableStateOf<app.yuyue.speech.DramaUnavailableFeature?>(null) }
     var timerOpen by remember { mutableStateOf(false) }
+    var engineSubpageOpen by remember { mutableStateOf(false) }
+    var selectedEngine by rememberPref(TranslatePrefs.BILINGUAL_ENGINE, "auto")
+
+    DisposableEffect(model) {
+        model.moreSheetOpen = true
+        onDispose { model.moreSheetOpen = false }
+    }
 
     LaunchedEffect(model.bookID, isPdf) {
         if (!isPdf) {
@@ -174,6 +186,27 @@ fun ReaderMoreSheet(
                     initialTab = ReaderTimerTab.Rest,
                     backTitle = t("更多"),
                     onBack = { timerOpen = false },
+                )
+            } else if (engineSubpageOpen) {
+                ReaderTranslateEngineSubpage(
+                    model = model,
+                    selectedEngine = selectedEngine,
+                    onSelectEngine = { id ->
+                        selectedEngine = id
+                        model.translateNotice = null
+                        model.selectBilingualEngine(id)
+                    },
+                    onBack = { engineSubpageOpen = false },
+                    onOpenSettings = {
+                        dismiss()
+                        openTranslateSettings()
+                    },
+                    cardBg = cardBg,
+                    insetBg = insetBg,
+                    borderColor = borderColor,
+                    ink = ink,
+                    ink2 = ink2,
+                    eink = eink,
                 )
             } else {
             // 0. Auto-surfaced folded defaults (搜索 / 书签) when removed from both top bar and thumb orb
@@ -382,107 +415,114 @@ fun ReaderMoreSheet(
                             }
                         }
                     }
-
-                    // Independent Eye-Care Warmth toggle (overlays a subtle warm blue-light filter on any paper)
-                    val eyeShape = RoundedCornerShape(14.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(eyeShape)
-                            .background(cardBg)
-                            .border(if (eink) 1.dp else 0.5.dp, borderColor, eyeShape)
-                            .pressable(scale = 0.98f, role = Role.Switch, label = t("护眼柔光")) {
-                                eyeCare = !eyeCare
-                            }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            Icons.eye,
-                            contentDescription = null,
-                            tint = if (eyeCare) ink else ink2,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                t("护眼柔光"),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ink,
-                                maxLines = 1,
-                            )
-                            Text(
-                                t("暖色滤蓝光"),
-                                fontSize = 10.5.sp,
-                                color = ink2,
-                                maxLines = 1,
-                            )
-                        }
-                        MoreMiniSwitch(
-                            checked = eyeCare,
-                            onTrack = switchOnTrack,
-                            onKnob = switchOnKnob,
-                            offTrack = switchOffTrack,
-                        )
-                    }
                 }
 
-                // Unified Timer entry row (睡眠定时 · 休息提醒)
-                run {
-                    val timerShape = RoundedCornerShape(14.dp)
+                // Compact 2-column row: Eye-Care Warmth (when !eink) + Unified Timer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!eink) {
+                        val eyeShape = RoundedCornerShape(16.dp)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .clip(eyeShape)
+                                .background(cardBg)
+                                .border(0.5.dp, borderColor, eyeShape)
+                                .pressable(scale = 0.97f, role = Role.Switch, label = t("护眼柔光")) {
+                                    eyeCare = !eyeCare
+                                }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (eyeCare) iconActiveBg else insetBg),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.eye, null, tint = if (eyeCare) ink else ink2, modifier = Modifier.size(15.dp))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    t("护眼柔光"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    if (eyeCare) t("已开启") else t("暖色滤蓝光"),
+                                    fontSize = 10.5.sp,
+                                    color = ink2,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            MoreMiniSwitch(
+                                checked = eyeCare,
+                                onTrack = switchOnTrack,
+                                onKnob = switchOnKnob,
+                                offTrack = switchOffTrack,
+                            )
+                        }
+                    }
+
+                    val timerShape = RoundedCornerShape(16.dp)
                     val timerActive = ReaderTimerSummary.isAnyActive(model.player)
                     val activeInk = if (eink) ink else YY.tint.accent
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
+                            .weight(1f)
+                            .height(52.dp)
                             .clip(timerShape)
                             .background(cardBg)
                             .border(if (eink) 1.dp else 0.5.dp, borderColor, timerShape)
-                            .pressable(scale = 0.98f, label = t("定时")) {
+                            .pressable(scale = 0.97f, label = t("定时")) {
                                 timerOpen = true
                             }
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            Icons.clock,
-                            contentDescription = null,
-                            tint = if (timerActive) activeInk else ink2,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (timerActive && !eink) YY.tint.accentSoft else insetBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.clock, null, tint = if (timerActive) activeInk else ink2, modifier = Modifier.size(15.dp))
+                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
                                 t("定时"),
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = ink,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                t("睡眠定时 · 休息提醒"),
+                                if (timerActive) ReaderTimerSummary.unifiedDetail(model.player) else t("睡眠 · 休息"),
                                 fontSize = 10.5.sp,
-                                color = ink2,
+                                fontWeight = if (timerActive) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (timerActive) activeInk else ink2,
+                                style = YY.tnum,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            ReaderTimerSummary.unifiedDetail(model.player),
-                            fontSize = 11.sp,
-                            fontWeight = if (timerActive) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (timerActive) activeInk else ink2,
-                            style = YY.tnum,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                         Icon(
                             Icons.chevronRight,
                             contentDescription = null,
                             tint = ink2,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                 }
@@ -665,8 +705,12 @@ fun ReaderMoreSheet(
                 }
             }
 
-            // 3. Translation 3-Mode Strip (原文 / 对照 / 仅译文) + Engine Switcher
+            // 3. Translation 3-Mode Strip (原文 / 对照 / 仅译文) + Engine Subpage Trigger + Inline Notice
             if (!isPdf && format != BookFormat.PODCAST) {
+                val engineOptions = remember(model.core) { bilingualEngineOptions(model.core) }
+                val activeEngine = engineOptions.firstOrNull { it.id == selectedEngine }
+                val enginePinned = selectedEngine != "auto"
+                val notice = model.translateNotice
                 val trStripShape = RoundedCornerShape(15.dp)
                 Column(
                     modifier = Modifier
@@ -728,43 +772,49 @@ fun ReaderMoreSheet(
                                 }
                             }
                         }
+
+                        val btnShape = RoundedCornerShape(11.dp)
+                        val btnHighlighted = enginePinned && !eink
+                        Box(
+                            modifier = Modifier
+                                .size(width = 34.dp, height = 32.dp)
+                                .clip(btnShape)
+                                .background(if (btnHighlighted) YY.tint.accentSoft else insetBg)
+                                .border(0.5.dp, if (btnHighlighted) YY.tint.accent.copy(alpha = 0.35f) else Color.Transparent, btnShape)
+                                .pressable(scale = 0.92f, label = t("翻译引擎")) {
+                                    engineSubpageOpen = true
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val orb = activeEngine?.orb
+                            if (orb != null) {
+                                TranslateBrandOrb(orb, size = 16.dp)
+                            } else {
+                                Icon(
+                                    Icons.settings,
+                                    contentDescription = null,
+                                    tint = if (btnHighlighted) YY.tint.accent else ink2,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
                     }
-                    val engineOptions = remember(model.core) { bilingualEngineOptions(model.core) }
-                    var selectedEngine by rememberPref(TranslatePrefs.BILINGUAL_ENGINE, "auto")
-                    if (engineOptions.size > 1) {
-                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(borderColor))
+
+                    if (!notice.isNullOrEmpty()) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(0.5.dp).background(borderColor))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            for (opt in engineOptions) {
-                                val on = selectedEngine == opt.id
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(if (on) insetBg else Color.Transparent)
-                                        .clickable {
-                                            selectedEngine = opt.id
-                                            model.selectBilingualEngine(opt.id)
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    opt.orb?.let { TranslateBrandOrb(it, size = 15.dp) }
-                                    Text(
-                                        opt.name,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (on) ink else ink2,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                            Icon(Icons.info, null, tint = ink2, modifier = Modifier.size(13.dp))
+                            Text(
+                                notice,
+                                fontSize = 11.sp,
+                                color = ink2,
+                            )
                         }
                     }
                 }
@@ -1165,6 +1215,231 @@ fun ReaderMoreSheet(
         }
     }
     DramaUnavailableDialog(dramaNotice) { dramaNotice = null }
+}
+
+@Composable
+private fun ReaderTranslateEngineSubpage(
+    model: ReaderModel,
+    selectedEngine: String,
+    onSelectEngine: (String) -> Unit,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    cardBg: Color,
+    insetBg: Color,
+    borderColor: Color,
+    ink: Color,
+    ink2: Color,
+    eink: Boolean,
+) {
+    val providers = remember(model.core) { enabledTranslateProviders(model.core) }
+    val langs = remember { translateSupportedLanguages() }
+    val aiCfg = app.yuyue.companion.CompanionConfig.current
+    val aiReady = aiCfg?.isReady == true
+    val accent = if (eink) ink else YY.tint.accent
+
+    val directionHint = remember(model.isForeign, selectedEngine, aiReady, langs) {
+        if (model.isForeign) {
+            val code = if (app.yuyue.L10n.chinese) (if (app.yuyue.L10n.traditional) "zh-Hant" else "zh-Hans") else "en"
+            t("外文书籍 · 译为 %@", TranslateLanguageHelper.label(code, langs))
+        } else if (selectedEngine == "companion_ai" || (selectedEngine == "auto" && aiReady)) {
+            t("中文书籍 · 书伴 AI 白话译解")
+        } else {
+            t("中文书籍 · 译为 %@", TranslateLanguageHelper.label(model.chineseMtTargetLang(), langs))
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().height(32.dp)) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .pressable(scale = 0.94f, label = t("更多"), onClick = onBack)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(Icons.chevronLeft, null, tint = accent, modifier = Modifier.size(13.dp))
+                Text(t("更多"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = accent)
+            }
+            Text(
+                t("翻译引擎"),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ink,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            Text(
+                t("管理"),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = accent,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .pressable(scale = 0.94f, label = t("管理"), onClick = onOpenSettings)
+                    .padding(vertical = 4.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(11.dp))
+                .background(insetBg)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.translate, null, tint = ink2, modifier = Modifier.size(13.dp))
+            Text(directionHint, fontSize = 11.5.sp, color = ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+
+        val listShape = RoundedCornerShape(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(listShape)
+                .background(cardBg)
+                .border(if (eink) 1.dp else 0.5.dp, borderColor, listShape),
+        ) {
+            TranslateEngineRow(
+                orb = null,
+                name = t("自动选择（免费优先）"),
+                pricing = null,
+                subtitle = if (!model.isForeign && aiReady) t("中文书优先书伴白话，外文按顺序调用免费引擎") else t("按顺序自动调用已启用的免费引擎"),
+                selected = selectedEngine == "auto",
+                accent = accent,
+                insetBg = insetBg,
+                ink = ink,
+                ink2 = ink2,
+                eink = eink,
+                onClick = { onSelectEngine("auto") },
+            )
+            for (prov in providers) {
+                Box(Modifier.fillMaxWidth().padding(start = 48.dp).height(0.5.dp).background(borderColor))
+                TranslateEngineRow(
+                    orb = TranslateOrbSource.of(prov.kind),
+                    name = prov.name,
+                    pricing = translateProviderPricing(prov.kind),
+                    subtitle = providerSubtitle(prov),
+                    selected = selectedEngine == prov.id,
+                    accent = accent,
+                    insetBg = insetBg,
+                    ink = ink,
+                    ink2 = ink2,
+                    eink = eink,
+                    onClick = { onSelectEngine(prov.id) },
+                )
+            }
+            if (aiReady && aiCfg != null) {
+                Box(Modifier.fillMaxWidth().padding(start = 48.dp).height(0.5.dp).background(borderColor))
+                TranslateEngineRow(
+                    orb = TranslateOrbSource.COMPANION_AI,
+                    name = t("书伴 AI（%@）", aiCfg.provider.title),
+                    pricing = null,
+                    subtitle = t("支持文言译白话与文学精翻"),
+                    selected = selectedEngine == "companion_ai",
+                    accent = accent,
+                    insetBg = insetBg,
+                    ink = ink,
+                    ink2 = ink2,
+                    eink = eink,
+                    onClick = { onSelectEngine("companion_ai") },
+                )
+            }
+        }
+
+        val manageShape = RoundedCornerShape(14.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(manageShape)
+                .background(cardBg)
+                .border(if (eink) 1.dp else 0.5.dp, borderColor, manageShape)
+                .pressable(scale = 0.98f, label = t("管理翻译引擎与目标语言"), onClick = onOpenSettings)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.general, null, tint = ink2, modifier = Modifier.size(15.dp))
+            Text(
+                t("管理翻译引擎与目标语言"),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(Icons.chevronRight, null, tint = ink2, modifier = Modifier.size(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun TranslateEngineRow(
+    orb: TranslateOrbSource?,
+    name: String,
+    pricing: TranslatePricingInfo?,
+    subtitle: String,
+    selected: Boolean,
+    accent: Color,
+    insetBg: Color,
+    ink: Color,
+    ink2: Color,
+    eink: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (orb != null) {
+            TranslateBrandOrb(orb, size = 24.dp)
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(if (selected && !eink) YY.tint.accentSoft else insetBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.sparkles, null, tint = if (selected) accent else ink2, modifier = Modifier.size(13.dp))
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    name,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (pricing != null) {
+                    TranslatePricingBadge(pricing, compact = true)
+                }
+            }
+            Text(
+                subtitle,
+                fontSize = 10.5.sp,
+                color = ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            if (selected) Icons.checkCircleFill else Icons.check,
+            contentDescription = null,
+            tint = if (selected) accent else Color.Transparent,
+            modifier = Modifier.size(16.dp),
+        )
+    }
 }
 
 @Composable

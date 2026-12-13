@@ -5,6 +5,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
 using Windows.Storage;
+using Yuyue.Core;
 
 namespace Yuyue.Speech;
 
@@ -222,10 +223,10 @@ public static class Aligner
         if (!prep.CanTranscode)
         {
             try { File.Delete(partWav); } catch { }
-            throw new NotSupportedException(
+            throw new UserFacingException(
                 prep.FailureReason == TranscodeFailureReason.CodecNotFound
-                    ? $"系统缺少该音频格式的解码器（{Path.GetExtension(audioPath)}）。可在 Microsoft Store 安装免费“Web 媒体扩展”或转换为 M4B/MP3。"
-                    : $"无法解码音频文件（{prep.FailureReason}）。");
+                    ? $"系统缺少该音频格式的解码器（{Path.GetExtension(audioPath)}）。可在 Microsoft Store 安装免费的「Web 媒体扩展」或转换为 M4B/MP3。"
+                    : "无法解码该音频文件，请确认文件完整或转换为 M4B / MP3 后重试。");
         }
 
         var op = prep.TranscodeAsync();

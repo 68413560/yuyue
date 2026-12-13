@@ -77,10 +77,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yuyue.companion.CompanionConfig
 import app.yuyue.companion.CompanionSettingsSheet
+import app.yuyue.design.ButtonKind
+import app.yuyue.design.ButtonSize
 import app.yuyue.design.Icons
 import app.yuyue.design.YYSheetDragHandle
 import app.yuyue.design.Prefs
 import app.yuyue.design.YY
+import app.yuyue.design.YYButton
 import app.yuyue.design.YYMotion
 import app.yuyue.design.pressable
 import app.yuyue.design.rememberPref
@@ -134,22 +137,29 @@ fun PodcastPaperPill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     accent: Boolean = false,
+    selected: Boolean = false,
     enabled: Boolean = true,
     height: Dp = 26.dp,
     horizontalPadding: Dp = 11.dp,
     onClick: () -> Unit,
 ) {
-    val tint = YY.tint
-    val bg = if (accent) tint.accentSoft else YY.c.card
-    val border = if (accent) tint.accent.copy(alpha = 0.35f) else YY.c.pillLine
-    val fg = if (accent) tint.accent else YY.c.t1
+    val p = app.yuyue.design.currentButtonPalette()
+    val shape = RoundedCornerShape(9.dp)
+    val bg = if (selected) p.washSoft else p.dryFill
+    val border = when {
+        selected -> p.strokeFaint
+        accent -> p.stroke
+        else -> p.neutralStroke
+    }
+    val borderWidth = if (accent && !selected) p.mainBorderDp.dp else 1.dp
+    val fg = if (selected || accent) p.ink else YY.c.t1
     Row(
         modifier = modifier
             .heightIn(min = height)
-            .clip(CircleShape)
-            .background(bg.copy(alpha = if (enabled) 1f else 0.5f))
-            .border(0.5.dp, border, CircleShape)
-            .pressable(label = title, enabled = enabled, scale = 0.96f, onClick = onClick)
+            .clip(shape)
+            .background(bg.copy(alpha = if (enabled) bg.alpha else bg.alpha * 0.5f), shape)
+            .border(borderWidth, border, shape)
+            .pressable(label = title, enabled = enabled, scale = 0.97f, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -160,7 +170,7 @@ fun PodcastPaperPill(
         Text(
             title,
             fontSize = 11.5.sp,
-            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected || accent) FontWeight.SemiBold else FontWeight.Medium,
             color = fg.copy(alpha = if (enabled) 1f else 0.45f),
             maxLines = 1,
         )
@@ -247,7 +257,7 @@ fun PodcastTrackSegmentedControl(
                     label,
                     fontSize = 11.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (on) YY.tint.accent else YY.c.t3,
+                    color = if (on) YY.c.t1 else YY.c.t3,
                     maxLines = 1,
                 )
             }
@@ -448,14 +458,13 @@ fun PodcastShelfContent(
                 PodcastCircleIconButton(
                     icon = Icons.add,
                     label = t("新建或添加播客"),
-                    accent = true,
                 ) {
                     plusMenu = true
                 }
                 DropdownMenu(plusMenu, { plusMenu = false }, containerColor = YY.c.card, shape = RoundedCornerShape(14.dp)) {
                     DropdownMenuItem(
                         text = { Text(t("生成一期书房电台"), color = YY.c.t1) },
-                        leadingIcon = { Icon(Icons.sparkles, null, tint = tint.accent, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(Icons.sparkles, null, tint = YY.c.t2, modifier = Modifier.size(18.dp)) },
                         onClick = { plusMenu = false; studioKind = StudioKind.WEEKLY_DIGEST },
                     )
                     DropdownMenuItem(
@@ -493,11 +502,12 @@ fun PodcastShelfContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(tint.accentSoft)
+                    .background(YY.c.inset)
+                    .border(0.5.dp, YY.c.line, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(note, fontSize = 12.sp, color = tint.accent, modifier = Modifier.weight(1f))
+                Text(note, fontSize = 12.sp, color = YY.c.t2, modifier = Modifier.weight(1f))
             }
         }
 
@@ -647,13 +657,13 @@ fun PodcastShelfContent(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (loading) {
-                                    CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.6.dp, color = tint.accent)
+                                    CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.6.dp, color = YY.c.t3)
                                 }
                                 Text(
                                     if (loading) t("正在加载往期…") else t("加载更多往期"),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (loading) YY.c.t3 else tint.accent,
+                                    color = if (loading) YY.c.t3 else YY.c.t2,
                                 )
                             }
                         }
@@ -709,9 +719,12 @@ private fun FilterRailPill(
     showMark: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = YY.tint
-    val bg = if (selected) tint.accentSoft else YY.c.card
-    val border = if (selected) tint.accent.copy(alpha = 0.35f) else YY.c.pillLine
+    val bg = if (selected) YY.c.card else YY.c.inset
+    val border = if (selected) {
+        if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
+    } else {
+        Color.Transparent
+    }
     Row(
         modifier = Modifier
             .height(32.dp)
@@ -730,7 +743,7 @@ private fun FilterRailPill(
             title,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) tint.accent else YY.c.t2,
+            color = if (selected) YY.c.t1 else YY.c.t2,
             maxLines = 1,
         )
     }
@@ -865,7 +878,7 @@ private fun ActiveTabletopCard(
                     "${issue.studioKind!!.title} · ${t("不剧透锁")}",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = tint.accent,
+                    color = YY.c.t3,
                 )
                 else -> Text(
                     t("原声 · 书摘与插话就绪"),
@@ -961,7 +974,7 @@ private fun ReadyTabletopCard(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(t("防剧透锁 · 仅基于已读进度"), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tint.accent)
+            Text(t("防剧透锁 · 仅基于已读进度"), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = YY.c.t3)
             Spacer(Modifier.weight(1f))
             PodcastPaperPill(t("生成一期"), accent = true, height = 24.dp, horizontalPadding = 10.dp) {
                 onStartBrew(targetKind)
@@ -1011,7 +1024,7 @@ private fun StudioStarterRows(library: Library, onPick: (StudioKind) -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(meta.first, fontSize = 11.5.sp, color = tint.accent)
+                    Text(meta.first, fontSize = 11.5.sp, color = YY.c.t2)
                     Text("·", fontSize = 11.5.sp, color = YY.c.t3)
                     Text(meta.second, fontSize = 11.5.sp, color = YY.c.t3, style = YY.tnum)
                 }
@@ -1063,12 +1076,12 @@ private fun EpisodeRow(
                     item.title,
                     fontSize = 13.5.sp,
                     fontWeight = if (isCur) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isCur) tint.accent else YY.c.t1,
+                    color = YY.c.t1,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(accentMeta, fontSize = 11.5.sp, color = tint.accent)
+                    Text(accentMeta, fontSize = 11.5.sp, color = YY.c.t2)
                     Text("·", fontSize = 11.5.sp, color = YY.c.t3)
                     Text(PodcastFormat.compactDuration(item.durationSec), fontSize = 11.5.sp, color = YY.c.t3, style = YY.tnum)
                 }
@@ -1101,7 +1114,7 @@ private fun EpisodeRow(
             )
             if (item.placement != PodcastPlacement.DESK) {
                 DropdownMenuItem(
-                    text = { Text(t("放到收听台"), color = YY.c.t1) },
+                    text = { Text(t("加入收听台"), color = YY.c.t1) },
                     leadingIcon = { Icon(Icons.pin, null, tint = YY.c.t2) },
                     onClick = { menu = false; hub.setPlacement(item.id, PodcastPlacement.DESK) },
                 )
@@ -1178,7 +1191,7 @@ private fun DiscoverCard(library: Library, onMore: () -> Unit) {
                     } else {
                         PodcastPaperPill(
                             title = if (busy) t("订阅中") else t("订阅"),
-                            accent = true,
+                            accent = false,
                             enabled = !busy,
                             height = 24.dp,
                             horizontalPadding = 10.dp,
@@ -1377,7 +1390,7 @@ fun PodcastAddSheet(
         if (uri != null) {
             scope.launch {
                 val ep = hub.importLocalAudio(uri)
-                if (ep != null) statusLine = t("已将《%@》放入收听台", ep.title)
+                if (ep != null) statusLine = t("已将《%@》加入收听台", ep.title)
             }
         }
     }
@@ -1389,7 +1402,7 @@ fun PodcastAddSheet(
         if (looksLikeURL) {
             scope.launch {
                 if (hub.subscribeRSS(q, putLatestOnDesk = true)) {
-                    statusLine = t("已添加至收听台")
+                    statusLine = t("已加入收听台")
                     query = ""
                 }
             }
@@ -1421,7 +1434,7 @@ fun PodcastAddSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("添加节目"), fontFamily = YY.serif, fontWeight = FontWeight.Medium, fontSize = 19.sp, color = YY.c.t1)
-                Text("  " + t("搜播客目录、贴单集或导入本地音频"), fontSize = 11.5.sp, color = YY.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("  " + t("搜索播客目录、粘贴单集链接或导入本地音频"), fontSize = 11.5.sp, color = YY.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 PodcastCircleIconButton(Icons.close, t("关闭"), size = 28.dp, iconSize = 14.dp, onClick = onDismiss)
             }
 
@@ -1448,7 +1461,7 @@ fun PodcastAddSheet(
                     modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                     decorationBox = { inner ->
                         if (query.isEmpty()) {
-                            Text(t("搜节目名，或贴 RSS / 单集网页 / 音频链接…"), fontSize = 13.sp, color = YY.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t("搜索节目名，或粘贴 RSS / 单集网页 / 音频链接…"), fontSize = 13.sp, color = YY.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         inner()
                     },
@@ -1467,7 +1480,7 @@ fun PodcastAddSheet(
                     Spacer(Modifier.width(8.dp))
                 }
                 PodcastPaperPill(
-                    title = if (hub.isAddingFeed) t("解析中…") else if (looksLikeURL) t("放入收听台") else t("搜索"),
+                    title = if (hub.isAddingFeed) t("解析中…") else if (looksLikeURL) t("加入收听台") else t("搜索"),
                     accent = true,
                     enabled = !hub.isAddingFeed && query.isNotBlank(),
                     height = 26.dp,
@@ -1479,7 +1492,7 @@ fun PodcastAddSheet(
             hub.addError?.let { err ->
                 Text(err, fontSize = 12.sp, color = YY.c.danger)
             } ?: statusLine?.let { ok ->
-                Text(ok, fontSize = 12.sp, color = tint.accent)
+                Text(ok, fontSize = 12.sp, color = YY.c.ok)
             }
 
             PodcastStationeryCard(cornerRadius = 14.dp) {
@@ -1503,8 +1516,8 @@ fun PodcastAddSheet(
                         hits.isEmpty() -> {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                                 Text(t("三种添加方式"), fontFamily = YY.serif, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = YY.c.t1)
-                                WayGuideRow(Icons.grid, t("搜节目名"), t("直连公开播客目录找到 RSS，回车即可搜索并一键订阅。"))
-                                WayGuideRow(Icons.link, t("贴单集链接"), t("支持小宇宙、Apple Podcasts、网页或音频直链，不强迫订阅整档节目。"))
+                                WayGuideRow(Icons.grid, t("搜索节目名"), t("直连公开播客目录查找 RSS，搜索后即可一键订阅。"))
+                                WayGuideRow(Icons.link, t("粘贴单集链接"), t("支持小宇宙、Apple Podcasts、网页或音频直链，不强迫订阅整档节目。"))
                                 WayGuideRow(Icons.waveform, t("导入 OPML / 音频"), t("一键迁入现有订阅或本地 .mp3 / .m4a 音频，支持导入或本机生成逐字字幕。"))
                             }
                         }
@@ -1534,7 +1547,7 @@ fun PodcastAddSheet(
                                     } else {
                                         PodcastPaperPill(
                                             title = if (busy) t("订阅中") else t("订阅"),
-                                            accent = true,
+                                            accent = false,
                                             enabled = !busy,
                                             height = 26.dp,
                                         ) {
@@ -1560,7 +1573,7 @@ fun PodcastAddSheet(
                     audioLauncher.launch(arrayOf("audio/*"))
                 }
                 Spacer(Modifier.weight(1f))
-                Text(t("粘贴链接回车即可收单集"), fontSize = 11.sp, color = YY.c.t3)
+                Text(t("粘贴链接即可收听单集"), fontSize = 11.sp, color = YY.c.t3)
             }
         }
     }
@@ -1570,10 +1583,10 @@ fun PodcastAddSheet(
 private fun WayGuideRow(icon: ImageVector, lead: String, detail: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Box(
-            Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(YY.tint.accentSoft),
+            Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(YY.c.inset),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = YY.tint.accent, modifier = Modifier.size(14.dp))
+            Icon(icon, null, tint = YY.c.t2, modifier = Modifier.size(14.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(lead, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
@@ -1665,16 +1678,29 @@ fun PodcastStudioSheet(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
+                val activeEdge = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
                 for (item in listOf(StudioKind.WEEKLY_DIGEST, StudioKind.BOOK_GUIDE, StudioKind.ROUNDTABLE, StudioKind.VOCAB_RADIO)) {
                     val on = kind == item
-                    PodcastPaperPill(
-                        title = item.title,
-                        accent = on,
-                        height = 30.dp,
-                        horizontalPadding = 12.dp,
+                    Box(
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(CircleShape)
+                            .background(if (on) YY.c.card else YY.c.inset)
+                            .border(0.5.dp, if (on) activeEdge else Color.Transparent, CircleShape)
+                            .pressable(label = item.title, scale = 0.97f) {
+                                kind = item
+                                minutes = if (item == StudioKind.ROUNDTABLE) 15 else 10
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        kind = item
-                        minutes = if (item == StudioKind.ROUNDTABLE) 15 else 10
+                        Text(
+                            item.title,
+                            fontSize = 12.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (on) YY.c.t1 else YY.c.t2,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -1685,21 +1711,21 @@ fun PodcastStudioSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(tint.accentSoft)
-                        .border(0.5.dp, tint.accent.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                        .background(YY.c.inset)
+                        .border(0.5.dp, YY.c.line, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.companion, null, tint = tint.accent, modifier = Modifier.size(16.dp))
+                    Icon(Icons.companion, null, tint = YY.c.t2, modifier = Modifier.size(16.dp))
                     Text(
                         t("尚未连接书伴模型，将使用本机离线摘录编排；接上模型可生成深度双人对谈。"),
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
-                        color = YY.c.t1,
+                        color = YY.c.t2,
                         modifier = Modifier.weight(1f),
                     )
-                    PodcastPaperPill(t("接上书伴"), accent = true, height = 24.dp, horizontalPadding = 9.dp) {
+                    PodcastPaperPill(t("接上书伴"), accent = false, height = 24.dp, horizontalPadding = 9.dp) {
                         showCompanionSettings = true
                     }
                 }
@@ -1731,7 +1757,7 @@ fun PodcastStudioSheet(
                                             .padding(horizontal = 9.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(label, fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) tint.accent else YY.c.t3)
+                                        Text(label, fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) YY.c.t1 else YY.c.t3)
                                     }
                                 }
                             }
@@ -1780,10 +1806,10 @@ fun PodcastStudioSheet(
                         }
 
                         if (filteredBooks.isEmpty()) {
-                            Text(t("这里还没有可选的书，先回书架导入一本即可。"), fontSize = 12.sp, color = YY.c.t3, modifier = Modifier.padding(vertical = 12.dp))
+                            Text(t("这里还没有可选的书，先回书架导入一本即可。"), fontSize = 12.sp, color = YY.c.t3, modifier = Modifier.padding(vertical = 28.dp))
                         } else {
                             Column(
-                                modifier = Modifier.heightIn(max = 196.dp).verticalScroll(rememberScrollState()),
+                                modifier = Modifier.heightIn(min = 180.dp, max = 280.dp).verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 for (book in filteredBooks.take(24)) {
@@ -1838,14 +1864,28 @@ fun PodcastStudioSheet(
                         Text(t("节目时长"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
                         Spacer(Modifier.weight(1f))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val activeEdge = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
                             for (m in listOf(5, 10, 15, 20)) {
                                 val on = minutes == m
-                                PodcastPaperPill(
-                                    title = t("%lld 分", m),
-                                    accent = on,
-                                    height = 25.dp,
-                                    horizontalPadding = 9.dp,
-                                ) { minutes = m }
+                                Box(
+                                    modifier = Modifier
+                                        .height(26.dp)
+                                        .clip(CircleShape)
+                                        .background(if (on) YY.c.card else YY.c.inset)
+                                        .border(0.5.dp, if (on) activeEdge else Color.Transparent, CircleShape)
+                                        .pressable(label = t("%lld 分", m), scale = 0.97f) { minutes = m }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        t("%lld 分", m),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (on) YY.c.t1 else YY.c.t2,
+                                        style = YY.tnum,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1872,7 +1912,7 @@ fun PodcastStudioSheet(
                                             }
                                         },
                                         trailingIcon = {
-                                            if (opt.id == voiceStyle) Icon(Icons.check, null, tint = tint.accent, modifier = Modifier.size(16.dp))
+                                            if (opt.id == voiceStyle) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(16.dp))
                                         },
                                         onClick = {
                                             voiceStyle = opt.id
@@ -1889,37 +1929,44 @@ fun PodcastStudioSheet(
 
             // Action Footer
             val canStart = !hub.isGeneratingStudio && (kind == StudioKind.VOCAB_RADIO || selectedBookIDs.isNotEmpty() || allBooks.isEmpty())
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(if (canStart) YY.c.t1 else YY.c.inset)
-                    .pressable(label = t("开始生成"), enabled = canStart, scale = 0.98f) {
-                        scope.launch {
-                            val created = hub.generateStudioEpisode(
-                                kind = kind,
-                                bookIDs = selectedBookIDs,
-                                minutes = minutes.toUInt(),
-                                topic = topic,
-                                noSpoiler = noSpoiler,
-                                voiceStyle = voiceStyle,
-                            )
-                            if (created != null) {
-                                hub.start(created, from = 0.0)
-                                onCreated(created)
-                            }
+            if (hub.isGeneratingStudio) {
+                val bp = app.yuyue.design.currentButtonPalette()
+                val shape = RoundedCornerShape(11.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(shape)
+                        .background(bp.dryFill, shape)
+                        .border(1.dp, bp.neutralStroke, shape),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = YY.c.t2)
+                    Text(hub.studioStatus ?: t("正在生成…"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = YY.c.t2)
+                }
+            } else {
+                YYButton(
+                    title = t("生成并收听"),
+                    kind = ButtonKind.Main,
+                    size = ButtonSize.Large,
+                    wide = true,
+                    enabled = canStart,
+                ) {
+                    scope.launch {
+                        val created = hub.generateStudioEpisode(
+                            kind = kind,
+                            bookIDs = selectedBookIDs,
+                            minutes = minutes.toUInt(),
+                            topic = topic,
+                            noSpoiler = noSpoiler,
+                            voiceStyle = voiceStyle,
+                        )
+                        if (created != null) {
+                            hub.start(created, from = 0.0)
+                            onCreated(created)
                         }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (hub.isGeneratingStudio) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = YY.c.t2)
-                        Text(hub.studioStatus ?: t("正在生成…"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = YY.c.t2)
                     }
-                } else {
-                    Text(t("生成并收听"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (canStart) YY.c.card else YY.c.t3)
                 }
             }
         }
@@ -1935,13 +1982,12 @@ fun PodcastStudioSheet(
 
 @Composable
 private fun StudioBookPickRow(book: BookSummary, selected: Boolean, onToggle: () -> Unit) {
-    val tint = YY.tint
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) tint.accentSoft else YY.c.inset.copy(alpha = 0.55f))
-            .border(0.5.dp, if (selected) tint.accent.copy(alpha = 0.4f) else Color.Transparent, RoundedCornerShape(10.dp))
+            .background(if (selected) YY.c.inset else YY.c.inset.copy(alpha = 0.45f))
+            .border(0.5.dp, if (selected) YY.c.pillLine else Color.Transparent, RoundedCornerShape(10.dp))
             .clickable(onClick = onToggle)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1949,7 +1995,7 @@ private fun StudioBookPickRow(book: BookSummary, selected: Boolean, onToggle: ()
     ) {
         BookCover(book, Modifier.width(26.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(book.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(book.title, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 listOfNotNull(
                     book.authors.firstOrNull(),
@@ -1964,7 +2010,7 @@ private fun StudioBookPickRow(book: BookSummary, selected: Boolean, onToggle: ()
         Icon(
             if (selected) Icons.checkCircleFill else Icons.circle,
             contentDescription = null,
-            tint = if (selected) tint.accent else YY.c.t3,
+            tint = if (selected) YY.c.t1 else YY.c.t3,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -2000,13 +2046,30 @@ fun PodcastDrawerSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val activeEdge = if (YY.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
                 for ((tItem, label) in listOf(
                     PodcastDrawerTab.Clips to t("原声书摘"),
                     PodcastDrawerTab.Queue to t("稍后听"),
                     PodcastDrawerTab.Voices to t("声音卡与本机"),
                 )) {
-                    PodcastPaperPill(title = label, accent = tab == tItem, height = 28.dp) {
-                        tab = tItem
+                    val on = tab == tItem
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .background(if (on) YY.c.card else YY.c.inset)
+                            .border(0.5.dp, if (on) activeEdge else Color.Transparent, CircleShape)
+                            .pressable(label = label, scale = 0.97f) { tab = tItem }
+                            .padding(horizontal = 11.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 12.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (on) YY.c.t1 else YY.c.t2,
+                            maxLines = 1,
+                        )
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -2074,7 +2137,7 @@ fun PodcastDrawerSheet(
                                             Text(ep.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${ep.showTitle} · ${PodcastFormat.compactDuration(ep.durationSec)}", fontSize = 11.sp, color = YY.c.t3, style = YY.tnum, maxLines = 1)
                                         }
-                                        PodcastPaperPill(t("放入收听台"), accent = true, height = 24.dp) {
+                                        PodcastPaperPill(t("加入收听台"), accent = false, height = 24.dp) {
                                             hub.setPlacement(ep.id, PodcastPlacement.DESK)
                                         }
                                     }
@@ -2083,13 +2146,13 @@ fun PodcastDrawerSheet(
                         }
 
                         PodcastDrawerTab.Voices -> {
-                            Text(t("本机语音合成（ZipVoice 24kHz）"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
+                            Text(t("本机离线语音合成"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
                             val voiceState = LiveVoiceModel.state
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val desc = when (voiceState) {
                                     is LiveVoiceModel.State.Ready -> t("已就绪 · 书房电台与原声线中文均在本机离线合成")
                                     is LiveVoiceModel.State.Downloading -> t("正在下载本机声音模型 · %lld%%", (voiceState.progress * 100).roundToInt())
-                                    is LiveVoiceModel.State.Unsupported -> t("这台手机内存较小，自动使用系统离线语音")
+                                    is LiveVoiceModel.State.Unsupported -> t("当前设备内存不足，自动使用系统离线语音")
                                     else -> t("下载 160 MB 声音包后，电台主播将使用自然真人质感声线")
                                 }
                                 Text(desc, fontSize = 12.sp, color = YY.c.t2, style = YY.tnum, modifier = Modifier.weight(1f))
@@ -2102,11 +2165,19 @@ fun PodcastDrawerSheet(
 
                             HorizontalDivider(color = YY.c.line, thickness = 0.5.dp)
 
-                            Text(t("本机离线听写（SenseVoice）"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
-                            val asrReady = Listener.installed(library.dataDir)
+                            Text(t("本机离线语音识别"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1)
+                            val activeCohereTier = app.yuyue.speech.CohereListener.activeInstalledTier(library.dataDir)
+                            val cohereReady = activeCohereTier != null && app.yuyue.speech.CohereListener.shouldUse(library.dataDir, "zh")
+                            val svReady = Listener.installed(library.dataDir)
                             Text(
-                                if (asrReady) t("已安装 · 导入的本机讲座或播客音频可一键转出逐字稿")
-                                else t("未安装（约 230 MB）· 在无逐字稿的本地音频里点「本机转文字」时按需下载"),
+                                when {
+                                    cohereReady && activeCohereTier == app.yuyue.speech.AsrModelTier.FULL ->
+                                        t("Cohere 2.0 Full 已就绪（1.3 GB）· 支持 14 语通用转写与纯净模式")
+                                    cohereReady ->
+                                        t("Cohere 2.0 Nano 已就绪（319 MB）· 支持 14 语通用转写与纯净模式")
+                                    svReady -> t("SenseVoice 已安装（约 230 MB）· 可在设置 › 朗读下载更高精度的 Cohere 2.0")
+                                    else -> t("未安装 · 在无逐字稿的本地音频里点「本机转文字」或前往设置 › 朗读按需下载")
+                                },
                                 fontSize = 12.sp,
                                 color = YY.c.t2,
                             )
@@ -2120,16 +2191,16 @@ fun PodcastDrawerSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(9.dp))
-                                        .background(if (chosen) tint.accentSoft else Color.Transparent)
+                                        .background(if (chosen) YY.c.inset else Color.Transparent)
                                         .clickable { hub.selectStudioVoiceStyle(opt.id) }
                                         .padding(horizontal = 8.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(opt.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
+                                        Text(opt.title, fontSize = 12.5.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium, color = YY.c.t1)
                                         Text(opt.subtitle, fontSize = 11.sp, color = YY.c.t3)
                                     }
-                                    if (chosen) Icon(Icons.check, null, tint = tint.accent, modifier = Modifier.size(16.dp))
+                                    if (chosen) Icon(Icons.check, null, tint = YY.c.t1, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }

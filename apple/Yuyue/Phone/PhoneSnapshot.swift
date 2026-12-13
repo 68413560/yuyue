@@ -45,7 +45,7 @@ struct PhoneSnapshot: View {
                 }
                 .buttonStyle(.plain)
             }
-            YYNote(String(localized: "快照为单个 .yuyue 文件，在 Mac、iPhone 与 Android 上打开即可恢复书库。"))
+            YYNote(String(localized: "快照为单个 .yuyue 文件，在各端设备上的语阅中打开即可恢复书库。"))
                 .padding(.bottom, YYUI.s(6))
             if !snapshots.saved.isEmpty {
                 PhoneSettingsHeading(String(localized: "历史快照"))

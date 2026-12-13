@@ -989,7 +989,7 @@ public static class AlignCheckAndPolishService
                         catch (OperationCanceledException) { throw; }
                         catch (Exception ex) when (CompanionClient.IsFatalModelError(ex))
                         {
-                            job.Error = ex.Message;
+                            job.Error = UserErrorFormatter.Format(ex, "校对未能完成，请检查书伴模型配置后重试");
                             break;
                         }
                         catch

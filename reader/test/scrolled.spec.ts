@@ -457,3 +457,34 @@ test('`scroll` names the sentence at the top of the band; a re-layout keeps the 
   const tail = await messages(page, 'scroll');
   expect(tail[tail.length - 1].progress).toBe(1);
 });
+
+test('continuous neighbors, chapter-top jumps, and viewport growth never emit spurious backward continuousEdge', async ({ page }) => {
+  await open(page, 'pride/s/3.html?mode=scrolled');
+  await clearMessages(page);
+  await page.evaluate(() => window.yy.setContinuousNeighbors('1.html?yy-preview=1', '4.html?yy-preview=1'));
+  await expect(page.frameLocator('.yy-continuous-preview iframe').first().locator('html')).toHaveAttribute('data-yy-ready', '');
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+  // Jumping to sentence 0 with align:'third' or 'top' while previous preview is mounted must stay inside the chapter.
+  await page.evaluate(() => window.yy.scrollToSentence(0, false, { align: 'third' }));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const afterThird = await page.evaluate(() => {
+    const ch = document.getElementById('yy-continuous-chapter') as HTMLElement;
+    return { y: window.scrollY, start: ch.offsetTop };
+  });
+  expect(afterThird.y).toBeGreaterThanOrEqual(afterThird.start - 1);
+
+  await page.evaluate(() => window.yy.scrollToSentence(0, false, { align: 'top' }));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+  // Viewport height growth (e.g. Android hiding status bar after initial open) grows the previous preview
+  // strip and triggers relayout; it must not falsely cross backward into the previous chapter.
+  await page.setViewportSize({ width: 393, height: 912 });
+  await page.waitForTimeout(250);
+  expect(await messages(page, 'continuousEdge')).toEqual([]);
+  const afterResize = await page.evaluate(() => {
+    const ch = document.getElementById('yy-continuous-chapter') as HTMLElement;
+    return { y: window.scrollY, start: ch.offsetTop };
+  });
+  expect(afterResize.y).toBeGreaterThanOrEqual(afterResize.start - 1);
+});

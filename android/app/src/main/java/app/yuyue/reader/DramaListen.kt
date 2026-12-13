@@ -148,8 +148,8 @@ fun DramaListenGroup(library: Library, bookID: String, section: UInt, language: 
                 else -> t(" · 充电期间自动继续")
             }
             val progress = when {
-                taking != null -> t("从 Mac 拿做好的片段 %lld / %lld", taking.first.toLong(), taking.second.toLong())
-                m == null -> t("不开启也可即时听；开启后提前做好全书")
+                taking != null -> t("正在获取已合成片段 %lld / %lld", taking.first.toLong(), taking.second.toLong())
+                m == null -> t("不开启也可即时朗读；开启后将在后台预合成全书")
                 borrowedFrom != null -> t("已完成 %lld / %lld 章 · 来自「%@」", m.made.toLong(), m.sections.toLong(), borrowedFrom!!)
                 else -> t("已完成 %lld / %lld 章", m.made.toLong(), m.sections.toLong()) + suffix
             }
@@ -179,9 +179,9 @@ fun DramaListenGroup(library: Library, bookID: String, section: UInt, language: 
         }
         val m = made
         if ((m?.made ?: 0u) > 0u) {
-            Line(t("导出成有声书"), exporting ?: t("做好的章，一个 m4b，带章节 · 合成的声音受各自服务的条款约束，导出的文件供自己听")) {
+            Line(t("导出成有声书"), exporting ?: t("将已合成章节导出为带章节标记的 M4B 文件，仅供个人收听（合成语音受各服务条款约束）")) {
                 YYButton(t("导出"), size = ButtonSize.Small, trailingIcon = Icons.external, enabled = exporting == null) {
-                    exporting = t("正在混音和压缩，一章要几十秒")
+                    exporting = t("正在混音与编码，每章约需数十秒")
                     scope.launch {
                         val file = synth.exportM4B(bookID)
                         exporting = if (file == null) t("导出失败，请重试") else null

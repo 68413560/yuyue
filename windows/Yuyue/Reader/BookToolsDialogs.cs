@@ -391,7 +391,7 @@ public static class BookToolsDialogs
             if (removedRules.Count > 0)
             {
                 string msg = removedRules.Count == 1
-                    ? $"{L10n.T("已删除")} “{FriendlyTitle(removedRules[0])}”"
+                    ? $"{L10n.T("已删除")}「{FriendlyTitle(removedRules[0])}」"
                     : $"{L10n.T("已删除")} {removedRules.Count}";
                 listStack.Children.Add(RulesStudioChrome.MakeUndoBanner(msg, () =>
                 {
@@ -468,7 +468,7 @@ public static class BookToolsDialogs
                 },
                 dark,
                 library.Prefs.Tint,
-                kind: showsCommon ? "warm" : "secondary",
+                kind: showsCommon ? "active" : "secondary",
                 height: 32,
                 horizontalPadding: 10,
                 stretch: true);
@@ -499,7 +499,7 @@ public static class BookToolsDialogs
                     }
                     catch (Exception ex)
                     {
-                        importNotice = $"{L10n.T("导入失败：")}{ex.Message}";
+                        importNotice = UserErrorFormatter.Format(ex, "导入失败，请确认文件格式有效后重试");
                         RenderLeft();
                     }
                 },
@@ -762,7 +762,7 @@ public static class BookToolsDialogs
                     }
                 }
                 catch (CoreException.Invalid inv) { errTb.Text = inv.detail; errTb.Visibility = Visibility.Visible; }
-                catch (Exception ex) { errTb.Text = ex.Message; errTb.Visibility = Visibility.Visible; }
+                catch (Exception ex) { errTb.Text = UserErrorFormatter.Format(ex, "保存规则失败，请检查填写内容后重试"); errTb.Visibility = Visibility.Visible; }
             }
 
             var (sBtn, flashSaved, resetSaved) = RulesStudioChrome.MakeSaveButtonWithFeedback("保存", PerformSave, dark, library.Prefs.Tint);
@@ -975,7 +975,7 @@ public static class BookToolsDialogs
                     {
                         previewHost.Children.Add(new TextBlock
                         {
-                            Text = L10n.T("屏幕上还是改前的样子，只有朗读按改后的读"),
+                            Text = L10n.T("正文显示保持原样，仅在朗读时按替换后内容发声"),
                             FontSize = 10.5,
                             Foreground = ThemeHelper.Brush(p.T3),
                         });
@@ -986,8 +986,8 @@ public static class BookToolsDialogs
                     string hint = !hasBook
                         ? (string.IsNullOrEmpty(draft.Find)
                             ? L10n.T("作用于全部书；在任意书的阅读页打开可实时预览本书命中。")
-                            : $"{draft.Find}  →  {(string.IsNullOrEmpty(draft.Replace) ? L10n.T("（删掉）") : draft.Replace)}")
-                        : (string.IsNullOrEmpty(draft.Find) ? L10n.T("写好要查找的字，这里马上显示改前改后") : L10n.T("没有可以预览的地方"));
+                            : $"{draft.Find}  →  {(string.IsNullOrEmpty(draft.Replace) ? L10n.T("（移除）") : draft.Replace)}")
+                        : (string.IsNullOrEmpty(draft.Find) ? L10n.T("填写查找内容后，此处将实时预览替换前后效果") : L10n.T("暂无可预览内容"));
                     previewHost.Children.Add(L10n.Skip(new TextBlock
                     {
                         Text = hint,
@@ -1154,7 +1154,7 @@ public static class BookToolsDialogs
                 TxtLayout? found = null;
                 string? err = null;
                 try { found = library.Core.TxtLayout(bookId, new TxtChoice(enc, r)); }
-                catch (Exception ex) { err = ex.Message; }
+                catch (Exception ex) { err = UserErrorFormatter.Format(ex, "读取正文预览失败，请切换编码后重试"); }
 
                 host.DispatcherQueue?.TryEnqueue(() =>
                 {
@@ -1358,7 +1358,7 @@ public static class BookToolsDialogs
             {
                 previewCardHost.Children.Add(new TextBlock
                 {
-                    Text = readFailure ?? (currentLayout?.Error is null ? "正在读…" : "当前编码无法正常解析文字"),
+                    Text = readFailure ?? (currentLayout?.Error is null ? "正在加载…" : "当前编码无法正常解析文字"),
                     FontSize = 12,
                     Foreground = ThemeHelper.Brush(p.T3),
                 });
@@ -1665,7 +1665,7 @@ public static class BookToolsDialogs
                 catch (Exception ex)
                 {
                     SetSheetWorking(false);
-                    applyErrorTb.Text = ex.Message;
+                    applyErrorTb.Text = UserErrorFormatter.Format(ex, "应用排版设置失败，请重试");
                     applyErrorTb.Visibility = Visibility.Visible;
                 }
             };
@@ -1700,7 +1700,7 @@ public static class BookToolsDialogs
                 catch (Exception ex)
                 {
                     SetSheetWorking(false);
-                    applyErrorTb.Text = ex.Message;
+                    applyErrorTb.Text = UserErrorFormatter.Format(ex, "应用排版设置失败，请重试");
                     applyErrorTb.Visibility = Visibility.Visible;
                 }
             }, dark, library.Prefs.Tint, "warm", height: 36, horizontalPadding: 18);
@@ -1717,7 +1717,7 @@ public static class BookToolsDialogs
                 },
             };
             var footRow = new Grid { Margin = new Thickness(2, 4, 0, 0) };
-            footRow.Children.Add(new TextBlock { Text = "自动识别还认得序章、楔子、Chapter 1", FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T3), VerticalAlignment = VerticalAlignment.Center });
+            footRow.Children.Add(new TextBlock { Text = "自动识别同样支持序章、楔子、Chapter 1 等格式", FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T3), VerticalAlignment = VerticalAlignment.Center });
             footRow.Children.Add(footActs);
 
             var outer = new StackPanel

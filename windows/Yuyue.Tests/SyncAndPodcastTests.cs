@@ -97,11 +97,11 @@ public sealed class SyncAndPodcastTests
             "",
             "语阅",
             S3Addressing.Auto,
-            "  S3Drive/1.0  ");
-        Assert.Equal("S3Drive/1.0", YuyueCoreMethods.S3ResolveEndpoint(customUa).UserAgent);
+            "  MyClient/1.0  ");
+        Assert.Equal("MyClient/1.0", YuyueCoreMethods.S3ResolveEndpoint(customUa).UserAgent);
         var customListReq = YuyueCoreMethods.S3SignList(customUa, null, 100u, 1_700_000_000L);
         using var customHttpReq = SyncService.S3SyncFolder.BuildRequest(customListReq);
-        Assert.Equal("S3Drive/1.0", customHttpReq.Headers.GetValues("User-Agent").Single());
+        Assert.Equal("MyClient/1.0", customHttpReq.Headers.GetValues("User-Agent").Single());
         Assert.Equal(
             httpReq.Headers.GetValues("Authorization").Single(),
             customHttpReq.Headers.GetValues("Authorization").Single());
@@ -220,7 +220,7 @@ public sealed class SyncAndPodcastTests
         Assert.False(WindowsTranscriber.IsOpenAiModelsJson("{\"status\":\"ok\"}"));
         Assert.True(WindowsTranscriber.IsOpenAiModelsJson("{\"object\":\"list\",\"data\":[{\"id\":\"whisper-1\"}]}"));
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        var ex = Assert.ThrowsAny<InvalidOperationException>(() =>
             WindowsTranscriber.ParseWhisperJsonResponse("<!DOCTYPE html><html></html>", 0.0, "127.0.0.1:8080", 200, "text/html"));
         Assert.Contains("127.0.0.1:8080", ex.Message);
         Assert.Contains("200", ex.Message);

@@ -109,7 +109,7 @@ fun ReadingShelf(library: Library, books: List<BookSummary>, open: (BookSummary,
     when {
         books.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             StripRow(books, null, emptySet()) {}
-            ReadingLine(LineIcons.book, t("还没有在读的书"), t("在下面点一本，它就会立在这里"), 0.0)
+            ReadingLine(LineIcons.book, t("暂无在读书籍"), t("点击下方任意书籍即可开始阅读"), 0.0)
         }
         books.size == 1 -> One(books[0], playing(books[0]), downloading(books[0]), read = { read(books[0]) }, listen = { listen(books[0]) })
         current != null -> Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {

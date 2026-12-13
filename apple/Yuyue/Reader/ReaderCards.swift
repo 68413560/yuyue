@@ -143,6 +143,7 @@ struct SelectionCard: View {
     /// The highlight clicked, or nil for a fresh selection.
     let current: Mark?
     let thought: () -> Void
+    var shadow: (() -> Void)? = nil
     var translate: (() -> Void)? = nil
     /// 问, 着色, 分享 and 自定义搜索引擎查词, where the surface supports them.
     var ask: (() -> Void)?
@@ -179,14 +180,14 @@ struct SelectionCard: View {
         var items: [ActionItem] = [
             .standard(
                 id: "thought",
-                title: hasNote ? String(localized: "改想法") : String(localized: "想法"),
+                title: hasNote ? String(localized: "编辑想法") : String(localized: "想法"),
                 symbol: "square.and.pencil",
-                accent: hasNote,
+                accent: false,
                 run: thought
             ),
             .standard(
                 id: "listen",
-                title: String(localized: "从这听"),
+                title: String(localized: "从此处朗读"),
                 symbol: "speaker.wave.2",
                 accent: false,
                 run: {
@@ -204,24 +205,27 @@ struct SelectionCard: View {
             ),
         ]
         if let ask {
-            items.append(.standard(id: "ask", title: String(localized: "问"), symbol: "sparkle", accent: true, run: ask))
+            items.append(.standard(id: "ask", title: String(localized: "问"), symbol: "sparkle", accent: false, run: ask))
         }
         if let translate {
             items.append(.standard(id: "translate", title: String(localized: "翻译"), symbol: "translate", accent: false, run: translate))
-        }
-        if current == nil, let colorRule {
-            items.append(.standard(id: "color", title: String(localized: "着色"), symbol: "drop.halffull", accent: false, run: colorRule))
         }
         if let current, hasNote, let note = current.note {
             items.append(.copyMenu(current: current, note: note))
         } else {
             items.append(.standard(id: "copy", title: String(localized: "复制"), symbol: "doc.on.doc", accent: false, run: { model.copySelection() }))
         }
+        if current == nil, let colorRule {
+            items.append(.standard(id: "color", title: String(localized: "着色"), symbol: "drop.halffull", accent: false, run: colorRule))
+        }
         if let share {
             items.append(.standard(id: "share", title: String(localized: "分享"), symbol: "square.and.arrow.up", accent: false, run: share))
         }
+        if let shadow {
+            items.append(.standard(id: "shadow", title: String(localized: "跟读"), symbol: "waveform.and.mic", accent: false, run: shadow))
+        }
         if Self.touch, current == nil, model.contextLine != nil {
-            items.append(.standard(id: "who", title: String(localized: "谁说的"), symbol: "person.crop.circle", accent: false, run: { model.pickSpeakerFromMenu() }))
+            items.append(.standard(id: "who", title: String(localized: "说话人"), symbol: "person.crop.circle", accent: false, run: { model.pickSpeakerFromMenu() }))
         }
         if current == nil, let sel = model.selection, model.canPin {
             items.append(.standard(id: "pin", title: String(localized: "对准"), symbol: "scope", accent: false, run: { model.pinHere(section: sel.section, sentence: sel.start.s) }))
@@ -267,7 +271,7 @@ struct SelectionCard: View {
                     Button(action: thought) {
                         Image(systemName: "pencil")
                             .font(.yy(size: 12))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -337,10 +341,10 @@ struct SelectionCard: View {
                     } label: {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(expanded ? tint.accent : YYColor.t2)
+                            .foregroundStyle(expanded ? YYColor.t1 : YYColor.t2)
                             .rotationEffect(.degrees(expanded ? 180 : 0))
                             .frame(width: 24, height: 24)
-                            .background(expanded ? tint.soft : YYColor.inset, in: .circle)
+                            .background(YYColor.inset, in: .circle)
                             .frame(width: Self.touch ? 36 : 32, height: Self.touch ? 44 : 41)
                             .contentShape(.rect)
                     }
@@ -539,7 +543,7 @@ private struct MacSelectionNotePreview: View {
         .buttonStyle(YYPressStyle(scale: 0.985))
         .animation(YYMotion.quick, value: hovered)
         .onHover { hovered = $0 }
-        .help(String(localized: "改想法"))
+        .help(String(localized: "编辑想法"))
     }
 }
 #endif
@@ -1986,15 +1990,15 @@ struct PhoneThoughtSheet: View {
                             .frame(width: 7, height: 7)
                         Text(subtitle.isEmpty ? String(localized: "想法") : subtitle)
                             .font(YYUI.font(11, .medium))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.t2)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(tint.accentSoft, in: .capsule)
+                    .background(YYColor.inset, in: .capsule)
 
-                    Text(focusMode ? String(localized: "专注写作室") : (mark.note == nil ? String(localized: "写想法") : String(localized: "改想法")))
+                    Text(focusMode ? String(localized: "专注写作室") : (mark.note == nil ? String(localized: "写想法") : String(localized: "编辑想法")))
                         .font(YYUI.font(14, .semibold))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
@@ -2002,7 +2006,7 @@ struct PhoneThoughtSheet: View {
                     if isDirty {
                         Text("· 未保存")
                             .font(YYUI.font(11))
-                            .foregroundStyle(tint.accent)
+                            .foregroundStyle(YYColor.warn)
                     }
                 }
                 Spacer(minLength: YYUI.s(6))
@@ -2161,6 +2165,13 @@ struct PhoneThoughtSheet: View {
                         Text(String(localized: "\(text.count) 字"))
                             .font(YYUI.font(11.5).monospacedDigit())
                             .foregroundStyle(YYColor.t3)
+                    }
+                    OfflineVoiceMicButton(compact: true) { spoken in
+                        if text.isEmpty {
+                            text = spoken
+                        } else {
+                            text += (text.hasSuffix("\n") || text.hasSuffix(" ") ? "" : " ") + spoken
+                        }
                     }
                     Spacer(minLength: 0)
                     Button("取消", action: requestCancel)

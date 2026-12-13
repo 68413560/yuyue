@@ -312,10 +312,10 @@ class RemoteClient(private val source: RemoteSource, password: String? = null) {
 
     /** The file, under a name that says what it is, in a folder of its own. */
     suspend fun download(e: RemoteEntry, folder: File, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        val url = e.book ?: throw RemoteError(t("连上了，但这个地址不是 OPDS 书库"))
+        val url = e.book ?: throw RemoteError(t("已连接服务器，但此地址不是有效的 OPDS 书库"))
         val response = execute(request(url), slow)
         response.use { r ->
-            val body = r.body ?: throw RemoteError(t("书库回了一个错误（%lld），过一会儿再试", r.code))
+            val body = r.body ?: throw RemoteError(t("远程书库返回错误（%lld），请稍后重试", r.code))
             folder.mkdirs()
             val file = File(folder, Companion.name(e, url, e.type ?: r.header("Content-Type"), r.header("Content-Disposition")))
             val total = body.contentLength()
@@ -351,7 +351,7 @@ class RemoteClient(private val source: RemoteSource, password: String? = null) {
     /** A file of the share saved to `to`, `progress` hearing 0–1. */
     suspend fun save(url: String, to: File, progress: (Float) -> Unit): Unit = withContext(Dispatchers.IO) {
         execute(request(url), slow).use { r ->
-            val body = r.body ?: throw RemoteError(t("书库回了一个错误（%lld），过一会儿再试", r.code))
+            val body = r.body ?: throw RemoteError(t("远程书库返回错误（%lld），请稍后重试", r.code))
             val total = body.contentLength()
             var done = 0L
             to.parentFile?.mkdirs()
@@ -409,14 +409,14 @@ class RemoteClient(private val source: RemoteSource, password: String? = null) {
         )
         response.close()
         throw RemoteError(when (code) {
-            401, 403 -> t("连上了，但用户名或密码不对")
-            404 -> if (source.kind == RemoteSource.Kind.OPDS) t("连上了，但这个地址上没有书库。OPDS 地址一般以 /opds 结尾") else t("连上了，但没有这个文件夹")
+            401, 403 -> t("已连接服务器，但用户名或密码有误")
+            404 -> if (source.kind == RemoteSource.Kind.OPDS) t("已连接服务器，但此地址上没有书库。OPDS 地址一般以 /opds 结尾") else t("已连接服务器，但找不到该目录")
             405 -> if (source.kind == RemoteSource.Kind.WEBDAV) {
-                t("这个地址不是 WebDAV 入口（HTTP 405）。请确认路径包含 /dav/（OpenList / AList 需填到具体网盘目录）")
+                t("此地址不是有效的 WebDAV 入口（HTTP 405）。请确认路径包含 /dav/（OpenList / AList 需填到具体网盘目录）")
             } else {
-                t("书库回了一个错误（%lld），过一会儿再试", code)
+                t("远程书库返回错误（%lld），请稍后重试", code)
             }
-            else -> if (!detail.isNullOrBlank()) t("书库回了一个错误（%lld）：%@", code, detail) else t("书库回了一个错误（%lld），过一会儿再试", code)
+            else -> if (!detail.isNullOrBlank()) t("远程书库返回错误（%lld）：%@", code, detail) else t("远程书库返回错误（%lld），请稍后重试", code)
         })
     }
 
@@ -533,9 +533,9 @@ internal object OPDS {
                 }
             }
         } catch (e: Exception) {
-            if (!sawFeed) throw RemoteError(t("连上了，但这个地址不是 OPDS 书库"))
+            if (!sawFeed) throw RemoteError(t("已连接服务器，但此地址不是有效的 OPDS 书库"))
         }
-        if (!sawFeed) throw RemoteError(t("连上了，但这个地址不是 OPDS 书库"))
+        if (!sawFeed) throw RemoteError(t("已连接服务器，但此地址不是有效的 OPDS 书库"))
         return RemoteFeed(title, entries, next, search) to description
     }
 

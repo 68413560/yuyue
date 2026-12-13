@@ -738,7 +738,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
             } catch (e: Throwable) {
                 failedSpot = resumeAt
                 failedRoleName = targetRole
-                failure = t("朗读出错了（%@）", e.message ?: e.toString())
+                failure = playbackErrorMessage(e)
                 return@launch
             }
             if (sys == null) {
@@ -1054,7 +1054,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                 val language = lang(s.section)
                 val thermal = currentThermalStatus()
                 if (thermal >= THERMAL_CRITICAL) {
-                    if (thermalNotice == null) thermalNotice = t("设备有点热，已放慢后台预合成；可暂歇或手动换声音")
+                    if (thermalNotice == null) thermalNotice = t("设备温度较高，已放慢后台预合成；可稍作暂停或切换其他声音")
                 } else if (thermalNotice != null) {
                     thermalNotice = null
                 }
@@ -1077,7 +1077,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                             uniffi.yuyue_core.DramaLayer.STUDIO -> {
                                 val studio = kotlinx.coroutines.withContext(Dispatchers.IO) { synth.sentence(detail.summary.id, s.section, s.sentence) }
                                 if (studio == null && text(s).any { it.isLetterOrDigit() }) {
-                                    throw IllegalStateException(t("声剧这一句预制音频缺失，请重试或换一个声音"))
+                                    throw SpeechFailure(t("声剧这一句预制音频缺失，请重试或切换其他声音"))
                                 }
                                 studio
                             }
@@ -1089,12 +1089,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                         throw e
                     } catch (e: Throwable) {
                         if (renderToken != token) return@launch
-                        val msg = if (e is CloudVoice.Failure && !e.message.isNullOrBlank()) {
-                            e.message!!
-                        } else {
-                            t("朗读出错了（%@）", e.message ?: e.toString())
-                        }
-                        failed(msg, voiceId = chosenNarrator)
+                        failed(playbackErrorMessage(e), voiceId = chosenNarrator)
                         return@launch
                     }
                     if (renderToken != token) return@launch
@@ -1118,7 +1113,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                     throw e
                 } catch (e: Throwable) {
                     if (renderToken != token) return@launch
-                    failed(t("朗读出错了（%@）", e.message ?: e.toString()))
+                    failed(playbackErrorMessage(e))
                     return@launch
                 }
                 if (segPlan != null) {
@@ -1137,11 +1132,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                         val root = segErr?.cause ?: e
                         val failedId = segErr?.voiceId ?: segPlan.firstOrNull()?.voice?.let(BookRoles::baseVoiceId)
                         val failedRole = segErr?.role
-                        val baseMsg = if (root is CloudVoice.Failure && !root.message.isNullOrBlank()) {
-                            root.message!!
-                        } else {
-                            t("朗读出错了（%@）", root.message ?: root.toString())
-                        }
+                        val baseMsg = playbackErrorMessage(root)
                         val msg = if (!failedRole.isNullOrBlank()) t("角色「%@」：%@", failedRole, baseMsg) else baseMsg
                         failed(msg, voiceId = failedId, roleName = failedRole)
                         return@launch
@@ -1166,7 +1157,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                     throw e
                 } catch (e: Throwable) {
                     if (renderToken != token) return@launch
-                    failed(e.message ?: t("你之前选的声音当前不可用，请重新选择声音"))
+                    failed((e as? SpeechFailure)?.message ?: (e as? CloudVoice.Failure)?.message ?: t("之前选择的声音当前不可用，请重新选择声音"))
                     return@launch
                 }
                 if (voice == null) {
@@ -1183,12 +1174,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                     throw e
                 } catch (e: Throwable) {
                     if (renderToken != token) return@launch
-                    val msg = if (e is CloudVoice.Failure && !e.message.isNullOrBlank()) {
-                        e.message!!
-                    } else {
-                        t("朗读出错了（%@）", e.message ?: e.toString())
-                    }
-                    failed(msg, voiceId = voice.id)
+                    failed(playbackErrorMessage(e), voiceId = voice.id)
                     return@launch
                 }
                 if (renderToken != token) return@launch
@@ -1214,7 +1200,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
                 throw e
             } catch (e: Throwable) {
                 if (renderToken != token) return@launch
-                failed(t("朗读出错了（%@）", e.message ?: e.toString()))
+                failed(playbackErrorMessage(e))
                 return@launch
             }
             if (renderToken != token) return@launch
@@ -1900,6 +1886,17 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
      * Resolves the voice for active playback (see docs/dev/multi-platform-architecture.md):
      * 任何涉及回退或自动切换声音的地方都需要经过确认，不得静默替用户切换音色。
      */
+    private class SpeechFailure(message: String) : Exception(message)
+
+    private fun playbackErrorMessage(e: Throwable): String = when {
+        e is CloudVoice.Failure && !e.message.isNullOrBlank() -> e.message!!
+        e is SystemVoice.Failure && !e.message.isNullOrBlank() -> e.message!!
+        e is SpeechFailure && !e.message.isNullOrBlank() -> e.message!!
+        e is java.net.UnknownHostException -> t("当前未连接网络，请联网后重试或切换其他声音")
+        e is java.net.SocketTimeoutException -> t("网络连接超时，请重试或切换其他声音")
+        else -> t("朗读暂时中断，请重试或切换其他声音")
+    }
+
     private suspend fun resolveVoiceForPlayback(language: String): BookVoice? {
         val cacheKey = canonicalLanguage(language).ifEmpty { language }
         if (voices.containsKey(cacheKey)) return voices[cacheKey]
@@ -1907,7 +1904,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
         if (saved.isNotEmpty()) {
             val chosen = Voices.find(saved, detail.summary.id)
             if (chosen == null || !chosen.speaks(language)) {
-                throw IllegalStateException(t("你之前选的声音当前不可用或不支持这一章语言，请重新选择声音"))
+                throw SpeechFailure(t("之前选择的声音当前不可用或不支持本章语言，请重新选择声音"))
             }
             voices[cacheKey] = chosen
             return chosen

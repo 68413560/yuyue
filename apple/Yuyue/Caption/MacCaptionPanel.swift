@@ -11,7 +11,10 @@ private func openCaptionSettingsWindow() {
 // MARK: - Borderless Non-Activating Transparent Floating Panel
 
 private final class FloatingCaptionPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    /// Temporarily enabled while the Book Picker popover is open so its search field accepts typing
+    /// without activating or raising the main Yuyue window.
+    var allowKeyFocus = false
+    override var canBecomeKey: Bool { allowKeyFocus }
     override var canBecomeMain: Bool { false }
 
     init(contentRect: NSRect) {
@@ -36,7 +39,7 @@ private final class FloatingCaptionPanel: NSPanel {
 
 /// Plain container `NSView` wrapping `NSHostingView` so AppKit never triggers
 /// `NSHostingView.updateAnimatedWindowSize(_:)` recursion on the borderless `NSPanel`,
-/// and so all transparent shadow padding / Quick Sheet headroom passes clicks straight through.
+/// and so all transparent shadow padding / popover headroom passes clicks straight through.
 private final class CaptionPanelContainerView: NSView {
     weak var controller: MacCaptionPanelController?
     weak var engine: CaptionEngine?
@@ -44,8 +47,12 @@ private final class CaptionPanelContainerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let controller, let engine else { return super.hitTest(point) }
         if engine.locked { return nil }
-        if !controller.quickSheetOpen {
-            let cardSize = MacCaptionPanelController.cardSize(for: engine.settings, showCover: engine.showCover)
+        if !controller.hasOpenPopover {
+            let cardSize = MacCaptionPanelController.cardSize(
+                for: engine.settings,
+                showCover: engine.effectiveShowCover,
+                isIdle: !engine.isSessionActive
+            )
             let resizeMargin: CGFloat = engine.settings.style.isVertical ? 0 : 14
             let cardX = (bounds.width - cardSize.width) * 0.5 - resizeMargin
             let cardRect = NSRect(
@@ -62,6 +69,12 @@ private final class CaptionPanelContainerView: NSView {
     }
 }
 
+enum CaptionPopoverKind: Equatable {
+    case none
+    case quickSheet
+    case bookPicker
+}
+
 /// Manages the macOS floating desktop book-lyrics `NSPanel`, drag/snap positioning,
 /// click-through lock, Cursor Dodge (16% fade), Option-key bilingual peek, and hotkeys.
 @Observable
@@ -72,24 +85,24 @@ final class MacCaptionPanelController {
     static let shadowPadTop: CGFloat = 16
     static let shadowPadBottom: CGFloat = 24
     static let quickSheetWidth: CGFloat = 432
-    /// Fallback before the sheet reports its real height.
+    /// Fallback before the popover reports its real height.
     static let quickSheetExtraHeight: CGFloat = 468
-    /// Transparent room kept above the quick sheet for its soft shadow.
+    /// Transparent room kept above the popover for its soft shadow.
     static let quickSheetTopPad: CGFloat = 20
     static let quickSheetGap: CGFloat = 10
 
-    /// Real height of the quick sheet, reported by SwiftUI layout.
-    @ObservationIgnored var quickSheetHeight: CGFloat = 0
+    /// Real height of the active popover (QuickSheet or BookPicker), reported by SwiftUI layout.
+    @ObservationIgnored var popoverHeight: CGFloat = 0
 
-    func noteQuickSheetHeight(_ h: CGFloat) {
-        guard h > 0, abs(h - quickSheetHeight) > 0.5 else { return }
-        quickSheetHeight = h
-        if quickSheetOpen { schedulePanelGeometrySync() }
+    func notePopoverHeight(_ h: CGFloat) {
+        guard h > 0, abs(h - popoverHeight) > 0.5 else { return }
+        popoverHeight = h
+        if hasOpenPopover { schedulePanelGeometrySync() }
     }
 
-    private var quickSheetExtra: Double {
-        guard quickSheetHeight > 0 else { return Double(Self.quickSheetExtraHeight) }
-        return Double(quickSheetHeight + Self.quickSheetGap + Self.quickSheetTopPad - Self.shadowPadTop)
+    private var popoverExtra: Double {
+        guard popoverHeight > 0 else { return Double(Self.quickSheetExtraHeight) }
+        return Double(popoverHeight + Self.quickSheetGap + Self.quickSheetTopPad - Self.shadowPadTop)
     }
 
     @ObservationIgnored private weak var engine: CaptionEngine?
@@ -105,7 +118,16 @@ final class MacCaptionPanelController {
     @ObservationIgnored private var appObservers: [NSObjectProtocol] = []
 
     var isHovered = false
-    var quickSheetOpen = false
+    var activePopover: CaptionPopoverKind = .none
+    var quickSheetOpen: Bool {
+        get { activePopover == .quickSheet }
+        set { setPopover(newValue ? .quickSheet : (activePopover == .quickSheet ? .none : activePopover)) }
+    }
+    var bookPickerOpen: Bool {
+        get { activePopover == .bookPicker }
+        set { setPopover(newValue ? .bookPicker : (activePopover == .bookPicker ? .none : activePopover)) }
+    }
+    var hasOpenPopover: Bool { activePopover != .none }
     var isCoverFlipped = false
     var cursorDodging = false
     var snapGuideX = false
@@ -131,6 +153,9 @@ final class MacCaptionPanelController {
         engine.onLineOrSettingsChanged = { [weak self] _ in
             self?.schedulePanelGeometrySync()
             self?.syncCollectionBehavior()
+        }
+        engine.onRequestBookPicker = { [weak self] in
+            self?.openBookPicker()
         }
         installObservers()
         if NSApp != nil {
@@ -202,6 +227,10 @@ final class MacCaptionPanelController {
     }
 
     private func handleShortcut(_ event: NSEvent) -> Bool {
+        if event.keyCode == 53, hasOpenPopover, panel?.isVisible == true {
+            closePopover()
+            return true
+        }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard mods == [.option, .shift] else { return false }
         guard let chars = event.charactersIgnoringModifiers?.lowercased(), let engine else { return false }
@@ -221,7 +250,7 @@ final class MacCaptionPanelController {
             return false
         case "b":
             if engine.isSessionActive {
-                engine.onJumpToSource?()
+                engine.triggerJumpToSource()
                 return true
             }
             return false
@@ -240,7 +269,11 @@ final class MacCaptionPanelController {
             return
         }
         let loc = NSEvent.mouseLocation
-        let cardSize = Self.cardSize(for: engine.settings, showCover: engine.showCover)
+        let cardSize = Self.cardSize(
+            for: engine.settings,
+            showCover: engine.effectiveShowCover,
+            isIdle: !engine.isSessionActive
+        )
         let cardFrame = NSRect(
             x: panel.frame.midX - cardSize.width * 0.5,
             y: panel.frame.minY + Self.shadowPadBottom,
@@ -302,7 +335,7 @@ final class MacCaptionPanelController {
 
     private func applyLock(_ locked: Bool) {
         if locked {
-            quickSheetOpen = false
+            setPopover(.none)
             isHovered = false
             isCoverFlipped = false
         }
@@ -327,7 +360,7 @@ final class MacCaptionPanelController {
                 panel.animator().alphaValue = cursorDodging ? 0.16 : 1.0
             }
         } else if let panel, panel.isVisible {
-            quickSheetOpen = false
+            setPopover(.none)
             isCoverFlipped = false
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.16
@@ -345,8 +378,15 @@ final class MacCaptionPanelController {
     // MARK: - Geometry & Magnetic Snap (Core `caption_clamp_frame`)
 
     /// Visual overlay bounds (excluding minimal transparent outer padding).
-    static func cardSize(for settings: CaptionSettings, showCover: Bool = true) -> CGSize {
+    static func cardSize(for settings: CaptionSettings, showCover: Bool = true, isIdle: Bool = false) -> CGSize {
         let style = settings.style
+        if isIdle {
+            if style.isVertical {
+                return CGSize(width: 128, height: 224)
+            }
+            let w = CGFloat(max(556, min(860, Int(settings.widthPx))))
+            return CGSize(width: w, height: 128)
+        }
         if style.isVertical {
             return CGSize(width: showCover ? 176 : 116, height: 428)
         }
@@ -368,7 +408,9 @@ final class MacCaptionPanelController {
     }
 
     private func basePanelDimensions() -> (width: Double, height: Double) {
-        let card = engine.map { Self.cardSize(for: $0.settings, showCover: $0.showCover) } ?? CGSize(width: 576, height: 210)
+        let card = engine.map {
+            Self.cardSize(for: $0.settings, showCover: $0.effectiveShowCover, isIdle: !$0.isSessionActive)
+        } ?? CGSize(width: 576, height: 128)
         let w = Double(card.width + Self.shadowPadH * 2)
         let h = Double(card.height + Self.shadowPadTop + Self.shadowPadBottom)
         return (w, h)
@@ -409,13 +451,13 @@ final class MacCaptionPanelController {
         let nsX = full.minX + clamped.left
         let nsY = full.maxY - clamped.top - clamped.height
 
-        if quickSheetOpen {
+        if hasOpenPopover {
             let neededW = max(clamped.width, Double(Self.quickSheetWidth + Self.shadowPadH * 2))
             let centeredX = nsX - (neededW - clamped.width) * 0.5
             let minX = Double(vis.minX)
             let maxX = max(minX, Double(vis.maxX) - neededW)
             let finalX = max(minX, min(maxX, centeredX))
-            let wantedH = clamped.height + quickSheetExtra
+            let wantedH = clamped.height + popoverExtra
             var finalY = nsY
             var expandedH = wantedH
             // Keep the sheet's top inside the visible screen: first grow upward, then slide the
@@ -445,13 +487,20 @@ final class MacCaptionPanelController {
 
     func syncPanelGeometry(snap: Bool) {
         guard let panel else { return }
+        let needsKey = (activePopover == .bookPicker)
+        if panel.allowKeyFocus != needsKey {
+            panel.allowKeyFocus = needsKey
+            if !needsKey && panel.isKeyWindow {
+                panel.resignKey()
+            }
+        }
         let target = computePanelNSRect(snap: snap)
         let sizeChanged = abs(panel.frame.size.width - target.size.width) > 0.5
             || abs(panel.frame.size.height - target.size.height) > 0.5
         let originChanged = abs(panel.frame.origin.x - target.origin.x) > 0.5
             || abs(panel.frame.origin.y - target.origin.y) > 0.5
         if sizeChanged {
-            panel.setFrame(target, display: true, animate: false)
+            panel.setFrame(target, display: false, animate: false)
         } else if originChanged {
             panel.setFrameOrigin(target.origin)
         }
@@ -483,8 +532,8 @@ final class MacCaptionPanelController {
         let cardOriginX = dragOriginPanelFrame.origin.x + (dragOriginPanelFrame.width - CGFloat(base.width)) * 0.5
         let rawX = Double(cardOriginX + dx)
         var rawY = Double(dragOriginPanelFrame.origin.y + dy)
-        if quickSheetOpen {
-            let maxY = Double(vis.maxY) - 4.0 - (base.height + quickSheetExtra)
+        if hasOpenPopover {
+            let maxY = Double(vis.maxY) - 4.0 - (base.height + popoverExtra)
             rawY = min(rawY, max(Double(vis.minY), maxY))
         }
 
@@ -509,7 +558,9 @@ final class MacCaptionPanelController {
 
     func beginResize() {
         guard let engine else { return }
-        resizeStartWidth = Double(Self.cardSize(for: engine.settings, showCover: engine.showCover).width)
+        resizeStartWidth = Double(
+            Self.cardSize(for: engine.settings, showCover: engine.effectiveShowCover, isIdle: !engine.isSessionActive).width
+        )
         resizeStartScreenX = NSEvent.mouseLocation.x
     }
 
@@ -522,11 +573,58 @@ final class MacCaptionPanelController {
         }
     }
 
-    func toggleQuickSheet() {
-        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
-            quickSheetOpen.toggle()
+    private func estimatedPopoverHeight(for kind: CaptionPopoverKind) -> CGFloat {
+        switch kind {
+        case .none:
+            return 0
+        case .quickSheet:
+            return Self.quickSheetExtraHeight
+        case .bookPicker:
+            let count = engine?.catalogBooks.count ?? 0
+            if count == 0 { return 214 }
+            let rowsH: CGFloat = min(268, CGFloat(min(count, 5)) * 56)
+            // Header + search bar (30) + porcelain filter chip row (31) + rows + footer
+            return 184 + rowsH
         }
-        schedulePanelGeometrySync()
+    }
+
+    private func setPopover(_ next: CaptionPopoverKind) {
+        guard activePopover != next else { return }
+        if next == .bookPicker {
+            engine?.refreshCatalogInBackground()
+        }
+        popoverHeight = estimatedPopoverHeight(for: next)
+        if let panel {
+            let needsKey = (next == .bookPicker)
+            panel.allowKeyFocus = needsKey
+            if !needsKey && panel.isKeyWindow {
+                panel.resignKey()
+            }
+        }
+        // Sync panel bounds without forcing synchronous display flush inside button mouseUp.
+        if next != .none {
+            activePopover = next
+            syncPanelGeometry(snap: false)
+        } else {
+            activePopover = .none
+            schedulePanelGeometrySync()
+        }
+    }
+
+    func toggleQuickSheet() {
+        setPopover(activePopover == .quickSheet ? .none : .quickSheet)
+    }
+
+    func toggleBookPicker() {
+        setPopover(activePopover == .bookPicker ? .none : .bookPicker)
+    }
+
+    func openBookPicker() {
+        setPopover(.bookPicker)
+    }
+
+    func closePopover() {
+        setPopover(.none)
     }
 
     func toggleCoverFlip() {
@@ -564,127 +662,6 @@ private struct CaptionFrostedBackdrop: NSViewRepresentable {
     }
 }
 
-private struct CaptionBackdropPalette {
-    let darkSurface: Bool
-    let fillColor: Color
-    let borderColor: Color
-    let specularColor: Color
-    let primaryInk: Color
-    let mutedInk: Color
-    let defaultAccent: Color
-    let shadowColor: Color
-
-    static func resolve(
-        preset: CaptionBackdropPreset,
-        systemDark: Bool,
-        opacity: Double,
-        hovered: Bool
-    ) -> CaptionBackdropPalette {
-        let base = min(0.96, max(0.45, opacity))
-        let alpha = min(0.96, hovered ? base + 0.12 : base)
-
-        switch preset {
-        case .frost:
-            if systemDark {
-                return CaptionBackdropPalette(
-                    darkSurface: true,
-                    fillColor: Color(red: 26 / 255, green: 28 / 255, blue: 35 / 255).opacity(alpha),
-                    borderColor: Color.white.opacity(hovered ? 0.17 : 0.11),
-                    specularColor: Color.white.opacity(hovered ? 0.10 : 0.07),
-                    primaryInk: Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255),
-                    mutedInk: Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255).opacity(0.66),
-                    defaultAccent: Color(red: 92 / 255, green: 232 / 255, blue: 167 / 255),
-                    shadowColor: .black.opacity(hovered ? 0.34 : 0.24)
-                )
-            }
-            return CaptionBackdropPalette(
-                darkSurface: false,
-                fillColor: Color(red: 246 / 255, green: 246 / 255, blue: 249 / 255).opacity(alpha),
-                borderColor: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(hovered ? 0.13 : 0.08),
-                specularColor: Color.white.opacity(hovered ? 0.88 : 0.78),
-                primaryInk: Color(red: 20 / 255, green: 23 / 255, blue: 31 / 255),
-                mutedInk: Color(red: 30 / 255, green: 31 / 255, blue: 34 / 255).opacity(0.62),
-                defaultAccent: Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255),
-                shadowColor: .black.opacity(hovered ? 0.11 : 0.07)
-            )
-        case .obsidian:
-            return CaptionBackdropPalette(
-                darkSurface: true,
-                fillColor: Color(red: 18 / 255, green: 20 / 255, blue: 26 / 255).opacity(alpha),
-                borderColor: Color.white.opacity(hovered ? 0.17 : 0.11),
-                specularColor: Color.white.opacity(hovered ? 0.10 : 0.07),
-                primaryInk: Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255),
-                mutedInk: Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255).opacity(0.66),
-                defaultAccent: Color(red: 243 / 255, green: 201 / 255, blue: 105 / 255),
-                shadowColor: .black.opacity(hovered ? 0.34 : 0.22)
-            )
-        case .paper:
-            return CaptionBackdropPalette(
-                darkSurface: false,
-                fillColor: Color(red: 248 / 255, green: 243 / 255, blue: 233 / 255).opacity(alpha),
-                borderColor: Color(red: 124 / 255, green: 90 / 255, blue: 56 / 255).opacity(hovered ? 0.24 : 0.15),
-                specularColor: Color(red: 1, green: 253 / 255, blue: 248 / 255).opacity(hovered ? 0.92 : 0.82),
-                primaryInk: Color(red: 38 / 255, green: 32 / 255, blue: 25 / 255),
-                mutedInk: Color(red: 58 / 255, green: 47 / 255, blue: 36 / 255).opacity(0.62),
-                defaultAccent: Color(red: 140 / 255, green: 94 / 255, blue: 52 / 255),
-                shadowColor: Color(red: 56 / 255, green: 38 / 255, blue: 18 / 255).opacity(hovered ? 0.14 : 0.09)
-            )
-        case .pine:
-            return CaptionBackdropPalette(
-                darkSurface: true,
-                fillColor: Color(red: 21 / 255, green: 35 / 255, blue: 29 / 255).opacity(alpha),
-                borderColor: Color(red: 214 / 255, green: 236 / 255, blue: 224 / 255).opacity(hovered ? 0.22 : 0.14),
-                specularColor: Color(red: 214 / 255, green: 236 / 255, blue: 224 / 255).opacity(hovered ? 0.12 : 0.08),
-                primaryInk: Color(red: 241 / 255, green: 240 / 255, blue: 232 / 255),
-                mutedInk: Color(red: 226 / 255, green: 232 / 255, blue: 224 / 255).opacity(0.66),
-                defaultAccent: Color(red: 110 / 255, green: 231 / 255, blue: 183 / 255),
-                shadowColor: Color(red: 8 / 255, green: 18 / 255, blue: 14 / 255).opacity(hovered ? 0.36 : 0.24)
-            )
-        case .indigo:
-            return CaptionBackdropPalette(
-                darkSurface: true,
-                fillColor: Color(red: 22 / 255, green: 31 / 255, blue: 47 / 255).opacity(alpha),
-                borderColor: Color(red: 186 / 255, green: 216 / 255, blue: 255 / 255).opacity(hovered ? 0.22 : 0.14),
-                specularColor: Color(red: 186 / 255, green: 216 / 255, blue: 255 / 255).opacity(hovered ? 0.12 : 0.08),
-                primaryInk: Color(red: 238 / 255, green: 245 / 255, blue: 255 / 255),
-                mutedInk: Color(red: 206 / 255, green: 222 / 255, blue: 245 / 255).opacity(0.66),
-                defaultAccent: Color(red: 125 / 255, green: 211 / 255, blue: 252 / 255),
-                shadowColor: Color(red: 8 / 255, green: 14 / 255, blue: 28 / 255).opacity(hovered ? 0.38 : 0.26)
-            )
-        }
-    }
-
-    static func swatchGradient(for preset: CaptionBackdropPreset) -> LinearGradient {
-        switch preset {
-        case .frost:
-            LinearGradient(
-                colors: [Color(red: 246 / 255, green: 247 / 255, blue: 250 / 255), Color(red: 223 / 255, green: 228 / 255, blue: 236 / 255)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-        case .obsidian:
-            LinearGradient(
-                colors: [Color(red: 34 / 255, green: 37 / 255, blue: 48 / 255), Color(red: 17 / 255, green: 19 / 255, blue: 26 / 255)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-        case .paper:
-            LinearGradient(
-                colors: [Color(red: 249 / 255, green: 244 / 255, blue: 235 / 255), Color(red: 237 / 255, green: 228 / 255, blue: 210 / 255)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-        case .pine:
-            LinearGradient(
-                colors: [Color(red: 33 / 255, green: 54 / 255, blue: 44 / 255), Color(red: 19 / 255, green: 33 / 255, blue: 26 / 255)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-        case .indigo:
-            LinearGradient(
-                colors: [Color(red: 32 / 255, green: 45 / 255, blue: 66 / 255), Color(red: 20 / 255, green: 28 / 255, blue: 44 / 255)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-        }
-    }
-}
-
 // MARK: - SwiftUI Overlay Root (Frosted Glass Desktop Lyrics + Spotless Standing Hardcover)
 
 private struct MacCaptionOverlayRoot: View {
@@ -698,17 +675,15 @@ private struct MacCaptionOverlayRoot: View {
     @State private var coverImage: CGImage?
 
     private var activeLine: CaptionLiveLine {
-        engine.line.text.isEmpty
-            ? CaptionEngine.sampleLine(for: engine.settings.style, index: engine.sampleIndex)
-            : engine.line
+        engine.displayLine
     }
 
     private var effectivePlaying: Bool {
-        engine.isSessionActive ? engine.isPlaying : engine.previewPlaying
+        engine.isSessionActive && engine.isPlaying
     }
 
     private var showQuietActions: Bool {
-        !engine.locked && (controller.isHovered || controller.quickSheetOpen || controller.isCoverFlipped)
+        !engine.locked && (controller.isHovered || controller.hasOpenPopover || controller.isCoverFlipped)
     }
 
     private var palette: CaptionBackdropPalette {
@@ -727,18 +702,17 @@ private struct MacCaptionOverlayRoot: View {
 
     var body: some View {
         let _ = engine.stateRevision
-        let _ = engine.progressTick
+        let _ = engine.catalogRevision
         let style = engine.settings.style
-        let showCover = engine.showCover
+        let isIdle = !engine.isSessionActive
+        let showCover = engine.effectiveShowCover
         let p = palette
-        let cardSize = MacCaptionPanelController.cardSize(for: engine.settings, showCover: showCover)
+        let cardSize = MacCaptionPanelController.cardSize(for: engine.settings, showCover: showCover, isIdle: isIdle)
         let live = activeLine
         let visual = engine.resolvedBookVisual(for: live)
         let tone = CaptionClothTone.forKey(live.bookTitle.isEmpty ? "yuyue" : live.bookTitle)
         let accent = ruleInk(for: p)
         let displayCover = coverImage ?? Thumbnail.cached(visual.coverPath, maxPixels: 380)
-        let isDemoPreview = !engine.isSessionActive
-        let progress = isDemoPreview ? 0.45 : engine.progress
         let json = engine.structuralBridgeJSON(
             lightBg: !p.darkSurface,
             centered: !showCover && !style.isVertical
@@ -750,19 +724,38 @@ private struct MacCaptionOverlayRoot: View {
                 Spacer(minLength: 0)
 
                 if controller.quickSheetOpen && !engine.locked {
-                    MacCaptionQuickSheet(engine: engine, onClose: {
-                        controller.toggleQuickSheet()
-                    })
+                    MacCaptionQuickSheet(
+                        engine: engine,
+                        onPickBook: { controller.openBookPicker() },
+                        onClose: { controller.closePopover() }
+                    )
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                        controller.noteQuickSheetHeight(h)
+                        controller.notePopoverHeight(h)
                     }
                     .padding(.bottom, 10)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                    .transition(.opacity)
+                } else if controller.bookPickerOpen && !engine.locked {
+                    MacCaptionBookPicker(
+                        engine: engine,
+                        onClose: { controller.closePopover() }
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                        controller.notePopoverHeight(h)
+                    }
+                    .padding(.bottom, 10)
+                    .transition(.opacity)
                 }
 
                 ZStack {
                     Group {
-                        if style.isVertical {
+                        if isIdle {
+                            if style.isVertical {
+                                verticalIdleCard(palette: p, accent: accent)
+                            } else {
+                                horizontalIdleCard(palette: p, accent: accent)
+                            }
+                        } else if style.isVertical {
                             verticalMarginCard(
                                 live: live,
                                 author: visual.author,
@@ -771,9 +764,7 @@ private struct MacCaptionOverlayRoot: View {
                                 accent: accent,
                                 palette: p,
                                 json: json,
-                                progress: progress,
-                                showCover: showCover,
-                                isDemoPreview: isDemoPreview
+                                showCover: showCover
                             )
                         } else {
                             horizontalBookCard(
@@ -784,9 +775,7 @@ private struct MacCaptionOverlayRoot: View {
                                 accent: accent,
                                 palette: p,
                                 json: json,
-                                progress: progress,
-                                showCover: showCover,
-                                isDemoPreview: isDemoPreview
+                                showCover: showCover
                             )
                         }
                     }
@@ -875,7 +864,7 @@ private struct MacCaptionOverlayRoot: View {
                 hoverLeaveTask = Task {
                     try? await Task.sleep(for: .milliseconds(220))
                     guard !Task.isCancelled else { return }
-                    if !controller.quickSheetOpen && !controller.isCoverFlipped && !isDragging && !isResizing {
+                    if !controller.hasOpenPopover && !controller.isCoverFlipped && !isDragging && !isResizing {
                         withAnimation(.easeOut(duration: 0.16)) {
                             controller.isHovered = false
                         }
@@ -898,6 +887,206 @@ private struct MacCaptionOverlayRoot: View {
         }
     }
 
+    // MARK: - Honest Idle Launchpad (No Unsolicited Random Book)
+
+    private func horizontalIdleCard(palette p: CaptionBackdropPalette, accent: Color) -> some View {
+        let hasBooks = engine.hasPlayableBooks
+        let pillBg = p.darkSurface
+            ? Color.white.opacity(0.14)
+            : Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.085)
+        let pillBorder = p.darkSurface
+            ? Color.white.opacity(0.18)
+            : Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.12)
+        let iconBg = p.darkSurface
+            ? Color.white.opacity(0.09)
+            : Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.055)
+
+        return VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 8) {
+                if let toast = engine.toastText {
+                    Text(toast)
+                        .font(.yy(size: 11.5, weight: .medium))
+                        .foregroundStyle(p.primaryInk)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(
+                            (p.darkSurface ? Color.black.opacity(0.42) : Color.white.opacity(0.84)),
+                            in: Capsule()
+                        )
+                        .lineLimit(1)
+                } else {
+                    Text("桌面书词")
+                        .font(.yy(size: 11.5, weight: .medium))
+                        .foregroundStyle(p.mutedInk)
+                }
+                Spacer(minLength: 6)
+                if !engine.locked {
+                    HStack(spacing: 2) {
+                        quietCornerButton(
+                            "slider.horizontal.3",
+                            active: controller.quickSheetOpen,
+                            palette: p,
+                            help: String(localized: "样式与背景调校")
+                        ) {
+                            controller.toggleQuickSheet()
+                        }
+                        quietCornerButton(
+                            "xmark",
+                            active: false,
+                            palette: p,
+                            help: String(localized: "隐藏桌面书词")
+                        ) {
+                            engine.hideTemporarily()
+                        }
+                    }
+                }
+            }
+            .frame(height: 24)
+
+            Spacer(minLength: 6)
+
+            HStack(alignment: .center, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(iconBg)
+                        .frame(width: 40, height: 40)
+                    CaptionShelfIcon(filled: false, size: 17)
+                        .foregroundStyle(accent)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(hasBooks ? String(localized: "暂未朗读") : String(localized: "书架暂无可朗读的书"))
+                        .font(.yy(size: 15, weight: .semibold))
+                        .foregroundStyle(p.primaryInk)
+                        .lineLimit(1)
+                    Text(hasBooks
+                         ? String(localized: "选一本书，不必打开阅读窗即可在桌面伴听")
+                         : String(localized: "导入书籍后，即可在桌面伴听并显示书词"))
+                        .font(.yy(size: 12))
+                        .foregroundStyle(p.mutedInk)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 10)
+
+                if !engine.locked {
+                    Button {
+                        if hasBooks {
+                            controller.toggleBookPicker()
+                        } else {
+                            engine.onOpenShelf?()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if hasBooks {
+                                CaptionShelfIcon(filled: controller.bookPickerOpen, size: 12.5)
+                            } else {
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            Text(hasBooks ? String(localized: "选书听书") : String(localized: "打开书架"))
+                                .font(.yy(size: 12.5, weight: .medium))
+                            if hasBooks {
+                                Image(systemName: controller.bookPickerOpen ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .opacity(0.72)
+                            }
+                        }
+                        .foregroundStyle(p.primaryInk)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(
+                            controller.bookPickerOpen ? accent.opacity(p.darkSurface ? 0.24 : 0.16) : pillBg,
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                controller.bookPickerOpen ? accent.opacity(0.65) : pillBorder,
+                                lineWidth: 0.85
+                            )
+                        )
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(hasBooks ? String(localized: "从书单挑选书籍直接后台朗读") : String(localized: "打开书架导入书籍"))
+                }
+            }
+
+            Spacer(minLength: 6)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+    }
+
+    private func verticalIdleCard(palette p: CaptionBackdropPalette, accent: Color) -> some View {
+        let hasBooks = engine.hasPlayableBooks
+        let pillBg = p.darkSurface
+            ? Color.white.opacity(0.14)
+            : Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.085)
+        let pillBorder = p.darkSurface
+            ? Color.white.opacity(0.18)
+            : Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.12)
+
+        return VStack(spacing: 10) {
+            if !engine.locked {
+                HStack(spacing: 2) {
+                    quietCornerButton(
+                        "slider.horizontal.3",
+                        active: controller.quickSheetOpen,
+                        palette: p,
+                        help: String(localized: "样式与背景调校")
+                    ) { controller.toggleQuickSheet() }
+                    quietCornerButton(
+                        "xmark",
+                        active: false,
+                        palette: p,
+                        help: String(localized: "隐藏桌面书词")
+                    ) { engine.hideTemporarily() }
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            CaptionShelfIcon(filled: false, size: 18)
+                .foregroundStyle(accent)
+
+            Text(hasBooks ? String(localized: "暂未朗读") : String(localized: "暂无书籍"))
+                .font(.yy(size: 12.5, weight: .semibold))
+                .foregroundStyle(p.primaryInk)
+
+            if !engine.locked {
+                Button {
+                    if hasBooks {
+                        controller.toggleBookPicker()
+                    } else {
+                        engine.onOpenShelf?()
+                    }
+                } label: {
+                    Text(hasBooks ? String(localized: "选书听书") : String(localized: "打开书架"))
+                        .font(.yy(size: 11.5, weight: .medium))
+                        .foregroundStyle(p.primaryInk)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            controller.bookPickerOpen ? accent.opacity(p.darkSurface ? 0.24 : 0.16) : pillBg,
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                controller.bookPickerOpen ? accent.opacity(0.65) : pillBorder,
+                                lineWidth: 0.85
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+    }
+
     // MARK: - Horizontal Desktop Lyrics + Optional Floating Standing Hardcover
 
     private func horizontalBookCard(
@@ -908,15 +1097,11 @@ private struct MacCaptionOverlayRoot: View {
         accent: Color,
         palette p: CaptionBackdropPalette,
         json: String,
-        progress: Double,
-        showCover: Bool,
-        isDemoPreview: Bool
+        showCover: Bool
     ) -> some View {
         let kickerText = [live.bookTitle, live.chapterTitle]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
-        let hasTime = !live.timeLabel.isEmpty
-        let underBookLabel = hasTime ? live.timeLabel : (live.seqLabel.isEmpty ? "\(Int((progress * 100).rounded()))%" : live.seqLabel)
         let hasToast = engine.toastText != nil
 
         return HStack(alignment: .center, spacing: showCover ? 26 : 0) {
@@ -931,8 +1116,10 @@ private struct MacCaptionOverlayRoot: View {
                         darkSurface: p.darkSurface,
                         isFlipped: controller.isCoverFlipped,
                         isMarked: engine.isMarkedHeard,
+                        canMark: engine.canMarkHeard,
                         isLocked: engine.locked,
-                        quickSheetOpen: controller.quickSheetOpen,
+                        bookPickerOpen: controller.bookPickerOpen,
+                        jumpLabel: engine.shortJumpLabel,
                         onToggleFlip: { controller.toggleCoverFlip() },
                         onHideCover: {
                             withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
@@ -945,22 +1132,19 @@ private struct MacCaptionOverlayRoot: View {
                             engine.locked.toggle()
                             engine.showToast(String(localized: "已锁定穿透 · ⌥⇧L 解锁"))
                         },
-                        onJump: { engine.onJumpToSource?() },
-                        onStyle: { controller.toggleQuickSheet() }
+                        onJump: { engine.triggerJumpToSource() },
+                        onPickBook: { controller.toggleBookPicker() }
                     )
 
-                    // Yuyue single-ink horizon progress rule + timestamp (fades in on hover)
-                    VStack(spacing: 0) {
-                        CaptionReadingRule(progress: progress, inkColor: accent, darkSurface: p.darkSurface)
-                            .frame(width: 112)
-                            .padding(.top, 7)
-
-                        Text(underBookLabel)
-                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(p.mutedInk)
-                            .lineLimit(1)
-                            .padding(.top, 4)
-                    }
+                    // Yuyue single-ink horizon progress rule + timestamp (fades in on hover; isolated 30Hz ticks)
+                    CaptionLiveProgressFooter(
+                        engine: engine,
+                        timeLabel: live.timeLabel,
+                        seqLabel: live.seqLabel,
+                        inkColor: accent,
+                        mutedInk: p.mutedInk,
+                        darkSurface: p.darkSurface
+                    )
                     .opacity(showQuietActions ? 1 : 0)
                     .animation(.easeOut(duration: 0.14), value: showQuietActions)
                 }
@@ -983,12 +1167,25 @@ private struct MacCaptionOverlayRoot: View {
                             .lineLimit(1)
                             .transition(.opacity)
                     } else {
-                        Text(kickerText.isEmpty ? String(localized: "桌面书词") : kickerText)
-                            .font(.yy(size: 12, weight: .regular))
-                            .foregroundStyle(p.mutedInk)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .opacity(showQuietActions ? 1 : 0)
+                        Button {
+                            controller.toggleBookPicker()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(kickerText.isEmpty ? String(localized: "桌面书词") : kickerText)
+                                    .font(.yy(size: 12, weight: .regular))
+                                    .foregroundStyle(p.mutedInk)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Image(systemName: controller.bookPickerOpen ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 8.5, weight: .medium))
+                                    .foregroundStyle(p.mutedInk.opacity(0.8))
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .help(String(localized: "切换书籍 / 书单"))
+                        .opacity(showQuietActions ? 1 : 0)
+                        .allowsHitTesting(showQuietActions)
                     }
 
                     Spacer(minLength: 6)
@@ -1004,6 +1201,14 @@ private struct MacCaptionOverlayRoot: View {
                     }
 
                     HStack(spacing: 2) {
+                        quietCornerButton(
+                            "asset." + (controller.bookPickerOpen ? PhoneTabIcon.shelf : PhoneTabIcon.shelfLine),
+                            active: controller.bookPickerOpen,
+                            palette: p,
+                            help: String(localized: "切换书籍 / 书单")
+                        ) {
+                            controller.toggleBookPicker()
+                        }
                         quietCornerButton(
                             "slider.horizontal.3",
                             active: controller.quickSheetOpen,
@@ -1028,13 +1233,11 @@ private struct MacCaptionOverlayRoot: View {
                 .opacity(showQuietActions || hasToast ? 1 : 0)
                 .animation(.easeOut(duration: 0.14), value: showQuietActions)
 
-                CaptionWebCanvasView(
+                CaptionLiveWebCanvas(
+                    engine: engine,
                     stateJSON: json,
                     playing: effectivePlaying,
-                    progress: progress,
-                    lit: showQuietActions,
-                    altPeek: engine.altPeek,
-                    demoLoop: isDemoPreview && engine.previewPlaying
+                    lit: showQuietActions
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.vertical, 2)
@@ -1044,12 +1247,22 @@ private struct MacCaptionOverlayRoot: View {
                         CaptionTransportButton(systemName: "backward.end", size: 29, iconSize: 12, darkSurface: p.darkSurface, help: String(localized: "上一句")) {
                             engine.stepPreviewOrLive(delta: -1)
                         }
-                        CaptionPlayPillButton(isPlaying: effectivePlaying, size: 31, iconSize: 11, darkSurface: p.darkSurface) {
+                        .disabled(!engine.isSessionActive)
+                        .opacity(engine.isSessionActive ? 1 : 0.36)
+                        CaptionPlayPillButton(
+                            isPlaying: effectivePlaying,
+                            size: 31,
+                            iconSize: 11,
+                            darkSurface: p.darkSurface,
+                            help: effectivePlaying ? String(localized: "暂停") : String(localized: "继续播放")
+                        ) {
                             engine.togglePreviewOrLivePlay()
                         }
                         CaptionTransportButton(systemName: "forward.end", size: 29, iconSize: 12, darkSurface: p.darkSurface, help: String(localized: "下一句")) {
                             engine.stepPreviewOrLive(delta: 1)
                         }
+                        .disabled(!engine.isSessionActive)
+                        .opacity(engine.isSessionActive ? 1 : 0.36)
                     }
                     .frame(maxWidth: .infinity, alignment: showCover ? .leading : .center)
                     .offset(x: showCover ? -6 : 0)
@@ -1082,24 +1295,30 @@ private struct MacCaptionOverlayRoot: View {
         accent: Color,
         palette p: CaptionBackdropPalette,
         json: String,
-        progress: Double,
-        showCover: Bool,
-        isDemoPreview: Bool
+        showCover: Bool
     ) -> some View {
         let hairline = p.borderColor
         let subMeta = engine.toastText ?? (!live.timeLabel.isEmpty ? live.timeLabel : live.seqLabel)
-        let isLeftDock = (engine.styleParamsDict()["dockSide"] as? String) == "left"
 
         return VStack(spacing: 0) {
             Group {
                 if controller.isCoverFlipped {
                     HStack(spacing: 0) {
                         miniToolButton(
+                            "asset." + (controller.bookPickerOpen ? PhoneTabIcon.shelf : PhoneTabIcon.shelfLine),
+                            active: controller.bookPickerOpen,
+                            palette: p,
+                            help: String(localized: "切换书籍 / 书单")
+                        ) { controller.toggleBookPicker() }
+                        Spacer(minLength: 0)
+                        miniToolButton(
                             engine.isMarkedHeard ? "bookmark.fill" : "bookmark",
                             active: engine.isMarkedHeard,
                             palette: p,
-                            help: String(localized: "金句划线 (⌥⇧M)")
+                            help: engine.canMarkHeard ? String(localized: "金句划线 (⌥⇧M)") : String(localized: "开始朗读后可一键金句划线")
                         ) { engine.triggerMarkHeard() }
+                        .disabled(!engine.canMarkHeard)
+                        .opacity(engine.canMarkHeard ? 1 : 0.38)
                         Spacer(minLength: 0)
                         miniToolButton(
                             engine.locked ? "lock.fill" : "lock",
@@ -1109,15 +1328,6 @@ private struct MacCaptionOverlayRoot: View {
                         ) {
                             engine.locked.toggle()
                             engine.showToast(String(localized: "已锁定穿透"))
-                        }
-                        Spacer(minLength: 0)
-                        miniToolButton(
-                            "arrow.left.arrow.right",
-                            active: false,
-                            palette: p,
-                            help: String(localized: "切换进度丝左右侧")
-                        ) {
-                            engine.updateStyleParam("dockSide", value: isLeftDock ? "right" : "left")
                         }
                         Spacer(minLength: 0)
                         miniToolButton(
@@ -1146,17 +1356,24 @@ private struct MacCaptionOverlayRoot: View {
                             action: { controller.toggleCoverFlip() }
                         )
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(live.bookTitle.isEmpty ? String(localized: "桌面书词") : live.bookTitle)
-                                .font(.yy(size: 11.5, weight: .semibold))
-                                .foregroundStyle(p.primaryInk)
-                                .lineLimit(1)
-                            Text(subMeta.isEmpty ? String(localized: "竖笺") : subMeta)
-                                .font(.yy(size: 10, weight: engine.toastText != nil ? .medium : .regular).monospacedDigit())
-                                .foregroundStyle(engine.toastText != nil ? p.primaryInk : p.mutedInk)
-                                .lineLimit(1)
+                        Button {
+                            controller.toggleBookPicker()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(live.bookTitle.isEmpty ? String(localized: "桌面书词") : live.bookTitle)
+                                    .font(.yy(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(p.primaryInk)
+                                    .lineLimit(1)
+                                Text(subMeta.isEmpty ? String(localized: "点此换书") : subMeta)
+                                    .font(.yy(size: 10, weight: engine.toastText != nil ? .medium : .regular).monospacedDigit())
+                                    .foregroundStyle(engine.toastText != nil ? p.primaryInk : p.mutedInk)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .buttonStyle(.plain)
+                        .help(String(localized: "切换书籍 / 书单"))
                         .opacity(showQuietActions ? 1 : 0)
 
                         if showQuietActions {
@@ -1170,6 +1387,12 @@ private struct MacCaptionOverlayRoot: View {
                     .transition(.opacity)
                 } else {
                     HStack(spacing: 2) {
+                        quietCornerButton(
+                            "asset." + (controller.bookPickerOpen ? PhoneTabIcon.shelf : PhoneTabIcon.shelfLine),
+                            active: controller.bookPickerOpen,
+                            palette: p,
+                            help: String(localized: "切换书籍 / 书单")
+                        ) { controller.toggleBookPicker() }
                         quietCornerButton(
                             "slider.horizontal.3",
                             active: controller.quickSheetOpen,
@@ -1188,17 +1411,15 @@ private struct MacCaptionOverlayRoot: View {
             .padding(.bottom, 8)
             .animation(.easeOut(duration: 0.14), value: showQuietActions)
 
-            CaptionReadingRule(progress: progress, inkColor: accent, darkSurface: p.darkSurface)
+            CaptionLiveReadingRule(engine: engine, inkColor: accent, darkSurface: p.darkSurface)
                 .opacity(showQuietActions ? 1 : 0)
                 .animation(.easeOut(duration: 0.14), value: showQuietActions)
 
-            CaptionWebCanvasView(
+            CaptionLiveWebCanvas(
+                engine: engine,
                 stateJSON: json,
                 playing: effectivePlaying,
-                progress: progress,
-                lit: showQuietActions,
-                altPeek: engine.altPeek,
-                demoLoop: isDemoPreview && engine.previewPlaying
+                lit: showQuietActions
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.vertical, 6)
@@ -1210,12 +1431,22 @@ private struct MacCaptionOverlayRoot: View {
                 CaptionTransportButton(systemName: "backward.end", size: 24, iconSize: 10.5, darkSurface: p.darkSurface, help: String(localized: "上一句")) {
                     engine.stepPreviewOrLive(delta: -1)
                 }
-                CaptionPlayPillButton(isPlaying: effectivePlaying, size: 26, iconSize: 9.5, darkSurface: p.darkSurface) {
+                .disabled(!engine.isSessionActive)
+                .opacity(engine.isSessionActive ? 1 : 0.36)
+                CaptionPlayPillButton(
+                    isPlaying: effectivePlaying,
+                    size: 26,
+                    iconSize: 9.5,
+                    darkSurface: p.darkSurface,
+                    help: effectivePlaying ? String(localized: "暂停") : String(localized: "继续播放")
+                ) {
                     engine.togglePreviewOrLivePlay()
                 }
                 CaptionTransportButton(systemName: "forward.end", size: 24, iconSize: 10.5, darkSurface: p.darkSurface, help: String(localized: "下一句")) {
                     engine.stepPreviewOrLive(delta: 1)
                 }
+                .disabled(!engine.isSessionActive)
+                .opacity(engine.isSessionActive ? 1 : 0.36)
                 if showCover {
                     Spacer(minLength: 2)
                     CaptionSpeedPillButton(rate: engine.playbackRate, compact: true, darkSurface: p.darkSurface) { engine.setRate($0) }
@@ -1233,15 +1464,25 @@ private struct MacCaptionOverlayRoot: View {
 
     private func quietCornerButton(_ symbol: String, active: Bool, palette p: CaptionBackdropPalette, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .light))
-                .foregroundStyle(active ? p.primaryInk : p.mutedInk)
-                .frame(width: 24, height: 24)
-                .background(
-                    active ? p.primaryInk.opacity(p.darkSurface ? 0.14 : 0.08) : .clear,
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                )
-                .contentShape(.rect)
+            Group {
+                if symbol.hasPrefix("asset.") {
+                    Image(String(symbol.dropFirst(6)))
+                        .resizable()
+                        .renderingMode(.template)
+                        .scaledToFit()
+                        .frame(width: 12.5, height: 12.5)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11, weight: .light))
+                }
+            }
+            .foregroundStyle(active ? p.primaryInk : p.mutedInk)
+            .frame(width: 24, height: 24)
+            .background(
+                active ? p.primaryInk.opacity(p.darkSurface ? 0.14 : 0.08) : .clear,
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            )
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .help(help)
@@ -1249,15 +1490,25 @@ private struct MacCaptionOverlayRoot: View {
 
     private func miniToolButton(_ symbol: String, active: Bool, palette p: CaptionBackdropPalette, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12.5, weight: .light))
-                .foregroundStyle(active ? p.primaryInk : p.primaryInk.opacity(0.76))
-                .frame(width: 28, height: 28)
-                .background(
-                    active ? p.primaryInk.opacity(p.darkSurface ? 0.14 : 0.08) : .clear,
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                )
-                .contentShape(.rect)
+            Group {
+                if symbol.hasPrefix("asset.") {
+                    Image(String(symbol.dropFirst(6)))
+                        .resizable()
+                        .renderingMode(.template)
+                        .scaledToFit()
+                        .frame(width: 13, height: 13)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 12.5, weight: .light))
+                }
+            }
+            .foregroundStyle(active ? p.primaryInk : p.primaryInk.opacity(0.76))
+            .frame(width: 28, height: 28)
+            .background(
+                active ? p.primaryInk.opacity(p.darkSurface ? 0.14 : 0.08) : .clear,
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            )
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .help(help)
@@ -1265,17 +1516,26 @@ private struct MacCaptionOverlayRoot: View {
 
     @ViewBuilder
     private func captionContextMenu(isVertical: Bool) -> some View {
-        Button(effectivePlaying ? String(localized: "暂停朗读") : String(localized: "继续朗读")) {
-            engine.togglePreviewOrLivePlay()
+        if engine.isSessionActive {
+            Button(effectivePlaying ? String(localized: "暂停朗读") : String(localized: "继续朗读")) {
+                engine.togglePreviewOrLivePlay()
+            }
         }
-        Button(String(localized: "翻转伴听工具")) {
-            controller.toggleCoverFlip()
+        Button(engine.isSessionActive ? String(localized: "切换书籍 / 书单…") : String(localized: "选书开始伴听…")) {
+            controller.openBookPicker()
         }
-        Button(String(localized: "一键金句划线 (⌥⇧M)")) {
-            engine.triggerMarkHeard()
+        if engine.effectiveShowCover {
+            Button(String(localized: "翻转伴听工具")) {
+                controller.toggleCoverFlip()
+            }
         }
-        Button(String(localized: "跳回原书定位 (⌥⇧B)")) {
-            engine.onJumpToSource?()
+        if engine.canMarkHeard {
+            Button(String(localized: "一键金句划线 (⌥⇧M)")) {
+                engine.triggerMarkHeard()
+            }
+        }
+        Button(engine.isSessionActive ? String(localized: "跳回原书定位 (⌥⇧B)") : engine.jumpActionLabel) {
+            engine.triggerJumpToSource()
         }
         Divider()
         if isVertical {
@@ -1376,14 +1636,16 @@ private struct StandingHardcoverView: View {
     let darkSurface: Bool
     let isFlipped: Bool
     let isMarked: Bool
+    let canMark: Bool
     let isLocked: Bool
-    let quickSheetOpen: Bool
+    let bookPickerOpen: Bool
+    let jumpLabel: String
     let onToggleFlip: () -> Void
     let onHideCover: () -> Void
     let onMark: () -> Void
     let onLock: () -> Void
     let onJump: () -> Void
-    let onStyle: () -> Void
+    let onPickBook: () -> Void
 
     @State private var hovering = false
 
@@ -1534,10 +1796,12 @@ private struct StandingHardcoverView: View {
 
             let cols = [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)]
             LazyVGrid(columns: cols, spacing: 5) {
-                trayTile(icon: isMarked ? "bookmark.fill" : "bookmark", label: String(localized: "摘录"), active: isMarked, action: onMark)
-                trayTile(icon: isLocked ? "lock.fill" : "lock", label: String(localized: "穿透"), active: isLocked, action: onLock)
-                trayTile(icon: "book", label: String(localized: "原书"), active: false, action: onJump)
-                trayTile(icon: "slider.horizontal.3", label: String(localized: "样式"), active: quickSheetOpen, action: onStyle)
+                trayTile(icon: isMarked ? "bookmark.fill" : "bookmark", label: String(localized: "摘录"), active: isMarked, enabled: canMark, action: onMark)
+                    .help(canMark ? String(localized: "一键金句划线 (⌥⇧M)") : String(localized: "开始朗读后可一键金句划线"))
+                trayTile(icon: "asset." + (bookPickerOpen ? PhoneTabIcon.shelf : PhoneTabIcon.shelfLine), label: String(localized: "换书"), active: bookPickerOpen, enabled: true, action: onPickBook)
+                    .help(String(localized: "切换书籍 / 书单"))
+                trayTile(icon: "book", label: jumpLabel, active: false, enabled: true, action: onJump)
+                trayTile(icon: isLocked ? "lock.fill" : "lock", label: String(localized: "穿透"), active: isLocked, enabled: true, action: onLock)
             }
             .padding(.top, 5)
             .padding(.bottom, 3)
@@ -1567,7 +1831,7 @@ private struct StandingHardcoverView: View {
         .overlay(shape.strokeBorder(trayBorder, lineWidth: 0.75))
     }
 
-    private func trayTile(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+    private func trayTile(icon: String, label: String, active: Bool, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         let baseInk = darkSurface
             ? Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255)
             : Color(red: 30 / 255, green: 31 / 255, blue: 34 / 255)
@@ -1580,8 +1844,16 @@ private struct StandingHardcoverView: View {
 
         return Button(action: action) {
             VStack(spacing: 3.5) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .light))
+                if icon.hasPrefix("asset.") {
+                    Image(String(icon.dropFirst(6)))
+                        .resizable()
+                        .renderingMode(.template)
+                        .scaledToFit()
+                        .frame(width: 12.5, height: 12.5)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .light))
+                }
                 Text(label)
                     .font(.yy(size: 9.5, weight: active ? .medium : .regular))
                     .lineLimit(1)
@@ -1594,6 +1866,8 @@ private struct StandingHardcoverView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.42)
     }
 }
 
@@ -1719,6 +1993,71 @@ private struct CaptionFallbackCoverView: View {
     }
 }
 
+// MARK: - Isolated 30Hz Progress Leaves (Keep Popovers & Card Chrome Out of Tick Re-Renders)
+
+private struct CaptionLiveWebCanvas: View {
+    let engine: CaptionEngine
+    let stateJSON: String
+    let playing: Bool
+    let lit: Bool
+
+    var body: some View {
+        let _ = engine.progressTick
+        let progress = engine.isSessionActive ? engine.progress : 0.0
+        CaptionWebCanvasView(
+            stateJSON: stateJSON,
+            playing: playing,
+            progress: progress,
+            lit: lit,
+            altPeek: engine.altPeek,
+            demoLoop: false
+        )
+    }
+}
+
+private struct CaptionLiveReadingRule: View {
+    let engine: CaptionEngine
+    let inkColor: Color
+    let darkSurface: Bool
+
+    var body: some View {
+        let _ = engine.progressTick
+        CaptionReadingRule(
+            progress: engine.isSessionActive ? engine.progress : 0.0,
+            inkColor: inkColor,
+            darkSurface: darkSurface
+        )
+    }
+}
+
+private struct CaptionLiveProgressFooter: View {
+    let engine: CaptionEngine
+    let timeLabel: String
+    let seqLabel: String
+    let inkColor: Color
+    let mutedInk: Color
+    let darkSurface: Bool
+
+    var body: some View {
+        let _ = engine.progressTick
+        let progress = engine.isSessionActive ? engine.progress : 0.0
+        let underBookLabel = !timeLabel.isEmpty
+            ? timeLabel
+            : (seqLabel.isEmpty ? "\(Int((progress * 100).rounded()))%" : seqLabel)
+        VStack(spacing: 0) {
+            CaptionReadingRule(progress: progress, inkColor: inkColor, darkSurface: darkSurface)
+                .frame(width: 112)
+                .padding(.top, 7)
+
+            Text(underBookLabel)
+                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(mutedInk)
+                .lineLimit(1)
+                .padding(.top, 4)
+        }
+    }
+}
+
 // MARK: - Yuyue Signature Single-Ink Horizon Progress Rule & Fine-Line Controls
 
 private struct CaptionReadingRule: View {
@@ -1776,6 +2115,7 @@ private struct CaptionPlayPillButton: View {
     let size: CGFloat
     let iconSize: CGFloat
     let darkSurface: Bool
+    var help: String? = nil
     let action: () -> Void
     @State private var hovering = false
 
@@ -1798,7 +2138,7 @@ private struct CaptionPlayPillButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(isPlaying ? String(localized: "暂停") : String(localized: "继续播放"))
+        .help(help ?? (isPlaying ? String(localized: "暂停") : String(localized: "继续播放")))
     }
 }
 
@@ -1839,17 +2179,24 @@ private struct CaptionSpeedPillButton: View {
 
 private struct MacCaptionQuickSheet: View {
     let engine: CaptionEngine
+    let onPickBook: () -> Void
     let onClose: () -> Void
     @Environment(\.colorScheme) private var scheme
 
 
     var body: some View {
-        let activeLine = engine.line.text.isEmpty
-            ? CaptionEngine.sampleLine(for: engine.settings.style, index: engine.sampleIndex)
-            : engine.line
-        let titleText = activeLine.chapterTitle.isEmpty
-            ? "《\(activeLine.bookTitle)》"
-            : "《\(activeLine.bookTitle)》· \(activeLine.chapterTitle)"
+        let activeLine = engine.displayLine
+        let titleText: String = {
+            if !engine.isSessionActive {
+                return String(localized: "语阅 · 桌面书词")
+            }
+            return activeLine.chapterTitle.isEmpty
+                ? "《\(activeLine.bookTitle)》"
+                : "《\(activeLine.bookTitle)》· \(activeLine.chapterTitle)"
+        }()
+        let subtitleText: String = engine.isSessionActive
+            ? String(localized: "点击书封翻转伴听工具 · 双击卡片回原书")
+            : String(localized: "当前未在朗读 · 点「选书」直接从书单挑一本书后台伴听")
         let border = YYColor.line
 
         VStack(alignment: .leading, spacing: 11) {
@@ -1859,24 +2206,39 @@ private struct MacCaptionQuickSheet: View {
                         .font(.yy(size: 12.5, weight: .semibold))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
-                    Text("点击书封翻转伴听工具 · 双击卡片回原书")
+                    Text(subtitleText)
                         .font(.yy(size: 10.5))
                         .foregroundStyle(YYColor.t2)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 Button {
+                    onPickBook()
+                } label: {
+                    HStack(spacing: 4) {
+                        CaptionShelfIcon(filled: false, size: 11)
+                        Text(engine.isSessionActive ? String(localized: "换书") : String(localized: "选书"))
+                    }
+                    .font(.yy(size: 11.5, weight: .medium))
+                    .foregroundStyle(YYColor.t1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(border, lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
+
+                Button {
                     onClose()
-                    engine.onJumpToSource?()
+                    engine.triggerJumpToSource()
                 } label: {
                     HStack(spacing: 3) {
-                        Text("回原书")
+                        Text(engine.jumpActionLabel)
                         Image(systemName: "arrow.up.right")
                             .font(.system(size: 9.5, weight: .medium))
                     }
                     .font(.yy(size: 11.5, weight: .medium))
                     .foregroundStyle(YYColor.t1)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 5)
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(border, lineWidth: 0.75))
                 }
@@ -1949,7 +2311,7 @@ private struct MacCaptionQuickSheet: View {
         // soft shadow that the settings grid does not have.
         .background(
             RoundedRectangle(cornerRadius: YYUI.sheetRadius, style: .continuous)
-                .fill(YYColor.card)
+                .fill(YYColor.bg)
                 .shadow(color: .black.opacity(scheme == .dark ? 0.42 : 0.10), radius: 16, y: 7)
         )
     }
@@ -1961,7 +2323,7 @@ private struct MacCaptionQuickSheet: View {
                     .font(.yy(size: 11, weight: .medium))
                     .foregroundStyle(YYColor.t2)
                 Spacer()
-                Text("透度 \(Int((engine.backdropOpacity * 100).rounded()))%")
+                Text("透明度 \(Int((engine.backdropOpacity * 100).rounded()))%")
                     .font(.yy(size: 11).monospacedDigit())
                     .foregroundStyle(YYColor.t2)
             }
@@ -1993,8 +2355,9 @@ private struct MacCaptionQuickSheet: View {
 
     private func backdropSwatchButton(preset: CaptionBackdropPreset, border: Color) -> some View {
         let selected = engine.backdrop == preset
-        let strokeColor: Color = selected ? Color.accentColor : border
-        let bgFill: Color = selected ? YYColor.t1.opacity(scheme == .dark ? 0.11 : 0.055) : .clear
+        let accent = CaptionChromePalette.accent(scheme)
+        let strokeColor: Color = selected ? accent : border
+        let bgFill: Color = selected ? accent.opacity(0.06) : .clear
         return Button {
             withAnimation(.easeOut(duration: 0.16)) {
                 engine.backdrop = preset
@@ -2034,6 +2397,39 @@ private struct MacCaptionQuickSheet: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - On-Demand Book & Booklist Switcher Popover (书单切书面板)
+
+private struct MacCaptionBookPicker: View {
+    let engine: CaptionEngine
+    let onClose: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let border = YYColor.line
+        CaptionBookPickerPanel(
+            engine: engine,
+            maxListHeight: 272,
+            onSelectBook: { bookID in
+                onClose()
+                engine.switchToBook(bookID)
+            },
+            onOpenShelf: {
+                onClose()
+                engine.onOpenShelf?()
+            },
+            onClose: onClose
+        )
+        .padding(14)
+        .frame(width: MacCaptionPanelController.quickSheetWidth)
+        .overlay(RoundedRectangle(cornerRadius: YYUI.sheetRadius, style: .continuous).strokeBorder(border, lineWidth: 1))
+        .background(
+            RoundedRectangle(cornerRadius: YYUI.sheetRadius, style: .continuous)
+                .fill(YYColor.bg)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.42 : 0.10), radius: 16, y: 7)
+        )
     }
 }
 #endif

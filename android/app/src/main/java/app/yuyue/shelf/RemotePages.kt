@@ -75,6 +75,7 @@ import app.yuyue.design.yyCard
 import app.yuyue.library.Library
 import app.yuyue.library.RemoteClient
 import app.yuyue.library.RemoteEntry
+import app.yuyue.library.RemoteError
 import app.yuyue.library.RemoteFeed
 import app.yuyue.library.RemoteSource
 import app.yuyue.library.RemoteTlsError
@@ -227,7 +228,7 @@ private fun SourceForm(library: Library, source: RemoteSource?, dismiss: () -> U
                     untrustedCert = e.cert
                 }
             } catch (e: Exception) {
-                if (revision == requestedRevision) problem = e.message
+                if (revision == requestedRevision) problem = remoteFailureMessage(e)
             } finally {
                 checking = false
             }
@@ -353,7 +354,7 @@ fun RemoteBrowser(library: Library, source: RemoteSource, back: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (token == requestToken) problem = e.message
+                if (token == requestToken) problem = remoteFailureMessage(e)
             }
         }
     }
@@ -388,7 +389,7 @@ fun RemoteBrowser(library: Library, source: RemoteSource, back: () -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (token == requestToken) problem = e.message
+            if (token == requestToken) problem = remoteFailureMessage(e)
         }
     }
 
@@ -428,12 +429,16 @@ fun RemoteBrowser(library: Library, source: RemoteSource, back: () -> Unit) {
                 }
             }
             if (chips.size > 1 && stack.size == 1) {
+                val p = app.yuyue.design.currentButtonPalette()
+                val chipShape = RoundedCornerShape(9.dp)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (c in chips) {
                         val on = chip?.id == c.id
                         Text(
-                            c.title, style = YY.font(10.5f, if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) YY.tint.onBlack else YY.c.t2,
-                            modifier = Modifier.heightIn(min = YY.s(28)).background(if (on) YY.tint.black else YY.c.card, CircleShape).border(0.5.dp, if (on) YY.tint.black else YY.c.line, CircleShape)
+                            c.title, style = YY.font(10.5f, if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) p.ink else YY.c.t2,
+                            modifier = Modifier.heightIn(min = YY.s(28)).clip(chipShape)
+                                .background(if (on) p.washSoft else p.dryFill, chipShape)
+                                .border(1.dp, if (on) p.strokeFaint else p.neutralStroke, chipShape)
                                 .clickable {
                                     requestJob?.cancel()
                                     val token = ++requestToken
@@ -455,7 +460,7 @@ fun RemoteBrowser(library: Library, source: RemoteSource, back: () -> Unit) {
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (e: Exception) {
-                                            if (token == requestToken) problem = e.message
+                                            if (token == requestToken) problem = remoteFailureMessage(e)
                                         }
                                     }
                                 }.padding(horizontal = YY.s(11), vertical = YY.s(6)),
@@ -572,7 +577,7 @@ private fun AudiobookRow(library: Library, source: RemoteSource, e: RemoteEntry,
                     } catch (x: CancellationException) {
                         throw x
                     } catch (x: Exception) {
-                        library.alert = t("《%@》下载失败：%@", e.title, x.message ?: "")
+                        library.alert = t("《%@》下载失败：%@", e.title, remoteFailureMessage(x))
                     }
                     taking = false
                 }
@@ -622,7 +627,7 @@ private fun BookRow(library: Library, source: RemoteSource, client: RemoteClient
                     } catch (x: CancellationException) {
                         throw x
                     } catch (x: Exception) {
-                        library.alert = t("《%@》没有下载下来：%@", e.title, x.message ?: "")
+                        library.alert = t("《%@》下载失败：%@", e.title, remoteFailureMessage(x))
                     }
                 }
             }, contentAlignment = Alignment.CenterEnd) {
@@ -632,6 +637,12 @@ private fun BookRow(library: Library, source: RemoteSource, client: RemoteClient
             }
         }
     }
+}
+
+private fun remoteFailureMessage(e: Throwable): String = when {
+    e is RemoteTlsError && !e.message.isNullOrBlank() -> e.message!!
+    e is RemoteError && !e.message.isNullOrBlank() -> e.message!!
+    else -> Library.message(e)
 }
 
 /** The library's own picture of the book, or a plain paper with its name. */

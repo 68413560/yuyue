@@ -126,6 +126,7 @@ function relayout(anchor: L.Anchor | null, always: boolean, keepAtStart = false)
   cancelPending();
   const t0 = performance.now();
   measure();
+  if (L.mode() === 'scrolled') continuous.suppressCrossing();
   if (keepAtStart && pinnedToStart) {
     if (L.mode() === 'paginated') L.scrollToPage(0, false);
     else window.scrollTo(0, continuous.start());
@@ -380,6 +381,7 @@ const api = {
     return L.firstVisibleSentence();
   },
   scrollToPage(p: number, animated?: boolean): number {
+    if (L.mode() === 'scrolled') continuous.suppressCrossing();
     const landed = L.scrollToPage(p, !!animated);
     pinnedToStart = landed === 0;
     return navigated(landed);
@@ -398,6 +400,7 @@ const api = {
   // reading position), 'third' (default) puts it a third of the way down (following the voice).
   scrollToSentence(s: number, animated?: boolean, opts?: ScrollOptions | null): number {
     pinnedToStart = false;
+    if (L.mode() === 'scrolled') continuous.suppressCrossing();
     const p = navigated(L.scrollToSentence(s, !!animated, alignOf(opts)));
     if (L.mode() === 'paginated') {
       // A jump to a sentence is a reading position: keep the anchor on it, so a relayout still shows
@@ -412,6 +415,7 @@ const api = {
   },
   scrollToAnchor(id: string, animated?: boolean, opts?: ScrollOptions | null): number {
     pinnedToStart = false;
+    if (L.mode() === 'scrolled') continuous.suppressCrossing();
     const clean = String(id || '').replace(/^#/, '');
     const p = L.scrollToAnchor(clean, !!animated, alignOf(opts));
     if (p < 0) return p;
@@ -472,6 +476,10 @@ const api = {
     const tag = ui === 'en' ? 'en' : ui === 'zh-Hant' ? 'zh-Hant' : 'zh';
     document.documentElement.setAttribute('data-yy-ui', tag);
     marks.placeSource();
+    if (summary.refreshUi()) {
+      const stayStart = pinnedToStart && isAtStart();
+      relayout(stayStart ? null : anchorNow(), true, stayStart);
+    }
   },
   setChapterSummary(state: summary.ChapterSummaryState | null): void {
     const stayStart = pinnedToStart && isAtStart();

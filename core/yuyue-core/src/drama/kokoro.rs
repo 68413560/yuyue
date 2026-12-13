@@ -47,46 +47,46 @@ fn kokoro_state() -> &'static Mutex<FlatLexicon> {
 /// plus 4 English), selected via farthest-point sampling on `voices.bin` style vectors so radio
 /// drama casting separates dozens of characters with zero extra bundle size. Default narrators first.
 pub fn builtin_speakers() -> Vec<KokoroSpeaker> {
-    let raw: &[(&str, u32, &str, &str, CharacterGender, bool, &str)] = &[
+    let raw: &[(&str, u32, (&str, &str), &str, CharacterGender, bool, (&str, &str))] = &[
         // Mandarin Chinese — Female (6 primary narrators + 8 distinct drama voices)
-        ("zf_001", 3, "清禾", "zh", CharacterGender::F, true, "温润清朗 · 默认中文女声"),
-        ("zf_002", 4, "知夏", "zh", CharacterGender::F, false, "柔和舒缓 · 适合散文与小说"),
-        ("zf_004", 6, "云舒", "zh", CharacterGender::F, false, "沉静端庄 · 适合历史与社科"),
-        ("zf_006", 8, "茗烟", "zh", CharacterGender::F, false, "轻快自然 · 适合随笔与故事"),
-        ("zf_018", 12, "晚晴", "zh", CharacterGender::F, false, "柔和细腻 · 适合夜读"),
-        ("zf_028", 20, "素心", "zh", CharacterGender::F, false, "干净利落 · 适合非虚构长文"),
-        ("zf_079", 46, "凌霜", "zh", CharacterGender::F, false, "清冷干练 · 适合独立女主"),
-        ("zf_074", 41, "映月", "zh", CharacterGender::F, false, "婉转清澈 · 适合古典与言情"),
-        ("zf_090", 53, "疏桐", "zh", CharacterGender::F, false, "沉着知性 · 适合熟龄女角"),
-        ("zf_094", 56, "晴川", "zh", CharacterGender::F, false, "明朗清脆 · 适合少女角色"),
-        ("zf_024", 17, "念安", "zh", CharacterGender::F, false, "温婉平和 · 适合日常对话"),
-        ("zf_027", 19, "语微", "zh", CharacterGender::F, false, "轻柔低语 · 适合细腻内心戏"),
-        ("zf_019", 13, "含烟", "zh", CharacterGender::F, false, "灵动俏皮 · 适合活泼角色"),
-        ("zf_076", 43, "听兰", "zh", CharacterGender::F, false, "雅致从容 · 适合长辈与配角"),
+        ("zf_001", 3, ("清禾", "Qinghe"), "zh", CharacterGender::F, true, ("温润清朗 · 默认中文女声", "Warm and clear · Default Mandarin female")),
+        ("zf_002", 4, ("知夏", "Zhixia"), "zh", CharacterGender::F, false, ("柔和舒缓 · 适合散文与小说", "Soft and gentle · Essays & fiction")),
+        ("zf_004", 6, ("云舒", "Yunshu"), "zh", CharacterGender::F, false, ("沉静端庄 · 适合历史与社科", "Calm and composed · History & nonfiction")),
+        ("zf_006", 8, ("茗烟", "Mingyan"), "zh", CharacterGender::F, false, ("轻快自然 · 适合随笔与故事", "Light and natural · Essays & stories")),
+        ("zf_018", 12, ("晚晴", "Wanqing"), "zh", CharacterGender::F, false, ("柔和细腻 · 适合夜读", "Gentle and delicate · Night reading")),
+        ("zf_028", 20, ("素心", "Suxin"), "zh", CharacterGender::F, false, ("干净利落 · 适合非虚构长文", "Clean and crisp · Long-form nonfiction")),
+        ("zf_079", 46, ("凌霜", "Lingshuang"), "zh", CharacterGender::F, false, ("清冷干练 · 适合独立女主", "Cool and poised · Strong female leads")),
+        ("zf_074", 41, ("映月", "Yingyue"), "zh", CharacterGender::F, false, ("婉转清澈 · 适合古典与言情", "Graceful and clear · Classics & romance")),
+        ("zf_090", 53, ("疏桐", "Shutong"), "zh", CharacterGender::F, false, ("沉着知性 · 适合熟龄女角", "Steady and thoughtful · Mature female roles")),
+        ("zf_094", 56, ("晴川", "Qingchuan"), "zh", CharacterGender::F, false, ("明朗清脆 · 适合少女角色", "Bright and crisp · Young female roles")),
+        ("zf_024", 17, ("念安", "Nian'an"), "zh", CharacterGender::F, false, ("温婉平和 · 适合日常对话", "Warm and easygoing · Everyday dialogue")),
+        ("zf_027", 19, ("语微", "Yuwei"), "zh", CharacterGender::F, false, ("轻柔低语 · 适合细腻内心戏", "Soft and intimate · Quiet inner monologue")),
+        ("zf_019", 13, ("含烟", "Hanyan"), "zh", CharacterGender::F, false, ("灵动俏皮 · 适合活泼角色", "Lively and playful · Spirited roles")),
+        ("zf_076", 43, ("听兰", "Tinglan"), "zh", CharacterGender::F, false, ("雅致从容 · 适合长辈与配角", "Refined and unhurried · Elders & supporting roles")),
         // Mandarin Chinese — Male (6 primary narrators + 8 distinct drama voices)
-        ("zm_010", 59, "沉舟", "zh", CharacterGender::M, true, "醇厚稳重 · 推荐中文男声"),
-        ("zm_009", 58, "松风", "zh", CharacterGender::M, false, "清朗平和 · 适合纪实与传记"),
-        ("zm_012", 61, "远山", "zh", CharacterGender::M, false, "低沉内敛 · 适合经典文学"),
-        ("zm_025", 67, "怀瑾", "zh", CharacterGender::M, false, "青年明快 · 适合科幻与通识"),
-        ("zm_035", 73, "竹轩", "zh", CharacterGender::M, false, "温厚从容 · 适合长篇慢听"),
-        ("zm_052", 78, "景行", "zh", CharacterGender::M, false, "清晰有力 · 适合论著与技术"),
-        ("zm_098", 101, "沧澜", "zh", CharacterGender::M, false, "苍劲浑厚 · 适合长者与反派"),
-        ("zm_056", 82, "拂晓", "zh", CharacterGender::M, false, "爽朗少年 · 适合年轻男角"),
-        ("zm_041", 75, "临渊", "zh", CharacterGender::M, false, "冷静深沉 · 适合悬疑与谋士"),
-        ("zm_082", 95, "昭明", "zh", CharacterGender::M, false, "端正大气 · 适合正派主角"),
-        ("zm_033", 71, "墨白", "zh", CharacterGender::M, false, "温润书生 · 适合文人角色"),
-        ("zm_095", 98, "听涛", "zh", CharacterGender::M, false, "豪迈粗犷 · 适合侠客配角"),
-        ("zm_080", 93, "敬之", "zh", CharacterGender::M, false, "沉稳温和 · 适合中年男角"),
-        ("zm_096", 99, "扶摇", "zh", CharacterGender::M, false, "轻快松弛 · 适合幽默角色"),
+        ("zm_010", 59, ("沉舟", "Chenzhou"), "zh", CharacterGender::M, true, ("醇厚稳重 · 推荐中文男声", "Rich and steady · Recommended Mandarin male")),
+        ("zm_009", 58, ("松风", "Songfeng"), "zh", CharacterGender::M, false, ("清朗平和 · 适合纪实与传记", "Clear and balanced · Biography & narrative nonfiction")),
+        ("zm_012", 61, ("远山", "Yuanshan"), "zh", CharacterGender::M, false, ("低沉内敛 · 适合经典文学", "Deep and restrained · Classic literature")),
+        ("zm_025", 67, ("怀瑾", "Huaijin"), "zh", CharacterGender::M, false, ("青年明快 · 适合科幻与通识", "Youthful and brisk · Sci-fi & general knowledge")),
+        ("zm_035", 73, ("竹轩", "Zhuxuan"), "zh", CharacterGender::M, false, ("温厚从容 · 适合长篇慢听", "Warm and unhurried · Long novels")),
+        ("zm_052", 78, ("景行", "Jingxing"), "zh", CharacterGender::M, false, ("清晰有力 · 适合论著与技术", "Clear and resonant · Essays & technical works")),
+        ("zm_098", 101, ("沧澜", "Canglan"), "zh", CharacterGender::M, false, ("苍劲浑厚 · 适合长者与反派", "Weathered and resonant · Elders & antagonists")),
+        ("zm_056", 82, ("拂晓", "Fuxiao"), "zh", CharacterGender::M, false, ("爽朗少年 · 适合年轻男角", "Bright and youthful · Young male roles")),
+        ("zm_041", 75, ("临渊", "Linyuan"), "zh", CharacterGender::M, false, ("冷静深沉 · 适合悬疑与谋士", "Cool and measured · Mystery & strategists")),
+        ("zm_082", 95, ("昭明", "Zhaoming"), "zh", CharacterGender::M, false, ("端正大气 · 适合正派主角", "Steady and upright · Heroic leads")),
+        ("zm_033", 71, ("墨白", "Mobai"), "zh", CharacterGender::M, false, ("温润书生 · 适合文人角色", "Gentle and scholarly · Literary characters")),
+        ("zm_095", 98, ("听涛", "Tingtao"), "zh", CharacterGender::M, false, ("豪迈粗犷 · 适合侠客配角", "Bold and rugged · Martial & supporting roles")),
+        ("zm_080", 93, ("敬之", "Jingzhi"), "zh", CharacterGender::M, false, ("沉稳温和 · 适合中年男角", "Composed and warm · Middle-aged male roles")),
+        ("zm_096", 99, ("扶摇", "Fuyao"), "zh", CharacterGender::M, false, ("轻快松弛 · 适合幽默角色", "Relaxed and upbeat · Humorous roles")),
         // English — Female & Male
-        ("af_maple", 0, "Maple", "en", CharacterGender::F, true, "Warm American narrator · Default"),
-        ("bf_vale", 2, "Vale", "en", CharacterGender::F, true, "Crisp British RP narrator"),
-        ("af_sol", 1, "Sol", "en", CharacterGender::F, false, "Bright conversational American"),
-        ("zm_010", 59, "Arthur (Bilingual)", "en", CharacterGender::M, false, "Calm bilingual male narrator"),
+        ("af_maple", 0, ("Maple", "Maple"), "en", CharacterGender::F, true, ("温暖美式旁白 · 默认英文女声", "Warm American narrator · Default")),
+        ("bf_vale", 2, ("Vale", "Vale"), "en", CharacterGender::F, true, ("清晰英式旁白", "Crisp British English narrator")),
+        ("af_sol", 1, ("Sol", "Sol"), "en", CharacterGender::F, false, ("明快自然美式女声", "Bright conversational American")),
+        ("zm_010", 59, ("Arthur（双语）", "Arthur (Bilingual)"), "en", CharacterGender::M, false, ("沉稳双语男声旁白", "Calm bilingual male narrator")),
     ];
     let mut out = Vec::with_capacity(raw.len());
     let mut seen = std::collections::HashSet::new();
-    for &(voice_id, sid, name, lang, gender, narrator, summary) in raw {
+    for &(voice_id, sid, (name_zh, name_en), lang, gender, narrator, (summary_zh, summary_en)) in raw {
         let id = if seen.insert(voice_id) {
             format!("kokoro.{voice_id}")
         } else {
@@ -96,11 +96,11 @@ pub fn builtin_speakers() -> Vec<KokoroSpeaker> {
             id,
             voice_id: voice_id.to_string(),
             sid,
-            name: name.to_string(),
+            name: crate::i18n::tr(name_zh, name_en),
             lang: lang.to_string(),
             gender,
             narrator,
-            summary: summary.to_string(),
+            summary: crate::i18n::tr(summary_zh, summary_en),
         });
     }
     out

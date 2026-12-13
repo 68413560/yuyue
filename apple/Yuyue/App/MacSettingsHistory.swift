@@ -264,11 +264,11 @@ private struct SettingsHistoryCard: View {
                             .font(.yy(size: 11, weight: .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.ok)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2.5)
-                    .background(tint.accentSoft, in: .capsule)
-                    .overlay(Capsule().strokeBorder(tint.edge, lineWidth: 0.5))
+                    .background(YYColor.ok.opacity(0.10), in: .capsule)
+                    .overlay(Capsule().strokeBorder(YYColor.ok.opacity(0.28), lineWidth: 0.5))
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
@@ -302,7 +302,7 @@ private struct SettingsHistoryCard: View {
                     .foregroundStyle(selected ? YYColor.t1 : YYColor.t2)
                 Text("\(count)")
                     .font(.yy(size: 10).monospacedDigit())
-                    .foregroundStyle(selected ? tint.accent : YYColor.t3)
+                    .foregroundStyle(selected ? YYColor.t2 : YYColor.t3)
             }
             .padding(.horizontal, 10)
             .frame(height: 23)
@@ -322,7 +322,7 @@ private struct SettingsHistoryCard: View {
                 .background(YYColor.card, in: .rect(cornerRadius: 11))
                 .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(scheme == .dark ? .white.opacity(0.07) : YYColor.line, lineWidth: 0.5))
                 .padding(.bottom, 2)
-            Text("还没有修改记录")
+            Text("暂无修改记录")
                 .font(.yy(size: 13, weight: .semibold))
                 .foregroundStyle(YYColor.t1)
             Text("调整过的设置会记录在这里，\n每一项都能随时撤销。")

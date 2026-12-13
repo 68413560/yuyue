@@ -134,7 +134,7 @@ nonisolated final class CloudVoice: Voice, @unchecked Sendable {
         /// 推荐角标（如免费额度提示），保持克制。
         var badge: String? {
             switch self {
-            case .edge, .free: String(localized: "免 Key")
+            case .edge, .free: String(localized: "免密钥")
             case .xiaomi: String(localized: "限时免费")
             case .volcengine, .fish, .azure, .deepgram: String(localized: "含免费额度")
             case .voicestudio, .voicebox, .mlxaudio, .speaches: String(localized: "本机开源")
@@ -240,7 +240,7 @@ nonisolated final class CloudVoice: Voice, @unchecked Sendable {
 
         var keyHint: String {
             switch self {
-            case .edge, .free: String(localized: "免填 Key")
+            case .edge, .free: String(localized: "无需填写密钥")
             case .volcengine: String(localized: "AppID|AccessToken（如 12345678|token…）")
             case .xiaomi, .siliconflow, .dashscope, .openai: "sk-…"
             case .fish: "fish_… / Bearer Key"
@@ -248,27 +248,32 @@ nonisolated final class CloudVoice: Voice, @unchecked Sendable {
             case .azure: String(localized: "资源的密钥 1")
             case .elevenlabs: "sk_…"
             case .deepgram: "Token…"
-            case .voicestudio, .voicebox, .mlxaudio, .speaches, .local: String(localized: "本机不用填")
+            case .voicestudio, .voicebox, .mlxaudio, .speaches, .local: String(localized: "本机无需填写")
             }
         }
 
         var help: String {
             switch self {
-            case .edge: String(localized: "免注册免填 Key，直连微软 Edge 自然神经语音（晓晓、云希、Ava 等），已朗读句子自动缓存在本机。")
-            case .free: String(localized: "0 MB 免下载、免注册免填 Key，直连百度翻译公共语音接口，已朗读句子自动缓存在本机。")
+            case .edge: String(localized: "免注册免密钥，直连微软 Edge 自然神经语音（晓晓、云希、Ava 等），已朗读句子自动缓存在本机。")
+            case .free: String(localized: "0 MB 免下载、免注册免密钥，直连百度翻译公共语音接口，已朗读句子自动缓存在本机。")
             case .volcengine: String(localized: "火山引擎语音技术控制台创建应用后，按「AppID|AccessToken」填入（竖线分隔），支持豆包灿灿 2.0 等自然声线。")
-            case .xiaomi: String(localized: "platform.xiaomimimo.com 控制台新建 API Key，当前限时免费，支持自然语言语气控制。")
+            case .xiaomi: String(localized: "在 platform.xiaomimimo.com 控制台新建 API 密钥，当前限时免费，支持自然语言语气控制。")
             case .siliconflow: String(localized: "cloud.siliconflow.cn › API 密钥新建。内置 CosyVoice2 音色并支持你在控制台克隆的声音。")
-            case .dashscope: String(localized: "阿里云百炼控制台获取 API-KEY，千问3-TTS 按字计费（约 0.1 元/千字），新开通含免费体验包。")
+            case .dashscope: String(localized: "在阿里云百炼控制台获取 API 密钥，千问3-TTS 按字计费（约 0.1 元/千字），新开通含免费体验包。")
             case .minimax: String(localized: "platform.minimaxi.com › 接口密钥新建。支持高拟真呼吸感与情绪朗读。")
             case .fish: String(localized: "fish.audio › API Keys 新建密钥，默认使用最新 S3 Pro 引擎（可切 Drama 3 / S2.1 Pro 等），自动拉取自建音色、社区声音库与最新模型。")
-            case .openai: String(localized: "platform.openai.com › API keys 里建一个。费用按字数算，走你的账号。")
+            case .openai: String(localized: "在 platform.openai.com › API keys 新建密钥，按字数由你的账号直接结算。")
             case .azure: String(localized: "在 Azure 门户创建「语音」资源，复制密钥和区域（如 eastasia），含免费额度。")
             case .elevenlabs: String(localized: "elevenlabs.io › 个人资料 › API Keys。额度按字数算。")
-            case .deepgram: String(localized: "console.deepgram.com 新建 API Key，Aura-2 英文极速低延迟，注册含免费体验金。")
-            case .voicestudio: String(localized: "在电脑上启动 VoiceStudio（默认端口 3900），语阅会自动连上你在里面保存的克隆音色。")
+            case .deepgram: String(localized: "在 console.deepgram.com 新建 API 密钥，Aura-2 英文低延迟，注册含免费体验金。")
+            case .voicestudio: String(localized: "在电脑上启动 VoiceStudio（默认端口 3900），语阅会自动连接其中保存的克隆音色。")
             case .voicebox: String(localized: "在电脑上启动 Voicebox（默认端口 17493），直接复用其本地多引擎音色，完全离线。")
-            case .mlxaudio: String(localized: "在 Mac 上运行 mlx-audio.server（默认端口 8000），利用 Apple Silicon 原生加速本地语音。")
+            case .mlxaudio:
+                #if os(macOS)
+                String(localized: "在 Mac 上运行 mlx-audio.server（默认端口 8000），利用 Apple Silicon 原生加速本地语音。")
+                #else
+                String(localized: "在局域网内的 Mac 上运行 mlx-audio.server（默认端口 8000），填入局域网地址即可连接。")
+                #endif
             case .speaches: String(localized: "通过 Docker 部署 Speaches（默认端口 8000），适合本机或家里 NAS 局域网共享。")
             case .local: String(localized: "支持 GPT-SoVITS、Kokoro-FastAPI、LocalAI、unspeech 等兼容 OpenAI /v1/audio/speech 的服务，也支持 Fish Audio /v1/tts 接口。")
             }
@@ -624,6 +629,8 @@ nonisolated final class CloudVoice: Voice, @unchecked Sendable {
         case budgetExceeded(String)
         case busy(Provider)
         case unreachable(Provider)
+        case offline
+        case networkTimeout(Provider)
         case invalidReferenceID
         case voiceNotFound(Provider, String)
         case nonTTSModel(Provider)
@@ -634,15 +641,29 @@ nonisolated final class CloudVoice: Voice, @unchecked Sendable {
             switch self {
             case .noKey(let p): String(localized: "尚未填写 \(p.title) 的密钥")
             case .noURL(let p): String(localized: "尚未填写 \(p.title) 的服务地址")
-            case .badKey(let p): String(localized: "\(p.title) 的 Key 不对")
-            case .noCredit(let p): String(localized: "\(p.title) 的额度用完了")
-            case .budgetExceeded(let detail): String(localized: "已达到今日云端朗读上限（\(detail)），已自动暂停。可在「设置 · 书伴」中调整。")
+            case .badKey(let p): String(localized: "\(p.title) 密钥无效，请核对后重试")
+            case .noCredit(let p): String(localized: "\(p.title) 账户额度不足，请检查余额后重试")
+            case .budgetExceeded(let detail):
+                #if os(macOS)
+                String(localized: "已达到今日云端朗读上限（\(detail)），已自动暂停。可在「设置 · 书伴」中调整。")
+                #else
+                String(localized: "已达到今日云端朗读上限（\(detail)），已自动暂停。可在「我的 › 书伴」中调整。")
+                #endif
             case .busy(let p): String(localized: "\(p.title) 当前服务繁忙，请稍后重试")
             case .unreachable(let p): String(localized: "无法连接 \(p.title)，请确认本地语音服务已启动")
-            case .invalidReferenceID: String(localized: "请输入有效的 reference_id 或 Fish Audio 音色链接")
-            case .voiceNotFound(let p, _): String(localized: "未在 \(p.title) 音色库找到该 reference_id，请核对 ID；若为私有音色可填写名称后直接添加")
-            case .nonTTSModel(let p): String(localized: "该 ID 不是 \(p.title) 语音朗读（TTS）音色")
-            case .server(let p, let code, let message): message.map { "\(p.title) \(code): \($0)" } ?? "\(p.title) \(code)"
+            case .offline: String(localized: "当前未连接网络，请联网后重试")
+            case .networkTimeout(let p): String(localized: "连接 \(p.title) 超时，请检查网络后重试")
+            case .invalidReferenceID: String(localized: "请输入有效的音色 ID 或 Fish Audio 音色链接")
+            case .voiceNotFound(let p, _): String(localized: "未在 \(p.title) 音色库找到该音色 ID，请核对 ID；若为私有音色可填写名称后直接添加")
+            case .nonTTSModel(let p): String(localized: "该 ID 不是有效的 \(p.title) 朗读音色")
+            case .server(let p, _, let message):
+                if let message, !message.isEmpty {
+                    String(localized: "\(p.title) 服务异常：\(message)")
+                } else if p == .edge {
+                    String(localized: "微软 Edge 语音服务暂时不可用，请稍后重试")
+                } else {
+                    String(localized: "\(p.title) 服务暂时不可用，请稍后重试")
+                }
             case .unreadable: String(localized: "无法解析音频数据")
             }
         }
@@ -2254,8 +2275,14 @@ nonisolated final class CloudVoice: Voice, @unchecked Sendable {
             throw Failure.server(.edge, code, nil)
         } catch EdgeTTS.EdgeError.emptyAudio {
             throw Failure.unreadable
+        } catch let urlError as URLError {
+            switch urlError.code {
+            case .notConnectedToInternet: throw Failure.offline
+            case .timedOut, .networkConnectionLost: throw Failure.networkTimeout(.edge)
+            default: throw Failure.server(.edge, 0, nil)
+            }
         } catch {
-            throw Failure.server(.edge, 0, error.localizedDescription)
+            throw Failure.server(.edge, 0, nil)
         }
     }
 

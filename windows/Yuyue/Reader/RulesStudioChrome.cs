@@ -296,10 +296,10 @@ internal static class RulesStudioChrome
             var btn = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                Height = 26,
-                MinHeight = 26,
+                Height = 24,
+                MinHeight = 24,
                 Padding = new Thickness(6, 0, 6, 0),
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(7),
                 BorderThickness = new Thickness(on ? 1 : 0),
                 BorderBrush = on ? ThemeHelper.Brush(activeBorderColor) : null,
                 Background = bg,
@@ -319,12 +319,12 @@ internal static class RulesStudioChrome
 
         return new Border
         {
-            Height = 32,
-            CornerRadius = new CornerRadius(6),
+            Height = 28,
+            CornerRadius = new CornerRadius(9),
             Background = ThemeHelper.Brush(p.Inset),
             BorderBrush = ThemeHelper.Brush(p.Line),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(2),
+            Padding = new Thickness(1),
             Child = grid,
         };
     }
@@ -600,7 +600,7 @@ internal static class RulesStudioChrome
         }));
         var go = new TextBlock
         {
-            Text = L10n.T("看看 ›"),
+            Text = L10n.T("查看 ›"),
             FontSize = 11,
             FontWeight = FontWeights.Medium,
             Foreground = ThemeHelper.Brush(tc.Accent),
@@ -813,15 +813,15 @@ internal static class RulesStudioChrome
         YYTint tint)
     {
         var p = ThemeHelper.Palette(dark);
-        var tc = ThemeHelper.TintColors(tint, dark);
+        var bp = ThemeHelper.ButtonPalette(tint.Id, dark);
         int flashSeq = 0;
 
         FrameworkElement MakeIdleContent() => new TextBlock
         {
             Text = L10n.T(idleLabel),
             FontSize = 13,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = ThemeHelper.Brush(Colors.White),
+            FontWeight = FontWeights.Medium,
+            Foreground = ThemeHelper.Brush(bp.Ink),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
@@ -849,9 +849,9 @@ internal static class RulesStudioChrome
         void ResetVisual()
         {
             flashSeq++;
-            btn.Background = ThemeHelper.Brush(tc.Fill);
-            btn.BorderBrush = ThemeHelper.Brush(tc.Fill);
-            btn.BorderThickness = new Thickness(0);
+            btn.Background = ThemeHelper.Brush(bp.DryFill);
+            btn.BorderBrush = ThemeHelper.Brush(bp.Stroke);
+            btn.BorderThickness = new Thickness(bp.MainBorderWidth);
             btn.Content = MakeIdleContent();
         }
 

@@ -50,7 +50,7 @@ struct UndoToast: View {
     private var hasDetail: Bool { !toast.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20 * k)
+        let shape = RoundedRectangle(cornerRadius: 20 * k, style: .continuous)
         HStack(spacing: 0) {
             if isCloud {
                 ZStack {
@@ -75,7 +75,8 @@ struct UndoToast: View {
                 Text(toast.title)
                     .font(.yy(size: 13 * k, weight: .medium))
                     .foregroundStyle(YYColor.t1)
-                    .lineLimit(1)
+                    .lineLimit(hasDetail ? 1 : 2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if hasDetail {
                     Text(toast.detail)
                         .font(.yy(size: 11.5 * k))
@@ -84,7 +85,7 @@ struct UndoToast: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.vertical, hasDetail ? 8 * k : 4 * k)
+            .padding(.vertical, hasDetail ? 8 * k : 7 * k)
             if canUndo {
                 Button(action: undo) {
                     Image(systemName: "arrow.uturn.backward")

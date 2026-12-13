@@ -370,31 +370,12 @@ struct TxtLayoutView: View {
     }
 }
 
-/// Encoding choices as the dialog sheet draws them: a pill track, the chosen one a theme-colour wash.
+/// Encoding choices on the shared segmented track.
 private struct EncodingChoices: View {
     let items: [(String?, String)]
     @Binding var selection: String?
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                let on = selection == item.0
-                Button { selection = item.0 } label: {
-                    Text(item.1)
-                        .font(YYUI.font(12, on ? .semibold : .regular))
-                        .foregroundStyle(on ? YYTint.standard.onBlack : YYColor.t2)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: YYUI.s(26))
-                        .background { if on { Capsule().fill(YYTint.standard.black) } }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background { YYCapsuleLift(lift: .secondary(scheme: scheme, onPaper: false, hover: false)) }
+        YYSegments(items: items, selection: $selection, small: true)
     }
 }

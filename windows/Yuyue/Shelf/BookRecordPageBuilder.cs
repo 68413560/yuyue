@@ -102,15 +102,15 @@ public sealed class BookRecordPageBuilder
                 Text = name,
                 FontSize = 12,
                 FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-                Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T2),
+                Foreground = ThemeHelper.Brush(on ? p.T1 : p.T2),
                 VerticalAlignment = VerticalAlignment.Center,
             });
             sp.Children.Add(new TextBlock
             {
                 Text = $"{n}",
                 FontSize = 10.5,
-                Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T3),
-                Opacity = on ? 0.85 : 0.75,
+                Foreground = ThemeHelper.Brush(on ? p.T2 : p.T3),
+                Opacity = on ? 0.9 : 0.75,
                 VerticalAlignment = VerticalAlignment.Center,
             });
 
@@ -189,11 +189,11 @@ public sealed class BookRecordPageBuilder
             {
                 Text = ActiveStatus switch
                 {
-                    ReadingStatus.Reading => "没有在读的书",
-                    ReadingStatus.Want => "还没有想读的书",
-                    ReadingStatus.Finished => "读完的书会在这里",
-                    ReadingStatus.Paused => "没有搁置的书",
-                    _ => "没有弃读的书",
+                    ReadingStatus.Reading => "暂无在读的书",
+                    ReadingStatus.Want => "暂无想读的书",
+                    ReadingStatus.Finished => "暂无已读完的书",
+                    ReadingStatus.Paused => "暂无搁置的书",
+                    _ => "暂无弃读的书",
                 },
                 FontSize = 12.5,
                 Foreground = ThemeHelper.Brush(p.T3),
@@ -372,7 +372,7 @@ public sealed class BookRecordPageBuilder
                 var metaSp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 2, 0, 0) };
                 int pct = (int)Math.Round(book.Progress * 100);
                 string lead = muted ? $"停在 {pct}%" : (sectionCount > 1 ? $"读到 第 {curSection + 1} 章" : (pct > 0 ? $"读到 {pct}%" : "刚开始"));
-                metaSp.Children.Add(new TextBlock { Text = lead, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = ThemeHelper.Brush(muted ? p.T2 : tint.Accent) });
+                metaSp.Children.Add(new TextBlock { Text = lead, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Medium, Foreground = ThemeHelper.Brush(muted ? p.T3 : p.T2) });
                 uint mins = book.Format == BookFormat.Audio ? book.ListenMinutes : book.ReadMinutes;
                 if (mins > 0 && book.Progress < 0.99)
                 {
@@ -390,11 +390,11 @@ public sealed class BookRecordPageBuilder
         {
             var finRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(0, 2, 0, 0) };
             if (book.Rating is byte r && r > 0)
-                finRow.Children.Add(L10n.Skip(new TextBlock { Text = new string('★', r) + new string('☆', Math.Max(0, 5 - r)), FontSize = 10.5, Foreground = ThemeHelper.Brush(tint.Accent) }));
+                finRow.Children.Add(L10n.Skip(new TextBlock { Text = new string('★', r) + new string('☆', Math.Max(0, 5 - r)), FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T2) }));
             if (book.FinishedAt is long fa && fa > 0)
             {
                 var dt = DateTimeOffset.FromUnixTimeMilliseconds(fa).LocalDateTime;
-                finRow.Children.Add(new TextBlock { Text = $"{(book.Rating > 0 ? "· " : "")}{dt.Month}月{dt.Day}日读完", FontSize = 11, Foreground = ThemeHelper.Brush(p.T3) });
+                finRow.Children.Add(new TextBlock { Text = $"{(book.Rating > 0 ? "· " : "")}{dt.Month} 月 {dt.Day} 日读完", FontSize = 11, Foreground = ThemeHelper.Brush(p.T3) });
             }
             else
             {
@@ -478,12 +478,16 @@ public sealed class BookRecordPageBuilder
             {
                 var tocBtn = new Button
                 {
+                    Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                     Width = 24,
                     Height = 24,
+                    MinWidth = 24,
+                    MinHeight = 24,
                     Padding = new Thickness(0),
-                    CornerRadius = new CornerRadius(7),
-                    Background = ThemeHelper.Brush(p.Inset),
-                    BorderThickness = new Thickness(0),
+                    CornerRadius = new CornerRadius(8),
+                    Background = ThemeHelper.Brush(Color.FromArgb(0, 0, 0, 0)),
+                    BorderBrush = ThemeHelper.Brush(Color.FromArgb(0, 0, 0, 0)),
+                    BorderThickness = new Thickness(1),
                     UseSystemFocusVisuals = false,
                     Content = YYIcons.Make("list", 11.5, ThemeHelper.Brush(p.T2)),
                     Flyout = BuildChapterJumpFlyout(book, p, tint),
@@ -619,7 +623,7 @@ public sealed class BookRecordPageBuilder
             int curItemIdx = Array.FindIndex(items, it => it.Section >= curSec);
             if (curItemIdx >= 0) curChunk = curItemIdx / chunkSize;
 
-            var search = new TextBox { PlaceholderText = L10n.T("第几章，或章名里的字"), FontSize = 12, CornerRadius = new CornerRadius(8) };
+            var search = new TextBox { PlaceholderText = L10n.T("搜索章节号或章节名"), FontSize = 12, CornerRadius = new CornerRadius(8) };
             var rangeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             var rangeScroll = new ScrollViewer
             {
@@ -802,7 +806,7 @@ public sealed class BookRecordPageBuilder
             {
                 Content = lit ? "★" : "☆",
                 FontSize = 16,
-                Foreground = ThemeHelper.Brush(lit ? tint.Accent : p.T3),
+                Foreground = ThemeHelper.Brush(lit ? p.T1 : p.T3),
                 Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(2, 0, 2, 0),
@@ -947,13 +951,13 @@ public sealed class BookRecordPageBuilder
         {
             bool on = _subTab == key;
             var tsp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-            tsp.Children.Add(YYIcons.Make(icon, 12, ThemeHelper.Brush(on ? tint.Accent : p.T3)));
+            tsp.Children.Add(YYIcons.Make(icon, 12, ThemeHelper.Brush(on ? p.T1 : p.T3)));
             tsp.Children.Add(new TextBlock
             {
                 Text = lbl,
                 FontSize = 12,
                 FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-                Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T2),
+                Foreground = ThemeHelper.Brush(on ? p.T1 : p.T2),
                 VerticalAlignment = VerticalAlignment.Center,
             });
             if (cnt is int c)
@@ -962,8 +966,8 @@ public sealed class BookRecordPageBuilder
                 {
                     Text = $"{c}",
                     FontSize = 10.5,
-                    Foreground = ThemeHelper.Brush(on ? tint.Accent : p.T3),
-                    Opacity = on ? 0.85 : 0.75,
+                    Foreground = ThemeHelper.Brush(on ? p.T2 : p.T3),
+                    Opacity = on ? 0.9 : 0.75,
                     VerticalAlignment = VerticalAlignment.Center,
                 });
             }
@@ -1215,7 +1219,7 @@ public sealed class BookRecordPageBuilder
         bool hasDesc = !string.IsNullOrWhiteSpace(desc);
         var descTb = new TextBlock
         {
-            Text = hasDesc ? desc!.Trim() : (book.Record ? "纸书没有简介，可以在笔记里写几句。" : "这本书没有附简介。"),
+            Text = hasDesc ? desc!.Trim() : (book.Record ? "纸书暂无简介，可在笔记中自行记录。" : "本书暂无简介。"),
             FontFamily = serif,
             FontSize = 13.5,
             LineHeight = 23,
@@ -1269,7 +1273,7 @@ public sealed class BookRecordPageBuilder
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             Text = YYChrome.NormalizeNewlines(book.Comment),
-            PlaceholderText = "写一句（可以不写）",
+            PlaceholderText = "写一句短评（选填）",
             FontFamily = serif,
             FontSize = 13.5,
             MinHeight = 68,
@@ -1338,7 +1342,7 @@ public sealed class BookRecordPageBuilder
                     ctx.Items.Add(openMi);
                 }
 
-                var editNoteMi = new MenuFlyoutItem { Text = L10n.T(string.IsNullOrWhiteSpace(mk.Note) ? "写想法…" : "改想法…") };
+                var editNoteMi = new MenuFlyoutItem { Text = L10n.T(string.IsNullOrWhiteSpace(mk.Note) ? "写想法…" : "编辑想法…") };
                 editNoteMi.Click += async (_, _) =>
                 {
                     var updated = await ShowThoughtEditorSheetAsync(
@@ -1440,7 +1444,7 @@ public sealed class BookRecordPageBuilder
             r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r.Children.Add(new TextBlock { Text = $"{dt:yyyy/MM/dd}", FontSize = 11.5, Foreground = ThemeHelper.Brush(p.T3), VerticalAlignment = VerticalAlignment.Center });
-            var dot = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(tint.Accent), VerticalAlignment = VerticalAlignment.Center };
+            var dot = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = ThemeHelper.Brush(p.T3), Opacity = 0.65, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(dot, 1);
             r.Children.Add(dot);
             var lTb = new TextBlock { Text = lbl, FontSize = 13, Foreground = ThemeHelper.Brush(p.T1), VerticalAlignment = VerticalAlignment.Center };
@@ -1474,9 +1478,9 @@ public sealed class BookRecordPageBuilder
             Width = 22,
             Height = 22,
             CornerRadius = new CornerRadius(6),
-            Background = ThemeHelper.Brush(tint.Soft),
+            Background = ThemeHelper.Brush(p.Inset),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = YYIcons.Make("play", 9, ThemeHelper.Brush(tint.Accent)),
+            Child = YYIcons.Make("play", 9, ThemeHelper.Brush(p.T2)),
         });
 
         var m = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
@@ -1591,7 +1595,7 @@ public sealed class BookRecordPageBuilder
                 sm.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = ThemeHelper.Brush(p.T1) });
                 sm.Children.Add(new TextBlock { Text = desc, FontSize = 11, Foreground = ThemeHelper.Brush(p.T3) });
                 sr.Children.Add(sm);
-                var goIcon = YYIcons.Make("chevron-right", 10.5, ThemeHelper.Brush(tint.Accent));
+                var goIcon = YYIcons.Make("chevron-right", 10.5, ThemeHelper.Brush(p.T3));
                 Grid.SetColumn(goIcon, 1);
                 sr.Children.Add(goIcon);
                 var rowBtn = new Button
@@ -1701,12 +1705,12 @@ public sealed class BookRecordPageBuilder
                 Height = 28,
                 MinHeight = 28,
                 Padding = new Thickness(10, 0, 10, 0),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(14),
                 FontSize = 12,
-                Foreground = ThemeHelper.Brush(tint.Accent),
-                Background = ThemeHelper.Brush(tint.Soft),
-                BorderBrush = ThemeHelper.Brush(tint.Edge),
-                BorderThickness = new Thickness(1),
+                Foreground = ThemeHelper.Brush(p.T2),
+                Background = ThemeHelper.Brush(p.Inset),
+                BorderBrush = ThemeHelper.Brush(p.Line),
+                BorderThickness = new Thickness(0.5),
                 VerticalAlignment = VerticalAlignment.Center,
                 UseSystemFocusVisuals = false,
             });
@@ -1759,40 +1763,46 @@ public sealed class BookRecordPageBuilder
         _ => "book",
     };
 
-    private static Button MakeRecordButton(string label, bool main, YYPalette p, YYTintColors tint)
+    private Button MakeRecordButton(string label, bool main, YYPalette p, YYTintColors tint)
     {
+        bool dark = p.Card.R < 128;
+        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
         return new Button
         {
+            Style = (Style)Application.Current.Resources[main ? "YYFluentAccentButtonStyle" : "YYFluentButtonStyle"],
             Content = label,
             Height = 32,
             MinHeight = 32,
             Padding = new Thickness(14, 0, 14, 0),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(9),
             FontSize = 12.5,
-            FontWeight = main ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-            Foreground = ThemeHelper.Brush(main ? Colors.White : p.T1),
-            Background = ThemeHelper.Brush(main ? tint.Fill : p.Card),
-            BorderBrush = ThemeHelper.Brush(main ? tint.Fill : p.Line),
-            BorderThickness = new Thickness(main ? 0 : 1),
+            FontWeight = main ? Microsoft.UI.Text.FontWeights.Medium : Microsoft.UI.Text.FontWeights.Normal,
+            Foreground = ThemeHelper.Brush(main ? bp.Ink : p.T1),
+            Background = ThemeHelper.Brush(bp.DryFill),
+            BorderBrush = ThemeHelper.Brush(main ? bp.Stroke : bp.NeutralStroke),
+            BorderThickness = new Thickness(main ? bp.MainBorderWidth : 1),
             UseSystemFocusVisuals = false,
         };
     }
 
-    private static Button MakeCompactCardButton(string label, bool main, YYPalette p, YYTintColors tint)
+    private Button MakeCompactCardButton(string label, bool main, YYPalette p, YYTintColors tint)
     {
+        bool dark = p.Card.R < 128;
+        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
         return new Button
         {
+            Style = (Style)Application.Current.Resources[main ? "YYFluentAccentButtonStyle" : "YYFluentButtonStyle"],
             Content = label,
             Height = 26,
             MinHeight = 26,
             Padding = new Thickness(10, 0, 10, 0),
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(8),
             FontSize = 11.5,
-            FontWeight = main ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Medium,
-            Foreground = ThemeHelper.Brush(main ? tint.Accent : p.T2),
-            Background = ThemeHelper.Brush(main ? tint.Soft : p.Card),
-            BorderBrush = ThemeHelper.Brush(main ? tint.Edge : p.Line),
-            BorderThickness = new Thickness(1),
+            FontWeight = Microsoft.UI.Text.FontWeights.Medium,
+            Foreground = ThemeHelper.Brush(main ? bp.Ink : p.T2),
+            Background = ThemeHelper.Brush(Color.FromArgb(0, 0, 0, 0)),
+            BorderBrush = ThemeHelper.Brush(main ? bp.Stroke : bp.NeutralStrokeSoft),
+            BorderThickness = new Thickness(main ? bp.MainBorderWidth : 1),
             UseSystemFocusVisuals = false,
         };
     }

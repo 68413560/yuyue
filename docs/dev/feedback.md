@@ -18,6 +18,13 @@ Apple (MetricKit, iOS / macOS) ──▶ AirFeedback 崩溃上报（MetricKit �
 | **Android** | `android/app/src/main/java/app/yuyue/feedback/` | 仅应用内反馈表单 | Compose 整页表单，支持相册选图、EXIF 剥离与本地草稿 |
 | **Windows** | `windows/Yuyue/Core/AirFeedbackClient.cs`（纯 .NET 8 客户端）+ `windows/Yuyue/Core/UpdateAndFeedbackService.cs`（WinUI 3 弹窗） | 仅应用内反馈表单（不实现自动崩溃上报） | 支持截取当前窗口、多选图片、拖放图片与 `Ctrl+V` 粘贴截图；`windows/Yuyue.Tests/AirFeedbackTests.cs` 覆盖纯客户端单测 |
 
+## 构建期密钥注入
+
+开源仓库源码中**不硬编码**生产 `AppKey`（默认留空，社区自编译或 Fork 构建自动关闭匿名遥测与直连反馈，不会向维护者后台发送数据）：
+
+- **macOS / iOS / Android**：通过环境变量 `YUYUE_AIR_APP_KEY` 或本机文件 `~/.config/yuyue/air-app-key` 注入（`scripts/package-release.sh` 自动读取）；Android 也支持 `android/local.properties` 中的 `airAppKey=...`。
+- **Windows**：通过环境变量 `YUYUE_AIR_APP_KEY`（GitHub Actions `secrets.YUYUE_AIR_APP_KEY`）在编译期写入 `AssemblyMetadata("YuyueAirAppKey")`。
+
 ## 协议与负载格式
 
 三端统一向 `POST https://apps.air.build/v1/ingest/feedback` 提交 JSON，请求头携带 `Authorization: Bearer <AppKey>` 与 `Content-Type: application/json`：

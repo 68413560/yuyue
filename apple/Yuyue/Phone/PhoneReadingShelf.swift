@@ -28,7 +28,7 @@ struct PhoneReadingShelf<Menu: View>: View {
             if books.isEmpty {
                 VStack(alignment: .leading, spacing: 20) {
                     row
-                    ReadingLine(symbol: "book", title: String(localized: "还没有在读的书"),
+                    ReadingLine(symbol: "book", title: String(localized: "暂无在读的书"),
                                 meta: String(localized: "在下面点一本，它就会立在这里"), progress: 0)
                 }
             } else if books.count == 1, let book = books.first {

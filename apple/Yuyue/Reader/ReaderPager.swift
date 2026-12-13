@@ -697,9 +697,9 @@ final class ReaderPager: PlatformView {
         case .scroll:
             // Kept for a neighbour too: it may have been scrolled to its target before it comes in.
             page.scrolledTo = m.sentence
-            if page === current { moved() }
+            if page === current, page.isReady { moved() }
         case .continuousEdge:
-            if page === current, mode == .scrolled, let dy = m.deltaY {
+            if page === current, page.isReady, mode == .scrolled, let dy = m.deltaY {
                 handleContinuousEdge(forward: dy > 0, carry: Double(m.offset ?? 0))
             }
         case .visibleTextRanges:

@@ -68,7 +68,7 @@ struct CompanionSettings: View {
                 .settingsAnchor(.companionAddProvider)
             }
             .settingsAnchor(.companionProviders, card: true)
-            SettingsNote(String(localized: "API Key 仅保存在这台 Mac 上，不同步、不上传；调用费用由服务商直接结算。播客文稿生成同样使用此处所选模型。"))
+            SettingsNote(String(localized: "API 密钥仅保存在这台 Mac 上，不同步、不上传；调用费用由服务商直接结算。播客文稿生成同样使用此处所选模型。"))
             CompanionQuickPromptsSection()
             CompanionUsageAndCostSection()
             Spacer(minLength: 0)
@@ -77,7 +77,7 @@ struct CompanionSettings: View {
             focus.tick &+= 1
         }
         .sheet(item: Binding(get: { focus.sheet }, set: { focus.sheet = $0 }), onDismiss: { focus.reload() }) {
-            CompanionProviderSheet(start: $0).buttonStyle(.automatic)
+            CompanionProviderSheet(start: $0).buttonStyle(.automatic).paperWindow()
         }
         .onAppear {
             focus.reload()
@@ -465,12 +465,13 @@ struct ModelList: View {
                     .font(.yy(size: PanelScale.k * 11, weight: active ? .semibold : .regular))
                 Text("\(count)")
                     .font(.yy(size: PanelScale.k * 10).monospacedDigit())
-                    .opacity(0.7)
+                    .foregroundStyle(active ? YYColor.t2 : YYColor.t3)
             }
-            .foregroundStyle(active ? YYColor.card : YYColor.t2)
+            .foregroundStyle(active ? YYColor.t1 : YYColor.t2)
             .padding(.horizontal, 8)
             .frame(height: 23)
-            .background(active ? YYColor.t1 : YYColor.inset, in: .capsule)
+            .background(active ? YYColor.card : YYColor.inset, in: .capsule)
+            .overlay(Capsule().strokeBorder(active ? YYColor.line : Color.clear, lineWidth: 0.5))
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -502,8 +503,8 @@ struct ModelList: View {
                 loading = false
                 loaded = true
                 errorMessage = provider.needsKey && config.key.isEmpty
-                    ? String(localized: "先填好 API Key 可获取完整模型列表，也可直接点选下方常用模型")
-                    : String(localized: "先填好接口地址再获取模型列表")
+                    ? String(localized: "请先填写 API 密钥以获取完整模型列表，也可直接点选下方常用模型")
+                    : String(localized: "请先填写接口地址后再获取模型列表")
             }
             return
         }
@@ -582,7 +583,11 @@ struct ModelList: View {
                         Spacer(minLength: 6)
                     } action: { Task { await refresh() } }
                 }
+                #if os(macOS)
                 PanelHint(String(localized: "\(errorMessage)。也可直接在上方输入框填入模型 ID 按回车。"))
+                #else
+                PanelHint(String(localized: "\(errorMessage)。也可直接在上方输入框填入模型 ID 后点选使用。"))
+                #endif
             } else if models.isEmpty && loaded {
                 PanelCard {
                     PanelButton(systemImage: "arrow.clockwise", tint: YYColor.t1) {
@@ -590,7 +595,11 @@ struct ModelList: View {
                         Spacer(minLength: 6)
                     } action: { Task { await refresh() } }
                 }
+                #if os(macOS)
                 PanelHint(String(localized: "未返回在线模型列表；可直接点选推荐模型，或在上方输入任意模型 ID 按回车。"))
+                #else
+                PanelHint(String(localized: "未返回在线模型列表；可直接点选推荐模型，或在上方输入任意模型 ID 后点选使用。"))
+                #endif
             }
             if !models.isEmpty {
                 if groups.count > 1 {
@@ -613,8 +622,13 @@ struct ModelList: View {
 
     @ViewBuilder private func results(current: String) -> some View {
         let found = hits
+        #if os(macOS)
         Text(found.isEmpty ? String(localized: "列表里未找到，按回车直接使用输入的 ID") : String(localized: "找到 \(found.count) 个 · 回车选第一个"))
             .font(.yy(size: PanelScale.k * 11)).foregroundStyle(YYColor.t3).padding(.leading, 12)
+        #else
+        Text(found.isEmpty ? String(localized: "列表里未找到，轻点下方条目直接使用输入的 ID") : String(localized: "找到 \(found.count) 个"))
+            .font(.yy(size: PanelScale.k * 11)).foregroundStyle(YYColor.t3).padding(.leading, 12)
+        #endif
         PanelCard {
             ForEach(Array(found.prefix(60).enumerated()), id: \.element) { i, m in
                 item(m, current: current, first: i == 0, highlight: trimmed)
@@ -1060,7 +1074,13 @@ enum ModelNames {
 
     /// Short recommendation tag if this model matches a curated pick.
     static func blurb(for id: String, providerID: String) -> String? {
-        if id == appleModelID { return String(localized: "在这台 Mac 上，不联网") }
+        if id == appleModelID {
+            #if os(macOS)
+            return String(localized: "在这台 Mac 上，无需联网")
+            #else
+            return String(localized: "在这台设备上，无需联网")
+            #endif
+        }
         if let hit = recommended[providerID]?.first(where: { $0.id == id || id.hasSuffix("/" + $0.id) || id.hasPrefix($0.id + "-") }) {
             return hit.why
         }
@@ -1803,55 +1823,39 @@ struct CompanionQuickPromptsSection: View {
                 String(localized: "划词点「问书伴」"),
                 detail: String(localized: "选中正文点击「问书伴」时的默认行为")
             ) {
-                Menu {
-                    Button {
+                let actionEntries: [YYPaperDropdownEntry] = [
+                    .option(
+                        id: "default",
+                        title: String(localized: "先放入输入框"),
+                        detail: String(localized: "默认"),
+                        selected: selectionAction.isEmpty
+                    ) {
                         CompanionPrompts.selectionAction = ""
                         selectionAction = ""
-                    } label: {
-                        HStack {
-                            Text(String(localized: "先放入输入框（默认）"))
-                            if selectionAction.isEmpty { Image(systemName: "checkmark") }
-                        }
-                    }
-                    Button {
+                    },
+                    .option(
+                        id: "explain",
+                        title: String(localized: "一键：结合前文解读"),
+                        selected: selectionAction == CompanionPrompts.selectionActionExplain
+                    ) {
                         CompanionPrompts.selectionAction = CompanionPrompts.selectionActionExplain
                         selectionAction = CompanionPrompts.selectionActionExplain
-                    } label: {
-                        HStack {
-                            Text(String(localized: "一键：结合前文解读"))
-                            if selectionAction == CompanionPrompts.selectionActionExplain { Image(systemName: "checkmark") }
-                        }
+                    },
+                ] + (items.isEmpty ? [] : [.divider(id: "prompt-div")] + items.map { item in
+                    let tag = CompanionPrompts.selectionActionPromptPrefix + item.id
+                    return YYPaperDropdownEntry.option(
+                        id: tag,
+                        title: item.displayTitle,
+                        detail: "/\(item.command)",
+                        selected: selectionAction == tag
+                    ) {
+                        CompanionPrompts.selectionAction = tag
+                        selectionAction = tag
                     }
-                    if !items.isEmpty {
-                        Divider()
-                        ForEach(items) { item in
-                            let tag = CompanionPrompts.selectionActionPromptPrefix + item.id
-                            Button {
-                                CompanionPrompts.selectionAction = tag
-                                selectionAction = tag
-                            } label: {
-                                HStack {
-                                    Text(String(localized: "一键：/\(item.command) · \(item.displayTitle)"))
-                                    if selectionAction == tag { Image(systemName: "checkmark") }
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(CompanionPrompts.selectionActionLabel(action: selectionAction, items: items))
-                            .font(.yy(size: 12, weight: .medium))
-                            .foregroundStyle(YYColor.t1)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.yy(size: 9.5, weight: .semibold))
-                            .foregroundStyle(YYColor.t3)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(YYColor.inset, in: .rect(cornerRadius: 7))
+                })
+                YYPaperDropdown(entries: actionEntries, align: .trailing, minWidth: 210, maxWidth: 268) {
+                    YYPaperPickerLabel(title: CompanionPrompts.selectionActionLabel(action: selectionAction, items: items))
                 }
-                .menuStyle(.borderlessButton)
                 .fixedSize()
             }
             .settingsAnchor(.companionSelectionAction)
@@ -2065,12 +2069,12 @@ private struct PromptCommandBadge: View {
 
     var body: some View {
         Text(verbatim: "/\(command)")
-            .font(.yy(size: PanelScale.k * 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(accent)
+            .font(.yy(size: PanelScale.k * 11, weight: .medium, design: .monospaced))
+            .foregroundStyle(YYColor.t2)
             .lineLimit(1)
             .padding(.horizontal, 7)
             .frame(height: 22 * PanelScale.k)
-            .background(accentSoft, in: .rect(cornerRadius: 6))
+            .background(YYColor.inset, in: .rect(cornerRadius: 6))
             .fixedSize()
     }
 }
@@ -2090,16 +2094,16 @@ private struct GlobalPromptListRow: View {
             HStack(spacing: 10) {
                 Image(systemName: "slider.horizontal.3")
                     .font(.yy(size: 12, weight: .semibold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(YYColor.t2)
                     .frame(width: 24, height: 24)
-                    .background(accentSoft, in: .rect(cornerRadius: 6))
+                    .background(YYColor.inset, in: .rect(cornerRadius: 6))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(localized: "全局提示词"))
                         .font(.yy(size: 13, weight: .medium))
                         .foregroundStyle(YYColor.t1)
                     Text(summary)
                         .font(.yy(size: 11))
-                        .foregroundStyle(isSet ? accent : YYColor.t3)
+                        .foregroundStyle(isSet ? YYColor.t2 : YYColor.t3)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
@@ -2522,7 +2526,11 @@ struct CompanionPromptPanel: View {
             } else if count > 2000 {
                 PanelHint(String(localized: "内容较长，触发时会按完整内容计入输入 Token；气泡默认只显示短名称。"))
             } else {
-                PanelHint(String(localized: "在书伴输入框输入 /\(resolvedCommand) 回车即可触发；填了短名称后，长提示词也不会占满对话界面。"))
+                #if os(macOS)
+                PanelHint(String(localized: "在书伴输入框输入 /\(resolvedCommand) 按回车即可触发；填写短名称后，长提示词也不会占满对话界面。"))
+                #else
+                PanelHint(String(localized: "在书伴输入框输入 /\(resolvedCommand) 发送即可触发；填写短名称后，长提示词也不会占满对话界面。"))
+                #endif
             }
 
             PanelCard {
@@ -2734,7 +2742,7 @@ struct CompanionUsageAndCostSection: View {
 struct CompanionModelPill: View {
     @Binding var open: Bool
     let openSettings: () -> Void
-    /// Compact Dia-style flat pill used beside `@`, `/`, and scope pills in the composer bar.
+    /// Compact flat pill used beside `@`, `/`, and scope pills in the composer bar.
     var compact = false
 
     @AppStorage("companion.provider") private var activeProviderID = ""

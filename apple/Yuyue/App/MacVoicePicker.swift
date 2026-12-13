@@ -18,8 +18,6 @@ struct ListeningPage: View {
                 VoiceSourcePage(source: source)
             } else if focus.highlightOpen {
                 highlightSubpage
-            } else if focus.captionOpen {
-                captionSubpage
             } else {
                 sources
             }
@@ -36,9 +34,14 @@ struct ListeningPage: View {
                 }
             }
             .buttonStyle(.automatic)
+            .paperWindow()
         }
         .onReceive(NotificationCenter.default.publisher(for: KokoroModel.ready)) { _ in focus.tick &+= 1 }
         .onReceive(NotificationCenter.default.publisher(for: LiveVoiceModel.ready)) { _ in focus.tick &+= 1 }
+        .onReceive(NotificationCenter.default.publisher(for: CohereListener.ready)) { _ in
+            CohereDownload.shared.refresh()
+            focus.tick &+= 1
+        }
         .onAppear {
             SystemVoice.watch()
             focus.reload()
@@ -86,7 +89,7 @@ struct ListeningPage: View {
                 .settingsAnchor(.listeningAddSource)
             }
             .settingsAnchor(.listeningSources, card: true)
-            SettingsNote(String(localized: "下载「语阅离线语音（Kokoro）」可跨端断网畅听，也可直接使用系统自带语音或免 Key 的「百度在线语音」。"))
+            SettingsNote(String(localized: "下载「语阅离线语音（Kokoro）」可跨端断网畅听，也可直接使用系统自带语音或免密钥的「百度在线语音」。"))
             SettingsHeading(String(localized: "语速"), note: String(localized: "读书窗口里调的也是这一个"))
             FlatCard {
                 HStack(spacing: 8) {
@@ -109,13 +112,7 @@ struct ListeningPage: View {
                 }
             }
             .settingsAnchor(.listeningHighlight, card: true)
-            SettingsHeading(String(localized: "桌面书词"), note: String(localized: "17 款悬浮书词样式、字样册、锁定穿透与一键金句划线"))
-            FlatCard {
-                CaptionSettingsNavRow(macCardStyle: true) {
-                    withAnimation(YYMotion.standard) { focus.openCaption() }
-                }
-            }
-            .settingsAnchor(.listeningCaption, card: true)
+            MacAsrSettingsSection()
             Spacer(minLength: 0)
         }
     }
@@ -137,46 +134,6 @@ struct ListeningPage: View {
             SettingsNote(String(localized: "默认使用「文字变色」，干净无下划线；所有样式与颜色都会自动适配日间与夜间纸色，在读书窗口的「听书」或「更多」中也能随时切换。"))
             Spacer(minLength: 0)
         }
-    }
-
-    private var captionSubpage: some View {
-        let engine = CaptionEngine.shared
-        let _ = engine.stateRevision
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                SquareBackButton(help: String(localized: "回到朗读")) {
-                    withAnimation(YYMotion.standard) { focus.close() }
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("桌面书词")
-                        .font(.yy(size: 15.5, weight: .semibold))
-                        .foregroundStyle(YYColor.t1)
-                    Text(engine.triggerModeSubtitle)
-                        .font(.yy(size: 11.5))
-                        .foregroundStyle(YYColor.t2)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                HStack(spacing: 8) {
-                    Text(engine.settings.enabled ? String(localized: "已开启") : String(localized: "已关闭"))
-                        .font(.yy(size: 11.5))
-                        .foregroundStyle(YYColor.t2)
-                    SettingsSwitch(isOn: Binding(
-                        get: { engine.settings.enabled },
-                        set: { on in engine.setEnabledFromUI(on) }
-                    ))
-                }
-            }
-            .padding(.trailing, 6)
-
-            ScrollView {
-                CaptionSettingsSections(isMac: true)
-                    .padding(.bottom, 20)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .padding(.trailing, 6)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// The value doubles as a menu of the reading window's marks, plus wherever the slider left it.
@@ -583,7 +540,7 @@ private struct SourceRow: View {
                                 .padding(.vertical, 1.5)
                                 .background(YYColor.t1.opacity(0.07), in: .capsule)
                         case .cloud(let p) where p.isFreeOnline:
-                            Text("免 Key")
+                            Text("免密钥")
                                 .font(.yy(size: 10, weight: .semibold))
                                 .foregroundStyle(YYColor.ok)
                                 .padding(.horizontal, 6)
@@ -592,15 +549,15 @@ private struct SourceRow: View {
                         case .cloud(let p) where p.isLocal && on:
                             HStack(spacing: 4) {
                                 Circle()
-                                    .fill(localOffline ? YYTint.standard.accent : YYColor.ok)
+                                    .fill(localOffline ? YYColor.warn : YYColor.ok)
                                     .frame(width: 5.5, height: 5.5)
                                 Text(localOffline ? String(localized: "服务未启动") : (p.isAutoDiscovered && !UserDefaults.standard.bool(forKey: p.enabledName) ? String(localized: "本机自动发现") : String(localized: "本机运行中")))
                                     .font(.yy(size: 10, weight: .medium))
-                                    .foregroundStyle(localOffline ? YYTint.standard.accent : YYColor.ok)
+                                    .foregroundStyle(localOffline ? YYColor.warn : YYColor.ok)
                             }
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background((localOffline ? YYTint.standard.accent : YYColor.ok).opacity(0.1), in: .capsule)
+                            .background((localOffline ? YYColor.warn : YYColor.ok).opacity(0.1), in: .capsule)
                         default:
                             EmptyView()
                         }
@@ -626,7 +583,7 @@ private struct SourceRow: View {
                             if !on {
                                 Text(p.blurb)
                             } else if p == .edge {
-                                Text("\(source.voiceCount) 个微软神经音色 · 免 Key 直连，已读缓存在本机")
+                                Text("\(source.voiceCount) 个微软神经音色 · 免密钥直连，已读缓存在本机")
                             } else if p == .free {
                                 Text("\(source.voiceCount) 个中英音色 · 免注册开箱即听，已读缓存在本机")
                             } else if p.isLocal {
@@ -770,7 +727,7 @@ struct VoiceSourcePage: View {
                 #if os(macOS)
                 Text("点击试听，悬停后点击「选择」").font(.yy(size: 11)).foregroundStyle(YYColor.t3).lineLimit(1)
                 #else
-                Text("点击试听，满意后点击「选择」").font(.yy(size: 11)).foregroundStyle(YYColor.t3).lineLimit(1).minimumScaleFactor(0.8)
+                Text("轻点试听，满意后轻点「选择」").font(.yy(size: 11)).foregroundStyle(YYColor.t3).lineLimit(1).minimumScaleFactor(0.8)
                 #endif
             }
             .padding(.top, 12).padding(.bottom, 8)
@@ -1088,7 +1045,7 @@ struct VoiceSourcePage: View {
             } catch {
                 guard fishActiveQuery == trimmed else { return }
                 fishSearching = false
-                fishSearchError = error.localizedDescription
+                fishSearchError = Library.userMessage(for: error, fallback: String(localized: "搜索社区音色失败，请稍后重试"))
             }
         }
     }
@@ -1111,7 +1068,7 @@ struct VoiceSourcePage: View {
                 focus.reload()
             } catch {
                 fishAddingRef = false
-                fishAddError = error.localizedDescription
+                fishAddError = Library.userMessage(for: error, fallback: String(localized: "添加自定义音色失败，请核对后重试"))
             }
         }
     }
@@ -1177,7 +1134,7 @@ struct VoiceSourcePage: View {
                     HStack(spacing: 4) {
                         Image(systemName: fishAddOpen ? "chevron.up" : "plus")
                             .font(.yy(size: 10, weight: .semibold))
-                        Text("reference_id")
+                        Text("音色 ID")
                             .font(.yy(size: 11, weight: .medium))
                     }
                     .foregroundStyle(fishAddOpen ? YYColor.t1 : YYColor.t2)
@@ -1187,13 +1144,13 @@ struct VoiceSourcePage: View {
                     .ring(fishAddOpen ? YYColor.t2.opacity(0.4) : YYColor.line, radius: 9)
                 }
                 .buttonStyle(.plain)
-                .help(Text("手动添加自定义 reference_id 音色"))
+                .help(Text("手动添加自定义音色 ID"))
             }
 
             if fishAddOpen {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        TextField(String(localized: "粘贴 reference_id 或 fish.audio/m/…"), text: $fishRefInput)
+                        TextField(String(localized: "粘贴音色 ID 或 fish.audio 音色链接"), text: $fishRefInput)
                             .textFieldStyle(.plain)
                             .font(.yy(size: 11.5, design: .monospaced))
                             .foregroundStyle(YYColor.t1)
@@ -1299,7 +1256,7 @@ struct VoiceSourcePage: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
         } else if fishSearchResults.isEmpty {
-            Text("未找到匹配的 Fish 音色，也可点上方「+ reference_id」直接添加")
+            Text("未找到匹配的 Fish 音色，也可点上方「+ 音色 ID」直接添加")
                 .font(.yy(size: 11))
                 .foregroundStyle(YYColor.t3)
                 .multilineTextAlignment(.center)
@@ -1364,7 +1321,7 @@ struct VoiceSourcePage: View {
                             focus.reload()
                         } catch {
                             fishLoadingMore = false
-                            fishLoadMoreError = error.localizedDescription
+                            fishLoadMoreError = Library.userMessage(for: error, fallback: String(localized: "加载社区音色失败，请稍后重试"))
                         }
                     }
                 } label: {
@@ -1838,7 +1795,7 @@ private struct SourceTabs: View {
                 let label: String = switch s {
                 case .neural: String(localized: "\(s.title)（本机离线）")
                 case .mac: String(localized: "\(s.title)（本机离线）")
-                case .cloud(let p): p.isFreeOnline ? String(localized: "\(p.title)（免 Key）") : p.title
+                case .cloud(let p): p.isFreeOnline ? String(localized: "\(p.title)（免密钥）") : p.title
                 }
                 if s == selection {
                     Label(label, systemImage: "checkmark")
@@ -2277,7 +2234,7 @@ private struct VoiceMessage: View {
                                     }
                                     .frame(width: 12, height: 12)
                                     Text(isQueued
-                                        ? String(localized: "下载中 \(Int((frac * 100).rounded()))% · 下好后自动启用")
+                                        ? String(localized: "下载中 \(Int((frac * 100).rounded()))% · 下载完成后自动启用")
                                         : String(localized: "下载中 \(Int((frac * 100).rounded()))% · 点此预约选用"))
                                         .font(.yy(size: 11.5, weight: isQueued ? .semibold : .medium))
                                         .monospacedDigit()
@@ -2539,17 +2496,17 @@ struct ListeningVoiceCard: View {
     private static func cost(_ v: any Voice) -> String {
         guard let c = v as? CloudVoice else { return String(localized: "免费 · 不联网") }
         switch c.provider {
-        case .edge: return String(localized: "免 Key 免费 · 微软 Edge 神经语音")
-        case .free: return String(localized: "免 Key 免费 · 百度在线语音")
-        case .volcengine: return String(localized: "按字符计费 · 走你的火山引擎")
-        case .fish: return String(localized: "按字符计费 · 走你的 Fish Audio")
+        case .edge: return String(localized: "免密钥免费 · 微软 Edge 神经语音")
+        case .free: return String(localized: "免密钥免费 · 百度在线语音")
+        case .volcengine: return String(localized: "按字符计费 · 由你的火山引擎账号结算")
+        case .fish: return String(localized: "按字符计费 · 由你的 Fish Audio 账号结算")
         case .xiaomi: return String(localized: "限时免费 · 小米开放平台")
-        case .siliconflow: return String(localized: "按量计费 · 走你的硅基流动")
-        case .dashscope: return String(localized: "约 0.1 元/千字 · 走你的百炼")
-        case .minimax: return String(localized: "按字符计费 · 走你的 MiniMax")
-        case .openai: return String(localized: "按字数 · 走你的 OpenAI")
+        case .siliconflow: return String(localized: "按量计费 · 由你的硅基流动账号结算")
+        case .dashscope: return String(localized: "约 0.1 元/千字 · 由你的百炼账号结算")
+        case .minimax: return String(localized: "按字符计费 · 由你的 MiniMax 账号结算")
+        case .openai: return String(localized: "按字数 · 由你的 OpenAI 账号结算")
         case .azure: return String(localized: "每月 50 万字免费")
-        case .elevenlabs: return String(localized: "按字数 · 走你的账号")
+        case .elevenlabs: return String(localized: "按字数 · 由你的账号结算")
         case .deepgram: return String(localized: "按字符计费 · 注册含免费额度")
         case .voicestudio, .voicebox, .mlxaudio, .speaches, .local: return String(localized: "本地免费 · 不出局域网")
         }
@@ -2641,3 +2598,169 @@ private struct UndoButton: View {
         .onHover { hovering = $0 }
     }
 }
+
+#if os(macOS)
+private struct MacAsrSettingsSection: View {
+    @AppStorage(CohereListener.enginePrefKey) private var engineRaw = AsrEnginePref.auto.rawValue
+    @AppStorage(CohereListener.modelTierKey) private var tierRaw = AsrModelTier.nano.rawValue
+    @AppStorage(CohereListener.cleanModeKey) private var cleanMode = true
+    @AppStorage(CohereListener.diarizeEnabledKey) private var diarizeEnabled = true
+    @State private var confirming: YYConfirm?
+
+    private var engine: AsrEnginePref { AsrEnginePref(rawValue: engineRaw) ?? .auto }
+    private var tier: AsrModelTier { AsrModelTier(rawValue: tierRaw) ?? .nano }
+
+    var body: some View {
+        let dl = CohereDownload.shared
+        let runtimeOK = CohereListener.runtimeAvailable()
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsHeading(String(localized: "离线语音识别"), note: String(localized: "用于播客边听边转、有声书跟读、语音记想法与外语跟读评分"))
+                .padding(.bottom, -2)
+            FlatCard {
+                SettingsRow(String(localized: "识别引擎"), detail: engine.summary) {
+                    YYPaperDropdown(
+                        entries: AsrEnginePref.allCases.map { choice in
+                            .option(id: choice.rawValue, title: choice.title, selected: choice == engine) {
+                                engineRaw = choice.rawValue
+                            }
+                        },
+                        align: .trailing,
+                        minWidth: 176
+                    ) {
+                        YYPaperPickerLabel(title: engine.title, compact: true)
+                    }
+                }
+                Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 9)
+                SettingsRow(String(localized: "模型档位"), detail: tier.summary) {
+                    YYPaperDropdown(
+                        entries: AsrModelTier.allCases.map { choice in
+                            .option(
+                                id: choice.rawValue,
+                                title: choice.title,
+                                selected: choice == tier,
+                                disabled: choice == .full && !AsrModelTier.fullSupportedOnDevice
+                            ) {
+                                tierRaw = choice.rawValue
+                                CohereDownload.shared.refresh()
+                            }
+                        },
+                        align: .trailing,
+                        minWidth: 176
+                    ) {
+                        YYPaperPickerLabel(title: tier.title, compact: true)
+                    }
+                }
+                Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 9)
+                SettingsRow(String(localized: "去除语气词与重复（纯净转写）"), detail: String(localized: "播客字幕与语音想法默认开启；克隆质检与跟读评分自动保持原声逐字")) {
+                    SettingsSwitch(isOn: $cleanMode)
+                }
+                Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 9)
+                SettingsRow(tier == .full ? String(localized: "Cohere Transcribe 2.0 Full") : String(localized: "Cohere Transcribe 2.0 Nano"), detail: String(localized: "14 语通用离线语音识别模型 · 约 \(tier.totalMegabytes) MB（粤语自动回退系统识别）")) {
+                    modelTrailing(phase: dl.phase(for: tier), runtimeOK: runtimeOK, mb: tier.totalMegabytes, onStart: { dl.start(tier: tier) }, onRemove: { dl.remove(tier: tier) })
+                }
+                Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 9)
+                SettingsRow(String(localized: "智能人声检测（过滤配乐）"), detail: String(localized: "约 1.2 MB · 自动跳过播客片头曲与背景音乐，减少误识别")) {
+                    addonTrailing(phase: dl.vadPhase, sizeLabel: "1.2 MB", onStart: { dl.startVad() }, onRemove: { dl.removeVad() })
+                }
+                Rectangle().fill(YYColor.line).frame(height: 0.5).padding(.horizontal, 9)
+                SettingsRow(String(localized: "播客自动区分主持人与嘉宾"), detail: String(localized: "自动区分最多 4 位说话人 · 约 \(CohereListener.diarizeMegabytes) MB")) {
+                    HStack(spacing: 10) {
+                        SettingsSwitch(isOn: $diarizeEnabled)
+                        addonTrailing(phase: dl.diarizePhase, sizeLabel: "\(CohereListener.diarizeMegabytes) MB", onStart: { dl.startDiarize() }, onRemove: { dl.removeDiarize() })
+                    }
+                    .fixedSize()
+                }
+            }
+            .settingsAnchor(.listeningAsr, card: true)
+            SettingsNote(String(localized: "播客转写优先输出当前播放位置的首屏字幕（约 3–5 秒可开始阅读），并在后台批处理补齐全文；支持 14 语离线跟读评分与语音记想法。"))
+        }
+        .onAppear { CohereDownload.shared.refresh() }
+        .yyConfirm($confirming)
+    }
+
+    @ViewBuilder
+    private func modelTrailing(
+        phase: CohereDownload.Phase,
+        runtimeOK: Bool,
+        mb: Int,
+        onStart: @escaping () -> Void,
+        onRemove: @escaping () -> Void
+    ) -> some View {
+        switch phase {
+        case .unsupported:
+            SettingsPill(String(localized: "当前设备不支持"), tone: .quiet)
+        case .downloading(let frac):
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("\(Int((frac * 100).rounded()))%")
+                    .font(.yy(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(YYColor.ok)
+            }
+            .fixedSize()
+        case .ready:
+            HStack(spacing: 8) {
+                let backend = CohereDownload.shared.activeBackend
+                let readyTitle = runtimeOK
+                    ? (backend.map { String(localized: "已就绪 · \($0)") } ?? String(localized: "已就绪"))
+                    : String(localized: "仅存储")
+                SettingsPill(readyTitle, tone: runtimeOK ? .ok : .warn)
+                Button(String(localized: "移除"), role: .destructive) {
+                    confirming = YYConfirm(
+                        title: String(localized: "移除离线语音识别模型？"),
+                        message: String(localized: "已生成的播客字幕与有声书文字版不受影响；移除后可随时重新下载。"),
+                        button: String(localized: "移除")
+                    ) {
+                        onRemove()
+                    }
+                }
+                .controlSize(.small)
+            }
+            .fixedSize()
+        case .failed:
+            Button(String(localized: "重试下载"), action: onStart)
+                .controlSize(.small)
+                .fixedSize()
+        case .idle:
+            Button(String(localized: "下载（\(mb) MB）"), action: onStart)
+                .controlSize(.small)
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private func addonTrailing(
+        phase: CohereDownload.Phase,
+        sizeLabel: String,
+        onStart: @escaping () -> Void,
+        onRemove: @escaping () -> Void
+    ) -> some View {
+        switch phase {
+        case .unsupported:
+            SettingsPill(String(localized: "不支持"), tone: .quiet)
+        case .downloading(let frac):
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("\(Int((frac * 100).rounded()))%")
+                    .font(.yy(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(YYColor.ok)
+            }
+            .fixedSize()
+        case .ready:
+            HStack(spacing: 6) {
+                SettingsPill(String(localized: "已就绪"), tone: .ok)
+                Button(String(localized: "移除"), role: .destructive, action: onRemove)
+                    .controlSize(.small)
+            }
+            .fixedSize()
+        case .failed:
+            Button(String(localized: "重试"), action: onStart)
+                .controlSize(.small)
+                .fixedSize()
+        case .idle:
+            Button(String(localized: "下载（\(sizeLabel)）"), action: onStart)
+                .controlSize(.small)
+                .fixedSize()
+        }
+    }
+}
+#endif

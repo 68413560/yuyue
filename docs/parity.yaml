@@ -596,6 +596,28 @@ features:
         tests:
           - windows:Yuyue.Tests/SpeechAndDramaTests.cs::SpeechAndDramaTests
 
+  - id: reading.unified_timer
+    title: 统一「定时」（睡眠定时 + 休息提醒，支持快选/滑条/直输、睡眠让位、顶栏微胶囊与轻提醒条）
+    owner_layer: native
+    testing_ref: 二.2
+    platforms:
+      mac:
+        status: done
+        tests:
+          - apple:YuyueSnapshotTests/WalkthroughRegressionTests.swift::restReminderClockLifecycle
+      ios:
+        status: done
+        tests:
+          - apple:YuyueSnapshotTests/WalkthroughRegressionTests.swift::restReminderClockLifecycle
+      android:
+        status: done
+        tests:
+          - android:app/src/test/java/app/yuyue/speech/PlayerLogicTest.kt::restReminderClockLifecycleAndSleepDeferral
+      windows:
+        status: done
+        tests:
+          - windows:Yuyue.Tests/SpeechAndDramaTests.cs::RestReminderClock_CountsActiveReadingPausesWhenIdleOrSleepingSnoozesAndResets
+
   - id: listening.local_and_cloud_voices
     title: 本机离线声音（Kokoro / ZipVoice）与在线/云端声音（百度在线语音 / EdgeTTS / 自定义）
     owner_layer: core+native
@@ -786,7 +808,7 @@ features:
           - windows:Yuyue.Tests/WebSearchAndTranslateTests.cs::WebSearchBrandHashAndHostExtractionAreDeterministic
 
   - id: foreign.multi_translate
-    title: 免费多引擎并发翻译（微软 Edge/Google/Lingva/腾讯云 TMT/DeepL/自定义 HTTP/AI 精翻与整页双语引擎切换）
+    title: 免费多引擎并发翻译（必应/Google/bilibili 翻译/MyMemory/智谱/硅基流动/小米 MiMo/腾讯云/火山/百度/DeepL/自定义 HTTP、分级资费标签、源/目标语言偏好与独立翻译设置直达）
     owner_layer: core+native
     testing_ref: 一.9c
     platforms:
@@ -794,6 +816,7 @@ features:
         status: done
         tests:
           - rust:yuyue-core/src/translate.rs::edge_auth_and_batch_request_and_response
+          - rust:yuyue-core/src/translate.rs::mymemory_baidu_volcengine_and_free_llm_providers
           - rust:yuyue-core/src/translate.rs::tencent_tmt_tc3_signing_and_error_code_classification
           - rust:yuyue-core/src/translate.rs::custom_http_json_escaping_and_jsonpath
           - apple:YuyueSnapshotTests/WebSearchAndTranslateTests.swift::WebSearchAndTranslateTests
@@ -801,6 +824,7 @@ features:
         status: done
         tests:
           - rust:yuyue-core/src/translate.rs::edge_auth_and_batch_request_and_response
+          - rust:yuyue-core/src/translate.rs::mymemory_baidu_volcengine_and_free_llm_providers
           - rust:yuyue-core/src/translate.rs::tencent_tmt_tc3_signing_and_error_code_classification
           - rust:yuyue-core/src/translate.rs::custom_http_json_escaping_and_jsonpath
           - apple:YuyueSnapshotTests/WebSearchAndTranslateTests.swift::WebSearchAndTranslateTests
@@ -808,6 +832,7 @@ features:
         status: done
         tests:
           - rust:yuyue-core/src/translate.rs::edge_auth_and_batch_request_and_response
+          - rust:yuyue-core/src/translate.rs::mymemory_baidu_volcengine_and_free_llm_providers
           - rust:yuyue-core/src/translate.rs::tencent_tmt_tc3_signing_and_error_code_classification
           - rust:yuyue-core/src/translate.rs::custom_http_json_escaping_and_jsonpath
           - android:app/src/test/java/app/yuyue/reader/WebSearchAndTranslateTest.kt::WebSearchAndTranslateTest
@@ -815,6 +840,7 @@ features:
         status: done
         tests:
           - rust:yuyue-core/src/translate.rs::edge_auth_and_batch_request_and_response
+          - rust:yuyue-core/src/translate.rs::mymemory_baidu_volcengine_and_free_llm_providers
           - rust:yuyue-core/src/translate.rs::tencent_tmt_tc3_signing_and_error_code_classification
           - rust:yuyue-core/src/translate.rs::custom_http_json_escaping_and_jsonpath
           - windows:Yuyue.Tests/WebSearchAndTranslateTests.cs::MultiTranslateBatchCapabilitiesAndErrorFormatting
@@ -1099,6 +1125,43 @@ features:
         tests:
           - windows:Yuyue.Tests/SyncAndPodcastTests.cs::GroupWordsIntoMagazineSentences_SplitsByPunctuationAndPause
           - rust:yuyue-core/src/podcast_hub/store.rs::imports_subtitle_bytes_and_backfills_legacy_word_timings_and_rss_transcript_url
+
+  - id: podcast.cohere_offline_asr
+    title: 本地离线 14 语语音识别（Cohere Transcribe 2.0 Nano/Full · GPU 批处理 · 神经 VAD · 流式 4 说话人分离 · 秒出字幕 · 离线语音输入 · 开口跟读）
+    owner_layer: core+native
+    testing_ref: 六.2
+    platforms:
+      mac:
+        status: done
+        tests:
+          - rust:yuyue-core/src/cohere_asr.rs::vad_skips_silence_and_flat_tone
+          - rust:yuyue-core/src/cohere_asr.rs::batch_grouping_respects_length_ratio_and_max_size
+          - rust:yuyue-core/src/cohere_asr.rs::shadowing_evaluates_accuracy_missed_substituted_hesitations_and_pace
+          - rust:yuyue-core/src/podcast_hub/store.rs::imports_subtitle_bytes_and_backfills_legacy_word_timings_and_rss_transcript_url
+          - rust:yuyue-core/src/podcast_hub/parse.rs::groups_spaced_european_and_korean_words_with_spaces_and_assigns_speakers
+          - rust:yuyue-core/src/audiobook/phon.rs::multilingual_14_lang_folding_works
+          - apple:YuyueSnapshotTests/WebSearchAndTranslateTests.swift::WebSearchAndTranslateTests
+      ios:
+        status: done
+        tests:
+          - rust:yuyue-core/src/cohere_asr.rs::vad_splits_long_continuous_speech_under_24s
+          - rust:yuyue-core/src/cohere_asr.rs::status_codes_map_to_typed_error_kinds
+          - rust:yuyue-core/src/cohere_asr.rs::shadowing_evaluates_accuracy_missed_substituted_hesitations_and_pace
+          - apple:YuyueSnapshotTests/WebSearchAndTranslateTests.swift::WebSearchAndTranslateTests
+      android:
+        status: done
+        tests:
+          - rust:yuyue-core/src/cohere_asr.rs::vad_splits_pauses_and_merges_short_clauses
+          - rust:yuyue-core/src/cohere_asr.rs::status_codes_map_to_typed_error_kinds
+          - rust:yuyue-core/src/cohere_asr.rs::shadowing_evaluates_accuracy_missed_substituted_hesitations_and_pace
+          - android:app/src/test/java/app/yuyue/speech/CohereAndOfflineVoiceTest.kt::CohereAndOfflineVoiceTest
+      windows:
+        status: done
+        tests:
+          - rust:yuyue-core/src/cohere_asr.rs::language_normalization_and_cantonese_rejection
+          - rust:yuyue-core/src/cohere_asr.rs::status_codes_map_to_typed_error_kinds
+          - rust:yuyue-core/src/cohere_asr.rs::shadowing_evaluates_accuracy_missed_substituted_hesitations_and_pace
+          - windows:Yuyue.Tests/CohereAndOfflineVoiceTests.cs::CohereAndOfflineVoiceTests
 
   - id: updates.in_app
     title: 应用内检查更新与中英文更新日志

@@ -869,8 +869,8 @@ fn write_local_source(dir: &Path, source: &LocalSource) -> Result<()> {
 
 fn not_found_source_error() -> CoreError {
     CoreError::not_found(crate::i18n::tr(
-        "源文件已移走或不可访问。可从原位置重新添加这本书。",
-        "The source file moved or is unavailable. Add the book again from its current location.",
+        "原文件已被移动或无法读取，请重新导入此书",
+        "The original file was moved or can't be read. Import this book again.",
     ))
 }
 
@@ -1901,7 +1901,7 @@ fn build_txt(
         });
     }
     if built.is_empty() {
-        return Err(CoreError::bad_book("the file has no text"));
+        return Err(CoreError::Empty);
     }
     let start = start.min(built.len() - 1) as u32;
     let parsed_fallback = txt::parse_title_author(fallback_title);

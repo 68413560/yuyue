@@ -392,7 +392,7 @@ struct MacPodcastView: View {
             withAnimation(YYMotion.quick) { showFilter = .all }
         } label: {
             PodcastGlyphView(glyph: .allGrid, size: 13.5, lineWidth: 1.45)
-                .foregroundStyle(on ? tint.accent : YYColor.t3)
+                .foregroundStyle(on ? YYColor.t1 : YYColor.t3)
                 .frame(width: 30, height: 28)
                 .background {
                     if on {
@@ -774,7 +774,7 @@ struct MacPodcastView: View {
                     }
                     Text(noteText)
                         .fontWeight(.regular)
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                     if showProgress && dur > 0 {
                         PodcastHomeLiveTimeScope(hub: hub, isActive: isCurrent, fallbackTime: issue.positionSec) { pos in
                             let rem = PodcastFormat.remaining(position: pos, duration: dur)
@@ -902,7 +902,7 @@ struct MacPodcastView: View {
                 HStack(spacing: 11) {
                     Image(systemName: "play.fill")
                         .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(isHovered ? tint.accent : YYColor.t3.opacity(0.5))
+                        .foregroundStyle(isHovered ? YYColor.t1 : YYColor.t3.opacity(0.5))
                         .frame(width: 14, height: 22, alignment: .leading)
 
                     PodcastShowMark(title: String(localized: "书房电台"), isStudio: true, size: 22)
@@ -916,7 +916,7 @@ struct MacPodcastView: View {
                         HStack(spacing: 5) {
                             Text(item.accent)
                                 .fontWeight(.regular)
-                                .foregroundStyle(tint.accent)
+                                .foregroundStyle(YYColor.t2)
                             Text("·").foregroundStyle(YYColor.t3)
                             Text(item.tail)
                                 .foregroundStyle(YYColor.t3)
@@ -1044,7 +1044,7 @@ struct MacPodcastView: View {
                                     } else {
                                         PodcastPaperPill(
                                             title: busy ? String(localized: "订阅中") : String(localized: "订阅"),
-                                            accent: true,
+                                            accent: false,
                                             height: 24,
                                             horizontalPadding: 10
                                         ) {
@@ -1079,7 +1079,7 @@ struct MacPodcastView: View {
                     .foregroundStyle(YYColor.t1)
                 HStack(alignment: .center, spacing: 6) {
                     Circle()
-                        .fill(tint.accent.opacity(0.68))
+                        .fill(YYColor.t3.opacity(0.45))
                         .frame(width: 4, height: 4)
                         .offset(y: -3.5)
                     Text(PodcastFormat.editorialDate())
@@ -1235,7 +1235,7 @@ struct MacPodcastView: View {
                     dropdownActionRow(
                         symbol: "waveform",
                         title: String(localized: "导入本地音频文件"),
-                        subtitle: String(localized: "把 .mp3 / .m4a 讲座或访谈放进收听台"),
+                        subtitle: String(localized: "把 .mp3 / .m4a 讲座或访谈加入收听台"),
                         trailing: String(localized: "选择")
                     ) {
                         dismissSearch()
@@ -1290,8 +1290,8 @@ struct MacPodcastView: View {
                                     }
                                     Spacer(minLength: 6)
                                     Text("打开")
-                                        .font(.yy(size: 11, weight: .semibold))
-                                        .foregroundStyle(tint.accent)
+                                        .font(.yy(size: 11, weight: .medium))
+                                        .foregroundStyle(YYColor.t2)
                                 }
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 7)
@@ -1344,8 +1344,8 @@ struct MacPodcastView: View {
                 }
                 Spacer(minLength: 6)
                 Text(trailing)
-                    .font(.yy(size: 11, weight: .semibold))
-                    .foregroundStyle(tint.accent)
+                    .font(.yy(size: 11, weight: .medium))
+                    .foregroundStyle(YYColor.t2)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
@@ -1358,7 +1358,7 @@ struct MacPodcastView: View {
         // Flush-aligned 5 circular quick buttons: first aligns cleanly under the search icon,
         // last aligns cleanly under the `/` keycap, with equal spacing between all 5 circles.
         HStack(alignment: .top, spacing: 0) {
-            quickCircleItem(glyph: .plus, title: String(localized: "生成一期"), accent: true) {
+            quickCircleItem(glyph: .plus, title: String(localized: "生成一期")) {
                 studioSheet = StudioLaunch(kind: .weeklyDigest)
             }
             Spacer(minLength: 4)
@@ -1374,7 +1374,7 @@ struct MacPodcastView: View {
                 openOrBrewStudio(.vocabRadio)
             }
             Spacer(minLength: 4)
-            quickCircleItem(glyph: .link, title: String(localized: "贴单集")) {
+            quickCircleItem(glyph: .link, title: String(localized: "粘贴单集")) {
                 pasteLinkOrFocusSearch()
             }
         }
@@ -1461,7 +1461,7 @@ struct MacPodcastView: View {
                             HStack {
                                 Text(speakerLabel)
                                     .font(.yy(size: 11, weight: .medium))
-                                    .foregroundStyle(tint.accent)
+                                    .foregroundStyle(YYColor.t2)
                                     .lineLimit(1)
                                 Spacer()
                                 Text(issue.studioKind != nil ? String(localized: "本地声卡 · 不剧透锁") : PodcastFormat.trackLabel(issue.track))
@@ -1538,8 +1538,8 @@ struct MacPodcastView: View {
                     onSkipBack: { hub.skip(by: -15) },
                     onTogglePlay: { hub.selectAndPlay(issue) },
                     onSkipForward: { hub.skip(by: 15) },
-                    onCycleRate: {
-                        hub.cycleRate()
+                    onChooseRate: { r in
+                        hub.rate = Float(r)
                         showToast(String(localized: "倍速 \(PodcastHub.formatRate(hub.rate))"))
                     },
                     onSelectTrack: { newTrack in
@@ -1601,7 +1601,7 @@ struct MacPodcastView: View {
                             HStack {
                                 Text("林深 · 书房主播")
                                     .font(.yy(size: 11, weight: .medium))
-                                    .foregroundStyle(tint.accent)
+                                    .foregroundStyle(YYColor.t2)
                                     .lineLimit(1)
                                 Spacer()
                                 Text("本地声卡 · 防剧透锁")
@@ -1660,8 +1660,8 @@ struct MacPodcastView: View {
                     onSkipBack: { showToast(String(localized: "生成一期书房电台或订阅节目后即可收听")) },
                     onTogglePlay: openBrew,
                     onSkipForward: { showToast(String(localized: "生成一期书房电台或订阅节目后即可收听")) },
-                    onCycleRate: {
-                        hub.cycleRate()
+                    onChooseRate: { r in
+                        hub.rate = Float(r)
                         showToast(String(localized: "默认倍速 \(PodcastHub.formatRate(hub.rate))"))
                     },
                     onSelectTrack: { newTrack in
@@ -1683,7 +1683,7 @@ struct MacPodcastView: View {
         onSkipBack: @escaping () -> Void,
         onTogglePlay: @escaping () -> Void,
         onSkipForward: @escaping () -> Void,
-        onCycleRate: @escaping () -> Void,
+        onChooseRate: @escaping (Double) -> Void,
         onSelectTrack: @escaping (PodcastTrack) -> Void,
         onClip: @escaping () -> Void
     ) -> some View {
@@ -1703,7 +1703,17 @@ struct MacPodcastView: View {
             .padding(.horizontal, 2)
 
             compactTextControl("+15s", action: onSkipForward)
-            compactTextControl(PodcastHub.formatRate(hub.rate), action: onCycleRate)
+            YYSpeedMenu(rate: Double(hub.rate), choose: onChooseRate) {
+                Text(PodcastHub.formatRate(hub.rate))
+                    .font(.yy(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(YYColor.t3)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 4.5)
+                    .frame(height: 26)
+                    .contentShape(.rect)
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
 
@@ -1740,8 +1750,8 @@ struct MacPodcastView: View {
                     PodcastTrackSegmentedControl(selection: track, compact: false, onSelect: onSelectTrack)
                 } else if let studioNote {
                     Text(studioNote)
-                        .font(.yy(size: 11, weight: .medium))
-                        .foregroundStyle(tint.accent)
+                        .font(.yy(size: 11))
+                        .foregroundStyle(YYColor.t3)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 clipButton
@@ -1756,8 +1766,8 @@ struct MacPodcastView: View {
                     PodcastTrackSegmentedControl(selection: track, compact: true, onSelect: onSelectTrack)
                 } else if let studioNote {
                     Text(studioNote)
-                        .font(.yy(size: 10.5, weight: .medium))
-                        .foregroundStyle(tint.accent)
+                        .font(.yy(size: 10.5))
+                        .foregroundStyle(YYColor.t3)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 clipButton
@@ -1775,8 +1785,8 @@ struct MacPodcastView: View {
                     PodcastTrackSegmentedControl(selection: track, compact: false, onSelect: onSelectTrack)
                 } else if let studioNote {
                     Text(studioNote)
-                        .font(.yy(size: 11, weight: .medium))
-                        .foregroundStyle(tint.accent)
+                        .font(.yy(size: 11))
+                        .foregroundStyle(YYColor.t3)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1920,7 +1930,7 @@ struct MacPodcastView: View {
             let ok = await hub.subscribeRSS(urlString: url, putLatestOnDesk: true)
             if ok {
                 dismissSearch()
-                showToast(String(localized: "已导入并放到收听台"))
+                showToast(String(localized: "已导入并加入收听台"))
             } else if let err = hub.addError {
                 showToast(err)
             }

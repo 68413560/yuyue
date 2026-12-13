@@ -37,21 +37,13 @@ struct PodcastAddSheet: View {
                     Text("添加节目")
                         .font(PodcastStyle.songti(18))
                         .foregroundStyle(YYColor.t1)
-                    Text("搜播客目录、贴单集或导入本地音频")
+                    Text("搜播客目录、粘贴单集或导入本地音频")
                         .font(.yy(size: 11.5))
                         .foregroundStyle(YYColor.t3)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                PodcastCircleIconButton(
-                    glyph: .xmark,
-                    size: 28,
-                    iconSize: 11,
-                    accessibilityLabel: String(localized: "关闭"),
-                    action: onClose
-                )
-                .focusable(false)
-                .keyboardShortcut(.cancelAction)
+                YYSheetCloseButton(action: onClose)
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
@@ -66,7 +58,7 @@ struct PodcastAddSheet: View {
                 TextField(
                     "",
                     text: $query,
-                    prompt: Text(String(localized: "搜节目名，或贴 RSS / 单集网页 / 音频链接…"))
+                    prompt: Text(String(localized: "搜节目名，或粘贴 RSS / 单集网页 / 音频链接…"))
                         .foregroundStyle(YYColor.t3.opacity(0.8))
                 )
                 .textFieldStyle(.plain)
@@ -86,17 +78,16 @@ struct PodcastAddSheet: View {
                 }
 
                 if looksLikeURL {
-                    Button(action: submitQuery) {
-                        Text(hub.isAddingFeed ? String(localized: "解析中…") : String(localized: "放入收听台"))
-                            .font(.yy(size: 11.5, weight: .medium))
-                            .foregroundStyle(YYColor.card)
-                            .padding(.horizontal, 11)
-                            .frame(height: 24)
-                            .background(YYColor.t1, in: Capsule())
-                    }
-                    .buttonStyle(YYPressStyle(scale: 0.96))
+                    PodcastPaperPill(
+                        title: hub.isAddingFeed ? String(localized: "解析中…") : String(localized: "加入收听台"),
+                        accent: true,
+                        height: 24,
+                        horizontalPadding: 10,
+                        action: submitQuery
+                    )
                     .disabled(hub.isAddingFeed)
                 } else {
+                    #if os(macOS)
                     Text("⌘V")
                         .font(.yy(size: 10, weight: .medium))
                         .foregroundStyle(YYColor.t3)
@@ -107,6 +98,7 @@ struct PodcastAddSheet: View {
                             RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                 .strokeBorder(PodcastStyle.hairline(scheme), lineWidth: 0.5)
                         )
+                    #endif
                 }
             }
             .padding(.horizontal, 12)
@@ -130,7 +122,7 @@ struct PodcastAddSheet: View {
             } else if let statusLine {
                 Text(statusLine)
                     .font(.yy(size: 11.5))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.ok)
                     .padding(.horizontal, 22)
                     .padding(.top, 8)
             }
@@ -190,9 +182,15 @@ struct PodcastAddSheet: View {
                     importingAudio = true
                 }
                 Spacer()
+                #if os(macOS)
                 Text("粘贴链接回车即可收单集")
                     .font(.yy(size: 11))
                     .foregroundStyle(YYColor.t3)
+                #else
+                Text("粘贴链接即可收取单集")
+                    .font(.yy(size: 11))
+                    .foregroundStyle(YYColor.t3)
+                #endif
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -236,7 +234,7 @@ struct PodcastAddSheet: View {
                 pickerError = nil
                 Task {
                     if let issue = await hub.importLocalAudio(from: url) {
-                        statusLine = String(localized: "已将《\(issue.title)》放入收听台")
+                        statusLine = String(localized: "已将《\(issue.title)》加入收听台")
                     }
                     #if os(iOS)
                     Library.removeInboxCopy(url)
@@ -256,8 +254,12 @@ struct PodcastAddSheet: View {
                 .foregroundStyle(YYColor.t1)
 
             VStack(alignment: .leading, spacing: 10) {
+                #if os(macOS)
                 hintRow(glyph: .allGrid, lead: String(localized: "搜节目名"), detail: String(localized: "直连公开播客目录找到 RSS，回车即可搜索并一键订阅。"))
-                hintRow(glyph: .link, lead: String(localized: "贴单集链接"), detail: String(localized: "支持小宇宙、Apple Podcasts、网页或音频直链，不强迫订阅整档节目。"))
+                #else
+                hintRow(glyph: .allGrid, lead: String(localized: "搜节目名"), detail: String(localized: "直连公开播客目录找到 RSS，搜索后即可一键订阅。"))
+                #endif
+                hintRow(glyph: .link, lead: String(localized: "粘贴单集链接"), detail: String(localized: "支持小宇宙、Apple Podcasts、网页或音频直链，不强迫订阅整档节目。"))
                 hintRow(glyph: .waves, lead: String(localized: "导入 OPML / 音频"), detail: String(localized: "一键迁入现有订阅或本地 .mp3 / .m4a 音频，支持自动关联同名字幕或本机生成逐字字幕。"))
             }
         }
@@ -268,9 +270,9 @@ struct PodcastAddSheet: View {
     private func hintRow(glyph: PodcastGlyph, lead: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             PodcastGlyphView(glyph: glyph, size: 13.5, lineWidth: 1.45)
-                .foregroundStyle(tint.accent)
+                .foregroundStyle(YYColor.t2)
                 .frame(width: 24, height: 24)
-                .background(PodcastStyle.rowTintWash(tint, scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(YYColor.inset, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(lead)
                     .font(.yy(size: 12.5, weight: .medium))
@@ -304,7 +306,7 @@ struct PodcastAddSheet: View {
                     .font(.yy(size: 11, weight: .medium))
                     .foregroundStyle(YYColor.t3)
             } else {
-                PodcastPaperPill(title: String(localized: "订阅"), accent: true, height: 25, horizontalPadding: 11) {
+                PodcastPaperPill(title: String(localized: "订阅"), accent: false, height: 25, horizontalPadding: 11) {
                     Task {
                         if await hub.subscribeRSS(urlString: hit.feedURL, putLatestOnDesk: true) {
                             subscribedURLs.insert(hit.feedURL)
@@ -324,7 +326,7 @@ struct PodcastAddSheet: View {
         if looksLikeURL {
             Task {
                 if await hub.subscribeRSS(urlString: q, putLatestOnDesk: true) {
-                    statusLine = String(localized: "已放入收听台")
+                    statusLine = String(localized: "已加入收听台")
                     onClose()
                 }
             }

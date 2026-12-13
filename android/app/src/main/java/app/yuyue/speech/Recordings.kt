@@ -62,12 +62,12 @@ class Recordings(private val context: Context, private val library: Library) {
         val rec = runCatching { library.core.audioRecording(audio.id) }.getOrElse { return }
         val job = TextJob(rec.files.size, rec.seconds)
         textJobs[audio.id] = job
-        val lang = if (audio.language.startsWith("en")) "en" else "zh"
+        val lang = CohereListener.normalizeRequestLanguage(audio.language)
         library.scope.launch {
             try {
-                if (!Listener.installed(library.dataDir)) {
+                if (!Listener.preferredInstalled(library.dataDir, lang)) {
                     job.downloaded = 0.0
-                    Listener.ensure(library.dataDir) { p -> library.scope.launch { job.downloaded = p } }
+                    Listener.ensurePreferred(library.dataDir, lang) { p -> library.scope.launch { job.downloaded = p } }
                     job.downloaded = null
                 }
                 val words = mutableListOf<uniffi.yuyue_core.HeardWord>()
@@ -75,9 +75,9 @@ class Recordings(private val context: Context, private val library: Library) {
                 for ((i, f) in rec.files.withIndex()) {
                     job.file = i
                     val base = offset
-                    val got = Listener.file(library.dataDir, File(f.path), lang, offset) { s -> library.scope.launch { job.heard = base + s } }
+                    val got = Listener.filePreferred(library.dataDir, File(f.path), lang, offset, vadSplit = true) { s -> library.scope.launch { job.heard = base + s } }
                     if (got == null) {
-                        job.problem = app.yuyue.t("转写没做完，再点一次接着转")
+                        job.problem = t("转写未完成，请重试以继续")
                         return@launch
                     }
                     words += got
@@ -95,7 +95,9 @@ class Recordings(private val context: Context, private val library: Library) {
                 throw e
             } catch (e: Exception) {
                 job.downloaded = null
-                job.problem = app.yuyue.t("转写没做完，再点一次接着转")
+                job.problem = t("转写未完成，请重试以继续")
+            } finally {
+                CohereListener.unload()
             }
         }
     }
@@ -187,13 +189,13 @@ class Recordings(private val context: Context, private val library: Library) {
                 making = null
                 // The new lay-out (听写 by the model's letters → 粗对齐 → 精修), from what was just saved.
                 work.start(audio.id, ebook.id, null)
-                library.note(Library.Toast.Icon.Check, t("《%@》有声书合成完成", ebook.title), t("打开书，点朗读就是主播的声音"))
+                library.note(Library.Toast.Icon.Check, t("《%@》有声书对齐完成", ebook.title), t("打开书籍后点击朗读即可聆听原声"))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 m.problem = if (Library.outOfSpace(e)) t("存储空间不足，下载听读对齐模型需要约 800 MB 可用空间")
                     else if (e is java.io.IOException) t("听读对齐模型下载失败，请检查网络后重试")
-                    else t("合成没做完（%@）", e.message ?: e.toString())
+                    else t("有声书对齐未能完成，请重试")
             }
         }
     }

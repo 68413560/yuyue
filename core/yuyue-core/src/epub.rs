@@ -509,7 +509,7 @@ pub(crate) fn evict_cached_under(dir: &Path) {
 
 /// Reads a resource entry directly from `original.epub` on demand. Entries listed in
 /// `META-INF/encryption.xml` are still served if their bytes are already plaintext assets
-/// (common in decrypted / 脱壳 EPUBs), while ciphertext stays hidden.
+/// (common in EPUBs with stale encryption metadata), while ciphertext stays hidden.
 pub(crate) fn read_cached_resource(epub_path: &Path, resource: &str) -> Option<Vec<u8>> {
     safe_archive_path(resource)?;
     let key = normalize_archive_key(resource);
@@ -2879,7 +2879,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_duokan_encryption_and_locked_fonts_still_import() {
+    fn leftover_residual_encryption_and_locked_fonts_still_import() {
         assert_eq!(
             sha1(b"abc"),
             [
@@ -2904,14 +2904,14 @@ mod tests {
         let opf = r#"<?xml version="1.0" encoding="UTF-8"?>
 <package version="2.0" unique-identifier="BookId" xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <metadata>
-    <dc:title>多看脱壳测试</dc:title>
+    <dc:title>残留加密标记测试</dc:title>
     <dc:language>zh-CN</dc:language>
     <dc:identifier id="BookId">urn:uuid:5a5f6a2e-9d65-4c4b-9c25-6f6d1e1f2a3b</dc:identifier>
   </metadata>
   <manifest>
     <item id="ch1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
     <item id="f1" href="Fonts/idpf.otf" media-type="font/otf"/>
-    <item id="f2" href="Fonts/dk-locked.ttf" media-type="font/ttf"/>
+    <item id="f2" href="Fonts/locked-font.ttf" media-type="font/ttf"/>
   </manifest>
   <spine><itemref idref="ch1"/></spine>
 </package>"#.as_bytes();
@@ -2930,12 +2930,12 @@ mod tests {
   </enc:EncryptedData>
   <enc:EncryptedData>
     <enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>
-    <enc:CipherData><enc:CipherReference URI="OEBPS/Fonts/dk-locked.ttf"/></enc:CipherData>
+    <enc:CipherData><enc:CipherReference URI="OEBPS/Fonts/locked-font.ttf"/></enc:CipherData>
   </enc:EncryptedData>
 </encryption>"#;
 
         let path = write_test_epub(
-            "duokan-residual",
+            "residual-enc-meta",
             &[
                 ("META-INF/container.xml", container),
                 ("META-INF/encryption.xml", enc),
@@ -2943,17 +2943,17 @@ mod tests {
                 ("OEBPS/content.opf", opf),
                 ("OEBPS/Text/ch1.xhtml", ch1),
                 ("OEBPS/Fonts/idpf.otf", &obf_font),
-                ("OEBPS/Fonts/dk-locked.ttf", &locked_font),
+                ("OEBPS/Fonts/locked-font.ttf", &locked_font),
             ],
         );
         let mut book = read(&path).unwrap();
-        assert_eq!(book.title.as_deref(), Some("多看脱壳测试"));
+        assert_eq!(book.title.as_deref(), Some("残留加密标记测试"));
         assert!(plain_text(&book.sections[0].body).contains("正文已经是明文"));
 
-        let res_dir = std::env::temp_dir().join(format!("yuyue-duokan-res-{}", std::process::id()));
+        let res_dir = std::env::temp_dir().join(format!("yuyue-residual-enc-res-{}", std::process::id()));
         book.extract_override_resources(&res_dir).unwrap();
         assert_eq!(std::fs::read(res_dir.join("OEBPS/Fonts/idpf.otf")).unwrap(), raw_font);
-        assert!(!res_dir.join("OEBPS/Fonts/dk-locked.ttf").exists());
+        assert!(!res_dir.join("OEBPS/Fonts/locked-font.ttf").exists());
         let _ = std::fs::remove_dir_all(&res_dir);
         let _ = std::fs::remove_file(&path);
     }
@@ -2984,7 +2984,7 @@ mod tests {
         let ciphertext: Vec<u8> = (0u8..=255).cycle().take(512).collect();
 
         let path = write_test_epub(
-            "duokan-locked",
+            "encrypted-spine",
             &[
                 ("META-INF/container.xml", container),
                 ("META-INF/encryption.xml", enc),

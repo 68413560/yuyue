@@ -64,13 +64,24 @@ object FontShelf {
         private set
     private val jobs = mutableMapOf<String, Job>()
     private val families = mutableMapOf<String, FontFamily>()
+    private val readyCache = mutableMapOf<String, Boolean>()
+    private var readyCacheVersion = -1
+    @Volatile
+    private var cachedDir: File? = null
 
-    private val dir: File get() = File(YuyueApp.instance.library.core.fontsDir())
+    private val dir: File
+        get() = cachedDir ?: File(YuyueApp.instance.library.core.fontsDir()).also { cachedDir = it }
+
+    private fun invalidateReadyCache() {
+        readyCache.clear()
+        readyCacheVersion = version
+    }
 
     fun load() {
         val known = catalog.flatMap { p -> p.files.map { it.file } }.toSet()
         files.clear()
         files += (dir.list() ?: emptyArray()).filter { isFontFile(it) && it !in known }.sorted()
+        invalidateReadyCache()
     }
 
     fun info(id: String): FontPack? = catalog.firstOrNull { it.id == id }
@@ -91,8 +102,14 @@ object FontShelf {
     fun isReady(id: String): Boolean {
         if (id == "system" || id == "serif" || id == "publisher") return true
         if (id.startsWith("file:")) return id.removePrefix("file:") in files
+        val v = version
+        if (readyCacheVersion != v) {
+            readyCache.clear()
+            readyCacheVersion = v
+        }
+        readyCache[id]?.let { return it }
         val pack = info(id) ?: return false
-        return pack.files.all { File(dir, it.file).isFile }
+        return pack.files.all { File(dir, it.file).isFile }.also { readyCache[id] = it }
     }
 
     /** The family to draw it in; the built-in face of its kind until it is here. */

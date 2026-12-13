@@ -976,6 +976,7 @@ public sealed partial class ReaderPaneView
             MinHeight = 32,
             Padding = new Thickness(14, 0, 14, 0),
             CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(0),
             Background = ThemeHelper.Brush(accentCol),
             Foreground = ThemeHelper.Brush(onAccent),
             IsEnabled = false,

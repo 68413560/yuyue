@@ -310,24 +310,26 @@ fun <T> YYSegments(items: List<Pair<T, String>>, selection: T, onSelect: (T) -> 
         animationSpec = YYMotion.quick(),
         label = "segmentThumb",
     )
-    val pad = 3.dp
-    val minSegHeight = YY.s(if (small) 22 else 26)
+    val pad = 2.dp
+    val minSegHeight = YY.s(if (small) 22 else 24)
     val hPad = if (small) YY.s(8) else YY.s(6)
     val vPad = YY.s(2)
     val fontSize = if (small) 10f else 11f
     val borderColor = YY.c.line
+    val outerShape = RoundedCornerShape(YY.s(if (small) 8 else 9))
+    val innerShape = RoundedCornerShape(YY.s(if (small) 6 else 7))
 
     Layout(
         modifier = modifier
-            .clip(CircleShape)
-            .background(YY.c.inset, CircleShape)
-            .border(0.5.dp, borderColor, CircleShape),
+            .clip(outerShape)
+            .background(YY.c.inset, outerShape)
+            .border(0.5.dp, borderColor, outerShape),
         content = {
-            // Child 0: sliding active capsule thumb
+            // Child 0: sliding active rounded thumb
             Box(
                 Modifier
-                    .background(YY.c.card, CircleShape)
-                    .border(0.5.dp, borderColor.copy(alpha = 0.7f), CircleShape),
+                    .background(YY.c.card, innerShape)
+                    .border(0.5.dp, borderColor.copy(alpha = 0.7f), innerShape),
             )
             // Children 1..N: equal-width segment tabs
             for ((value, title) in items) {
@@ -336,7 +338,7 @@ fun <T> YYSegments(items: List<Pair<T, String>>, selection: T, onSelect: (T) -> 
                 val interaction = remember { MutableInteractionSource() }
                 Box(
                     Modifier
-                        .clip(CircleShape)
+                        .clip(innerShape)
                         .selectable(
                             selected = on,
                             interactionSource = interaction,
@@ -399,45 +401,155 @@ enum class ButtonSize { Small, Regular, Large }
 
 enum class SavePhase { Idle, Saving, Saved }
 
-private data class PrimaryButtonPalette(
-    val fill: Color,
-    val hoverFill: Color,
+/** Exact matte palette tokens for the 「细笔清框」 button system (4 tints: 暖纸/草木/烟雨/海棠 + E-Ink). */
+data class YYButtonPalette(
     val ink: Color,
-    val edge: Color,
-    val hoverEdge: Color,
-    val shadow: Color,
+    val stroke: Color,
+    val strokeHi: Color,
+    val strokeFaint: Color,
+    val washSoft: Color,
+    val washHover: Color,
+    val washHoverStrong: Color,
+    val washPress: Color,
+    val dryFill: Color,
+    val stone: Color,
+    val neutralStroke: Color,
+    val neutralStrokeSoft: Color,
+    val neutralStrokeHi: Color,
+    val neutralWash: Color,
+    val dangerInk: Color,
+    val dangerStroke: Color,
+    val dangerWash: Color,
+    val dangerWashPress: Color,
+    val okInk: Color,
+    val okStroke: Color,
+    val okWash: Color,
+    val mainBorderDp: Float,
 )
 
-private fun primaryButtonPalette(tintId: String, dark: Boolean): PrimaryButtonPalette =
+@Composable
+fun currentButtonPalette(): YYButtonPalette =
+    yyButtonPalette(LocalTint.current.id, YY.dark, LocalEInkOn.current)
+
+fun yyButtonPalette(tintId: String, dark: Boolean, eink: Boolean = false): YYButtonPalette {
+    if (eink) {
+        val fg = Color(0xFF181818)
+        return YYButtonPalette(
+            ink = fg, stroke = fg, strokeHi = Color.Black,
+            strokeFaint = fg.copy(alpha = 0.34f),
+            washSoft = fg.copy(alpha = 0.07f),
+            washHover = fg.copy(alpha = 0.09f), washHoverStrong = fg.copy(alpha = 0.13f), washPress = fg.copy(alpha = 0.16f),
+            dryFill = Color(0xFFEFEFE9), stone = Color(0xFFDFDED8),
+            neutralStroke = fg.copy(alpha = 0.34f), neutralStrokeSoft = fg.copy(alpha = 0.24f), neutralStrokeHi = fg, neutralWash = fg.copy(alpha = 0.06f),
+            dangerInk = fg, dangerStroke = fg, dangerWash = fg.copy(alpha = 0.08f), dangerWashPress = fg.copy(alpha = 0.15f),
+            okInk = fg, okStroke = fg, okWash = fg.copy(alpha = 0.07f),
+            mainBorderDp = 1.15f,
+        )
+    }
+    val dryFill = if (dark) Color.White.copy(alpha = 0.02f) else Color.White.copy(alpha = 0.68f)
+    val stone = if (dark) Color.White.copy(alpha = 0.06f) else Color(0xFFF0ECE4)
+    val neutralStroke = if (dark) Color.White.copy(alpha = 0.14f) else Color(0xFF504436).copy(alpha = 0.17f)
+    val neutralStrokeSoft = if (dark) Color.White.copy(alpha = 0.10f) else Color(0xFF504436).copy(alpha = 0.13f)
+    val neutralStrokeHi = if (dark) Color.White.copy(alpha = 0.28f) else Color(0xFF504436).copy(alpha = 0.34f)
+    val neutralWash = if (dark) Color.White.copy(alpha = 0.05f) else Color(0xFF504436).copy(alpha = 0.045f)
+    val dangerInk = if (dark) Color(0xFFE48D7E) else Color(0xFFB44B40)
+    val dangerStroke = dangerInk.copy(alpha = if (dark) 0.38f else 0.35f)
+    val dangerWash = dangerInk.copy(alpha = if (dark) 0.12f else 0.075f)
+    val dangerWashPress = dangerInk.copy(alpha = if (dark) 0.20f else 0.14f)
+    val okInk = if (dark) Color(0xFF6FC797) else Color(0xFF327F56)
+    val okStroke = okInk.copy(alpha = if (dark) 0.42f else 0.38f)
+    val okWash = okInk.copy(alpha = if (dark) 0.12f else 0.08f)
+    val mainBw = 1f
+
     if (dark) {
-        when (tintId) {
-            "sage" -> PrimaryButtonPalette(Color(0xFF252D25), Color(0xFF303C30), Color(0xFF82B492), Color(0xFF3A4A3A), Color(0xFF4C624C), Color.Black)
-            "mist" -> PrimaryButtonPalette(Color(0xFF252D35), Color(0xFF303B46), Color(0xFF8CAEC2), Color(0xFF3A4A5A), Color(0xFF4C6276), Color.Black)
-            "blush" -> PrimaryButtonPalette(Color(0xFF332A2A), Color(0xFF423535), Color(0xFFCC8A94), Color(0xFF5A4A4A), Color(0xFF725C5C), Color.Black)
-            else -> PrimaryButtonPalette(Color(0xFF2D2722), Color(0xFF3C332C), Color(0xFFC89B70), Color(0xFF5A4A3A), Color(0xFF725D49), Color.Black)
+        val base = when (tintId) {
+            "sage" -> Color(0xFFA4CFAF)
+            "mist" -> Color(0xFFA8C6DC)
+            "blush" -> Color(0xFFE2B4BB)
+            else -> Color(0xFFDBB790)
         }
-    } else {
-        when (tintId) {
-            "sage" -> PrimaryButtonPalette(Color(0xFFDEEBE1), Color(0xFFCEE0D2), Color(0xFF4F7657), Color(0xFF9EBDA6), Color(0xFF88AD92), Color(0xFF4F7657))
-            "mist" -> PrimaryButtonPalette(Color(0xFFDDE7F0), Color(0xFFCDDBE8), Color(0xFF4F6D88), Color(0xFF9FB2C5), Color(0xFF89A1B8), Color(0xFF4F6D88))
-            "blush" -> PrimaryButtonPalette(Color(0xFFF2DFE1), Color(0xFFE6CDD0), Color(0xFFA5656F), Color(0xFFD2A1A7), Color(0xFFC28C93), Color(0xFFA5656F))
-            else -> PrimaryButtonPalette(Color(0xFFF2E7DB), Color(0xFFE5D5C4), Color(0xFF8A653F), Color(0xFFD4B396), Color(0xFFC39E7D), Color(0xFF8A653F))
-        }
+        return YYButtonPalette(
+            ink = base,
+            stroke = base.copy(alpha = 0.44f),
+            strokeHi = base.copy(alpha = 0.78f),
+            strokeFaint = base.copy(alpha = 0.22f),
+            washSoft = base.copy(alpha = 0.11f),
+            washHover = base.copy(alpha = 0.115f),
+            washHoverStrong = base.copy(alpha = 0.17f),
+            washPress = base.copy(alpha = 0.18f),
+            dryFill = dryFill, stone = stone,
+            neutralStroke = neutralStroke, neutralStrokeSoft = neutralStrokeSoft, neutralStrokeHi = neutralStrokeHi, neutralWash = neutralWash,
+            dangerInk = dangerInk, dangerStroke = dangerStroke, dangerWash = dangerWash, dangerWashPress = dangerWashPress,
+            okInk = okInk, okStroke = okStroke, okWash = okWash,
+            mainBorderDp = mainBw,
+        )
     }
 
-/** The app's pill buttons (`方案 A · 温润纸笺 · 语阅原味精修`):
- *  - `Main`: warm paper wash (`--tint-wash`), `0.75dp` hairline (`--tint-edge`), `1dp` top inner porcelain rim,
- *    tucked warm shadow, crisp hover + pointing-hand cursor, `0.97` press physics, and optional 3-stage
- *    `Idle → Saving (spinner + 保存中) → Saved (jade wash + drawn ✓ 已保存)` choreography.
- *  - `Ghost`: borderless quiet companion (`取消` / `关闭`) that reveals a warm `inset` capsule on hover.
- *  - `Raised` / `Plain` / `Danger` / `Soft`: matching warm capsules. */
+    return when (tintId) {
+        "sage" -> {
+            val w = Color(0xFF4F7657)
+            YYButtonPalette(
+                ink = Color(0xFF446A4D),
+                stroke = Color(0xFF8FB097), strokeHi = w, strokeFaint = w.copy(alpha = 0.22f),
+                washSoft = w.copy(alpha = 0.08f), washHover = w.copy(alpha = 0.09f), washHoverStrong = w.copy(alpha = 0.14f), washPress = w.copy(alpha = 0.15f),
+                dryFill = dryFill, stone = stone,
+                neutralStroke = neutralStroke, neutralStrokeSoft = neutralStrokeSoft, neutralStrokeHi = neutralStrokeHi, neutralWash = neutralWash,
+                dangerInk = dangerInk, dangerStroke = dangerStroke, dangerWash = dangerWash, dangerWashPress = dangerWashPress,
+                okInk = okInk, okStroke = okStroke, okWash = okWash,
+                mainBorderDp = mainBw,
+            )
+        }
+        "mist" -> {
+            val w = Color(0xFF4F6D88)
+            YYButtonPalette(
+                ink = Color(0xFF44627C),
+                stroke = Color(0xFF8FA9BF), strokeHi = w, strokeFaint = w.copy(alpha = 0.22f),
+                washSoft = w.copy(alpha = 0.08f), washHover = w.copy(alpha = 0.09f), washHoverStrong = w.copy(alpha = 0.14f), washPress = w.copy(alpha = 0.15f),
+                dryFill = dryFill, stone = stone,
+                neutralStroke = neutralStroke, neutralStrokeSoft = neutralStrokeSoft, neutralStrokeHi = neutralStrokeHi, neutralWash = neutralWash,
+                dangerInk = dangerInk, dangerStroke = dangerStroke, dangerWash = dangerWash, dangerWashPress = dangerWashPress,
+                okInk = okInk, okStroke = okStroke, okWash = okWash,
+                mainBorderDp = mainBw,
+            )
+        }
+        "blush" -> {
+            val w = Color(0xFFA5656F)
+            val s = Color(0xFF955661)
+            YYButtonPalette(
+                ink = Color(0xFF8C4E59),
+                stroke = Color(0xFFBE8992), strokeHi = s, strokeFaint = s.copy(alpha = 0.22f),
+                washSoft = w.copy(alpha = 0.078f), washHover = w.copy(alpha = 0.085f), washHoverStrong = w.copy(alpha = 0.135f), washPress = w.copy(alpha = 0.145f),
+                dryFill = dryFill, stone = stone,
+                neutralStroke = neutralStroke, neutralStrokeSoft = neutralStrokeSoft, neutralStrokeHi = neutralStrokeHi, neutralWash = neutralWash,
+                dangerInk = dangerInk, dangerStroke = dangerStroke, dangerWash = dangerWash, dangerWashPress = dangerWashPress,
+                okInk = okInk, okStroke = okStroke, okWash = okWash,
+                mainBorderDp = mainBw,
+            )
+        }
+        else -> {
+            val w = Color(0xFF8A653F)
+            YYButtonPalette(
+                ink = Color(0xFF7B5937),
+                stroke = Color(0xFFBFA07E), strokeHi = w, strokeFaint = w.copy(alpha = 0.22f),
+                washSoft = w.copy(alpha = 0.08f), washHover = w.copy(alpha = 0.09f), washHoverStrong = w.copy(alpha = 0.14f), washPress = w.copy(alpha = 0.15f),
+                dryFill = dryFill, stone = stone,
+                neutralStroke = neutralStroke, neutralStrokeSoft = neutralStrokeSoft, neutralStrokeHi = neutralStrokeHi, neutralWash = neutralWash,
+                dangerInk = dangerInk, dangerStroke = dangerStroke, dangerWash = dangerWash, dangerWashPress = dangerWashPress,
+                okInk = okInk, okStroke = okStroke, okWash = okWash,
+                mainBorderDp = mainBw,
+            )
+        }
+    }
+}
+
+/** Matte monoline-framed buttons (`细笔清框`). */
 /** Action label with a trailing ↗ (`Icons.external`) glyph indicating it opens a picker, sheet, or dialog. */
 @Composable
 fun YYOpenLabel(
     title: String,
     style: TextStyle,
     color: Color,
-    iconSize: Dp = YY.s(10.5f),
+    iconSize: Dp = YY.s(8.5f),
     spacing: Dp = YY.s(3f),
     modifier: Modifier = Modifier,
 ) {
@@ -447,7 +559,7 @@ fun YYOpenLabel(
         horizontalArrangement = Arrangement.spacedBy(spacing),
     ) {
         Text(title, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.external, null, tint = color, modifier = Modifier.size(iconSize))
+        Icon(Icons.external, null, tint = color.copy(alpha = 0.75f), modifier = Modifier.size(iconSize))
     }
 }
 
@@ -467,19 +579,20 @@ fun YYButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val height = when (size) { ButtonSize.Small -> 26f; ButtonSize.Regular -> 30f; ButtonSize.Large -> 38f }
+    val height = when (size) { ButtonSize.Small -> 26f; ButtonSize.Regular -> 32f; ButtonSize.Large -> 40f }
+    val corner = when (size) { ButtonSize.Small -> 8.dp; ButtonSize.Regular -> 9.dp; ButtonSize.Large -> 11.dp }
+    val shape = RoundedCornerShape(corner)
     val font = when (size) { ButtonSize.Small -> 11f; ButtonSize.Regular -> 12f; ButtonSize.Large -> 13.5f }
     val pad = when (size) {
-        ButtonSize.Small -> 11f
+        ButtonSize.Small -> 10f
         ButtonSize.Regular -> if (kind == ButtonKind.Ghost) 12f else 14f
-        ButtonSize.Large -> 20f
+        ButtonSize.Large -> 18f
     }
-    val tint = YY.tint
     val tintId = LocalTint.current.id
     val dark = YY.dark
     val eink = if (Prefs.isReady) rememberPref("eink.on", false).value else false
-    val instant = YYMotion.isReduceMotion()
-    val primarySpec = primaryButtonPalette(tintId, dark)
+    val instant = eink || YYMotion.isReduceMotion()
+    val p = yyButtonPalette(tintId, dark, eink)
 
     val resolvedStage: SavePhase? = when {
         savePhase != null -> savePhase
@@ -492,50 +605,47 @@ fun YYButton(
 
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
     val activeHover = hovered && canInteract
+    val activePress = pressed && canInteract
+    val engaged = activeHover || activePress
 
-    val surfaceSpec = tween<Color>(if (eink) 0 else 180, easing = YYMotion.EaseOut)
+    val surfaceSpec = tween<Color>(if (instant) 0 else 180, easing = YYMotion.EaseOut)
     val targetFg = when {
-        isSavedSurface -> YY.c.ok
-        kind == ButtonKind.Main -> primarySpec.ink
-        kind == ButtonKind.Ghost -> if (activeHover) YY.c.t1 else YY.c.t2
-        kind == ButtonKind.Soft -> tint.accent
-        kind == ButtonKind.Danger -> YY.c.danger
+        isSavedSurface -> p.okInk
+        kind == ButtonKind.Main || kind == ButtonKind.Soft -> p.ink
+        kind == ButtonKind.Ghost -> if (engaged) YY.c.t1 else YY.c.t3
+        kind == ButtonKind.Danger -> p.dangerInk
         else -> YY.c.t1
     }
     val targetBg = when {
-        isSavedSurface -> YY.c.ok.copy(alpha = if (dark) 0.14f else 0.12f)
-        kind == ButtonKind.Main -> if (activeHover) primarySpec.hoverFill else primarySpec.fill
-        kind == ButtonKind.Ghost -> if (activeHover) YY.c.inset else Color.Transparent
-        kind == ButtonKind.Soft -> if (activeHover) primarySpec.hoverFill else tint.accentSoft
-        kind == ButtonKind.Danger -> if (activeHover) (if (dark) Color(0xFF4A2E2C) else Color(0xFFFAE9E5)) else YY.c.pill
-        else -> if (activeHover) (if (dark) Color(0xFF3A3B3E) else Color(0xFFEEEAE3)) else YY.c.pill
+        isSavedSurface -> p.okWash
+        kind == ButtonKind.Main -> when { activePress -> p.washPress; activeHover -> p.washHover; else -> p.dryFill }
+        kind == ButtonKind.Raised -> when { activePress -> p.stone; activeHover -> p.neutralWash; else -> p.dryFill }
+        kind == ButtonKind.Plain -> when { activePress -> p.stone; activeHover -> p.neutralWash; else -> Color.Transparent }
+        kind == ButtonKind.Soft -> when { activePress -> p.washPress; activeHover -> p.washHoverStrong; else -> p.washSoft }
+        kind == ButtonKind.Ghost -> when { activePress -> p.stone; activeHover -> p.neutralWash; else -> Color.Transparent }
+        kind == ButtonKind.Danger -> when { activePress -> p.dangerWashPress; activeHover -> p.dangerWash; else -> p.dryFill }
+        else -> Color.Transparent
     }
     val targetLine = when {
-        isSavedSurface -> YY.c.ok.copy(alpha = if (dark) 0.32f else 0.28f)
+        isSavedSurface -> p.okStroke
         kind == ButtonKind.Ghost -> Color.Transparent
-        kind == ButtonKind.Main -> if (activeHover) primarySpec.hoverEdge else primarySpec.edge
-        kind == ButtonKind.Soft -> tint.edge
-        kind == ButtonKind.Danger -> if (activeHover) YY.c.danger.copy(alpha = 0.28f) else YY.c.pillLine
-        else -> if (activeHover && !dark) Color(0x3D50412D) else YY.c.pillLine
+        kind == ButtonKind.Main -> if (engaged) p.strokeHi else p.stroke
+        kind == ButtonKind.Raised -> if (engaged) p.neutralStrokeHi else p.neutralStroke
+        kind == ButtonKind.Plain -> if (engaged) p.neutralStrokeHi else p.neutralStrokeSoft
+        kind == ButtonKind.Soft -> if (engaged) p.stroke else p.strokeFaint
+        kind == ButtonKind.Danger -> if (engaged) p.dangerInk else p.dangerStroke
+        else -> Color.Transparent
     }
     val fg by androidx.compose.animation.animateColorAsState(targetFg, surfaceSpec, label = "yyBtnFg")
     val bg by androidx.compose.animation.animateColorAsState(targetBg, surfaceSpec, label = "yyBtnBg")
     val line by androidx.compose.animation.animateColorAsState(targetLine, surfaceSpec, label = "yyBtnLine")
     val lineWidth = when {
-        kind == ButtonKind.Ghost -> 0.dp
-        kind == ButtonKind.Main || isSavedSurface -> 0.75.dp
-        else -> 0.5.dp
+        kind == ButtonKind.Ghost && !isSavedSurface -> 0.dp
+        kind == ButtonKind.Main && !isSavedSurface -> p.mainBorderDp.dp
+        else -> 1.dp
     }
-    val showHighlight = kind == ButtonKind.Main && !isSavedSurface && !eink
-    val highlightAlpha = if (dark) 0.06f else 0.55f
-    val shadowElev = when {
-        eink || isSavedSurface || kind != ButtonKind.Main -> 0.dp
-        dark -> 2.dp
-        activeHover -> 3.5.dp
-        else -> 2.5.dp
-    }
-    val shadowTint = if (dark) Color.Black.copy(alpha = 0.35f) else primarySpec.shadow.copy(alpha = if (activeHover) 0.32f else 0.24f)
 
     Box(
         modifier
@@ -551,44 +661,17 @@ fun YYButton(
             Modifier
                 .then(if (wide) Modifier.fillMaxWidth() else Modifier)
                 .heightIn(min = YY.s(height))
-                .then(if (canInteract) Modifier.pressScale(source, 0.97f) else Modifier)
-                .alpha(if (enabled || isBusyOrSaved) 1f else 0.42f)
-                .shadow(shadowElev, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
-                .clip(CircleShape)
+                .then(if (canInteract && !instant) Modifier.pressScale(source, 0.975f) else Modifier)
+                .alpha(if (enabled || isBusyOrSaved) 1f else 0.38f)
+                .clip(shape)
                 .background(bg)
-                .drawBehind {
-                    if (showHighlight) {
-                        val w = this.size.width
-                        val h = this.size.height
-                        val insetPx = lineWidth.toPx()
-                        val innerW = (w - insetPx * 2f).coerceAtLeast(0f)
-                        val innerH = (h - insetPx * 2f).coerceAtLeast(0f)
-                        if (innerW > 0f && innerH > 0f) {
-                            val r = innerH / 2f
-                            val topShift = 1.dp.toPx()
-                            val innerRect = Rect(insetPx, insetPx, insetPx + innerW, insetPx + innerH)
-                            val clipOutline = Path().apply {
-                                addRoundRect(RoundRect(innerRect, CornerRadius(r, r)))
-                            }
-                            val crescent = Path().apply {
-                                fillType = PathFillType.EvenOdd
-                                addRoundRect(RoundRect(innerRect, CornerRadius(r, r)))
-                                addRoundRect(RoundRect(innerRect.translate(0f, topShift), CornerRadius(r, r)))
-                            }
-                            clipPath(clipOutline) {
-                                drawPath(crescent, Color.White.copy(alpha = highlightAlpha))
-                            }
-                        }
-                    }
-                }
-                .then(if (lineWidth > 0.dp) Modifier.border(lineWidth, line, CircleShape) else Modifier)
+                .then(if (lineWidth > 0.dp) Modifier.border(lineWidth, line, shape) else Modifier)
                 .padding(horizontal = YY.s(pad), vertical = YY.s(4)),
             contentAlignment = Alignment.Center,
         ) {
             val weight = when {
-                kind == ButtonKind.Main || isSavedSurface -> FontWeight.SemiBold
-                kind == ButtonKind.Ghost || kind == ButtonKind.Danger -> FontWeight.Medium
-                else -> FontWeight.Normal
+                kind == ButtonKind.Ghost || kind == ButtonKind.Plain -> FontWeight.Normal
+                else -> FontWeight.Medium
             }
             if (resolvedStage != null) {
                 val activeIdx = resolvedStage.ordinal
@@ -605,13 +688,13 @@ fun YYButton(
                                     horizontalArrangement = Arrangement.spacedBy(YY.s(3f)),
                                 ) {
                                     Text(title, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                    Icon(trailingIcon, null, tint = fg, modifier = Modifier.size(YY.s(font - 0.5f)))
+                                    Icon(trailingIcon, null, tint = fg.copy(alpha = 0.75f), modifier = Modifier.size(YY.s(font - 3f)))
                                 }
                             } else {
                                 Text(title, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                             if (hint != null) {
-                                Text(hint, style = YY.font(10.5f), color = primarySpec.ink.copy(alpha = 0.6f), maxLines = 1, softWrap = false)
+                                Text(hint, style = YY.font(10.5f), color = p.ink.copy(alpha = 0.5f), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -620,8 +703,8 @@ fun YYButton(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         ) {
-                            YYButtonSpinnerCanvas(color = primarySpec.ink, active = resolvedStage == SavePhase.Saving && !instant)
-                            Text(t("保存中"), style = YY.font(font, FontWeight.SemiBold, tnum = true), color = primarySpec.ink, maxLines = 1, softWrap = false)
+                            YYButtonSpinnerCanvas(color = p.ink, active = resolvedStage == SavePhase.Saving && !instant)
+                            Text(t("保存中"), style = YY.font(font, FontWeight.Medium, tnum = true), color = p.ink, maxLines = 1, softWrap = false)
                         }
                     }
                     StageLayerBox(layerIdx = 2, activeIdx = activeIdx, instant = instant) {
@@ -629,8 +712,8 @@ fun YYButton(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         ) {
-                            YYButtonCheckmarkCanvas(color = YY.c.ok, drawn = resolvedStage == SavePhase.Saved, instant = instant)
-                            Text(savedTitle ?: t("已保存"), style = YY.font(font, FontWeight.SemiBold, tnum = true), color = YY.c.ok, maxLines = 1, softWrap = false)
+                            YYButtonCheckmarkCanvas(color = p.okInk, drawn = resolvedStage == SavePhase.Saved, instant = instant)
+                            Text(savedTitle ?: t("已保存"), style = YY.font(font, FontWeight.Medium, tnum = true), color = p.okInk, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -648,13 +731,13 @@ fun YYButton(
                             horizontalArrangement = Arrangement.spacedBy(YY.s(3f)),
                         ) {
                             Text(activeText, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                            Icon(trailingIcon, null, tint = fg, modifier = Modifier.size(YY.s(font - 0.5f)))
+                            Icon(trailingIcon, null, tint = fg.copy(alpha = 0.75f), modifier = Modifier.size(YY.s(font - 3f)))
                         }
                     } else {
                         Text(activeText, style = YY.font(font, weight, tnum = true), color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     if (hint != null && !isSavedSurface) {
-                        Text(hint, style = YY.font(10.5f), color = if (kind == ButtonKind.Main) primarySpec.ink.copy(alpha = 0.6f) else YY.c.t3, maxLines = 1, softWrap = false)
+                        Text(hint, style = YY.font(10.5f), color = if (kind == ButtonKind.Main) p.ink.copy(alpha = 0.5f) else YY.c.t3, maxLines = 1, softWrap = false)
                     }
                 }
             }

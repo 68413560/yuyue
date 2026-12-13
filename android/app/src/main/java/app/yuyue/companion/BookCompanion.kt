@@ -2059,7 +2059,7 @@ data class CompanionCommand(
                 ),
                 CompanionCommand(
                     id = "settings", name = "settings",
-                    title = t("书伴设置"), subtitle = t("配置服务商与 API Key"),
+                    title = t("书伴设置"), subtitle = t("配置服务商与 API 密钥"),
                     icon = Icons.settings, category = Category.Control, action = Action.Settings,
                     takesArgument = false, keywords = listOf("设置", "配置", "key", "api"),
                 ),

@@ -74,7 +74,7 @@ data class WebDAVCheck(
         get() {
             if (finishedMs == null) return t("正在检查…")
             val seconds = String.format(java.util.Locale.US, "%.1f", tookMs / 1000.0)
-            return t("刚刚 · 用了 %@ 秒", seconds)
+            return t("刚刚 · 用时 %@ 秒", seconds)
         }
 
     companion object {
@@ -85,10 +85,10 @@ data class WebDAVCheck(
             .build()
 
         private fun defaultSteps(): List<Step> = listOf(
-            Step(0, t("能连上服务器")),
+            Step(0, t("服务器连接")),
             Step(1, t("证书有效")),
-            Step(2, t("账号和密码对")),
-            Step(3, t("文件夹能读写")),
+            Step(2, t("账号验证")),
+            Step(3, t("目录读写权限")),
         )
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -128,9 +128,9 @@ data class WebDAVCheck(
                         i == at -> step.copy(title = title, note = note, mark = Mark.BAD, code = code)
                         i > at -> step.copy(
                             note = when (at) {
-                                0 -> t("没测，要先连上")
-                                2 -> t("没测，要先登录")
-                                else -> t("没测")
+                                0 -> t("跳过（需先连接服务器）")
+                                2 -> t("跳过（需先验证账号）")
+                                else -> t("未检测")
                             },
                             mark = Mark.UNTESTED,
                         )
@@ -148,7 +148,7 @@ data class WebDAVCheck(
             if (uri == null || (scheme != "http" && scheme != "https") || host == null) {
                 return stop(
                     at = 0,
-                    title = t("地址格式不对"),
+                    title = t("地址格式有误"),
                     note = "",
                     fix = Fix(
                         headline = t("请填写完整的 http:// 或 https:// 地址。"),
@@ -199,8 +199,8 @@ data class WebDAVCheck(
                     val leafInfo = observer.observedLeaf?.let { PinnedTls.certInfo(it, hostPort, sslKind) }
                     val hadPinForHost = account.pinnedCert?.hostPort?.equals(hostPort, ignoreCase = true) == true
                     val (stepTitle, stepNote) = when (sslKind) {
-                        CertFailureKind.EXPIRED -> t("证书已经过期") to t("已过期")
-                        CertFailureKind.NOT_YET_VALID -> t("证书还没生效") to t("未生效")
+                        CertFailureKind.EXPIRED -> t("证书已过期") to t("已过期")
+                        CertFailureKind.NOT_YET_VALID -> t("证书尚未生效") to t("未生效")
                         CertFailureKind.HOSTNAME_MISMATCH -> t("证书域名不匹配") to host
                         CertFailureKind.UNTRUSTED -> if (hadPinForHost) {
                             t("服务器证书已变更") to t("指纹不一致")
@@ -209,7 +209,7 @@ data class WebDAVCheck(
                         }
                     }
                     val headline = if (hadPinForHost) {
-                        t("这台服务器的证书和之前信任的不一致。")
+                        t("此服务器的证书与之前信任的证书不一致。")
                     } else {
                         t("此服务器的 HTTPS 证书不受系统信任。")
                     }
@@ -231,10 +231,10 @@ data class WebDAVCheck(
                 }
 
                 val (title, note, headline) = when (e) {
-                    is UnknownHostException -> Triple(t("找不到这个服务器"), host, t("看看地址拼写和网络连接。"))
-                    is SocketTimeoutException -> Triple(t("连不上服务器"), t("超时"), t("服务器没有响应，检查地址、端口和防火墙。"))
-                    is ConnectException -> Triple(t("连不上服务器"), t("连接被拒绝"), t("看看服务是否已启动，地址和端口对不对。"))
-                    else -> Triple(t("连不上服务器"), "", t("看看地址对不对。"))
+                    is UnknownHostException -> Triple(t("无法解析服务器地址"), host, t("请检查地址拼写与网络连接。"))
+                    is SocketTimeoutException -> Triple(t("无法连接服务器"), t("连接超时"), t("服务器未响应，请检查地址、端口和防火墙设置。"))
+                    is ConnectException -> Triple(t("无法连接服务器"), t("连接被拒绝"), t("请确认服务已启动，且地址与端口填写正确。"))
+                    else -> Triple(t("无法连接服务器"), "", t("请检查服务器地址与网络连接。"))
                 }
                 return stop(
                     at = 0,
@@ -244,7 +244,7 @@ data class WebDAVCheck(
                         headline = headline,
                         before = t("坚果云填 "),
                         path = "https://dav.jianguoyun.com/dav/",
-                        after = t("；局域网服务支持 http://（如 OpenList 填 http://地址:5244/dav/网盘名/），出门在外要用外网能到的地址。"),
+                        after = t("；局域网服务支持 http://（如 OpenList 填 http://地址:5244/dav/网盘名/），外网访问请填写公网可达的地址。"),
                         serverDetail = if (e !is UnknownHostException && e !is SocketTimeoutException && e !is ConnectException) {
                             Library.message(e)
                         } else {
@@ -266,7 +266,7 @@ data class WebDAVCheck(
                 Step(
                     id = 1,
                     title = t("已信任自定义证书"),
-                    note = observer.observedLeaf?.let { PinnedTls.shortFingerprint(PinnedTls.sha256Hex(it)) } ?: t("已钉扎"),
+                    note = observer.observedLeaf?.let { PinnedTls.shortFingerprint(PinnedTls.sha256Hex(it)) } ?: t("已信任证书"),
                     mark = Mark.OK,
                     code = true,
                 )
@@ -309,9 +309,9 @@ data class WebDAVCheck(
             } catch (e: Exception) {
                 return stop(
                     at = 2,
-                    title = t("登录时断了"),
+                    title = t("账号验证中断"),
                     note = Sync.message(e),
-                    fix = Fix(headline = t("网络不稳，再试一次。"), before = ""),
+                    fix = Fix(headline = t("网络连接不稳定，请重试。"), before = ""),
                 )
             }
 
@@ -332,7 +332,7 @@ data class WebDAVCheck(
                 401, 403 -> {
                     val fix = if (jianguo) {
                         Fix(
-                            headline = t("坚果云要用应用密码，不是登录密码。"),
+                            headline = t("坚果云需要使用应用密码，而非登录密码。"),
                             before = t("在网页版打开 "),
                             path = t("账户信息 › 安全选项 › 第三方应用管理"),
                             after = t("，添加一个应用，把生成的密码粘贴到上面。"),
@@ -341,26 +341,26 @@ data class WebDAVCheck(
                         )
                     } else {
                         Fix(
-                            headline = t("再核对一遍账号、密码和权限。"),
-                            before = t("开了两步验证的服务（Nextcloud、群晖）要建"),
+                            headline = t("请核对账号、密码及访问权限。"),
+                            before = t("开启两步验证的服务（Nextcloud、群晖）需创建"),
                             path = t("应用密码"),
                             after = t("；OpenList / AList 需在后台给该账号勾选「WebDAV 读取」和「WebDAV 管理」。"),
                             serverDetail = propDetail,
                         )
                     }
-                    return stop(at = 2, title = t("账号或密码不对"), note = "HTTP $propCode", code = true, fix = fix)
+                    return stop(at = 2, title = t("账号或密码有误"), note = "HTTP $propCode", code = true, fix = fix)
                 }
                 404, 405 -> {
                     return stop(
                         at = 2,
-                        title = t("这个地址不是 WebDAV 入口"),
+                        title = t("路径不是有效的 WebDAV 目录"),
                         note = "PROPFIND $propCode",
                         code = true,
                         fix = Fix(
-                            headline = t("地址最后那段多半不对，或服务器拦截了 WebDAV 请求。"),
+                            headline = t("地址末尾路径可能有误，或服务器拦截了 WebDAV 请求。"),
                             before = t("坚果云填 …/dav/；OpenList / AList 填 "),
                             path = t("…/dav/网盘挂载名/"),
-                            after = t("（不能直接填网页首页）；Nextcloud 填 …/remote.php/dav/files/账号/；若有 Nginx/宝塔反代，请放行 PROPFIND / MKCOL / PUT。"),
+                            after = t("（不能直接填网页首页）；Nextcloud 填 …/remote.php/dav/files/账号/；若有 Nginx/宝塔反向代理，请放行 PROPFIND / MKCOL / PUT。"),
                             serverDetail = propDetail,
                         ),
                     )
@@ -368,12 +368,12 @@ data class WebDAVCheck(
                 else -> {
                     return stop(
                         at = 2,
-                        title = t("服务器回了 %lld", propCode),
+                        title = t("服务器返回错误（%lld）", propCode),
                         note = "HTTP $propCode",
                         code = true,
                         fix = Fix(
-                            headline = t("服务器那边出了问题。"),
-                            before = t("过一会儿再试；一直这样的话，看看服务器的日志。"),
+                            headline = t("服务器返回异常。"),
+                            before = t("请稍后重试；若持续出现，请查看服务端日志。"),
                             serverDetail = propDetail,
                         ),
                     )
@@ -410,12 +410,12 @@ data class WebDAVCheck(
                             !isLast && (mkCode == 301 || mkCode == 403) -> Unit
                             mkCode == 507 -> return stop(
                                 at = 3,
-                                title = t("网盘满了"),
+                                title = t("网盘空间不足"),
                                 note = "HTTP 507",
                                 code = true,
                                 fix = Fix(
-                                    headline = t("腾出点空间再试。"),
-                                    before = t("语阅只放几个很小的同步文件，有几百 KB 就够。"),
+                                    headline = t("请清理部分网盘空间后重试。"),
+                                    before = t("语阅同步仅需占用少量空间（约数百 KB）。"),
                                 ),
                             )
                             mkCode == 409 -> return stop(
@@ -424,30 +424,30 @@ data class WebDAVCheck(
                                 note = "MKCOL 409",
                                 code = true,
                                 fix = Fix(
-                                    headline = t("无法逐级创建这个文件夹路径。"),
-                                    before = t("先在网盘里建好上级目录，或者把“文件夹”改成单层名字（如 yuyue）。"),
+                                    headline = t("无法逐级创建此目录路径。"),
+                                    before = t("请先在网盘中创建上级目录，或将「文件夹」改为单层名称（如 yuyue）。"),
                                     serverDetail = detail,
                                 ),
                             )
                             mkCode == 401 || mkCode == 403 -> return stop(
                                 at = 3,
-                                title = t("没有创建文件夹的权限"),
+                                title = t("没有创建目录的权限"),
                                 note = "MKCOL $mkCode",
                                 code = true,
                                 fix = Fix(
-                                    headline = t("这个账号不能在这里新建文件夹。"),
-                                    before = t("在网盘或 OpenList / AList 后台给该账号开启「WebDAV 管理」和创建目录权限，或者先手动建好目标目录。"),
+                                    headline = t("当前账号没有在此处新建目录的权限。"),
+                                    before = t("请在网盘或 OpenList / AList 后台为该账号开启「WebDAV 管理」和创建目录权限，或先手动创建目标目录。"),
                                     serverDetail = detail,
                                 ),
                             )
                             else -> return stop(
                                 at = 3,
-                                title = t("无法创建同步文件夹"),
+                                title = t("无法创建目录"),
                                 note = "MKCOL $mkCode",
                                 code = true,
                                 fix = Fix(
-                                    headline = t("服务器拒绝创建文件夹（HTTP %lld）。", mkCode),
-                                    before = t("检查地址是否指向可写目录，以及服务端日志。"),
+                                    headline = t("服务器拒绝创建目录（HTTP %lld）。", mkCode),
+                                    before = t("请检查地址是否指向可写目录，或查看服务端日志。"),
                                     serverDetail = detail,
                                 ),
                             )
@@ -472,12 +472,12 @@ data class WebDAVCheck(
                     if (dirCode !in 200..299) {
                         return stop(
                             at = 3,
-                            title = t("无法创建同步文件夹"),
+                            title = t("无法创建目录"),
                             note = "MKCOL 405",
                             code = true,
                             fix = Fix(
-                                headline = t("服务器拒绝在此路径创建文件夹（HTTP 405）。"),
-                                before = t("若使用 OpenList / AList，不能直接建在虚拟根目录 /dav/ 下，请把地址填到已挂载的具体网盘目录（如 "),
+                                headline = t("服务器拒绝在此路径创建目录（HTTP 405）。"),
+                                before = t("若使用 OpenList / AList，不能直接创建在虚拟根目录 /dav/ 下，请将地址填至已挂载的具体网盘目录（如 "),
                                 path = t("…/dav/百度网盘/"),
                                 after = t("），并在后台给账号开启「WebDAV 管理」和「创建目录」权限。"),
                                 serverDetail = mkcolDetail ?: dirDetail,
@@ -504,12 +504,12 @@ data class WebDAVCheck(
                     return when (putCode) {
                         507 -> stop(
                             at = 3,
-                            title = t("网盘满了"),
+                            title = t("网盘空间不足"),
                             note = "HTTP 507",
                             code = true,
                             fix = Fix(
-                                headline = t("腾出点空间再试。"),
-                                before = t("语阅只放几个很小的同步文件，有几百 KB 就够。"),
+                                headline = t("请清理部分网盘空间后重试。"),
+                                before = t("语阅同步仅需占用少量空间（约数百 KB）。"),
                             ),
                         )
                         405 -> stop(
@@ -521,29 +521,29 @@ data class WebDAVCheck(
                                 headline = t("服务器拒绝向此目录写入文件（HTTP 405）。"),
                                 before = t("若用 OpenList / AList：① 地址需指向具体挂载的网盘子目录（不能直接写进 "),
                                 path = "/dav/",
-                                after = t(" 虚拟根目录）；② 后台账号需开启「WebDAV 管理」和上传权限；③ 若后端为百度网盘等网盘，查看 OpenList 日志确认是否底层写入失败；④ 若有反代，请放行 PUT。"),
+                                after = t(" 虚拟根目录）；② 后台账号需开启「WebDAV 管理」和上传权限；③ 若后端为百度网盘等网盘，查看 OpenList 日志确认是否底层写入失败；④ 若有反向代理，请放行 PUT。"),
                                 serverDetail = putDetail,
                             ),
                         )
                         401, 403 -> stop(
                             at = 3,
-                            title = t("文件夹没有写入权限"),
+                            title = t("目录没有写入权限"),
                             note = "PUT $putCode",
                             code = true,
                             fix = Fix(
-                                headline = t("这个账号对这个文件夹没有写的权限。"),
-                                before = t("换一个能写的文件夹，或在网盘 / OpenList 后台给这个账号开启写入与「WebDAV 管理」权限。"),
+                                headline = t("当前账号没有此目录的写入权限。"),
+                                before = t("请更换可写目录，或在网盘 / OpenList 后台为该账号开启写入与「WebDAV 管理」权限。"),
                                 serverDetail = putDetail,
                             ),
                         )
                         else -> stop(
                             at = 3,
-                            title = t("文件夹写不进去"),
+                            title = t("无法写入该目录"),
                             note = "PUT $putCode",
                             code = true,
                             fix = Fix(
                                 headline = t("写入测试文件失败（HTTP %lld）。", putCode),
-                                before = t("检查目标目录是否可写，或查看服务器日志排查原因。"),
+                                before = t("请检查目标目录是否可写，或查看服务端日志排查原因。"),
                                 serverDetail = putDetail,
                             ),
                         )
@@ -559,9 +559,9 @@ data class WebDAVCheck(
             } catch (e: Exception) {
                 return stop(
                     at = 3,
-                    title = t("文件夹写不进去"),
+                    title = t("无法写入该目录"),
                     note = Sync.message(e),
-                    fix = Fix(headline = t("网络不稳，再试一次。"), before = ""),
+                    fix = Fix(headline = t("网络连接不稳定，请重试。"), before = ""),
                 )
             }
 

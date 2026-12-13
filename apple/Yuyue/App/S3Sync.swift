@@ -196,7 +196,7 @@ enum S3Check {
         let scheme = resolved.endpoint.lowercased().hasPrefix("http://") ? "http" : "https"
         guard let probeURL = URL(string: "\(scheme)://\(resolved.host)/") else {
             return stop(at: 0, String(localized: "接入点格式有误"), resolved.host, .init(
-                headline: String(localized: "看看接入点地址对不对。"),
+                headline: String(localized: "请检查接入点地址是否有误。"),
                 before: String(localized: "例如 https://<账户ID>.r2.cloudflarestorage.com 或 https://oss-cn-hangzhou.aliyuncs.com。")))
         }
 
@@ -214,24 +214,24 @@ enum S3Check {
             c.steps[0].mark = .ok
             c.steps[0].note = "\(WebDAVCheck.ms(clock.now - t0)) ms"
             return stop(at: 1, String(localized: "证书不受信任"),
-                        e.code == .serverCertificateHasBadDate ? String(localized: "已经过期")
-                            : e.code == .serverCertificateNotYetValid ? String(localized: "还没生效")
-                            : String(localized: "自签名或来路不明"),
-                        .init(headline: String(localized: "语阅只连证书可信的服务器。"),
-                              before: String(localized: "自建 MinIO / RustFS 等服务请配受信任的 HTTPS 证书，或在局域网使用 http:// 地址。")))
+                        e.code == .serverCertificateHasBadDate ? String(localized: "已过期")
+                            : e.code == .serverCertificateNotYetValid ? String(localized: "尚未生效")
+                            : String(localized: "自签名或未知机构"),
+                        .init(headline: String(localized: "语阅仅连接证书受信任的服务器。"),
+                              before: String(localized: "自建 MinIO / RustFS 等服务请配置受信任的 HTTPS 证书，或在局域网使用 http:// 地址。")))
         } catch let e as URLError {
             let (title, note): (String, String) = switch e.code {
-            case .notConnectedToInternet: (String(localized: "没有联网"), "")
+            case .notConnectedToInternet: (String(localized: "当前未连接网络"), "")
             case .timedOut: (String(localized: "无法连接接入点"), String(localized: "超时"))
-            case .cannotFindHost, .dnsLookupFailed: (String(localized: "找不到这个接入点"), resolved.host)
+            case .cannotFindHost, .dnsLookupFailed: (String(localized: "找不到此接入点"), resolved.host)
             default: (String(localized: "无法连接接入点"), "")
             }
             return stop(at: 0, title, note, .init(
-                headline: e.code == .notConnectedToInternet ? String(localized: "联上网再试。") : String(localized: "看看接入点地址和寻址风格对不对。"),
+                headline: e.code == .notConnectedToInternet ? String(localized: "请连接网络后重试。") : String(localized: "请检查接入点地址和寻址风格是否有误。"),
                 before: String(localized: "自建 MinIO、Cloudflare R2 通常用路径风格；阿里云 OSS、腾讯云 COS、AWS S3 通常用虚拟主机风格。")))
         } catch {
             return stop(at: 0, String(localized: "无法连接接入点"), "", .init(
-                headline: String(localized: "看看接入点地址对不对。"),
+                headline: String(localized: "请检查接入点地址是否有误。"),
                 before: Library.message(for: error)))
         }
 
@@ -262,29 +262,35 @@ enum S3Check {
                     headline: String(localized: "再核对一遍 AccessKey ID。"),
                     before: String(localized: "确认复制完整且没有多余空格，并且这组密钥处于启用状态。")))
             case "SignatureDoesNotMatch":
-                (String(localized: "签名校验没通过"), .init(
-                    headline: String(localized: "检查 AccessKey Secret 和区域（Region）。"),
+                (String(localized: "签名校验未通过"), .init(
+                    headline: String(localized: "请检查 AccessKey Secret 和区域（Region）。"),
                     before: String(localized: "当前推断区域为 "), path: resolved.region,
                     after: String(localized: "；如果服务商要求特定区域名，请在下方「区域」栏手动填写。")))
             case "NoSuchBucket":
                 (String(localized: "找不到这个存储桶"), .init(
-                    headline: String(localized: "核对存储桶名称和所在区域。"),
-                    before: String(localized: "请确认存储桶已经创建，且接入点地址对应这个桶所在的地域。")))
+                    headline: String(localized: "请核对存储桶名称和所在区域。"),
+                    before: String(localized: "请确认存储桶已经创建，且接入点地址对应此存储桶所在的地域。")))
             case "RequestTimeTooSkewed":
                 (String(localized: "系统时间偏差过大"), .init(
                     headline: String(localized: "S3 V4 签名要求设备时间准确。"),
-                    before: String(localized: "请在系统设置里开启自动校准日期与时间后再试。")))
+                    before: {
+                        #if os(macOS)
+                        String(localized: "请在「系统设置」中开启自动校准日期与时间后再试。")
+                        #else
+                        String(localized: "请在「设置」中开启自动设置日期与时间后再试。")
+                        #endif
+                    }()))
             case "PermanentRedirect", "AuthorizationHeaderMalformed", "IllegalLocationConstraintException":
                 (String(localized: "区域或寻址方式不匹配"), .init(
                     headline: String(localized: "请核对「区域」和「寻址风格」。"),
                     before: String(localized: "当前使用区域 "), path: resolved.region,
                     after: resolved.virtualHosted ? String(localized: "（虚拟主机风格），可尝试切换寻址风格或手填区域。") : String(localized: "（路径风格），可尝试切换寻址风格或手填区域。")))
             case "AccessDenied":
-                (String(localized: "没有访问这个桶的权限"), .init(
-                    headline: String(localized: "密钥缺少列出和读写对象的权限。"),
-                    before: String(localized: "请为这组 AccessKey 授予目标存储桶的 ListBucket、GetObject、PutObject、DeleteObject 权限。")))
+                (String(localized: "没有访问此存储桶的权限"), .init(
+                    headline: String(localized: "密钥缺少列出和读写文件的权限。"),
+                    before: String(localized: "请在云存储控制台为该访问密钥授予目标存储桶的列出、读取、写入与删除权限（ListBucket / GetObject / PutObject / DeleteObject）。")))
             default:
-                (status == 403 || status == 401 ? String(localized: "凭证或权限不对") : String(localized: "服务器返回错误（\(status)）"), .init(
+                (status == 403 || status == 401 ? String(localized: "凭证或权限有误") : String(localized: "服务器返回错误（\(status)）"), .init(
                     headline: String(localized: "请核对密钥、存储桶名与接入点。"),
                     before: status == 401
                         ? String(localized: "确认服务商支持 AWS Signature V4，且存储桶与接入点所在地域一致；若服务端校验客户端标识，请在下方填写 User-Agent 后重试。")
@@ -292,8 +298,8 @@ enum S3Check {
             }
             return stop(at: 2, title, note, code: true, fix)
         } catch {
-            return stop(at: 2, String(localized: "验证凭证时断了"), Sync.message(for: error), .init(
-                headline: String(localized: "网络不稳，再试一次。"), before: ""))
+            return stop(at: 2, String(localized: "验证凭证连接中断"), Sync.message(for: error), .init(
+                headline: String(localized: "网络不稳定，请稍后重试。"), before: ""))
         }
 
         c.steps[2].mark = .ok
@@ -308,11 +314,11 @@ enum S3Check {
             try? await folder.delete(probeName)
         } catch SyncError.s3(let status, let errCode, _) {
             return stop(at: 3, String(localized: "目录无写入权限"), errCode ?? "HTTP \(status)", code: true, .init(
-                headline: String(localized: "这组密钥没有写入权限。"),
-                before: String(localized: "请在云存储控制台为该密钥开启 PutObject 与 DeleteObject 权限。")))
+                headline: String(localized: "当前密钥缺少写入权限。"),
+                before: String(localized: "请在云存储控制台为该访问密钥开启写入与删除权限（PutObject / DeleteObject）。")))
         } catch {
             return stop(at: 3, String(localized: "目录无写入权限"), Sync.message(for: error), .init(
-                headline: String(localized: "网络不稳，再试一次。"), before: ""))
+                headline: String(localized: "网络不稳定，请稍后重试。"), before: ""))
         }
 
         c.steps[3].mark = .ok

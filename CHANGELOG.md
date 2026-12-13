@@ -227,7 +227,7 @@ Each version has a section, newest first. The app's changelog page and update no
 ### zh
 - Android 打开书籍闪退：修复 0.1.1 版本在 Android 上点击书籍（EPUB、TXT、MOBI 等，包含旧版本已导入的书籍）进入阅读时直接闪退回桌面的问题。
 - 部分 MOBI 无法导入：修复含长章节、旧版编码或特殊文件头的 MOBI 书籍导入失败的问题，并补齐 Android 打开 MOBI 文件的格式识别。
-- 部分 EPUB 误报 DRM：修复正文实际未加密、仅残留加密标记或仅锁定内嵌字体的 EPUB 书籍（含常见网传及多看来源版本）导入时被误判为“有 DRM 无法导入”的问题。
+- 部分 EPUB 误报 DRM：修复正文实际未加密、仅残留加密标记或仅锁定内嵌字体的 EPUB 书籍导入时被误判为“有 DRM 无法导入”的问题。
 - 其他稳定性修复：同步修复多项跨端朗读与语音下载、Wi‑Fi 传书、自定义字体、应用内更新、旧版苹果系统兼容以及界面与多语言细节问题。
 
 ### en

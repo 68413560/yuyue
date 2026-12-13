@@ -1,5 +1,6 @@
 import type {
   CaptionConfigPayload,
+  CaptionLabelsPayload,
   CaptionLinePayload,
   CaptionStatePayload,
   CaptionStyleId,
@@ -374,6 +375,43 @@ function readTokenNodes(host: HTMLElement, selector: string): Array<{ el: HTMLEl
   }));
 }
 
+function defaultLabelsFor(uiLang?: string): Required<CaptionLabelsPayload> {
+  const tag = (uiLang || '').trim().toLowerCase().replace(/_/g, '-');
+  if (tag === 'en' || tag.startsWith('en-')) {
+    return {
+      prismPeek: 'Translation · Reveal',
+      prismBilingual: 'Bilingual',
+      nextLine: 'Up next',
+      reading: 'Reading',
+      prevLine: 'Previous',
+      brand: 'Yuyue',
+    };
+  }
+  const parts = tag.split('-');
+  if (
+    tag.startsWith('zh') &&
+    !parts.includes('hans') &&
+    (parts.includes('hant') || parts.includes('tw') || parts.includes('hk') || parts.includes('mo'))
+  ) {
+    return {
+      prismPeek: '譯文 · 查看',
+      prismBilingual: '雙語對照',
+      nextLine: '下句預告',
+      reading: '朗讀',
+      prevLine: '上一句',
+      brand: '語閱',
+    };
+  }
+  return {
+    prismPeek: '译文 · 查看',
+    prismBilingual: '双语对照',
+    nextLine: '下句预告',
+    reading: '朗读',
+    prevLine: '上一句',
+    brand: '语阅',
+  };
+}
+
 export function renderCaption(
   host: HTMLElement,
   state: CaptionStatePayload,
@@ -383,6 +421,7 @@ export function renderCaption(
   const cfg: CaptionConfigPayload = state.config || {};
   const anim: CaptionStyleParams = { ...def.params, ...(cfg.styleParams || {}) };
   const line = state.line;
+  const defaultLabels = defaultLabelsFor(state.uiLang);
   const labels = state.labels || {};
   const playing = state.playing !== false;
   const lightBg = !!state.lightBg;
@@ -747,7 +786,7 @@ export function renderCaption(
         : 'background:rgba(255,255,255,0.06); border:0.5px solid rgba(255,255,255,0.10); border-radius:10px; padding:8px 12px;'
       : padStd;
     const headerLeft = [line.bookTitle, line.speaker || line.chapter].filter(Boolean).join(' · ');
-    const brandFallback = labels.brand || '语阅';
+    const brandFallback = labels.brand || defaultLabels.brand;
     host.innerHTML = `
       <div class="cap-rel cap-full" style="${slipStyle}">
         <div class="cap-rel cap-z10 ${animCls}">
@@ -1077,9 +1116,9 @@ export function renderCaption(
     const peekBlurred = blurEnabled && !lit && !altPeek;
     const badgeLabel = line.trans
       ? blurEnabled
-        ? labels.prismPeek || '译 · 悬停破雾'
-        : labels.prismBilingual || 'EN ⇄ 中'
-      : labels.nextLine || '下句预告';
+        ? labels.prismPeek || defaultLabels.prismPeek
+        : labels.prismBilingual || defaultLabels.prismBilingual
+      : labels.nextLine || defaultLabels.nextLine;
     host.innerHTML = `
       <div class="cap-rel cap-full" style="${padStd}">
         <div class="cap-rel cap-z10 ${animCls}">
@@ -1132,14 +1171,14 @@ export function renderCaption(
           txt: '#ECEEF2',
           sheen: 'rgba(255,255,255,0.12)',
         };
-    const speaker = line.speaker || line.chapter || labels.reading || '朗读';
+    const speaker = line.speaker || line.chapter || labels.reading || defaultLabels.reading;
     const av = line.speakerAvatar || Array.from(speaker)[0] || '读';
     const avBg = sanitizeHex(line.speakerColor, '#3D566E');
     const right = line.speakerSide === 'right';
 
     const pair: Array<{ txt: string; spk: string; av: string; bg: string; right: boolean; act: boolean }> = [];
     if (rows >= 2 && !isPreview && line.prevText) {
-      const prevLabel = line.bookTitle || labels.prevLine || '上一句';
+      const prevLabel = line.bookTitle || labels.prevLine || defaultLabels.prevLine;
       pair.push({
         txt: line.prevText,
         spk: prevLabel,

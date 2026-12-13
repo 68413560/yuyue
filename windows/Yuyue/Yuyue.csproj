@@ -24,7 +24,15 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>12</LangVersion>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <YuyueAirAppKey Condition="'$(YuyueAirAppKey)' == ''">$(YUYUE_AIR_APP_KEY)</YuyueAirAppKey>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>YuyueAirAppKey</_Parameter1>
+      <_Parameter2>$(YuyueAirAppKey)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" />
@@ -42,6 +50,14 @@
     </Content>
     <Content Include="Native\arm64\yuyue_core.dll" Condition="'$(Platform)' == 'ARM64' and Exists('Native\arm64\yuyue_core.dll')">
       <Link>yuyue_core.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Native\x64\transcribe.dll" Condition="'$(Platform)' != 'ARM64' and Exists('Native\x64\transcribe.dll')">
+      <Link>transcribe.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Native\x64\ggml*.dll" Condition="'$(Platform)' != 'ARM64' and Exists('Native\x64\transcribe.dll')">
+      <Link>%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

@@ -237,13 +237,13 @@ struct PodcastStationeryCard<Content: View>: View {
     }
 }
 
-/// Tactile porcelain-white stationery capsule (`0.5pt` stroke + whisper shadow,
-/// pure white card fill, accent-colored ink when `accent == true`).
+/// Tactile stationery button (`细笔清框`, `9pt` continuous radius — matches full-app button chrome).
 struct PodcastPaperPill: View {
     let title: String
     var symbol: String? = nil
     var glyph: PodcastGlyph? = nil
     var accent = false
+    var selected = false
     var height: CGFloat = 26
     var horizontalPadding: CGFloat = 11
     let action: () -> Void
@@ -253,6 +253,10 @@ struct PodcastPaperPill: View {
     private var tint: YYTint { YYTint.all.first { $0.id == tintID } ?? .byDefault }
 
     var body: some View {
+        let role: YYPillChrome.Role = selected ? .selected : (accent ? .primary : .secondary)
+        let fg: Color = (selected || accent)
+            ? YYPillLift.primaryInk(tint: tint, scheme: scheme)
+            : YYColor.t1
         Button(action: action) {
             HStack(spacing: 4.5) {
                 if let glyph {
@@ -262,21 +266,15 @@ struct PodcastPaperPill: View {
                         .font(.system(size: 10, weight: .medium))
                 }
                 Text(title)
-                    .font(.yy(size: 11.5, weight: accent ? .medium : .regular))
+                    .font(.yy(size: 11.5, weight: selected ? .semibold : (accent ? .medium : .regular)))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .foregroundStyle(accent ? tint.accent : YYColor.t1)
+            .foregroundStyle(fg)
             .padding(.horizontal, horizontalPadding)
             .frame(height: height)
-            .background(Capsule().fill(YYColor.card))
-            .overlay(
-                Capsule().strokeBorder(PodcastStyle.pillBorder(scheme), lineWidth: 0.5)
-            )
-            .shadow(color: PodcastStyle.pillShadow(scheme), radius: 1.5, y: 1)
-            .contentShape(Capsule())
         }
-        .buttonStyle(YYPressStyle(scale: 0.97))
+        .buttonStyle(YYPillChrome(role: role))
     }
 }
 
@@ -359,7 +357,7 @@ struct PodcastShowMark: View {
 
     private var palette: (bg: Color, fg: Color) {
         if isStudio {
-            return (PodcastStyle.rowTintWash(tint, scheme), tint.accent)
+            return (PodcastStyle.leafSurface(scheme), YYColor.t2)
         }
         let tones: [(YYRGBA, YYRGBA)] = [
             (YYRGBA(38, 41, 46), YYRGBA(245, 242, 235)),   // Ink slate
@@ -402,7 +400,7 @@ struct PodcastShowMark: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(
                     isStudio
-                        ? PodcastStyle.accentRing(tint, scheme)
+                        ? PodcastStyle.hairline(scheme)
                         : (scheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.12)),
                     lineWidth: 0.5
                 )
@@ -448,7 +446,7 @@ struct PodcastTrackSegmentedControl: View {
                 } label: {
                     Text(label)
                         .font(.yy(size: compact ? 10.5 : 11, weight: isOn ? .semibold : .medium))
-                        .foregroundStyle(isOn ? tint.accent : YYColor.t3)
+                        .foregroundStyle(isOn ? YYColor.t1 : YYColor.t3)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, compact ? 7 : 8.5)
@@ -562,7 +560,7 @@ struct PodcastDrawerContentView: View {
                 name: entry.name,
                 role: String(localized: "嘉宾声纹 · 本机提取"),
                 sample: entry.subtitle,
-                auditionText: String(localized: "已在本机安全区就绪，支持跨期自动复用该声纹。"),
+                auditionText: String(localized: "已在本机存储就绪，支持跨期自动复用该声纹。"),
                 isStudio: false,
                 isSelf: false
             ))
@@ -570,7 +568,7 @@ struct PodcastDrawerContentView: View {
         items.append(VoiceItem(
             id: "self-clone",
             name: String(localized: "我的声纹（本机克隆）"),
-            role: String(localized: "仅存本机安全区 · 不上传"),
+            role: String(localized: "仅存本机存储 · 不上传"),
             sample: String(localized: "可在周刊中播报自己的批注"),
             auditionText: String(localized: "录制或导入个人声纹后，周刊会用你的声音轻声读出你留下的批注。"),
             isStudio: false,
@@ -611,7 +609,7 @@ struct PodcastDrawerContentView: View {
                         } label: {
                             Text(title)
                                 .font(.yy(size: 11.5, weight: on ? .semibold : .medium))
-                                .foregroundStyle(on ? tint.accent : YYColor.t3)
+                                .foregroundStyle(on ? YYColor.t1 : YYColor.t3)
                                 .padding(.horizontal, 10)
                                 .frame(height: 24)
                                 .background {
@@ -673,13 +671,20 @@ struct PodcastDrawerContentView: View {
     private var clipsList: some View {
         if hub.clips.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("还没有原声书摘")
+                Text("暂无原声书摘")
                     .font(YYUI.serif(14.5, .medium))
                     .foregroundStyle(YYColor.t1)
+                #if os(macOS)
                 Text("逐句模式下按 H，即可截取当前句子的原声片段永久留存，整集音频清理后也不丢失。")
                     .font(.yy(size: 12))
                     .foregroundStyle(YYColor.t3)
                     .lineSpacing(4)
+                #else
+                Text("听播客时轻点「摘录」，即可截取当前句子的原声片段永久留存，整集音频清理后也不丢失。")
+                    .font(.yy(size: 12))
+                    .foregroundStyle(YYColor.t3)
+                    .lineSpacing(4)
+                #endif
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -765,7 +770,7 @@ struct PodcastDrawerContentView: View {
     @ViewBuilder
     private var laterList: some View {
         if savedLaterIssues.isEmpty {
-            Text("稍后听空着 · 在搜索条粘贴单集链接或点书签即可存到这里")
+            Text("「稍后听」暂无内容 · 在搜索条粘贴单集链接或点书签即可存到这里")
                 .font(.yy(size: 12.5))
                 .foregroundStyle(YYColor.t3)
                 .multilineTextAlignment(.center)
@@ -834,7 +839,6 @@ struct PodcastDrawerContentView: View {
             ForEach(Array(voiceItems.enumerated()), id: \.element.id) { idx, item in
                 if idx > 0 { Rectangle().fill(PodcastStyle.softDivider(scheme)).frame(height: 0.5) }
                 let isPlaying = playingVoiceID == item.id
-                let isRemembered = hub.isVoiceRemembered(item.id)
                 HStack(alignment: .center, spacing: 10) {
                     PodcastShowMark(
                         title: item.name,
@@ -863,26 +867,19 @@ struct PodcastDrawerContentView: View {
                             auditionVoice(item)
                         }
 
-                        // `.vc-toggle`: 32×18pt tactile pill switch
-                        Button {
-                            withAnimation(YYMotion.quick) {
-                                hub.setVoiceRemembered(item.id, !isRemembered)
-                            }
-                        } label: {
-                            ZStack(alignment: isRemembered ? .trailing : .leading) {
-                                Capsule()
-                                    .fill(isRemembered ? tint.accent : YYColor.inset)
-                                    .frame(width: 32, height: 18)
-                                Circle()
-                                    .fill(YYColor.card)
-                                    .frame(width: 14, height: 14)
-                                    .shadow(color: Color.black.opacity(0.18), radius: 1.5, y: 1)
-                                    .padding(2)
-                            }
-                            .contentShape(Capsule())
+                        if !item.isSelf {
+                            Toggle("", isOn: Binding(
+                                get: { hub.isVoiceRemembered(item.id) },
+                                set: { hub.setVoiceRemembered(item.id, $0) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            #if os(macOS)
+                            .controlSize(.small)
+                            #endif
+                            .tint(tint.fill)
+                            .help(String(localized: "跨期记住声纹"))
                         }
-                        .buttonStyle(.plain)
-                        .help(String(localized: "跨期记住声纹"))
                     }
                     .fixedSize()
                 }

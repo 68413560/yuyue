@@ -234,18 +234,18 @@ public sealed class SyncService
 
     internal static string FormatS3Error(int status, string? code, string? message) => code switch
     {
-        "InvalidAccessKeyId" or "SignatureDoesNotMatch" => "AccessKey 不正确或签名不匹配，请核对密钥与区域。",
+        "InvalidAccessKeyId" or "SignatureDoesNotMatch" => "访问密钥无效或签名不匹配，请核对密钥与区域。",
         "NoSuchBucket" => "找不到这个存储桶，请核对存储桶名称与接入点。",
         "AccessDenied" => "没有这个存储桶的访问权限，请检查密钥策略。",
         "RequestTimeTooSkewed" => "设备时间与服务器偏差过大，请校准系统时间后再试。",
         "PermanentRedirect" or "AuthorizationHeaderMalformed" => "区域或寻址方式不匹配，请检查区域与寻址风格设置。",
         _ => status == 401
-            ? "AccessKey 或权限不对（401）；若服务端校验客户端标识，请填写 User-Agent。"
+            ? "访问密钥无效或权限不足；若服务端校验客户端标识，请填写 User-Agent。"
             : status == 403
-                ? $"AccessKey 或权限不对（{status}）。"
+                ? "访问密钥无效或权限不足，请检查密钥策略。"
                 : string.IsNullOrWhiteSpace(message)
                     ? $"S3 服务器返回错误（{status}）。"
-                    : $"S3 服务器返回错误（{status}：{code ?? message}）。",
+                    : $"S3 服务器返回错误（{status}）：{(message.Length > 140 ? message[..140] : message)}",
     };
 
     /// <summary>
@@ -311,7 +311,7 @@ public sealed class SyncService
                 q.TryGetValue("state", out var gotState);
                 bool ok = !string.IsNullOrEmpty(gotCode) && gotState == state && !q.ContainsKey("error");
 
-                string msg = ok ? "已经登录 Google Drive，可以回到语阅了。" : "没有登录成功，回到语阅再试一次。";
+                string msg = ok ? "已完成 Google Drive 授权，现在可以返回语阅。" : "授权未完成，请返回语阅重试。";
                 byte[] html = Encoding.UTF8.GetBytes(
                     $"<!doctype html><meta charset=utf-8><body style='font:16px \"Microsoft YaHei UI\",sans-serif;padding:48px 24px;text-align:center'>{msg}</body>");
                 byte[] head = Encoding.UTF8.GetBytes(
@@ -356,7 +356,19 @@ public sealed class SyncService
         using var tokenRes = await http.PostAsync("https://oauth2.googleapis.com/token", new FormUrlEncodedContent(form), ct);
         var tokenBody = await tokenRes.Content.ReadAsStringAsync(ct);
         if (!tokenRes.IsSuccessStatusCode)
-            throw new SyncDiagnosticException($"换取 Google 令牌失败（{(int)tokenRes.StatusCode}）：{tokenBody}");
+        {
+            string? errDesc = null;
+            try
+            {
+                using var errDoc = JsonDocument.Parse(tokenBody);
+                if (errDoc.RootElement.TryGetProperty("error_description", out var ed) && ed.ValueKind == JsonValueKind.String)
+                    errDesc = ed.GetString()?.Trim();
+            }
+            catch { }
+            throw new SyncDiagnosticException(string.IsNullOrWhiteSpace(errDesc)
+                ? $"Google 账号授权失败（状态码 {(int)tokenRes.StatusCode}），请重新登录重试。"
+                : $"Google 账号授权失败：{errDesc}");
+        }
 
         using var doc = JsonDocument.Parse(tokenBody);
         string? refresh = doc.RootElement.TryGetProperty("refresh_token", out var rp) ? rp.GetString() : null;
@@ -382,7 +394,7 @@ public sealed class SyncService
             using var dav = new WebDavClient(url, user, password, folder);
             await dav.PrepareAsync();
             var list = await dav.ListAsync();
-            return (true, $"连接成功（目录“{folder}”内共 {list.Count} 个文件）");
+            return (true, $"连接成功（目录「{folder}」内共 {list.Count} 个文件）");
         }
         catch (SyncDiagnosticException ex)
         {
@@ -392,13 +404,13 @@ public sealed class SyncService
         {
             return (false, "连接超时，请检查网络或服务器地址。");
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException)
         {
-            return (false, $"网络错误：{ex.Message}");
+            return (false, "网络连接失败，请检查网络或服务器地址后重试。");
         }
         catch (Exception ex)
         {
-            return (false, $"连接失败：{ex.Message}");
+            return (false, UserErrorFormatter.Format(ex, "连接失败，请检查网络或服务器地址后重试。"));
         }
     }
 
@@ -577,7 +589,7 @@ public sealed class SyncService
                 {
                     _preparedTargetKey = null;
                     State = SyncStateKind.Failed;
-                    LastError = ex.Message;
+                    LastError = UserErrorFormatter.Format(ex, "同步失败，请稍后重试");
                 }
                 finally
                 {
@@ -1192,19 +1204,19 @@ public sealed class SyncService
                 using var res = await _http.SendAsync(req);
                 int code = (int)res.StatusCode;
                 if (code == 401)
-                    throw new SyncDiagnosticException("账号或应用密码不正确（401）。坚果云请使用第三方应用密码。");
+                    throw new SyncDiagnosticException("账号或应用密码有误。坚果云请使用第三方应用密码。");
                 if (code == 403)
-                    throw new SyncDiagnosticException("没有此目录的访问权限（403）。");
+                    throw new SyncDiagnosticException("没有此目录的访问权限。");
                 if (code == 409)
-                    throw new SyncDiagnosticException($"无法创建上级目录（409）：{seg}。请检查路径是否存在。");
+                    throw new SyncDiagnosticException($"无法创建上级目录「{seg}」，请检查路径是否存在。");
                 if (code == 429)
-                    throw new SyncDiagnosticException("请求过于频繁，被服务器限流（429），请稍后重试。");
+                    throw new SyncDiagnosticException("请求过于频繁，请稍后重试。");
                 if (code == 404)
-                    throw new SyncDiagnosticException("上级路径不存在（404），请检查 WebDAV 地址。");
+                    throw new SyncDiagnosticException("上级路径不存在，请检查 WebDAV 地址。");
                 if (code == 507)
-                    throw new SyncDiagnosticException("网盘剩余空间不足（507）。");
+                    throw new SyncDiagnosticException("网盘剩余空间不足，请清理空间后重试。");
                 if (code >= 500)
-                    throw new SyncDiagnosticException($"WebDAV 服务器内部错误（{code}）。");
+                    throw new SyncDiagnosticException($"WebDAV 服务器异常（状态码 {code}），请稍后重试。");
             }
         }
 
@@ -1287,19 +1299,19 @@ public sealed class SyncService
 
             throw res.StatusCode switch
             {
-                HttpStatusCode.Unauthorized => new SyncDiagnosticException("账号或应用密码不正确（401）。坚果云请使用第三方应用密码。"),
-                HttpStatusCode.Forbidden => new SyncDiagnosticException("没有权限读写该目录（403）。"),
-                HttpStatusCode.NotFound => new SyncDiagnosticException("同步目录不存在（404）。"),
+                HttpStatusCode.Unauthorized => new SyncDiagnosticException("账号或应用密码有误。坚果云请使用第三方应用密码。"),
+                HttpStatusCode.Forbidden => new SyncDiagnosticException("没有权限读写该目录。"),
+                HttpStatusCode.NotFound => new SyncDiagnosticException("同步目录不存在。"),
                 HttpStatusCode.MethodNotAllowed => new SyncDiagnosticException(
                     method == "PROPFIND"
-                        ? "这个地址不是 WebDAV 入口（HTTP 405），请检查路径末尾（如 /dav/ 或 OpenList 网盘目录）。"
-                        : "服务器拒绝写入（HTTP 405），请检查目录路径与 WebDAV 写入/管理权限。"),
-                HttpStatusCode.Conflict => new SyncDiagnosticException("目录路径冲突（409），请检查文件夹层级。"),
-                (HttpStatusCode)429 => new SyncDiagnosticException("请求过于频繁（429），坚果云触发限流，请稍后再试。"),
-                (HttpStatusCode)507 => new SyncDiagnosticException("网盘空间不足（507）。"),
+                        ? "此地址不是有效的 WebDAV 目录，请检查路径末尾（如 /dav/ 或网盘目录）。"
+                        : "服务器拒绝写入，请检查目录路径与写入权限。"),
+                HttpStatusCode.Conflict => new SyncDiagnosticException("目录路径冲突，请检查文件夹层级。"),
+                (HttpStatusCode)429 => new SyncDiagnosticException("请求过于频繁，请稍后重试。"),
+                (HttpStatusCode)507 => new SyncDiagnosticException("网盘空间不足，请清理空间后重试。"),
                 _ => new SyncDiagnosticException(string.IsNullOrEmpty(detail)
-                    ? $"WebDAV 返回错误 {(int)res.StatusCode} ({res.ReasonPhrase})。"
-                    : $"WebDAV 返回错误 {(int)res.StatusCode}：{detail}"),
+                    ? $"WebDAV 服务器返回错误（状态码 {(int)res.StatusCode}）。"
+                    : $"WebDAV 服务器返回错误（状态码 {(int)res.StatusCode}）：{detail}"),
             };
         }
 
@@ -1339,7 +1351,7 @@ public sealed class SyncService
             using var res = await _http.PostAsync("https://oauth2.googleapis.com/token", new FormUrlEncodedContent(form));
             var raw = await res.Content.ReadAsStringAsync();
             if (!res.IsSuccessStatusCode)
-                throw new SyncDiagnosticException("Google Drive 授权已过期，请在设置 · 同步里重新登录。");
+                throw new SyncDiagnosticException("Google Drive 授权已过期，请在「设置 · 同步」中重新登录。");
 
             using var doc = JsonDocument.Parse(raw);
             _accessToken = doc.RootElement.GetProperty("access_token").GetString() ?? "";

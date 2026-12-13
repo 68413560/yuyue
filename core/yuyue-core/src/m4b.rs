@@ -176,14 +176,31 @@ pub fn add_chapters_and_meta(path: &Path, marks: &[AudioMark], meta: Option<&Met
         }
         at = next;
     }
-    let Some((m, m_header, size)) = moov else { return Err(crate::error::CoreError::Invalid { detail: "no moov".into() }) };
+    let Some((m, m_header, size)) = moov else {
+        return Err(crate::error::CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "无法写入章节信息，音频文件结构不完整",
+                "Couldn't write chapter markers. The audio file structure is incomplete.",
+            ),
+        });
+    };
     // Only the chapter titles a previous run put after moov may follow it: they're written anew.
     let ours = after_moov == [*b"mdat"];
     if m.checked_add(size) != Some(len) && !ours {
-        return Err(crate::error::CoreError::Invalid { detail: "moov isn't last".into() });
+        return Err(crate::error::CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "无法更新该音频文件的章节结构",
+                "Couldn't update the chapter structure of this audio file.",
+            ),
+        });
     }
     if size - m_header > 64 << 20 {
-        return Err(crate::error::CoreError::Invalid { detail: "moov too large".into() });
+        return Err(crate::error::CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "音频文件元数据过大，暂无法写入章节",
+                "Audio file metadata is too large to update chapter markers.",
+            ),
+        });
     }
     let wrap = |name: &[u8; 4], body: &[u8]| -> Vec<u8> {
         let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
@@ -244,7 +261,14 @@ pub fn add_chapters_and_meta(path: &Path, marks: &[AudioMark], meta: Option<&Met
     let use_co64 = m.saturating_add(out_body.len() as u64).saturating_add(1 << 20) > u32::MAX as u64;
     let (moov_body, texts) = with_chapter_track(&out_body, marks, use_co64);
     let mut moov = wrap(b"moov", &moov_body);
-    let text_at = m.checked_add(moov.len() as u64).and_then(|x| x.checked_add(8)).ok_or_else(|| crate::error::CoreError::Invalid { detail: "m4b offset overflow".into() })?;
+    let text_at = m.checked_add(moov.len() as u64).and_then(|x| x.checked_add(8)).ok_or_else(|| {
+        crate::error::CoreError::Invalid {
+            detail: crate::i18n::tr(
+                "音频文件过大，无法写入章节偏移",
+                "Audio file is too large to write chapter offsets.",
+            ),
+        }
+    })?;
     // The chunk offset was written as a placeholder at the end of text_trak's stco/co64; patch the last match.
     if use_co64 {
         if let Some(i) = find_bytes_last(&moov, b"YYCH64!!") {

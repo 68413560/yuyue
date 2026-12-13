@@ -48,7 +48,7 @@ pub struct S3Config {
     pub prefix: String,
     /// Bucket addressing style (`Auto`, `Path`, or `VirtualHosted`).
     pub addressing: S3Addressing,
-    /// Optional custom `User-Agent` header (e.g. `S3Drive/1.0`); empty uses the default.
+    /// Optional custom `User-Agent` header (e.g. `MyClient/1.0`); empty uses the default.
     pub user_agent: String,
 }
 
@@ -268,7 +268,7 @@ pub fn s3_sign_object(
     let verb = method.trim().to_ascii_uppercase();
     if !matches!(verb.as_str(), "GET" | "PUT" | "HEAD" | "DELETE") {
         return Err(CoreError::Invalid {
-            detail: format!("unsupported S3 HTTP method: {method}"),
+            detail: crate::i18n::tr("不支持该对象存储请求方式", "Unsupported S3 HTTP method"),
         });
     }
     validate_object_name(&name)?;
@@ -292,8 +292,11 @@ pub fn s3_sign_object(
 /// Parses an S3 `ListObjectsV2` XML response, returning direct child files under `prefix`.
 #[uniffi::export]
 pub fn s3_parse_list(xml: String, prefix: String) -> Result<S3ListPage> {
-    let doc = roxmltree::Document::parse(&xml).map_err(|e| CoreError::Invalid {
-        detail: format!("invalid S3 ListObjectsV2 XML: {e}"),
+    let doc = roxmltree::Document::parse(&xml).map_err(|_| CoreError::Invalid {
+        detail: crate::i18n::tr(
+            "服务端返回的文件列表格式无法解析",
+            "Couldn't parse the file list returned by the server",
+        ),
     })?;
     let clean_prefix = normalize_prefix_segments(&prefix).join("/");
     let expected_prefix = if clean_prefix.is_empty() {
@@ -396,7 +399,10 @@ fn validate_credentials(config: &S3Config) -> Result<(&str, &str)> {
     let sk = config.secret_access_key.trim();
     if ak.is_empty() || sk.is_empty() {
         return Err(CoreError::Invalid {
-            detail: "S3 AccessKey ID and AccessKey Secret are required".to_string(),
+            detail: crate::i18n::tr(
+                "请先填写对象存储访问密钥",
+                "S3 access key ID and secret access key are required",
+            ),
         });
     }
     Ok((ak, sk))
@@ -411,7 +417,7 @@ fn validate_object_name(name: &str) -> Result<()> {
         || name.contains('\0')
     {
         return Err(CoreError::Invalid {
-            detail: format!("invalid S3 object name: {name}"),
+            detail: crate::i18n::tr("对象文件名格式有误", "Invalid S3 object name"),
         });
     }
     Ok(())
@@ -429,7 +435,7 @@ fn normalize_payload_hash(raw: &str) -> Result<String> {
         return Ok(trimmed.to_ascii_lowercase());
     }
     Err(CoreError::Invalid {
-        detail: "payload SHA-256 must be a 64-char hex digest or UNSIGNED-PAYLOAD".to_string(),
+        detail: crate::i18n::tr("数据校验摘要格式有误", "Invalid payload SHA-256 digest"),
     })
 }
 
@@ -449,7 +455,10 @@ fn normalize_user_agent(raw: &str) -> Result<String> {
     }
     if trimmed.len() > 256 || !trimmed.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
         return Err(CoreError::Invalid {
-            detail: "S3 User-Agent must be printable ASCII (max 256 chars)".to_string(),
+            detail: crate::i18n::tr(
+                "自定义 User-Agent 仅支持可打印 ASCII 字符且不超过 256 个字符",
+                "User-Agent must be printable ASCII (up to 256 characters)",
+            ),
         });
     }
     Ok(trimmed.to_string())
@@ -463,13 +472,19 @@ fn parse_endpoint(config: &S3Config) -> Result<ParsedEndpoint> {
         ("http".to_string(), r)
     } else {
         return Err(CoreError::Invalid {
-            detail: "S3 endpoint must start with https:// or http://".to_string(),
+            detail: crate::i18n::tr(
+                "服务地址必须以 https:// 或 http:// 开头",
+                "S3 endpoint must start with https:// or http://",
+            ),
         });
     };
 
     if rest.contains('?') || rest.contains('#') {
         return Err(CoreError::Invalid {
-            detail: "S3 endpoint must not contain query or fragment".to_string(),
+            detail: crate::i18n::tr(
+                "服务地址不能包含查询参数或 # 片段",
+                "S3 endpoint cannot contain a query string or fragment",
+            ),
         });
     }
 
@@ -479,7 +494,7 @@ fn parse_endpoint(config: &S3Config) -> Result<ParsedEndpoint> {
     };
     if authority.is_empty() || authority.contains('@') {
         return Err(CoreError::Invalid {
-            detail: "invalid S3 endpoint host".to_string(),
+            detail: crate::i18n::tr("服务地址的域名格式有误", "Invalid S3 endpoint host"),
         });
     }
 
@@ -491,7 +506,7 @@ fn parse_endpoint(config: &S3Config) -> Result<ParsedEndpoint> {
             .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
     {
         return Err(CoreError::Invalid {
-            detail: "invalid S3 endpoint host".to_string(),
+            detail: crate::i18n::tr("服务地址的域名格式有误", "Invalid S3 endpoint host"),
         });
     }
 
@@ -509,7 +524,7 @@ fn parse_endpoint(config: &S3Config) -> Result<ParsedEndpoint> {
             .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
     {
         return Err(CoreError::Invalid {
-            detail: "invalid S3 bucket name".to_string(),
+            detail: crate::i18n::tr("存储桶名称格式有误", "Invalid S3 bucket name"),
         });
     }
 
@@ -579,7 +594,10 @@ fn parse_endpoint(config: &S3Config) -> Result<ParsedEndpoint> {
 fn parse_authority(authority: &str) -> Result<(&str, Option<u16>)> {
     if authority.starts_with('[') {
         let close = authority.find(']').ok_or_else(|| CoreError::Invalid {
-            detail: "unclosed IPv6 host in S3 endpoint".to_string(),
+            detail: crate::i18n::tr(
+                "服务地址中的 IPv6 地址缺少右括号",
+                "Unclosed IPv6 host in S3 endpoint",
+            ),
         })?;
         let host = &authority[..=close];
         let rest = &authority[close + 1..];
@@ -587,7 +605,7 @@ fn parse_authority(authority: &str) -> Result<(&str, Option<u16>)> {
             return Ok((host, None));
         }
         let port_str = rest.strip_prefix(':').ok_or_else(|| CoreError::Invalid {
-            detail: "invalid port in S3 endpoint".to_string(),
+            detail: crate::i18n::tr("服务地址中的端口号格式有误", "Invalid port in S3 endpoint"),
         })?;
         let port = parse_port(port_str)?;
         return Ok((host, Some(port)));
@@ -603,11 +621,11 @@ fn parse_authority(authority: &str) -> Result<(&str, Option<u16>)> {
 
 fn parse_port(s: &str) -> Result<u16> {
     let port: u16 = s.parse().map_err(|_| CoreError::Invalid {
-        detail: format!("invalid port in S3 endpoint: {s}"),
+        detail: crate::i18n::tr("服务地址中的端口号格式有误", "Invalid port in S3 endpoint"),
     })?;
     if port == 0 {
         return Err(CoreError::Invalid {
-            detail: "S3 endpoint port cannot be 0".to_string(),
+            detail: crate::i18n::tr("服务地址中的端口号不能为 0", "S3 endpoint port cannot be 0"),
         });
     }
     Ok(port)
@@ -767,8 +785,11 @@ fn sign_request(
     } else {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_err(|e| CoreError::Invalid {
-                detail: format!("system clock before Unix epoch: {e}"),
+            .map_err(|_| CoreError::Invalid {
+                detail: crate::i18n::tr(
+                    "系统时间异常，请检查设备日期与时间设置",
+                    "Invalid system clock. Check your device date and time.",
+                ),
             })?
             .as_secs() as i64
     };
@@ -933,7 +954,7 @@ pub(crate) fn format_utc_date_ymd(unix_secs: i64) -> String {
 }
 
 /// Converts a Unix UTC timestamp into `(YYYYMMDD, YYYYMMDDTHHMMSSZ)`.
-fn format_amz_timestamps(unix_secs: i64) -> (String, String) {
+pub(crate) fn format_amz_timestamps(unix_secs: i64) -> (String, String) {
     let days = unix_secs.div_euclid(86_400);
     let secs_of_day = unix_secs.rem_euclid(86_400) as u32;
     let hh = secs_of_day / 3600;
@@ -1114,9 +1135,9 @@ mod tests {
         assert_eq!(ua_default, DEFAULT_S3_USER_AGENT);
 
         let mut custom = base.clone();
-        custom.user_agent = "  S3Drive/1.0  ".into();
+        custom.user_agent = "  MyClient/1.0  ".into();
         let resolved_custom = s3_resolve_endpoint(custom.clone()).unwrap();
-        assert_eq!(resolved_custom.user_agent, "S3Drive/1.0");
+        assert_eq!(resolved_custom.user_agent, "MyClient/1.0");
 
         let list_custom = s3_sign_list(custom.clone(), None, Some(10), 1_700_000_000).unwrap();
         let ua_custom = list_custom
@@ -1126,7 +1147,7 @@ mod tests {
             .unwrap()
             .value
             .as_str();
-        assert_eq!(ua_custom, "S3Drive/1.0");
+        assert_eq!(ua_custom, "MyClient/1.0");
 
         // User-Agent is intentionally unsigned so SigV4 Authorization stays identical.
         let auth_default = list_default
@@ -1148,11 +1169,11 @@ mod tests {
         let obj_custom = s3_sign_object(custom.clone(), "GET".into(), "a.json".into(), String::new(), 1_700_000_000).unwrap();
         assert_eq!(
             obj_custom.headers.iter().find(|h| h.name == "User-Agent").unwrap().value,
-            "S3Drive/1.0"
+            "MyClient/1.0"
         );
 
         // Reject CR/LF, non-ASCII, and overly long values.
-        for bad in ["S3Drive/1.0\r\nX-Evil: 1", "语阅/1.0", &"a".repeat(257)] {
+        for bad in ["MyClient/1.0\r\nX-Evil: 1", "语阅/1.0", &"a".repeat(257)] {
             let mut bad_cfg = base.clone();
             bad_cfg.user_agent = bad.into();
             assert!(s3_resolve_endpoint(bad_cfg.clone()).is_err());

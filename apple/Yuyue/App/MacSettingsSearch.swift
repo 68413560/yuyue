@@ -61,8 +61,11 @@ enum SettingsAnchor: String, CaseIterable, Hashable, Identifiable, Sendable {
     case foreignLevel
     case foreignGlossVocabOnly
     case foreignMarkVocab
-    case foreignWebSearch
-    case foreignAITranslate
+
+    // 工具
+    case toolsTranslate
+    case toolsSearch
+    case toolsCaption
 
     // 朗读
     case listeningSources
@@ -70,7 +73,7 @@ enum SettingsAnchor: String, CaseIterable, Hashable, Identifiable, Sendable {
     case listeningCloneVoice
     case listeningRate
     case listeningHighlight
-    case listeningCaption
+    case listeningAsr
 
     // 书伴
     case companionProviders
@@ -132,9 +135,11 @@ enum SettingsAnchor: String, CaseIterable, Hashable, Identifiable, Sendable {
              .readingFocusMode:
             .reading
         case .foreignSystemDict, .foreignAutoSpeak, .foreignAccent, .foreignMDict, .foreignGloss,
-             .foreignLevel, .foreignGlossVocabOnly, .foreignMarkVocab, .foreignWebSearch, .foreignAITranslate:
+             .foreignLevel, .foreignGlossVocabOnly, .foreignMarkVocab:
             .foreign
-        case .listeningSources, .listeningAddSource, .listeningCloneVoice, .listeningRate, .listeningHighlight, .listeningCaption:
+        case .toolsTranslate, .toolsSearch, .toolsCaption:
+            .tools
+        case .listeningSources, .listeningAddSource, .listeningCloneVoice, .listeningRate, .listeningHighlight, .listeningAsr:
             .listening
         case .companionProviders, .companionAddProvider, .companionGlobalPrompt, .companionSelectionAction,
              .companionQuickPrompts, .companionUsage, .companionTierRouting, .companionDailyLimit:
@@ -630,20 +635,21 @@ enum SettingsSearchIndex {
                 keywords: ["mark vocab", "underline", "dashed", "vocabulary", "生词", "标记生词", "虚线", "生词本"],
                 isPopular: false
             ),
+            // MARK: 工具
             SettingsSearchItem(
-                anchor: .foreignWebSearch,
-                title: String(localized: "搜索引擎查词"),
-                detail: String(localized: "选词栏品牌圆点快捷查词，支持 {q}、%s 与 @ 占位符，引擎列表跨设备同步"),
-                section: String(localized: "搜索引擎查词"),
-                keywords: ["web search", "search engine", "bing", "google", "wikipedia", "zhihu", "cambridge", "eudic", "搜索引擎", "查词", "选词", "必应", "谷歌", "维基", "知乎", "剑桥", "欧路"],
+                anchor: .toolsSearch,
+                title: String(localized: "搜索引擎"),
+                detail: String(localized: "选词栏品牌圆点快捷查词，支持 {q}、%s 与 @ 查询占位符，引擎列表跨设备同步"),
+                section: String(localized: "工具"),
+                keywords: ["tools", "web search", "search engine", "bing", "google", "wikipedia", "zhihu", "cambridge", "eudic", "工具", "搜索引擎", "查词", "选词", "必应", "谷歌", "维基", "知乎", "剑桥", "欧路"],
                 isPopular: true
             ),
             SettingsSearchItem(
-                anchor: .foreignAITranslate,
-                title: String(localized: "多引擎翻译与书伴 AI 精翻"),
-                detail: String(localized: "免费并发多引擎翻译（微软 Edge / Google / Lingva / 腾讯云 TMT / DeepL / 自定义 HTTP）及书伴 AI 触发策略"),
-                section: String(localized: "多引擎翻译"),
-                keywords: ["multi translate", "microsoft edge", "google translate", "lingva", "tencent", "deepl", "deeplx", "libretranslate", "custom http", "ai translate", "翻译", "多引擎", "免费翻译", "书伴翻译", "腾讯云", "译文对照"],
+                anchor: .toolsTranslate,
+                title: String(localized: "多引擎翻译"),
+                detail: String(localized: "源/目标语言偏好与并发免费多引擎（微软 / Google / bilibili 翻译 / MyMemory / 智谱 / 硅基流动 / 小米 MiMo / 腾讯云 / 火山 / 百度 / DeepL）"),
+                section: String(localized: "工具"),
+                keywords: ["tools", "multi translate", "microsoft bing", "google translate", "bilibili", "index-translate", "mymemory", "lingva", "zhipu", "glm", "siliconflow", "mimo", "xiaomi", "tencent", "volcengine", "baidu", "deepl", "deeplx", "libretranslate", "custom http", "ai translate", "工具", "翻译", "多引擎", "免费翻译", "限时免费", "首选语言", "目标语言", "书伴翻译", "b站", "哔哩哔哩", "智谱", "硅基流动", "小米", "腾讯云", "火山", "百度", "译文对照"],
                 isPopular: true
             ),
 
@@ -651,7 +657,7 @@ enum SettingsSearchIndex {
             SettingsSearchItem(
                 anchor: .listeningSources,
                 title: String(localized: "声音来源"),
-                detail: String(localized: "离线 Kokoro、免 Key 在线语音、云端与系统音色"),
+                detail: String(localized: "离线 Kokoro、免密钥在线语音、云端与系统音色"),
                 section: nil,
                 keywords: ["voice", "tts", "narrator", "kokoro", "edge", "system voice", "speech", "声音", "音色", "朗读", "听书", "离线语音", "系统语音", "播客音色"],
                 isPopular: true
@@ -689,12 +695,20 @@ enum SettingsSearchIndex {
                 isPopular: true
             ),
             SettingsSearchItem(
-                anchor: .listeningCaption,
+                anchor: .toolsCaption,
                 title: String(localized: "桌面书词"),
                 detail: String(localized: "17 款悬浮书词样式、字样册、锁定鼠标穿透、光标避让与一键金句划线"),
                 section: nil,
-                keywords: ["caption", "lyrics", "desktop lyrics", "floating", "subtitle", "pip", "桌面书词", "书词", "桌面歌词", "悬浮歌词", "悬浮字幕", "双语镜", "竖笺", "锁定穿透", "鼠标避让", "金句划线"],
+                keywords: ["tools", "caption", "lyrics", "desktop lyrics", "floating", "subtitle", "pip", "工具", "桌面书词", "书词", "桌面歌词", "悬浮歌词", "悬浮字幕", "双语镜", "竖笺", "锁定穿透", "鼠标避让", "金句划线"],
                 isPopular: true
+            ),
+            SettingsSearchItem(
+                anchor: .listeningAsr,
+                title: String(localized: "离线语音识别"),
+                detail: String(localized: "下载与切换 Cohere Transcribe 2.0 离线识别模型（播客字幕、有声书转写）"),
+                section: nil,
+                keywords: ["asr", "cohere", "transcribe", "subtitle", "podcast", "speech recognition", "silero", "vad", "sortformer", "diarize", "shadowing", "语音识别", "离线识别", "播客字幕", "说话人分离", "静音降噪", "模型档位", "有声书转文字", "纯净转写", "开口跟读"],
+                isPopular: false
             ),
             SettingsSearchItem(
                 anchor: .readingColorRules,
@@ -757,7 +771,7 @@ enum SettingsSearchIndex {
             SettingsSearchItem(
                 anchor: .companionTierRouting,
                 title: String(localized: "批量任务自动用轻量模型"),
-                detail: String(localized: "认人、错字整理、提要优先用同厂轻量模型并自动启用提示词缓存"),
+                detail: String(localized: "角色识别、错字整理、提要优先用同厂轻量模型并自动启用提示词缓存"),
                 section: String(localized: "省费"),
                 keywords: ["tier routing", "fast model", "cheap", "save cost", "cache", "省费", "轻量模型", "路由", "批量任务", "缓存"],
                 isPopular: false
@@ -801,7 +815,7 @@ enum SettingsSearchIndex {
                 title: String(localized: "S3 对象存储同步"),
                 detail: String(localized: "Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS、AWS S3 等"),
                 section: String(localized: "同步方式"),
-                keywords: ["s3", "r2", "cloudflare", "minio", "oss", "cos", "b2", "aws", "sigv4", "bucket", "user-agent", "ua", "s3drive", "对象存储", "存储桶", "同步"],
+                keywords: ["s3", "r2", "cloudflare", "minio", "oss", "cos", "b2", "aws", "sigv4", "bucket", "user-agent", "ua", "对象存储", "存储桶", "同步"],
                 isPopular: false
             ),
             SettingsSearchItem(
@@ -841,7 +855,7 @@ enum SettingsSearchIndex {
             SettingsSearchItem(
                 anchor: .notesFlomo,
                 title: String(localized: "导出到 flomo"),
-                detail: String(localized: "粘贴 flomo API 链接，每条划线一条笔记"),
+                detail: String(localized: "粘贴 flomo 专属写入链接，每条划线一条笔记"),
                 section: String(localized: "导出目标"),
                 keywords: ["flomo", "memo", "api", "webhook", "浮墨", "导出", "笔记导出"],
                 isPopular: false
@@ -849,7 +863,7 @@ enum SettingsSearchIndex {
             SettingsSearchItem(
                 anchor: .notesXinzhi,
                 title: String(localized: "导出到新枝"),
-                detail: String(localized: "粘贴新枝 CLI AccessToken 发送划线与想法"),
+                detail: String(localized: "粘贴新枝访问令牌发送划线与想法"),
                 section: String(localized: "导出目标"),
                 keywords: ["xinzhi", "token", "新枝", "导出", "笔记导出"],
                 isPopular: false
@@ -1433,7 +1447,7 @@ struct SettingsSearchOverlay: View {
                         .layoutPriority(1)
                     Text(SettingsSearchIndex.highlighted(item.breadcrumb, query: trimmedQuery, accent: tint.accent))
                         .font(.yy(size: 11))
-                        .foregroundStyle(active ? tint.accent.opacity(0.85) : YYColor.t3)
+                        .foregroundStyle(YYColor.t3)
                         .lineLimit(1)
                 }
                 Text(SettingsSearchIndex.highlighted(item.detail, query: trimmedQuery, accent: tint.accent))
@@ -1446,14 +1460,14 @@ struct SettingsSearchOverlay: View {
 
             if active {
                 Text("↩ 前往")
-                    .font(.yy(size: 10.5, weight: .semibold))
-                    .foregroundStyle(tint.accent)
+                    .font(.yy(size: 10.5, weight: .medium))
+                    .foregroundStyle(YYColor.t2)
                     .padding(.horizontal, 7.5)
                     .padding(.vertical, 4)
                     .background(YYColor.card, in: .rect(cornerRadius: 5.5))
                     .overlay(
                         RoundedRectangle(cornerRadius: 5.5)
-                            .strokeBorder(tint.accent.opacity(0.3), lineWidth: 0.5)
+                            .strokeBorder(YYColor.line, lineWidth: 0.5)
                     )
                     .fixedSize()
             }
@@ -1461,7 +1475,7 @@ struct SettingsSearchOverlay: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .frame(minHeight: 46)
-        .background(active ? tint.soft.opacity(scheme == .dark ? 0.9 : 0.85) : .clear, in: .rect(cornerRadius: 10, style: .continuous))
+        .background(active ? YYColor.inset : .clear, in: .rect(cornerRadius: 10, style: .continuous))
         .contentShape(.rect(cornerRadius: 10, style: .continuous))
         .onTapGesture {
             choose(item)

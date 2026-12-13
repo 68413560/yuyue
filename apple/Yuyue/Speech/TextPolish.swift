@@ -87,7 +87,7 @@ extension TextPolish {
                 } catch is CancellationError {
                     self.states[book] = .idle
                 } catch {
-                    self.states[book] = .failed(error.localizedDescription)
+                    self.states[book] = .failed(Library.userMessage(for: error, fallback: String(localized: "文本校对未能完成，请稍后重试")))
                 }
                 self.tasks[book] = nil
                 NotificationCenter.default.post(name: Self.finished, object: book)

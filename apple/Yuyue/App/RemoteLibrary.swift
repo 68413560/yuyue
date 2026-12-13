@@ -68,10 +68,10 @@ nonisolated enum RemoteError: LocalizedError {
         #else
         case .unreachable(let host): String(localized: "无法连接 \(host)，请检查地址是否正确以及设备是否在同一网络")
         #endif
-        case .login: String(localized: "连上了，但用户名或密码不对")
-        case .notFound(.opds): String(localized: "连上了，但这个地址上没有书库。OPDS 地址一般以 /opds 结尾")
-        case .notFound(.webdav): String(localized: "连上了，但没有这个文件夹")
-        case .notCatalogue: String(localized: "连上了，但这个地址不是 OPDS 书库")
+        case .login: String(localized: "已连接服务器，但用户名或密码有误")
+        case .notFound(.opds): String(localized: "已连接服务器，但该地址上未找到书库。OPDS 地址一般以 /opds 结尾")
+        case .notFound(.webdav): String(localized: "已连接服务器，但未找到该文件夹")
+        case .notCatalogue: String(localized: "已连接服务器，但该地址不是 OPDS 书库")
         case .insecure: String(localized: "公网地址需要用 https:// 开头（局域网地址支持 http://）")
         case .certificate: String(localized: "服务器证书不受系统信任")
         case .webdavNotAllowed(let detail):
@@ -82,9 +82,9 @@ nonisolated enum RemoteError: LocalizedError {
             }
         case .status(let code, let detail):
             if let detail, !detail.isEmpty {
-                String(localized: "书库回了一个错误（\(code)）：\(detail)")
+                String(localized: "远程书库返回错误（\(code)）：\(detail)")
             } else {
-                String(localized: "书库回了一个错误（\(code)），过一会儿再试")
+                String(localized: "远程书库返回错误（\(code)），请稍后重试")
             }
         }
     }

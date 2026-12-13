@@ -378,7 +378,7 @@ public static class LibraryLocation
         }
 
         string? warning = IsCloudSyncPath(resolved)
-            ? "该目录位于网盘实时同步文件夹内，直接同步 SQLite 数据库可能引起文件锁冲突，建议使用语阅自带的同步功能。"
+            ? "该目录位于网盘实时同步文件夹内，直接同步本地书库数据容易引发冲突或损坏，建议使用语阅自带的同步功能。"
             : null;
 
         return new LibraryTargetValidation(true, null, warning, hasExisting, resolved);
@@ -454,7 +454,7 @@ public static class LibraryLocation
         catch (Exception ex)
         {
             TryDeleteFile(pendingPath);
-            return new LibraryMigrationOutcome(false, $"读取迁移配置失败：{ex.Message}", "", false);
+            return new LibraryMigrationOutcome(false, UserErrorFormatter.Format(ex, "读取迁移配置失败，请重试"), "", false);
         }
 
         if (pending is null || string.IsNullOrWhiteSpace(pending.TargetDir))
@@ -499,7 +499,7 @@ public static class LibraryLocation
                     if (File.Exists(srcDb))
                     {
                         if (!File.Exists(dstDb) || new FileInfo(srcDb).Length != new FileInfo(dstDb).Length)
-                            throw new IOException($"迁移后的 {dbFile} 校验不一致，已取消切换并保留原数据。");
+                            throw new UserFacingException("迁移后的数据校验不一致，已取消切换并保留原数据。");
                     }
                 }
 
@@ -525,7 +525,7 @@ public static class LibraryLocation
         {
             RollbackTransfer(movedEntries, createdTargets, targetDir, targetExisted);
             TryDeleteFile(pendingPath);
-            return new LibraryMigrationOutcome(false, ex.Message, targetDir, pending.MoveData);
+            return new LibraryMigrationOutcome(false, UserErrorFormatter.Format(ex, "迁移书库失败，已取消切换并保留原数据"), targetDir, pending.MoveData);
         }
     }
 
@@ -543,7 +543,7 @@ public static class LibraryLocation
         }
 
         if (needsExeDirWrite && !IsAppDirWritable(exeDir))
-            throw new IOException("程序所在目录没有写入权限，无法更新便携模式配置，已取消迁移并保留原数据。");
+            throw new UserFacingException("程序所在目录没有写入权限，无法更新便携模式配置，已取消迁移并保留原数据。");
     }
 
     private static void RollbackTransfer(

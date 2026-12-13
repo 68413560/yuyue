@@ -24,8 +24,8 @@ final class OpenRouterSignIn: NSObject, ASWebAuthenticationPresentationContextPr
 
         var errorDescription: String? {
             switch self {
-            case .cancelled: String(localized: "没有登录")
-            case .refused: String(localized: "OpenRouter 没给 Key，再登录一次")
+            case .cancelled: String(localized: "已取消登录")
+            case .refused: String(localized: "未能获取 OpenRouter 授权密钥，请重新登录")
             }
         }
     }

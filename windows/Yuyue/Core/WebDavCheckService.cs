@@ -180,10 +180,10 @@ public static class WebDavCheckService
         var sw = Stopwatch.StartNew();
         var steps = new WebDavCheckStep[4]
         {
-            new("服务器连接", WebDavStepState.Untested, "待检测…"),
-            new("证书有效", WebDavStepState.Untested, "待检测…"),
-            new("账号验证", WebDavStepState.Untested, "待检测…"),
-            new("目录读写权限", WebDavStepState.Untested, "待检测…"),
+            new(L10n.T("服务器连接"), WebDavStepState.Untested, L10n.T("待检测…")),
+            new(L10n.T("证书有效"), WebDavStepState.Untested, L10n.T("待检测…")),
+            new(L10n.T("账号验证"), WebDavStepState.Untested, L10n.T("待检测…")),
+            new(L10n.T("目录读写权限"), WebDavStepState.Untested, L10n.T("待检测…")),
         };
 
         void Emit() => onProgress?.Invoke((WebDavCheckStep[])steps.Clone());
@@ -193,10 +193,10 @@ public static class WebDavCheckService
         if (!Uri.TryCreate(url, UriKind.Absolute, out var baseUri) ||
             (baseUri.Scheme != "https" && baseUri.Scheme != "http"))
         {
-            steps[0] = new("服务器连接", WebDavStepState.Bad, "地址格式不正确", "请填写完整的 https:// 或 http:// WebDAV 服务器地址。");
-            steps[1] = steps[1] with { Detail = "跳过（需先连接服务器）" };
-            steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-            steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+            steps[0] = new(L10n.T("服务器连接"), WebDavStepState.Bad, L10n.T("地址格式有误"), L10n.T("请填写完整的 https:// 或 http:// WebDAV 服务器地址。"));
+            steps[1] = steps[1] with { Detail = L10n.T("跳过（需先连接服务器）") };
+            steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+            steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
             Emit();
             return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
         }
@@ -232,7 +232,7 @@ public static class WebDavCheckService
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Yuyue/0.1");
 
             // Step 1 & 2: OPTIONS + TLS Certificate
-            steps[0] = new("服务器连接", WebDavStepState.Running, "正在连接…");
+            steps[0] = new(L10n.T("服务器连接"), WebDavStepState.Running, L10n.T("正在连接…"));
             Emit();
 
             var stepSw = Stopwatch.StartNew();
@@ -240,71 +240,71 @@ public static class WebDavCheckService
             {
                 using var optReq = new HttpRequestMessage(HttpMethod.Options, baseUri);
                 using var optResp = await client.SendAsync(optReq, ct);
-                steps[0] = new("服务器连接", WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
+                steps[0] = new(L10n.T("服务器连接"), WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
                 Emit();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                steps[0] = new("服务器连接", WebDavStepState.Untested, "已取消");
+                steps[0] = new(L10n.T("服务器连接"), WebDavStepState.Untested, L10n.T("已取消"));
                 Emit();
                 throw;
             }
             catch (HttpRequestException) when (sslErrors != SslPolicyErrors.None)
             {
-                steps[0] = new("服务器连接", WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
+                steps[0] = new(L10n.T("服务器连接"), WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
                 var certInfo = leafCert is not null ? ToCertInfo(leafCert, hostPort) : null;
                 string certDetail = hadPinForHost
-                    ? "证书已变更（指纹不一致）"
-                    : (sslErrors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch) ? "证书域名不匹配" : "证书不受信任");
+                    ? L10n.T("证书已变更（指纹不一致）")
+                    : (sslErrors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch) ? L10n.T("证书域名不匹配") : L10n.T("证书不受信任"));
                 string certHint = hadPinForHost
-                    ? $"这台服务器的证书和之前信任的指纹不一致；核对下方 SHA-256 指纹无误后再重新信任 {hostPort}。"
+                    ? L10n.Tr($"这台服务器的证书和之前信任的指纹不一致；核对下方 SHA-256 指纹无误后再重新信任 {hostPort}。", $"The server's certificate no longer matches the trusted fingerprint. Verify the SHA-256 fingerprint below before trusting {hostPort} again.")
                     : (certInfo is not null
-                        ? $"服务器的 HTTPS 证书不受系统信任。若这是你自建的内网服务，核对下方 SHA-256 指纹后，可仅对 {hostPort} 信任这张证书。"
-                        : "服务器的 HTTPS 证书过期或为自签名证书；建议使用 Let's Encrypt 等受系统信任的证书，或在局域网使用 http:// 地址。");
-                steps[1] = new("证书有效", WebDavStepState.Bad, certDetail, certHint, UntrustedCert: certInfo);
-                steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-                steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+                        ? L10n.Tr($"服务器的 HTTPS 证书不受系统信任。若这是你自建的内网服务，核对下方 SHA-256 指纹后，可仅对 {hostPort} 信任这张证书。", $"This server's HTTPS certificate isn't trusted by Windows. If this is your self-hosted server, verify the SHA-256 fingerprint below to trust it for {hostPort}.")
+                        : L10n.T("服务器的 HTTPS 证书已过期或为自签名证书；建议使用 Let's Encrypt 等受系统信任的证书，或在局域网使用 http:// 地址。"));
+                steps[1] = new(L10n.T("证书有效"), WebDavStepState.Bad, certDetail, certHint, UntrustedCert: certInfo);
+                steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
             catch (TaskCanceledException)
             {
-                steps[0] = new("服务器连接", WebDavStepState.Bad, "连接超时", "15 秒内没有收到响应，请检查服务器地址、端口或网络连接。");
-                steps[1] = steps[1] with { Detail = "跳过（需先连接服务器）" };
-                steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-                steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+                steps[0] = new(L10n.T("服务器连接"), WebDavStepState.Bad, L10n.T("连接超时"), L10n.T("15 秒内没有收到响应，请检查服务器地址、端口或网络连接。"));
+                steps[1] = steps[1] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
             catch (Exception ex)
             {
-                steps[0] = new("服务器连接", WebDavStepState.Bad, "无法连接", $"无法连接 {baseUri.Host}：{ex.Message}");
-                steps[1] = steps[1] with { Detail = "跳过（需先连接服务器）" };
-                steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-                steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+                steps[0] = new(L10n.T("服务器连接"), WebDavStepState.Bad, L10n.T("无法连接服务器"), UserErrorFormatter.Format(ex, "无法连接到服务器，请检查地址、端口或网络连接。"));
+                steps[1] = steps[1] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
 
             if (baseUri.Scheme == "http")
             {
-                steps[1] = new("未加密（http）", WebDavStepState.Warn, "局域网可用 · 明文传输");
+                steps[1] = new(L10n.T("未加密连接（HTTP）"), WebDavStepState.Warn, L10n.T("局域网可用 · 传输未加密"));
             }
             else if (matchedPin)
             {
                 string fp = leafCert is not null
                     ? ShortFingerprint(leafCert.GetCertHashString(HashAlgorithmName.SHA256))
-                    : "已钉扎";
-                steps[1] = new("已信任自定义证书", WebDavStepState.Ok, fp);
+                    : L10n.T("已信任证书");
+                steps[1] = new(L10n.T("已信任自定义证书"), WebDavStepState.Ok, fp);
             }
             else
             {
                 string expiry = leafCert is not null
-                    ? $"到 {leafCert.NotAfter:yyyy 年 M 月}"
-                    : "已验证";
-                steps[1] = new("证书有效", WebDavStepState.Ok, expiry);
+                    ? L10n.Tr($"有效期至 {leafCert.NotAfter:yyyy 年 M 月}", $"Valid until {leafCert.NotAfter:MMM yyyy}")
+                    : L10n.T("已验证");
+                steps[1] = new(L10n.T("证书有效"), WebDavStepState.Ok, expiry);
             }
-            steps[2] = new("账号验证", WebDavStepState.Running, "正在验证…");
+            steps[2] = new(L10n.T("账号验证"), WebDavStepState.Running, L10n.T("正在验证…"));
             Emit();
 
             AuthenticationHeaderValue? authHeader = !string.IsNullOrEmpty(username)
@@ -330,60 +330,60 @@ public static class WebDavCheckService
                 {
                     bool jgy = baseUri.Host.Contains("jianguoyun", StringComparison.OrdinalIgnoreCase);
                     steps[2] = new(
-                        "账号验证",
+                        L10n.T("账号验证"),
                         WebDavStepState.Bad,
-                        $"认证被拒绝 ({code})",
+                        L10n.T("账号或密码有误"),
                         jgy
-                            ? "坚果云第三方 WebDAV 必须使用「应用密码」，不能直接填写登录密码。"
-                            : "请检查用户名与密码；若开启了两步验证请生成「应用密码」；OpenList / AList 需勾选「WebDAV 读取」与「WebDAV 管理」。",
-                        jgy ? "打开坚果云安全设置 ↗" : null,
+                            ? L10n.T("坚果云第三方 WebDAV 必须使用「应用密码」，不能直接填写登录密码。")
+                            : L10n.T("请检查用户名与密码；若开启了两步验证请生成「应用密码」；OpenList / AList 需勾选「WebDAV 读取」与「WebDAV 管理」。"),
+                        jgy ? L10n.T("打开坚果云安全设置 ↗") : null,
                         jgy ? "https://www.jianguoyun.com/d/account#safe" : null,
                         ServerDetail: propDetail);
-                    steps[3] = steps[3] with { Detail = "跳过（需先验证账号）" };
+                    steps[3] = steps[3] with { Detail = L10n.T("跳过（需先验证账号）") };
                     Emit();
                     return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                 }
                 if (code is 404 or 405)
                 {
                     steps[2] = new(
-                        "账号验证",
+                        L10n.T("账号验证"),
                         WebDavStepState.Bad,
-                        $"不是 WebDAV 入口 (PROPFIND {code})",
-                        "地址路径多半不对，或反代拦截了 PROPFIND。坚果云填 …/dav/；OpenList / AList 填到具体网盘目录（如 http://地址:5244/dav/百度网盘/）；Nextcloud 填 …/remote.php/dav/files/用户名/。",
+                        L10n.T("路径不是有效的 WebDAV 目录"),
+                        L10n.T("地址路径可能有误，或反向代理未放行 WebDAV 请求。坚果云请填写 …/dav/；OpenList / AList 请填写到具体网盘目录（如 http://地址:5244/dav/百度网盘/）；Nextcloud 请填写 …/remote.php/dav/files/用户名/。"),
                         ServerDetail: propDetail);
-                    steps[3] = steps[3] with { Detail = "跳过（需先验证账号）" };
+                    steps[3] = steps[3] with { Detail = L10n.T("跳过（需先验证账号）") };
                     Emit();
                     return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                 }
                 if (code >= 400)
                 {
-                    steps[2] = new("账号验证", WebDavStepState.Bad, $"服务器返回 HTTP {code}", "请检查服务器 WebDAV 服务是否正常运行。", ServerDetail: propDetail);
-                    steps[3] = steps[3] with { Detail = "跳过（需先验证账号）" };
+                    steps[2] = new(L10n.T("账号验证"), WebDavStepState.Bad, L10n.Tr($"服务器返回错误（{code}）", $"Server returned error ({code})"), L10n.T("请检查服务器 WebDAV 服务是否正常运行。"), ServerDetail: propDetail);
+                    steps[3] = steps[3] with { Detail = L10n.T("跳过（需先验证账号）") };
                     Emit();
                     return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                 }
 
-                steps[2] = new("账号验证", WebDavStepState.Ok, "已通过");
-                steps[3] = new("目录读写权限", WebDavStepState.Running, "正在测试读写…");
+                steps[2] = new(L10n.T("账号验证"), WebDavStepState.Ok, L10n.T("已通过"));
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Running, L10n.T("正在测试读写…"));
                 Emit();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                steps[2] = new("账号验证", WebDavStepState.Untested, "已取消");
+                steps[2] = new(L10n.T("账号验证"), WebDavStepState.Untested, L10n.T("已取消"));
                 Emit();
                 throw;
             }
             catch (TaskCanceledException)
             {
-                steps[2] = new("账号验证", WebDavStepState.Bad, "验证超时", "服务器在验证账号时响应超时，请稍后再试。");
-                steps[3] = steps[3] with { Detail = "跳过（需先验证账号）" };
+                steps[2] = new(L10n.T("账号验证"), WebDavStepState.Bad, L10n.T("验证超时"), L10n.T("服务器在验证账号时响应超时，请稍后再试。"));
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先验证账号）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
             catch (Exception ex)
             {
-                steps[2] = new("账号验证", WebDavStepState.Bad, "校验出错", ex.Message);
-                steps[3] = steps[3] with { Detail = "跳过（需先验证账号）" };
+                steps[2] = new(L10n.T("账号验证"), WebDavStepState.Bad, L10n.T("验证失败"), UserErrorFormatter.Format(ex, "验证账号失败，请检查网络或账号配置后重试。"));
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先验证账号）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
@@ -423,23 +423,23 @@ public static class WebDavCheckService
                     if (!isLast && mkCode is 301 or 403) continue;
                     if (mkCode == 507)
                     {
-                        steps[3] = new("目录读写权限", WebDavStepState.Bad, "网盘空间不足 (507)", "云盘剩余空间不足，请清理后再开启同步。");
+                        steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("网盘空间不足"), L10n.T("云盘剩余空间不足，请清理空间后再开启同步。"));
                         Emit();
                         return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                     }
                     if (mkCode == 409)
                     {
-                        steps[3] = new("目录读写权限", WebDavStepState.Bad, "上级路径不存在 (MKCOL 409)", $"无法创建目录「/{folderName}/」，请检查文件夹层级。", ServerDetail: detail);
+                        steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("上级目录不存在"), L10n.Tr($"无法创建目录「/{folderName}/」，请检查文件夹层级。", $"Could not create folder '/{folderName}/'. Check the folder hierarchy."), ServerDetail: detail);
                         Emit();
                         return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                     }
                     if (mkCode is 401 or 403)
                     {
-                        steps[3] = new("目录读写权限", WebDavStepState.Bad, $"没有创建目录权限 (MKCOL {mkCode})", "请在网盘或 OpenList / AList 后台开启「WebDAV 管理」和创建目录权限，或先手动创建目标目录。", ServerDetail: detail);
+                        steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("没有创建目录权限"), L10n.T("请在网盘或 OpenList / AList 后台开启「WebDAV 管理」和创建目录权限，或先手动创建目标目录。"), ServerDetail: detail);
                         Emit();
                         return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                     }
-                    steps[3] = new("目录读写权限", WebDavStepState.Bad, $"无法创建目录 (MKCOL {mkCode})", "服务器拒绝创建同步目录，请检查路径权限或查看服务端日志。", ServerDetail: detail);
+                    steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("无法创建目录"), L10n.T("服务器拒绝创建同步目录，请检查路径权限或查看服务端日志。"), ServerDetail: detail);
                     Emit();
                     return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                 }
@@ -457,10 +457,10 @@ public static class WebDavCheckService
                     {
                         string? vDetail = ExtractServerDetail(await vResp.Content.ReadAsStringAsync(ct), vResp.Content.Headers.ContentType?.MediaType);
                         steps[3] = new(
-                            "目录读写权限",
+                            L10n.T("目录读写权限"),
                             WebDavStepState.Bad,
-                            "无法创建目录 (MKCOL 405)",
-                            "服务器拒绝在此路径创建文件夹（HTTP 405）。若用 OpenList / AList，不能直接建在虚拟根目录 /dav/ 下，请把地址填到具体挂载的网盘子目录（如 …/dav/百度网盘/），并开启「WebDAV 管理」和「创建目录」权限。",
+                            L10n.T("服务器拒绝在此路径创建目录"),
+                            L10n.T("服务器拒绝在此路径创建文件夹。若使用 OpenList / AList，不能直接建在虚拟根目录 /dav/ 下，请将地址填写到具体挂载的网盘子目录（如 …/dav/百度网盘/），并开启「WebDAV 管理」和「创建目录」权限。"),
                             ServerDetail: mkcolDetail ?? vDetail);
                         Emit();
                         return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
@@ -475,7 +475,7 @@ public static class WebDavCheckService
                     int pCode = (int)putResp.StatusCode;
                     if (pCode == 507)
                     {
-                        steps[3] = new("目录读写权限", WebDavStepState.Bad, "网盘空间不足 (507)", "云盘剩余空间不足，请清理后再试。");
+                        steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("网盘空间不足"), L10n.T("云盘剩余空间不足，请清理空间后重试。"));
                         Emit();
                         return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                     }
@@ -485,15 +485,15 @@ public static class WebDavCheckService
                         if (pCode == 405)
                         {
                             steps[3] = new(
-                                "目录读写权限",
+                                L10n.T("目录读写权限"),
                                 WebDavStepState.Bad,
-                                "无法写入文件 (PUT 405)",
-                                "服务器拒绝写入文件（HTTP 405）。若用 OpenList / AList：① 地址需指向具体挂载的网盘子目录（不能直接写进 /dav/ 虚拟根）；② 账号需开启「WebDAV 管理」和上传权限；③ 若后端为百度网盘等，查看 OpenList 日志确认底层写入是否受限；④ 若有反代，请放行 PUT。",
+                                L10n.T("服务器拒绝写入文件"),
+                                L10n.T("服务器拒绝写入文件。若使用 OpenList / AList：① 地址需指向具体挂载的网盘子目录（不能直接写入 /dav/ 虚拟根）；② 账号需开启「WebDAV 管理」和上传权限；③ 若后端为百度网盘等，请查看 OpenList 日志确认底层写入是否受限；④ 若经过反向代理，请确认已放行写入请求。"),
                                 ServerDetail: pDetail);
                         }
                         else
                         {
-                            steps[3] = new("目录读写权限", WebDavStepState.Bad, $"无法写入 (PUT {pCode})", $"账号对「/{folderName}/」没有写入权限，请在网盘或 OpenList 后台开启读写与「WebDAV 管理」权限。", ServerDetail: pDetail);
+                            steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("无法写入该目录"), L10n.Tr($"账号对「/{folderName}/」没有写入权限，请在网盘或 OpenList 后台开启读写与「WebDAV 管理」权限。", $"This account doesn't have write permission for '/{folderName}/'. Enable read/write and WebDAV management permissions on your server."), ServerDetail: pDetail);
                         }
                         Emit();
                         return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
@@ -506,25 +506,25 @@ public static class WebDavCheckService
                     using var _ = await client.SendAsync(delReq, ct);
                 }
 
-                steps[3] = new("目录读写权限", WebDavStepState.Ok, $"/{folderName}/ 可正常读写");
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Ok, L10n.Tr($"/{folderName}/ 可正常读写", $"/{folderName}/ readable & writable"));
                 Emit();
                 return new WebDavCheckReport(true, sw.Elapsed.TotalSeconds, steps);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                steps[3] = new("目录读写权限", WebDavStepState.Untested, "已取消");
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Untested, L10n.T("已取消"));
                 Emit();
                 throw;
             }
             catch (TaskCanceledException)
             {
-                steps[3] = new("目录读写权限", WebDavStepState.Bad, "读写测试超时", "写入探测文件超时，请检查网络连接或服务器负载。");
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("读写测试超时"), L10n.T("写入测试文件超时，请检查网络连接或服务器负载。"));
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
             catch (Exception ex)
             {
-                steps[3] = new("目录读写权限", WebDavStepState.Bad, "读写测试失败", ex.Message);
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("读写测试失败"), UserErrorFormatter.Format(ex, "目录读写测试失败，请检查读写权限或网络连接后重试。"));
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
@@ -543,10 +543,10 @@ public static class WebDavCheckService
         var sw = Stopwatch.StartNew();
         var steps = new WebDavCheckStep[4]
         {
-            new("接入点连接", WebDavStepState.Untested, "待检测…"),
-            new("证书有效", WebDavStepState.Untested, "待检测…"),
-            new("凭证和存储桶有效", WebDavStepState.Untested, "待检测…"),
-            new("目录读写权限", WebDavStepState.Untested, "待检测…"),
+            new(L10n.T("接入点连接"), WebDavStepState.Untested, L10n.T("待检测…")),
+            new(L10n.T("证书有效"), WebDavStepState.Untested, L10n.T("待检测…")),
+            new(L10n.T("凭证和存储桶有效"), WebDavStepState.Untested, L10n.T("待检测…")),
+            new(L10n.T("目录读写权限"), WebDavStepState.Untested, L10n.T("待检测…")),
         };
 
         void Emit() => onProgress?.Invoke((WebDavCheckStep[])steps.Clone());
@@ -558,10 +558,10 @@ public static class WebDavCheckService
         }
         catch (Exception ex)
         {
-            steps[0] = new("接入点连接", WebDavStepState.Bad, "配置格式有误", $"请检查接入点地址（需以 https:// 或 http:// 开头）和存储桶名：{ex.Message}");
-            steps[1] = steps[1] with { Detail = "跳过（需先连接服务器）" };
-            steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-            steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+            steps[0] = new(L10n.T("接入点连接"), WebDavStepState.Bad, L10n.T("配置格式有误"), UserErrorFormatter.Format(ex, "请检查接入点地址（需以 https:// 或 http:// 开头）和存储桶名称。"));
+            steps[1] = steps[1] with { Detail = L10n.T("跳过（需先连接服务器）") };
+            steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+            steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
             Emit();
             return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
         }
@@ -591,7 +591,7 @@ public static class WebDavCheckService
             using var client = new HttpClient(handler) { Timeout = System.TimeSpan.FromSeconds(20) };
 
             // Step 1 & 2: HEAD reachability + TLS certificate
-            steps[0] = new("接入点连接", WebDavStepState.Running, "正在连接…");
+            steps[0] = new(L10n.T("接入点连接"), WebDavStepState.Running, L10n.T("正在连接…"));
             Emit();
 
             var stepSw = Stopwatch.StartNew();
@@ -600,53 +600,55 @@ public static class WebDavCheckService
                 using var headReq = new HttpRequestMessage(HttpMethod.Head, probeUri);
                 headReq.Headers.TryAddWithoutValidation("User-Agent", resolved.UserAgent);
                 using var headResp = await client.SendAsync(headReq, ct);
-                steps[0] = new("接入点连接", WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
+                steps[0] = new(L10n.T("接入点连接"), WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
                 Emit();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                steps[0] = new("接入点连接", WebDavStepState.Untested, "已取消");
+                steps[0] = new(L10n.T("接入点连接"), WebDavStepState.Untested, L10n.T("已取消"));
                 Emit();
                 throw;
             }
             catch (HttpRequestException) when (sslErrors != System.Net.Security.SslPolicyErrors.None)
             {
-                steps[0] = new("接入点连接", WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
-                steps[1] = new("证书有效", WebDavStepState.Bad, "证书不受信任", "服务器的 HTTPS 证书过期或为自签名证书；建议使用受系统信任的证书，或局域网改用 http:// 地址。");
-                steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-                steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+                steps[0] = new(L10n.T("接入点连接"), WebDavStepState.Ok, $"{Math.Max(1, stepSw.ElapsedMilliseconds)} ms");
+                steps[1] = new(L10n.T("证书有效"), WebDavStepState.Bad, L10n.T("证书不受信任"), L10n.T("服务器的 HTTPS 证书已过期或为自签名证书；建议使用受系统信任的证书，或局域网改用 http:// 地址。"));
+                steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
             catch (TaskCanceledException)
             {
-                steps[0] = new("接入点连接", WebDavStepState.Bad, "连接超时", "15 秒内没有收到响应，请检查接入点地址、端口或网络连接。");
-                steps[1] = steps[1] with { Detail = "跳过（需先连接服务器）" };
-                steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-                steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+                steps[0] = new(L10n.T("接入点连接"), WebDavStepState.Bad, L10n.T("连接超时"), L10n.T("15 秒内没有收到响应，请检查接入点地址、端口或网络连接。"));
+                steps[1] = steps[1] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
             catch (Exception ex)
             {
-                steps[0] = new("接入点连接", WebDavStepState.Bad, "无法连接", $"无法连接 {resolved.Host}：{ex.Message}");
-                steps[1] = steps[1] with { Detail = "跳过（需先连接服务器）" };
-                steps[2] = steps[2] with { Detail = "跳过（需先连接服务器）" };
-                steps[3] = steps[3] with { Detail = "跳过（需先连接服务器）" };
+                steps[0] = new(L10n.T("接入点连接"), WebDavStepState.Bad, L10n.T("无法连接服务器"), UserErrorFormatter.Format(ex, "无法连接到接入点，请检查地址、端口或网络连接。"));
+                steps[1] = steps[1] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[2] = steps[2] with { Detail = L10n.T("跳过（需先连接服务器）") };
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先连接服务器）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
 
             if (scheme == "http")
             {
-                steps[1] = new("证书有效", WebDavStepState.Warn, "没有加密 · http，传输未加密");
+                steps[1] = new(L10n.T("未加密连接（HTTP）"), WebDavStepState.Warn, L10n.T("局域网可用 · 传输未加密"));
             }
             else
             {
-                string expiry = leafCert is not null ? $"到 {leafCert.NotAfter:yyyy 年 M 月}" : "已验证";
-                steps[1] = new("证书有效", WebDavStepState.Ok, expiry);
+                string expiry = leafCert is not null
+                    ? L10n.Tr($"有效期至 {leafCert.NotAfter:yyyy 年 M 月}", $"Valid until {leafCert.NotAfter:MMM yyyy}")
+                    : L10n.T("已验证");
+                steps[1] = new(L10n.T("证书有效"), WebDavStepState.Ok, expiry);
             }
-            steps[2] = new("凭证和存储桶有效", WebDavStepState.Running, "正在验证…");
+            steps[2] = new(L10n.T("凭证和存储桶有效"), WebDavStepState.Running, L10n.T("正在验证…"));
             Emit();
 
             // Step 3: Signed ListObjectsV2 (max-keys=1)
@@ -661,29 +663,29 @@ public static class WebDavCheckService
                     string errBody = await listResp.Content.ReadAsStringAsync(ct);
                     var s3Err = YuyueCoreMethods.S3ParseError(errBody);
                     steps[2] = new(
-                        "凭证和存储桶有效",
+                        L10n.T("凭证和存储桶有效"),
                         WebDavStepState.Bad,
-                        s3Err?.Code ?? $"HTTP {code}",
-                        SyncService.FormatS3Error(code, s3Err?.Code, s3Err?.Message));
-                    steps[3] = steps[3] with { Detail = "跳过（需先通过校验）" };
+                        L10n.T("凭证或存储桶验证失败"),
+                        L10n.T(SyncService.FormatS3Error(code, s3Err?.Code, s3Err?.Message)));
+                    steps[3] = steps[3] with { Detail = L10n.T("跳过（需先验证账号）") };
                     Emit();
                     return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                 }
 
-                steps[2] = new("凭证和存储桶有效", WebDavStepState.Ok, $"{config.Bucket} · {resolved.Region}");
-                steps[3] = new("目录读写权限", WebDavStepState.Running, "正在测试读写…");
+                steps[2] = new(L10n.T("凭证和存储桶有效"), WebDavStepState.Ok, $"{config.Bucket} · {resolved.Region}");
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Running, L10n.T("正在测试读写…"));
                 Emit();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                steps[2] = new("凭证和存储桶有效", WebDavStepState.Untested, "已取消");
+                steps[2] = new(L10n.T("凭证和存储桶有效"), WebDavStepState.Untested, L10n.T("已取消"));
                 Emit();
                 throw;
             }
             catch (Exception ex)
             {
-                steps[2] = new("凭证和存储桶有效", WebDavStepState.Bad, "校验出错", ex.Message);
-                steps[3] = steps[3] with { Detail = "跳过（需先通过校验）" };
+                steps[2] = new(L10n.T("凭证和存储桶有效"), WebDavStepState.Bad, L10n.T("验证失败"), UserErrorFormatter.Format(ex, "校验凭证或存储桶失败，请检查配置后重试。"));
+                steps[3] = steps[3] with { Detail = L10n.T("跳过（需先验证账号）") };
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
@@ -701,14 +703,11 @@ public static class WebDavCheckService
                 using var putResp = await client.SendAsync(putReq, ct);
                 if (!putResp.IsSuccessStatusCode)
                 {
-                    int code = (int)putResp.StatusCode;
-                    string errBody = await putResp.Content.ReadAsStringAsync(ct);
-                    var s3Err = YuyueCoreMethods.S3ParseError(errBody);
                     steps[3] = new(
-                        "目录读写权限",
+                        L10n.T("目录读写权限"),
                         WebDavStepState.Bad,
-                        s3Err?.Code ?? $"无法写入 ({code})",
-                        "密钥缺少 PutObject 写入权限，请在云存储控制台开启读写权限。");
+                        L10n.T("无法写入该目录"),
+                        L10n.T("访问密钥缺少写入权限，请在云存储控制台开启对象读写权限。"));
                     Emit();
                     return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
                 }
@@ -722,19 +721,19 @@ public static class WebDavCheckService
                 catch { }
 
                 string pathLabel = string.IsNullOrEmpty(resolved.Prefix) ? $"/{config.Bucket}" : $"/{config.Bucket}/{resolved.Prefix}";
-                steps[3] = new("目录读写权限", WebDavStepState.Ok, $"{pathLabel} 可正常读写");
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Ok, L10n.Tr($"{pathLabel} 可正常读写", $"{pathLabel} readable & writable"));
                 Emit();
                 return new WebDavCheckReport(true, sw.Elapsed.TotalSeconds, steps);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                steps[3] = new("目录读写权限", WebDavStepState.Untested, "已取消");
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Untested, L10n.T("已取消"));
                 Emit();
                 throw;
             }
             catch (Exception ex)
             {
-                steps[3] = new("目录读写权限", WebDavStepState.Bad, "读写测试失败", ex.Message);
+                steps[3] = new(L10n.T("目录读写权限"), WebDavStepState.Bad, L10n.T("读写测试失败"), UserErrorFormatter.Format(ex, "目录读写测试失败，请检查读写权限与网络连接后重试。"));
                 Emit();
                 return new WebDavCheckReport(false, sw.Elapsed.TotalSeconds, steps);
             }
@@ -765,8 +764,8 @@ public static class WebDavCheckService
 
         var head = new Grid();
         string headline = isRunning
-            ? "正在检查连接…"
-            : (allPassed ? "连接检查通过" : "连接检查未通过");
+            ? L10n.T("正在检查连接…")
+            : (allPassed ? L10n.T("连接检查通过") : L10n.T("连接检查未通过"));
         Color headFg = isRunning
             ? p.T1
             : (allPassed ? p.Ok : p.Danger);
@@ -781,7 +780,7 @@ public static class WebDavCheckService
         {
             head.Children.Add(new TextBlock
             {
-                Text = $"刚刚 · 用了 {elapsedSeconds:0.0} 秒",
+                Text = L10n.Tr($"刚刚 · 耗时 {elapsedSeconds:0.0} 秒", $"Just now · {elapsedSeconds:0.0}s"),
                 FontSize = 11,
                 Foreground = ThemeHelper.Brush(p.T3),
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -935,10 +934,10 @@ public static class WebDavCheckService
                 if (s.UntrustedCert is { } cert && onTrustCert is not null)
                 {
                     var certBox = new StackPanel { Spacing = 3 };
-                    certBox.Children.Add(new TextBlock { Text = $"主机：{cert.HostPort}", FontSize = 10.5, FontFamily = new FontFamily("Consolas"), Foreground = ThemeHelper.Brush(p.T1), TextWrapping = TextWrapping.Wrap });
-                    certBox.Children.Add(new TextBlock { Text = $"主题：{cert.Subject}", FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T1), TextWrapping = TextWrapping.Wrap });
-                    certBox.Children.Add(new TextBlock { Text = $"颁发者：{cert.Issuer}", FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T2), TextWrapping = TextWrapping.Wrap });
-                    certBox.Children.Add(new TextBlock { Text = $"有效期：{cert.NotBefore:yyyy-MM-dd} – {cert.NotAfter:yyyy-MM-dd}", FontSize = 10.5, FontFamily = new FontFamily("Consolas"), Foreground = ThemeHelper.Brush(p.T2) });
+                    certBox.Children.Add(new TextBlock { Text = $"{L10n.T("主机：")}{cert.HostPort}", FontSize = 10.5, FontFamily = new FontFamily("Consolas"), Foreground = ThemeHelper.Brush(p.T1), TextWrapping = TextWrapping.Wrap });
+                    certBox.Children.Add(new TextBlock { Text = $"{L10n.T("主题：")}{cert.Subject}", FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T1), TextWrapping = TextWrapping.Wrap });
+                    certBox.Children.Add(new TextBlock { Text = $"{L10n.T("颁发者：")}{cert.Issuer}", FontSize = 10.5, Foreground = ThemeHelper.Brush(p.T2), TextWrapping = TextWrapping.Wrap });
+                    certBox.Children.Add(new TextBlock { Text = $"{L10n.T("有效期：")}{cert.NotBefore:yyyy-MM-dd} – {cert.NotAfter:yyyy-MM-dd}", FontSize = 10.5, FontFamily = new FontFamily("Consolas"), Foreground = ThemeHelper.Brush(p.T2) });
                     certBox.Children.Add(new TextBlock { Text = $"SHA-256：{cert.FormattedFingerprint}", FontSize = 10, FontFamily = new FontFamily("Consolas"), Foreground = ThemeHelper.Brush(p.T1), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
                     fixStack.Children.Add(new Border
                     {

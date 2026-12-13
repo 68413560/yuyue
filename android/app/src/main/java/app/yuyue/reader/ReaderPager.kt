@@ -186,6 +186,10 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             if (translating && v != null && v !== old && v.section != null) translate(v)
         }
     private var pendingOpen: Pair<Int, Target>? = null
+    private var pendingOpenRunnable: Runnable? = null
+    private var pinnedPosition: Position? = null
+    private var closed = false
+    private var rendererCrashRetries = 0
     private var appliedGeometry: PageGeometry? = null
 
     /** The place along the strip, in pages of the current section: 0 is its first page,
@@ -339,6 +343,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     }
 
     internal fun recordGeometry(g: PageGeometry) {
+        if (width <= 0 || height <= 0) return
         appliedGeometry = g
         notifyGeometry(g)
     }
@@ -377,6 +382,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     // MARK: Opening
 
     private fun showLoadingCurtain() {
+        if (closed) return
         curtainWatchdog?.cancel()
         loadingCurtain.setBackgroundColor(background)
         loadingCurtain.visibility = View.VISIBLE
@@ -397,12 +403,28 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         loadingCurtain.visibility = View.GONE
     }
 
+    private fun pin(section: Int, target: Target) {
+        pinnedPosition = when (target) {
+            is Target.Sentence -> Position(maxOf(0, section).toUInt(), maxOf(0, target.sentence).toUInt())
+            else -> null
+        }
+    }
+
+    private fun cancelPendingOpenRunnable() {
+        pendingOpenRunnable?.let { removeCallbacks(it) }
+        pendingOpenRunnable = null
+    }
+
     fun open(section: Int, target: Target, forceReload: Boolean = false) {
+        if (closed) return
+        pin(section, target)
+        if (!forceReload) rendererCrashRetries = 0
         if (width == 0) {
             pendingOpen = section to target
             return
         }
         pendingOpen = null
+        cancelPendingOpenRunnable()
         pendingTurn = 0
         dragging = false
         cancelAnimator()
@@ -421,7 +443,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                 }
                 scope.launch {
                     existing.go(target)
-                    if (current === existing) {
+                    if (!closed && current === existing) {
                         position = existing.page.toFloat()
                         render()
                         listener?.moved(this@ReaderPager)
@@ -541,6 +563,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                 if (target !== (if (forward) nextSlot else previousSlot)) return@launch
                 cur.webView.cancelTouch()
                 cur.webView.flingScroll(0, 0)
+                pinnedPosition = null
                 current = target
                 val last = maxOf(0, (target.layout?.pageCount ?: 1) - 1)
                 target.page = if (forward) 0 else last
@@ -587,19 +610,24 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     }
 
     private fun handleRendererGone(dead: SectionPage) {
+        if (closed) return
         val wasCurrent = dead === current
         val sec = dead.section
-        val target = if (dead.isReady) Target.Page(dead.page) else Target.Start
+        val target = dead.recoveryTarget(mode)
         slots.remove(dead)
         spare.remove(dead)
         if (wasCurrent) {
             current = null
             hideLoadingCurtain()
         }
-        removeView(dead.webView)
-        runCatching { dead.webView.destroy() }
+        dead.destroy()
         if (wasCurrent && sec != null) {
-            open(sec, target, forceReload = true)
+            if (RendererRecoveryPolicy.shouldRetry(rendererCrashRetries)) {
+                rendererCrashRetries++
+                open(sec, target, forceReload = true)
+            } else {
+                listener?.loadFailed(t("页面渲染异常，请返回后重新打开"))
+            }
         } else if (current != null) {
             loadNeighbours()
         }
@@ -938,6 +966,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             }
         }
         val movedPage = current?.section != prevSection || current?.page != prevPage
+        if (movedPage) pinnedPosition = null
         val manualTurn = pendingManualSound && movedPage
         pendingManualSound = false
         render()
@@ -1844,6 +1873,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             cur.webView.translationY = 0f
             target.webView.translationY = 0f
             if (current === cur) {
+                pinnedPosition = null
                 current = target
                 val last = (target.layout?.pageCount ?: 1) - 1
                 target.page = if (forward) 0 else last
@@ -1904,6 +1934,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     // MARK: Messages
 
     private fun received(page: SectionPage, m: ReaderMessage) {
+        if (closed) return
         if (BuildConfig.DEBUG && m.type != "log") android.util.Log.d("yuyue-reader", "${m.type} section=${m.section} page.section=${page.section} pages=${m.pageCount}")
         if (m.section != null && m.section != page.section) return
         when (m.type) {
@@ -1930,16 +1961,18 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                 page.take(m)
                 scope.launch {
                     val shown = page.settle()
+                    if (closed) return@launch
                     if (page === current) {
                         if (shown || page.isReady) {
                             firstPageReady = true
+                            rendererCrashRetries = 0
                             hideLoadingCurtain()
+                            position = page.page.toFloat()
+                            if (shown || m.type == "layout") listener?.moved(this@ReaderPager)
+                            if (slots.size == 1) loadNeighbours()
+                            else if (mode == LayoutMode.SCROLLED) syncContinuousNeighbors(page)
                         }
-                        position = page.page.toFloat()
-                        if (shown || m.type == "layout") listener?.moved(this@ReaderPager)
-                        if (slots.size == 1) loadNeighbours()
-                        else if (mode == LayoutMode.SCROLLED) syncContinuousNeighbors(page)
-                    } else if (mode == LayoutMode.SCROLLED) {
+                    } else if (mode == LayoutMode.SCROLLED && page.isReady) {
                         if (page === previousSlot) page.call("yy.scrollToSectionEdge('end')")
                         else if (page === nextSlot) page.call("yy.scrollToSectionEdge('start')")
                     }
@@ -1978,13 +2011,14 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             "markRange" -> if (page === current) {
                 listener?.markRange(m)
             }
-            "page" -> if (page === current && mode == LayoutMode.PAGINATED) {
+            "page" -> if (page === current && page.isReady && mode == LayoutMode.PAGINATED) {
                 // A selection handle can turn a page without handing the touch back to the pager.
                 val target = m.page ?: return
                 val count = page.layout?.pageCount ?: return
                 if (target in 0 until count && target != page.page) {
                     // The WebView already scrolled itself. Calling render() here could apply
                     // another scroll before Chromium delivers the new offset to the View.
+                    pinnedPosition = null
                     page.page = target
                     position = target.toFloat()
                     listener?.moved(this)
@@ -1994,9 +2028,12 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             "scroll" -> {
                 // Kept for a neighbour too: it may be moved to its end before it comes in.
                 page.scrolledTo = m.sentence
-                if (page === current) listener?.moved(this)
+                if (page === current && page.isReady) {
+                    if (m.sentence != null) pinnedPosition = null
+                    listener?.moved(this)
+                }
             }
-            "continuousEdge" -> if (page === current && mode == LayoutMode.SCROLLED) {
+            "continuousEdge" -> if (page === current && page.isReady && mode == LayoutMode.SCROLLED) {
                 val dy = m.deltaY ?: return
                 handleContinuousEdge(forward = dy > 0, carry = m.offset ?: 0)
             }
@@ -2024,9 +2061,17 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     fun here(): Position? {
         val cur = current ?: return null
         val section = cur.section ?: return null
-        val layout = cur.layout ?: return null
-        val sentence = if (mode == LayoutMode.SCROLLED) cur.scrolledTo ?: 0 else layout.firstSentence(cur.page)
-        return Position(section.toUInt(), sentence.toUInt())
+        val pinned = pinnedPosition?.takeIf { it.section == section.toUInt() }
+        val layout = cur.layout ?: return pinned
+        if (!cur.isReady) return pinned
+        if (mode == LayoutMode.SCROLLED) {
+            val sentence = cur.scrolledTo ?: pinned?.sentence?.toInt() ?: 0
+            return Position(section.toUInt(), maxOf(0, sentence).toUInt())
+        }
+        if (pinned != null && layout.pageOf(pinned.sentence.toInt()) == cur.page) {
+            return pinned
+        }
+        return Position(section.toUInt(), maxOf(0, layout.firstSentence(cur.page)).toUInt())
     }
 
     // MARK: 气泡模式
@@ -2355,7 +2400,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         val section = page.section ?: return
         val list = unread[section]
         if (list.isNullOrEmpty()) return page.call("yy.setUnread(null)")
-        page.call("yy.setUnread(${org.json.JSONArray(list)}, ${org.json.JSONObject.quote(app.yuyue.t("录音里没念"))})")
+        page.call("yy.setUnread(${org.json.JSONArray(list)}, ${org.json.JSONObject.quote(app.yuyue.t("录音略过"))})")
     }
 
     private fun sendGlosses(page: SectionPage) {
@@ -2399,15 +2444,33 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (closed || w <= 0 || h <= 0) return
         cancelCover()
         cancelCurl()
         invalidateCurlCache()
-        pendingOpen?.let { (s, t) -> post { open(s, t) } }
+        val pending = pendingOpen
+        if (pending != null) {
+            pendingOpen = null
+            cancelPendingOpenRunnable()
+            val runnable = Runnable {
+                pendingOpenRunnable = null
+                if (!closed) open(pending.first, pending.second)
+            }
+            pendingOpenRunnable = runnable
+            post(runnable)
+        }
         geometryChanged()
         render()
     }
 
     fun close() {
+        if (closed) return
+        closed = true
+        pendingOpen = null
+        cancelPendingOpenRunnable()
+        pinnedPosition = null
+        listener = null
+        current = null
         pendingTurn = 0
         hideLoadingCurtain()
         cancelAnimator()
@@ -2427,9 +2490,10 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         curlCacheBitmap = null
         curlCacheKey = null
         scope.cancel()
-        (slots + spare).forEach { it.webView.destroy() }
+        val toDestroy = (slots + spare).distinct()
         slots.clear()
         spare.clear()
+        toDestroy.forEach { it.destroy() }
     }
 }
 
@@ -2512,6 +2576,14 @@ internal object ScrolledPullMath {
         dy > 0f && !canScrollUp -> -1
         else -> 0
     }
+}
+
+/** Caps consecutive renderer-crash reloads so a broken WebView never loops the opening curtain forever. */
+internal object RendererRecoveryPolicy {
+    const val MAX_CONSECUTIVE_RETRIES = 2
+
+    fun shouldRetry(attemptsSoFar: Int, maxRetries: Int = MAX_CONSECUTIVE_RETRIES): Boolean =
+        attemptsSoFar < maxRetries
 }
 
 /** Pure landing resolver for paginated horizontal strip settles (unit-tested on JVM). */

@@ -55,6 +55,8 @@ const USAGE: &str = "usage:
   yuyue audiobook-letters <library> <book> <emissions.f32> <seconds>
                                    (有声书 without a transcriber: the alignment model's letters as the
                                     transcript — which book, then each sentence's rough time)
+  yuyue cohere-asr <model.gguf> <audio.wav> [lang|auto] [clean|verbatim] [vad|novad]
+                                   (本地离线语音识别: Cohere Transcribe 2.0 via transcribe.cpp)
   yuyue zhconv                 (stdin: JSON array of strings; stdout: the same strings in 繁體,
                                     using the books' ZhHant tables)";
 
@@ -614,6 +616,31 @@ fn run(args: &[String]) -> Result<(), String> {
             let bytes = fs::read(ids).map_err(|e| e.to_string())?;
             let best: Vec<i32> = bytes.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
             for w in m.words(best, 0.0) {
+                println!("{:7.2} {:7.2} {}", w.t0, w.t1, w.text);
+            }
+            Ok(())
+        }
+        ["cohere-asr", model_path, wav, rest @ ..] => {
+            let lang = rest.first().copied().filter(|s| *s != "auto").map(str::to_string);
+            let style = match rest.get(1).copied() {
+                Some("verbatim") => yuyue_core::AsrTranscriptStyle::Verbatim,
+                _ => yuyue_core::AsrTranscriptStyle::Clean,
+            };
+            let vad_split = !matches!(rest.get(2).copied(), Some("novad"));
+            let bytes = fs::read(wav).map_err(|e| e.to_string())?;
+            let (samples, rate) = read_wav(&bytes).ok_or("not a 16-bit or float WAV")?;
+            let hint_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()));
+            let engine = yuyue_core::CohereTranscriber::open(
+                model_path.to_string(),
+                yuyue_core::AsrBackendPreference::Auto,
+                4,
+                hint_dir,
+            ).map_err(|e| e.to_string())?;
+            let words = engine.transcribe_samples(samples, rate, lang, style, 0.0, true, vad_split).map_err(|e| e.to_string())?;
+            println!("# backend={}", engine.active_backend());
+            for w in words {
                 println!("{:7.2} {:7.2} {}", w.t0, w.t1, w.text);
             }
             Ok(())

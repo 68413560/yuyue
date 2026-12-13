@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import YuyueCore
 
@@ -501,13 +502,22 @@ nonisolated enum ModelDownload {
     }
 
     static func verifyDigest(of file: URL, blake3: String?) throws -> Bool {
-        if let blake3, !blake3.isEmpty {
-            let actual = try fileDigest(path: file.path(percentEncoded: false))
-            if actual.caseInsensitiveCompare(blake3) != .orderedSame {
-                return false
+        guard let expected = blake3, !expected.isEmpty else { return true }
+        if expected.lowercased().hasPrefix("sha256:") {
+            let wantHex = String(expected.dropFirst("sha256:".count))
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            var hasher = SHA256()
+            while true {
+                let chunk = try handle.read(upToCount: 1_048_576) ?? Data()
+                if chunk.isEmpty { break }
+                hasher.update(data: chunk)
             }
+            let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            return actual.caseInsensitiveCompare(wantHex) == .orderedSame
         }
-        return true
+        let actual = try fileDigest(path: file.path(percentEncoded: false))
+        return actual.caseInsensitiveCompare(expected) == .orderedSame
     }
 
     /// 合并高频后台下载进度回调，确保同一时刻最多只有一个 `@MainActor` 更新排队，

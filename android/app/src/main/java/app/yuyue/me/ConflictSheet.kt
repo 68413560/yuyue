@@ -103,7 +103,7 @@ fun ConflictsBanner(sync: Sync, modifier: Modifier = Modifier) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YY.s(1))) {
                 Text(t("发现 %lld 处笔记同步冲突", count), style = YY.font(11.5f, FontWeight.SemiBold), color = YY.c.t1)
-                Text(t("两份都留着，等你来选"), style = YY.font(10f), color = YY.c.t3)
+                Text(t("两个版本均已保留，请选择保留方式"), style = YY.font(10f), color = YY.c.t3)
             }
             Box(
                 Modifier.clip(CircleShape).background(YY.c.inset).padding(horizontal = YY.s(10), vertical = YY.s(5)),
@@ -251,7 +251,7 @@ private fun ConflictSideCard(side: ConflictSide, text: AnnotatedString, newer: B
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YY.s(1))) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(5))) {
                     Text(
-                        if (side.thisDevice) t("这台手机") else side.deviceName.ifEmpty { t("设备") },
+                        if (side.thisDevice) t("本机") else side.deviceName.ifEmpty { t("设备") },
                         style = YY.font(11.5f, FontWeight.SemiBold),
                         color = YY.c.t1,
                         maxLines = 1,
@@ -259,7 +259,7 @@ private fun ConflictSideCard(side: ConflictSide, text: AnnotatedString, newer: B
                     )
                     if (newer) YYTag(t("较新"))
                 }
-                Text(t("%@ 改的", conflictWhen(side.at)), style = YY.font(9.5f, tnum = true), color = YY.c.t3)
+                Text(t("修改于 %@", conflictWhen(side.at)), style = YY.font(9.5f, tnum = true), color = YY.c.t3)
             }
             YYButton(t("保留此版本"), ButtonKind.Plain, ButtonSize.Small, onClick = onKeep)
         }
@@ -267,7 +267,7 @@ private fun ConflictSideCard(side: ConflictSide, text: AnnotatedString, newer: B
             Box(Modifier.width(1.5.dp).fillMaxHeight().background(tint.accent, RoundedCornerShape(1.dp)))
             Spacer(Modifier.width(YY.s(10)))
             if (side.note == null) {
-                Text(t("（没写想法）"), style = YY.font(12f, family = YY.serif), color = YY.c.t3)
+                Text(t("（无想法）"), style = YY.font(12f, family = YY.serif), color = YY.c.t3)
             } else {
                 Text(
                     text,

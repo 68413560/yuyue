@@ -28,7 +28,13 @@ public sealed class FishCatalogPaginationMeta
 public sealed class DevicePrefs
 {
     public string ThemeMode { get; set; } = "system"; // light | dark | system
-    public string TintId { get; set; } = YYTints.Default.Id;
+    private string _tintId = YYTints.Default.Id;
+    public string TintId
+    {
+        get => _tintId;
+        // 旧版「系统蓝」已移除：读到存过的 winblue 时改回默认主题色，设置页选中态和按钮配色都跟着走默认。
+        set => _tintId = string.Equals(value, "winblue", StringComparison.OrdinalIgnoreCase) ? YYTints.Default.Id : value;
+    }
     public string AppIconId { get; set; } = ThemeHelper.DefaultAppIconId;
     public string UiFont { get; set; } = "system"; // system | serif | kai | wenkai | notoserif | notosans | hanrounded | file:<name> | local:<family>
     public double UiTextScale { get; set; } = 1.0; // 0.85 .. 1.30 (step 0.05)
@@ -66,11 +72,14 @@ public sealed class DevicePrefs
     public string WebSearchOpenMode { get; set; } = "inApp"; // inApp | external
     public bool WebSearchSmartLang { get; set; } = true;
 
-    // 多引擎翻译本机偏好与凭据（密钥绝不写入同步日志）
+    // 多引擎翻译本机偏好（API 密钥统一加密存储于 SecretStore / DPAPI，绝不写入 prefs.json 或同步日志）
     public string TranslateAiMode { get; set; } = "onDemand"; // onDemand | auto | off
     public string TranslateBilingualEngine { get; set; } = "auto";
-    public Dictionary<string, string> TranslateApiKeys { get; set; } = new();
-    public Dictionary<string, string> TranslateApiSecrets { get; set; } = new();
+    // Legacy plaintext dictionaries kept read-only for automatic one-time migration into DPAPI SecretStore.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? TranslateApiKeys { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? TranslateApiSecrets { get; set; }
 
     // 阅读窗口亮度与护眼柔光（对齐 MacReaderBrightness）
     public bool ReaderBrightnessFollow { get; set; } = true;
@@ -108,6 +117,10 @@ public sealed class DevicePrefs
     public string VoiceId { get; set; } = "";
     public string VoiceIdEn { get; set; } = "";
     public double SpeechRate { get; set; } = 1.0;
+    public string AsrEngine { get; set; } = "auto"; // auto | cohere | sensevoice
+    public string AsrModelTier { get; set; } = "nano"; // nano | full
+    public bool AsrCleanMode { get; set; } = true;
+    public bool AsrDiarizeEnabled { get; set; } = true;
     public HashSet<string> BookListenCustomVolumeBooks { get; set; } = new();
     public Dictionary<string, float> BookListenVolumes { get; set; } = new();
     public bool StepBySentence { get; set; } = false;
@@ -633,7 +646,9 @@ public sealed class LibraryService : IDisposable
             Yuyue.Speech.DramaSynthService.InvalidateAllCasts();
         });
         LiveVoice = new LiveVoiceModel(Core, DataDir);
-        AudiobookWork = new AudiobookWork(Core, DataDir, () => Analytics.TrackAudioFeatureUsed("audiobook_align"));
+        AudiobookWork = new AudiobookWork(Core, DataDir, () => Analytics.TrackAudioFeatureUsed("audiobook_align"), library: this);
+        if (MigrateLegacyTranslateSecrets(Prefs, Secrets))
+            SavePrefs();
         CloudVoices = new CloudVoiceService(this);
         Fonts = new FontShelfService(Core.FontsDir());
         Sync = new SyncService(this);
@@ -999,16 +1014,88 @@ public sealed class LibraryService : IDisposable
     public void OrderWebSearchEngines(string[] ids) => Core.OrderWebSearchEngines(ids);
 
     // 多引擎翻译
+    internal static string TranslateApiKeySecretKey(string providerId) => $"translate.key.{providerId}";
+    internal static string TranslateApiSecretSecretKey(string providerId) => $"translate.secret.{providerId}";
+
+    /// <summary>
+    /// One-time security migration: moves any legacy plaintext translation API keys/secrets from
+    /// <c>prefs.json</c> into Windows DPAPI <see cref="SecretStore"/> and clears the plaintext fields.
+    /// Returns true when <paramref name="prefs"/> was modified and should be re-saved.
+    /// </summary>
+    internal static bool MigrateLegacyTranslateSecrets(DevicePrefs prefs, SecretStore secrets)
+    {
+        bool dirty = false;
+        if (prefs.TranslateApiKeys is { Count: > 0 } legacyKeys)
+        {
+            foreach (var (pid, val) in legacyKeys)
+            {
+                string trimmed = (val ?? "").Trim();
+                if (!string.IsNullOrEmpty(pid) && !string.IsNullOrEmpty(trimmed)
+                    && string.IsNullOrEmpty(secrets.Get(TranslateApiKeySecretKey(pid))))
+                {
+                    secrets.Set(TranslateApiKeySecretKey(pid), trimmed);
+                }
+            }
+            dirty = true;
+        }
+        if (prefs.TranslateApiKeys is not null)
+        {
+            prefs.TranslateApiKeys = null;
+            dirty = true;
+        }
+
+        if (prefs.TranslateApiSecrets is { Count: > 0 } legacySecrets)
+        {
+            foreach (var (pid, val) in legacySecrets)
+            {
+                string trimmed = (val ?? "").Trim();
+                if (!string.IsNullOrEmpty(pid) && !string.IsNullOrEmpty(trimmed)
+                    && string.IsNullOrEmpty(secrets.Get(TranslateApiSecretSecretKey(pid))))
+                {
+                    secrets.Set(TranslateApiSecretSecretKey(pid), trimmed);
+                }
+            }
+            dirty = true;
+        }
+        if (prefs.TranslateApiSecrets is not null)
+        {
+            prefs.TranslateApiSecrets = null;
+            dirty = true;
+        }
+
+        return dirty;
+    }
+
     public TranslateProviderConfig[] GetTranslateProviders() => Core.TranslateProviders();
     public TranslateProviderConfig SaveTranslateProvider(TranslateProviderConfig provider) => Core.SaveTranslateProvider(provider);
-    public void RemoveTranslateProvider(string id) => Core.RemoveTranslateProvider(id);
+    public void RemoveTranslateProvider(string id)
+    {
+        Core.RemoveTranslateProvider(id);
+        Secrets.Set(TranslateApiKeySecretKey(id), "");
+        Secrets.Set(TranslateApiSecretSecretKey(id), "");
+    }
     public void OrderTranslateProviders(string[] ids) => Core.OrderTranslateProviders(ids);
+    public TranslateLanguagePrefs GetTranslateLanguagePrefs(bool uiChinese, bool uiTraditional) =>
+        Core.TranslateLanguagePrefs(uiChinese, uiTraditional);
+    public TranslateLanguagePrefs SetTranslateLanguagePrefs(TranslateLanguagePrefs prefs) =>
+        Core.SetTranslateLanguagePrefs(prefs);
 
-    public TranslateCredentials GetTranslateCredentials(string providerId, string bearerToken = "") =>
-        new(
-            Prefs.TranslateApiKeys.TryGetValue(providerId, out var k) ? k : "",
-            Prefs.TranslateApiSecrets.TryGetValue(providerId, out var s) ? s : "",
+    public void SetTranslateCredentials(string providerId, string apiKey, string apiSecret)
+    {
+        if (string.IsNullOrWhiteSpace(providerId)) return;
+        Secrets.Set(TranslateApiKeySecretKey(providerId), (apiKey ?? "").Trim());
+        Secrets.Set(TranslateApiSecretSecretKey(providerId), (apiSecret ?? "").Trim());
+    }
+
+    public TranslateCredentials GetTranslateCredentials(string providerId, string bearerToken = "")
+    {
+        if (MigrateLegacyTranslateSecrets(Prefs, Secrets))
+            SavePrefs();
+        return new TranslateCredentials(
+            Secrets.Get(TranslateApiKeySecretKey(providerId)),
+            Secrets.Get(TranslateApiSecretSecretKey(providerId)),
             bearerToken);
+    }
 
     public WordLookupResult? LookUpWordRich(string word)
     {

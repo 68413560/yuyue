@@ -82,7 +82,7 @@ fun BookRecordPage(library: Library, bookID: String, back: () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
     app.yuyue.me.SubPage("", back) {
         if (book == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(t("这本书不在了"), fontSize = 13.sp, color = YY.c.t3) }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(t("该书已不存在或已被移除"), fontSize = 13.sp, color = YY.c.t3) }
             return@SubPage
         }
         Record(library, book, pick = { picking = true }, delete = { deleting = true })
@@ -321,7 +321,7 @@ private fun Contents(rows: List<ChapterRow>, open: (ChapterRow) -> Unit) {
                         is ChapterRow.State.Current -> "${Math.round(s.fraction * 100)}%"
                         ChapterRow.State.Read -> "✓"
                         ChapterRow.State.Unread -> t("%lld 分钟", r.minutes)
-                    }, fontSize = 11.5.sp, color = if (r.state is ChapterRow.State.Current) YY.tint.accent else YY.c.t3, style = YY.tnum)
+                    }, fontSize = 11.5.sp, color = if (r.state is ChapterRow.State.Current) YY.c.t2 else YY.c.t3, style = YY.tnum)
                 }
             }
             if (shown.size < rows.size) Text(t("全部 %lld 章", rows.size), fontSize = 12.5.sp, color = YY.c.t2, style = YY.tnum, modifier = Modifier.padding(top = 6.dp).clickable { expanded = true })
@@ -382,10 +382,10 @@ private fun Notes(library: Library, book: BookSummary, marks: List<Mark>, open: 
     Column {
         Row {
             Text(t("短评"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = YY.c.t1, modifier = Modifier.weight(1f))
-            Text(t("只有你看得到"), fontSize = 12.sp, color = YY.c.t3)
+            Text(t("仅自己可见"), fontSize = 12.sp, color = YY.c.t3)
         }
         Box(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp)).background(YY.c.card).border(0.5.dp, YY.c.line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
-            if (comment.isEmpty()) Text(t("写一句（可以不写）"), fontFamily = YY.serif, fontSize = 13.5.sp, color = YY.c.t3)
+            if (comment.isEmpty()) Text(t("写一句短评（选填）"), fontFamily = YY.serif, fontSize = 13.5.sp, color = YY.c.t3)
             BasicTextField(comment, { comment = it }, textStyle = TextStyle(fontFamily = YY.serif, fontSize = 13.5.sp, lineHeight = 21.sp, color = YY.c.t1), cursorBrush = SolidColor(YY.c.t1),
                 modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) save() })
         }

@@ -62,6 +62,7 @@ let demoEnabled = false;
 let demoRaf = 0;
 let demoLastTs = 0;
 let demoIdx = 0;
+let nativeLineSupplied = false;
 let resizeObserverInstalled = false;
 let lastRootSize = '';
 
@@ -167,10 +168,23 @@ function demoTick(now: number): void {
   if (currentState.playing !== false) {
     const nextP = (currentState.progress ?? 0) + dt / 4.8;
     if (nextP >= 1) {
-      demoIdx = (demoIdx + 1) % DEMO_LINES.length;
-      const line = currentState.style === 'prism' ? DEMO_LINES[1] : DEMO_LINES[demoIdx];
-      currentState = { ...currentState, line, progress: 0, animateLine: true };
-      renderNow();
+      const customPool = currentState.demoLines;
+      if (customPool && customPool.length > 0) {
+        demoIdx = (demoIdx + 1) % customPool.length;
+        const line = customPool[demoIdx];
+        currentState = { ...currentState, line, progress: 0, animateLine: true };
+        renderNow();
+      } else if (nativeLineSupplied) {
+        // Native supplied a localized preview line without demoLines: loop its progress
+        // instead of overwriting it with hardcoded Simplified Chinese DEMO_LINES.
+        currentState = { ...currentState, progress: 0, animateLine: true };
+        renderNow();
+      } else {
+        demoIdx = (demoIdx + 1) % DEMO_LINES.length;
+        const line = currentState.style === 'prism' ? DEMO_LINES[1] : DEMO_LINES[demoIdx];
+        currentState = { ...currentState, line, progress: 0, animateLine: true };
+        renderNow();
+      }
     } else {
       currentState.progress = nextP;
       if (updater) updater(nextP);
@@ -183,6 +197,12 @@ const api: CaptionBridgeApi = {
   styles: ALL_CAPTION_STYLES,
 
   updateState(next: CaptionStatePayload): void {
+    if (next.line != null) {
+      nativeLineSupplied = true;
+    }
+    if (next.demoLines !== undefined) {
+      demoIdx = 0;
+    }
     currentState = {
       ...currentState,
       ...next,

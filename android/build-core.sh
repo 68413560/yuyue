@@ -40,6 +40,50 @@ for abi in "${ABIS[@]}"; do rm -rf "$APP/jniLibs/$abi"; done
 # Only libyuyue_core.so is linked at runtime; strip any stray build-artifact dylibs (e.g. libzhconv-*.so).
 for abi in "${ABIS[@]}"; do find "$APP/jniLibs/$abi" -maxdepth 1 -name 'libzhconv-*.so' -delete 2>/dev/null || true; done
 
+# Bundle transcribe.cpp v0.6.0 arm64-v8a runtime libraries if staged locally or downloadable from build-deps.
+if printf '%s\n' "${ABIS[@]}" | grep -qx "arm64-v8a"; then
+  TC_SHA="e4da100411cc69b6d3292f2c33cf25195e5c0a232a5764eee39405901dca0293"
+  TC_TAR="${YUYUE_TRANSCRIBE_ANDROID_TAR:-$ROOT/dist/transcribe-native-0.6.0-android-arm64.tar.gz}"
+  TC_TMP=""
+  if [ ! -f "$TC_TAR" ]; then
+    TC_TMP="$(mktemp -d)"
+    TC_DL="$TC_TMP/transcribe-android.tar.gz"
+    TC_URL="https://github.com/inokoru/yuyue/releases/download/build-deps/transcribe-native-0.6.0-android-arm64.tar.gz"
+    if curl -fsSL --connect-timeout 15 --retry 2 -o "$TC_DL" "$TC_URL" 2>/dev/null; then
+      GOT_SHA=""
+      if command -v shasum >/dev/null 2>&1; then
+        GOT_SHA="$(shasum -a 256 "$TC_DL" | awk '{print $1}')"
+      elif command -v sha256sum >/dev/null 2>&1; then
+        GOT_SHA="$(sha256sum "$TC_DL" | awk '{print $1}')"
+      else
+        echo "error: neither shasum nor sha256sum found in PATH" >&2
+        rm -rf "$TC_TMP"
+        exit 1
+      fi
+      if [ "$GOT_SHA" = "$TC_SHA" ]; then
+        TC_TAR="$TC_DL"
+      else
+        echo "warning: checksum mismatch for $TC_URL (got $GOT_SHA); ignoring corrupted download" >&2
+      fi
+    fi
+  fi
+  if [ -f "$TC_TAR" ]; then
+    echo "▸ transcribe.cpp arm64-v8a libs"
+    mkdir -p "$APP/jniLibs/arm64-v8a"
+    TC_EXTRACT="$(mktemp -d)"
+    tar -xzf "$TC_TAR" -C "$TC_EXTRACT"
+    find "$TC_EXTRACT" -name '*.so' -exec cp -f {} "$APP/jniLibs/arm64-v8a/" \;
+    rm -rf "$TC_EXTRACT"
+  elif [ "$PROFILE" = "release" ] && [ "${YUYUE_ALLOW_MISSING_TRANSCRIBE:-0}" != "1" ]; then
+    [ -z "$TC_TMP" ] || rm -rf "$TC_TMP"
+    echo "error: transcribe-native-0.6.0-android-arm64.tar.gz is required for release builds (run scripts/build-transcribe-android.sh or set YUYUE_ALLOW_MISSING_TRANSCRIBE=1)" >&2
+    exit 1
+  else
+    echo "note: transcribe-native-0.6.0-android-arm64.tar.gz not found; Cohere runtime disabled on Android (run scripts/build-transcribe-android.sh to build it)" >&2
+  fi
+  [ -z "$TC_TMP" ] || rm -rf "$TC_TMP"
+fi
+
 echo "▸ Kotlin bindings"
 OUT_DIR=$([ "$PROFILE" = dev ] && echo debug || echo release)
 LIB="$CORE/target/aarch64-linux-android/$OUT_DIR/libyuyue_core.so"

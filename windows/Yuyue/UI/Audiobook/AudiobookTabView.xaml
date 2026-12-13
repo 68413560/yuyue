@@ -119,7 +119,7 @@
 
                         <Button x:Name="RateBtn" Grid.Column="0" Style="{StaticResource YYTextActionButtonStyle}" Content="1.0×" FontSize="12.5" HorizontalAlignment="Center" Click="Rate_Click" />
                         <Button x:Name="RewindBtn" Grid.Column="1" Style="{StaticResource YYToolbarIconButtonStyle}" Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" ToolTipService.ToolTip="后退 15 秒 (←)" Click="Rewind15_Click" />
-                        <Button x:Name="PlayPauseBtn" Grid.Column="2" Style="{StaticResource YYFluentAccentButtonStyle}" Width="58" Height="58" CornerRadius="29" Padding="0" HorizontalAlignment="Center" ToolTipService.ToolTip="播放 / 暂停 (空格)" Click="PlayPause_Click" />
+                        <Button x:Name="PlayPauseBtn" Grid.Column="2" Style="{StaticResource YYFluentAccentButtonStyle}" BorderThickness="0" Width="58" Height="58" CornerRadius="29" Padding="0" HorizontalAlignment="Center" ToolTipService.ToolTip="播放 / 暂停 (空格)" Click="PlayPause_Click" />
                         <Button x:Name="ForwardBtn" Grid.Column="3" Style="{StaticResource YYToolbarIconButtonStyle}" Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" ToolTipService.ToolTip="前进 30 秒 (→)" Click="Forward30_Click" />
                         <Button x:Name="SleepBtn" Grid.Column="4" Style="{StaticResource YYToolbarIconButtonStyle}" Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" ToolTipService.ToolTip="定时" />
                     </Grid>

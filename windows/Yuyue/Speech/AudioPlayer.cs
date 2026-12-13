@@ -1010,7 +1010,7 @@ public sealed class AudioPlayer : IDisposable
         }
         catch (Exception ex)
         {
-            SynthesisError?.Invoke($"原声播放失败：{ex.Message}");
+            SynthesisError?.Invoke(UserErrorFormatter.Format(ex, "音频播放失败，请检查文件或播放设备后重试"));
         }
     }
 
@@ -1069,7 +1069,7 @@ public sealed class AudioPlayer : IDisposable
                     Pause();
                     RestoreVolume();
                     SleepStateChanged?.Invoke();
-                    SleepStopped?.Invoke("定时已到，已暂停并记住位置");
+                    SleepStopped?.Invoke("睡眠定时已结束，已暂停并记住位置");
                 }
                 else
                 {
@@ -1086,7 +1086,7 @@ public sealed class AudioPlayer : IDisposable
                         Pause();
                         RestoreVolume();
                         SleepStateChanged?.Invoke();
-                        SleepStopped?.Invoke("定时已到，已暂停并记住位置");
+                        SleepStopped?.Invoke("睡眠定时已结束，已暂停并记住位置");
                     }
                     else
                     {
@@ -1158,7 +1158,7 @@ public sealed class AudioPlayer : IDisposable
             _sleepMode = 0;
             Pause();
             SleepStateChanged?.Invoke();
-            SleepStopped?.Invoke("已念完这句并暂停");
+            SleepStopped?.Invoke("本句已朗读完毕并暂停");
             return;
         }
 
@@ -1451,7 +1451,7 @@ public sealed class AudioPlayer : IDisposable
             string freeName = CloudVoiceService.FreeBuiltinVoices
                 .FirstOrDefault(v => string.Equals(v.Id, freeId, StringComparison.OrdinalIgnoreCase)).Name;
             string shortName = !string.IsNullOrEmpty(freeName) ? freeName.Split(" · ")[0] : freeId;
-            _voiceDisplayName = $"{shortName} · 免 Key 在线";
+            _voiceDisplayName = $"{shortName} · 免密钥在线";
         }
 
         if (_selectedKokoroId is not null && _library is not null)
@@ -2718,15 +2718,15 @@ public sealed class AudioPlayer : IDisposable
             if (_library is null)
                 return null;
             var speaker = _library.Kokoro.FindSpeaker(kokoroId)
-                ?? throw new InvalidOperationException("找不到所选的离线语音，请重新选择声音");
+                ?? throw new UserFacingException("找不到所选的离线语音，请重新选择声音");
             if (!_library.Kokoro.IsInstalled)
             {
                 if (_library.Kokoro.State is KokoroStateKind.Idle or KokoroStateKind.Failed)
                     _ = _library.Kokoro.StartIfUnmeteredAsync();
-                throw new InvalidOperationException("离线语音包还在下载中，下好后即可离线朗读");
+                throw new UserFacingException("离线语音包正在下载中，下载完成后即可离线朗读");
             }
             if (!CardVoiceEngine.SpeaksLanguage(_language))
-                throw new InvalidOperationException("当前离线语音暂不支持该语种，请更换音色");
+                throw new UserFacingException("当前离线语音暂不支持该语种，请更换音色");
 
             byte[]? wav;
             try
@@ -2737,10 +2737,10 @@ public sealed class AudioPlayer : IDisposable
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"Kokoro 离线朗读出错：{ex.Message}", ex);
+                throw new UserFacingException(UserErrorFormatter.Format(ex, "离线语音朗读暂时中断，请重试或切换其他声音"), ex);
             }
             if (wav is { Length: > 44 }) return wav;
-            throw new InvalidOperationException("Kokoro 离线语音这一句合成失败，请重试或换一个声音");
+            throw new UserFacingException("离线语音合成失败，请重试或切换其他声音");
         }
 
         if (!string.IsNullOrEmpty(cloudId))
@@ -2758,10 +2758,10 @@ public sealed class AudioPlayer : IDisposable
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"云端语音暂不可用（{ex.Message}），已暂停朗读", ex);
+                throw new UserFacingException($"云端语音暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或密钥配置")}），已暂停朗读", ex);
             }
             if (wav is { Length: > 44 }) return wav;
-            throw new InvalidOperationException("云端语音未返回有效音频，已暂停朗读");
+            throw new UserFacingException("云端语音未返回有效音频，已暂停朗读");
         }
 
         if (!string.IsNullOrEmpty(cardId) && _library is not null)
@@ -2783,13 +2783,13 @@ public sealed class AudioPlayer : IDisposable
                         : null;
                     wav = await _library.CloudVoices.SynthesizeWavAsync($"cloud.elevenlabs.{elId}", text, _language, cloudActing, ct);
                     if (wav is { Length: > 44 }) return wav;
-                    throw new InvalidOperationException("克隆云端语音（ElevenLabs）未返回有效音频，已暂停朗读；可重试或在声音详情中关闭云端改用本机离线克隆");
+                    throw new UserFacingException("ElevenLabs 未返回音频数据，已暂停朗读；可重试或在声音详情中改用本机离线克隆");
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (InvalidOperationException) { throw; }
+                catch (UserFacingException) { throw; }
                 catch (Exception ex)
                 {
-                    throw new InvalidOperationException($"克隆云端语音（ElevenLabs）暂不可用（{ex.Message}），已暂停朗读；可重试或改用本机离线克隆", ex);
+                    throw new UserFacingException($"云端克隆语音暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或配置")}），已暂停朗读；可重试或改用本机离线克隆", ex);
                 }
             }
 
@@ -2797,13 +2797,13 @@ public sealed class AudioPlayer : IDisposable
             if (!localReady)
             {
                 _ = _library.LiveVoice.StartIfUnmeteredAsync();
-                throw new InvalidOperationException("离线自然人声模型尚未安装，请在「设置 › 存储」或「朗读」中下载后使用");
+                throw new UserFacingException("离线自然人声模型尚未安装，请在「设置 · 朗读」或「设置 · 存储」中下载后使用");
             }
 
             var card = FindCard(cardId)
-                ?? throw new InvalidOperationException("找不到所选的声音卡，请重新选择声音");
+                ?? throw new UserFacingException("找不到所选的声音卡，请重新选择声音");
             if (!CardVoiceEngine.SpeaksLanguage(_language))
-                throw new InvalidOperationException("当前离线人声暂不支持该语种，请更换音色");
+                throw new UserFacingException("当前离线人声暂不支持该语种，请更换音色");
 
             byte[]? localWav;
             try
@@ -2820,10 +2820,10 @@ public sealed class AudioPlayer : IDisposable
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"本机声音卡朗读出错：{ex.Message}", ex);
+                throw new UserFacingException(UserErrorFormatter.Format(ex, "本机声音卡朗读暂时中断，请重试或切换其他声音"), ex);
             }
             if (localWav is { Length: > 44 }) return localWav;
-            throw new InvalidOperationException("本机声音卡这一句合成失败，请重试或换一个声音");
+            throw new UserFacingException("本机声音卡合成失败，请重试或切换其他声音");
         }
 
         string plain = plainOverride ?? CardVoiceEngine.PlainSpokenText(text);
@@ -3121,7 +3121,7 @@ public sealed class AudioPlayer : IDisposable
                 }
                 if (clip is null)
                 {
-                    throw new InvalidOperationException("这一句未能合成出声音，请重试或换一个声音");
+                    throw new UserFacingException("当前句子未能合成声音，请重试或切换其他声音");
                 }
 
                 _currentRawDurationMs = clip.RawDurationMs;
@@ -3154,7 +3154,7 @@ public sealed class AudioPlayer : IDisposable
                 _loadedPlayerSentence = -1;
                 _loadedPlayerAudioKey = null;
                 try { _player.Source = null; } catch { }
-                SynthesisError?.Invoke(ex.Message);
+                SynthesisError?.Invoke(UserErrorFormatter.Format(ex, "朗读暂时中断，请重试或切换其他声音"));
                 return;
             }
         }

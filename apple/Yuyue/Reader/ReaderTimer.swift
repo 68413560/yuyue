@@ -676,13 +676,13 @@ struct ReaderTimerView: View {
                     .tint(tint.fill)
                     .accessibilityLabel(Text("自定义睡眠时长"))
                     HStack {
-                        Text("5分")
+                        Text("5 分")
                         Spacer()
-                        Text("45分")
+                        Text("45 分")
                         Spacer()
-                        Text("90分")
+                        Text("90 分")
                         Spacer()
-                        Text("120分")
+                        Text("120 分")
                     }
                     .font(.yy(size: 10))
                     .foregroundStyle(YYColor.t3)
@@ -718,7 +718,7 @@ struct ReaderTimerView: View {
     private var restSection: some View {
         let pausedBySleep = rest.clock.isPausedBySleep(isSleepArmed: sleepOn)
         let subtitle: String = if !rest.enabled {
-            String(localized: "阅读时按时轻提醒歇歇眼")
+            String(localized: "阅读时按时轻柔提醒休息")
         } else if pausedBySleep {
             String(localized: "睡眠定时中 · 已自动暂缓提醒")
         } else {
@@ -877,13 +877,13 @@ struct ReaderTimerView: View {
                         .tint(tint.fill)
                         .accessibilityLabel(Text("休息提醒间隔"))
                         HStack {
-                            Text("10分")
+                            Text("10 分")
                             Spacer()
-                            Text("45分")
+                            Text("45 分")
                             Spacer()
-                            Text("90分")
+                            Text("90 分")
                             Spacer()
-                            Text("120分")
+                            Text("120 分")
                         }
                         .font(.yy(size: 10))
                         .foregroundStyle(YYColor.t3)
@@ -1003,7 +1003,7 @@ struct RestReminderBanner: View {
                     .frame(width: 30, height: 30)
                     .background(soft, in: Circle())
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text("已连续阅读 \(intervalMinutes) 分钟，歇歇眼睛吧")
+                    Text("已连续阅读 \(intervalMinutes) 分钟，休息一下眼睛吧")
                         .font(.yy(size: 13, weight: .semibold))
                         .foregroundStyle(paper.ink)
                         .lineLimit(1)

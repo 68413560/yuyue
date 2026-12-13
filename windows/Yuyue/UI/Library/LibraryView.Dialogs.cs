@@ -58,22 +58,8 @@ public sealed partial class LibraryView
         ThemeHelper.ApplyControlThemeResources(dlg.Resources, dark, _library.Prefs.Tint);
     }
 
-    private static string FormatImportError(Exception ex) => ex switch
-    {
-        CoreException.Protected => L10n.T("此书受 DRM 版权保护，暂无法打开"),
-        CoreException.Unsupported => L10n.T("不支持这种文件，目前能打开 EPUB、PDF、MOBI、AZW3、TXT、MD"),
-        CoreException.Empty => L10n.T("这个文件是空的，里面没有内容"),
-        CoreException.TooLarge => L10n.T("这本书太大了，读不进来"),
-        CoreException.PasswordProtected => L10n.T("此压缩包受密码保护，无法打开"),
-        CoreException.PermissionDenied => L10n.T("读不到这个文件"),
-        CoreException.OutOfSpace => L10n.T("磁盘空间不足，请清理空间后重新导入"),
-        CoreException.BadBook => L10n.T("无法读取此书，文件可能已损坏或格式不匹配"),
-        CoreException.NotFound => L10n.T("找不到此书文件，可能已被移动或删除"),
-        CoreException.Io io => string.IsNullOrWhiteSpace(io.detail) ? L10n.T("无法读取文件") : L10n.T($"出错了（{io.detail}）"),
-        CoreException.Invalid inv => string.IsNullOrWhiteSpace(inv.detail) ? L10n.T("文件参数无效") : inv.detail,
-        CoreException.Db db => string.IsNullOrWhiteSpace(db.detail) ? L10n.T("出错了") : L10n.T($"出错了（{db.detail}）"),
-        _ => string.IsNullOrWhiteSpace(ex.Message) ? L10n.T("未知错误") : ex.Message,
-    };
+    private static string FormatImportError(Exception ex) =>
+        UserErrorFormatter.Format(ex, "无法导入该文件，请确认文件完整后重试");
 
     private sealed class ImportRowState
     {
@@ -746,7 +732,7 @@ public sealed partial class LibraryView
             }
             catch (Exception ex)
             {
-                ShowToast($"读取封面失败：{ex.Message}");
+                ShowToast(UserErrorFormatter.Format(ex, "读取封面图片失败，请更换图片后重试"));
             }
         };
 
@@ -788,7 +774,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"保存失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "保存书籍信息失败，请重试"));
         }
     }
 
@@ -856,7 +842,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"更新合集失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "更新合集失败，请重试"));
         }
     }
 
@@ -885,7 +871,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"创建合集失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "创建合集失败，请重试"));
         }
     }
 
@@ -933,7 +919,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"配对失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "配对失败，请重试"));
         }
     }
 
@@ -954,10 +940,10 @@ public sealed partial class LibraryView
 
         bool anyLinked = books.Any(b => _library.IsLinkedBook(b.Id));
         string title = books.Count == 1
-            ? L10n.T($"删除《{books[0].Title}》")
+            ? L10n.T($"删除《{books[0].Title}》？")
             : L10n.T($"删除这 {books.Count} 本书？");
         string msg = canKeepRecordOnly
-            ? L10n.T("留下记录的话，评分、短评、笔记和读到哪都还在「进度」里。")
+            ? L10n.T("若保留阅读记录，评分、短评、笔记与阅读进度仍会保存在「进度」中。")
             : isSinglePaper
                 ? L10n.T("评分、短评与阅读记录将一并删除。")
                 : L10n.T("删除后可以立即点击撤销恢复。");
@@ -985,11 +971,11 @@ public sealed partial class LibraryView
                 _library.KeepRecordOnly(target.Id);
                 _selectedBookIds.Remove(target.Id);
                 RefreshBooks();
-                ShowToast($"已删除《{target.Title}》", detail: "笔记和进度都留着");
+                ShowToast($"已删除《{target.Title}》", detail: "已保留笔记与阅读进度");
             }
             catch (Exception ex)
             {
-                ShowToast($"操作失败：{ex.Message}");
+                ShowToast(UserErrorFormatter.Format(ex, "删除操作未能完成，请重试"));
             }
             return;
         }
@@ -1035,7 +1021,7 @@ public sealed partial class LibraryView
         }
         catch (Exception ex)
         {
-            ShowToast($"导出失败：{ex.Message}");
+            ShowToast(UserErrorFormatter.Format(ex, "导出失败，请检查保存路径或磁盘空间后重试"));
         }
     }
 }

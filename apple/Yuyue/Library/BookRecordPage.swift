@@ -127,7 +127,7 @@ struct BookRecordPage: View {
                     )
                 }
             } else {
-                Text("这本书不在了").font(.yy(size: 13)).foregroundStyle(YYColor.t3)
+                Text("书籍已不存在或已被移除").font(.yy(size: 13)).foregroundStyle(YYColor.t3)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -237,7 +237,7 @@ struct BookRecordPage: View {
 
                                     HStack(spacing: 5) {
                                         Text(m.showTitle.isEmpty ? String(localized: "书房电台") : m.showTitle)
-                                            .foregroundStyle(tint.accent)
+                                            .foregroundStyle(YYColor.t2)
                                         if !m.snippet.isEmpty {
                                             Text("·").foregroundStyle(YYColor.t3)
                                             Text(m.snippet)
@@ -319,7 +319,7 @@ struct BookRecordPage: View {
                 HStack(spacing: 11) {
                     Image(systemName: "play.fill")
                         .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(isHovered ? tint.accent : YYColor.t3.opacity(0.5))
+                        .foregroundStyle(isHovered ? YYColor.t1 : YYColor.t3.opacity(0.5))
                         .frame(width: 14, height: 22, alignment: .leading)
 
                     PodcastShowMark(title: String(localized: "书房电台"), isStudio: true, size: 22)
@@ -333,7 +333,7 @@ struct BookRecordPage: View {
                         HStack(spacing: 5) {
                             Text(item.accent)
                                 .fontWeight(.regular)
-                                .foregroundStyle(tint.accent)
+                                .foregroundStyle(YYColor.t2)
                             Text("·").foregroundStyle(YYColor.t3)
                             Text(item.tail)
                                 .foregroundStyle(YYColor.t3)
@@ -672,7 +672,7 @@ struct BookRecordPage: View {
                 Spacer()
                 Text("只有你看得到").font(.yy(size: 12)).foregroundStyle(YYColor.t3)
             }
-            TextField(String(localized: "写一句（可以不写）"), text: $comment, axis: .vertical)
+            TextField(String(localized: "写一句短评（选填）"), text: $comment, axis: .vertical)
                 .font(YYUI.serif(13.5))
                 .lineLimit(2...8)
                 .lineSpacing(4)

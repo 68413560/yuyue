@@ -119,7 +119,7 @@ public sealed partial class SettingsView
                     _library.SaveReaderSettings(updated);
                 BroadcastReaderSettingsWithoutSelfRefresh();
                 RenderPaperLivePreview(dark);
-                _ownerWindow.ShowToast($"已选用“{cpCap.Name}”");
+                _ownerWindow.ShowToast($"已选用「{cpCap.Name}」");
             };
             var editBtn = new Button { Style = (Style)Application.Current.Resources["YYFluentButtonStyle"], Height = 28, MinHeight = 28, Content = L10n.T("调整颜色") };
             editBtn.Click += async (_, _) =>
@@ -308,8 +308,8 @@ public sealed partial class SettingsView
             BroadcastReaderSettingsWithoutSelfRefresh();
         };
         var pinBarCard = new FluentSettingsCard(
-            "悬浮胶囊常驻显示",
-            "开启后悬浮胶囊始终保持可见，不再随鼠标移开自动隐藏",
+            "锁定底部胶囊",
+            "开启后底部胶囊始终保持可见，不再随鼠标移开自动隐藏",
             "pin",
             pinBarSw,
             dark: dark)
@@ -331,7 +331,7 @@ public sealed partial class SettingsView
             height: 30);
         PageBodyStack.Children.Add(new FluentSettingsCard(
             "底部控制栏",
-            "悬浮胶囊在鼠标移开时自动隐藏，为正文多留出约 70px 纵向阅读空间；随时可切回经典固定底栏",
+            "悬浮胶囊在鼠标移开时自动隐藏，为正文留出更多纵向阅读空间；随时可切回经典固定底栏",
             "sliders",
             bottomBarSeg,
             dark: dark));
@@ -653,7 +653,7 @@ public sealed partial class SettingsView
                 }
                 _ownerWindow.ShowToast("已导入 MDict 词典");
             }
-            catch (Exception ex) { _ownerWindow.ShowToast($"导入词典失败：{ex.Message}"); }
+            catch (Exception ex) { _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "导入词典失败，请确认词典文件完整后重试")); }
             finally
             {
                 impDictBtn.IsEnabled = true;
@@ -723,9 +723,114 @@ public sealed partial class SettingsView
             dActs.Children.Add(delBtn);
             PageBodyStack.Children.Add(new FluentSettingsCard(d.Title, d.Enabled ? "已启用" : "已停用", "book", dActs, dark: dark));
         }
+    }
 
-        // --- 搜索引擎查词 ---
-        PageBodyStack.Children.Add(MakeSectionHeader("搜索引擎查词", dark));
+    private void BuildToolsPage(bool dark)
+    {
+        var p = ThemeHelper.Palette(dark);
+        int trEnabled = _library.GetTranslateProviders().Count(x => x.Enabled);
+        int wsEnabled = _library.GetWebSearchEngines().Count(x => x.Enabled);
+
+        PageBodyStack.Children.Add(MakeSectionHeader("查译与检索", dark, first: true));
+
+        var trBadge = new TextBlock
+        {
+            Text = L10n.IsEnglish ? $"{trEnabled} enabled" : L10n.IsTraditional ? $"已開啟 {trEnabled} 個" : $"已开启 {trEnabled} 个",
+            FontSize = 12,
+            Foreground = ThemeHelper.Brush(p.T3),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        PageBodyStack.Children.Add(new FluentSettingsCard(
+            "多引擎翻译",
+            "微软、Google、bilibili 翻译与免费大模型并发互译",
+            "translate",
+            action: trBadge,
+            onClick: () => NavigateTo("tools/translate"),
+            dark: dark));
+
+        var wsBadge = new TextBlock
+        {
+            Text = L10n.IsEnglish ? $"{wsEnabled} enabled" : L10n.IsTraditional ? $"已開啟 {wsEnabled} 個" : $"已开启 {wsEnabled} 个",
+            FontSize = 12,
+            Foreground = ThemeHelper.Brush(p.T3),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        PageBodyStack.Children.Add(new FluentSettingsCard(
+            "搜索引擎",
+            "选词栏品牌圆点快捷搜索，中英文书通用",
+            "search",
+            action: wsBadge,
+            onClick: () => NavigateTo("tools/search"),
+            dark: dark));
+
+        PageBodyStack.Children.Add(MakeSectionHeader("桌面与悬浮", dark));
+
+        // 桌面书词（单行紧凑入口，含快捷开关 + 完整 17 款样式与字样工作台）
+        var capSvc = global::Yuyue.UI.Shell.DesktopCaptionService.Shared;
+        var capCfg = capSvc.Settings;
+        var capMeta = global::Yuyue.UI.Shell.DesktopCaptionService.GetStyleMeta(capCfg.Style);
+        string capSummary = capCfg.Enabled
+            ? $"{L10n.T(capMeta.Name)} · {L10n.T(capMeta.Tag)}"
+            : L10n.T("17 款悬浮书词样式、锁定穿透与一键金句划线");
+        var capRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var capSw = new ToggleSwitch { IsOn = capCfg.Enabled, MinWidth = 0, OnContent = null, OffContent = null };
+        capSw.Toggled += (_, _) =>
+        {
+            capSvc.UpdateSettings(s => s with { Enabled = capSw.IsOn });
+            if (capSw.IsOn)
+            {
+                if (!App.CurrentApp.IsDesktopCaptionOpen) App.CurrentApp.ShowDesktopCaption();
+            }
+            else
+            {
+                App.CurrentApp.CloseDesktopCaption();
+            }
+        };
+        var capOpenBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+            Height = 28,
+            MinHeight = 28,
+            Content = YYChrome.MakeOpenContent("调整", dark),
+        };
+        capOpenBtn.Click += async (_, _) =>
+        {
+            if (RootGrid.XamlRoot is not { } xr) return;
+            await DesktopCaptionDialog.ShowAsync(xr, _library, dark);
+            RenderActivePage();
+        };
+        capRight.Children.Add(capSw);
+        capRight.Children.Add(capOpenBtn);
+        PageBodyStack.Children.Add(new FluentSettingsCard("桌面书词", capSummary, "text-quote", capRight, dark: dark));
+
+        PageBodyStack.Children.Add(new TextBlock
+        {
+            Text = L10n.T("工具引擎列表与顺序会跨设备同步；API 密钥仅保存在本机加密存储，不会同步到云端。"),
+            FontSize = 11.5,
+            Foreground = ThemeHelper.Brush(p.T3),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 4, 2, 0),
+        });
+    }
+
+    private Button MakeToolsBackButton()
+    {
+        var backBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(2, 2, 8, 2),
+            Margin = new Thickness(0, 0, 0, 4),
+            Content = $"‹ {L10n.T("返回工具")}",
+        };
+        backBtn.Click += (_, _) => NavigateTo("tools");
+        return backBtn;
+    }
+
+    private void BuildToolsSearchPage(bool dark)
+    {
+        PageBodyStack.Children.Add(MakeToolsBackButton());
+        PageBodyStack.Children.Add(MakeSectionHeader("选词栏设置", dark, first: true));
 
         var wsPlaceSeg = YYChrome.MakeSegmentedBar(
             [("rail", "底栏"), ("drawer", "抽屉"), ("off", "关闭")],
@@ -749,6 +854,7 @@ public sealed partial class SettingsView
         wsSmartSw.Toggled += (_, _) => { _library.Prefs.WebSearchSmartLang = wsSmartSw.IsOn; _library.SavePrefs(); };
         PageBodyStack.Children.Add(new FluentSettingsCard("按选词语言智能排序", "选英文优先显示词典，选中文优先显示百科与社区", "sliders", wsSmartSw, dark: dark));
 
+        PageBodyStack.Children.Add(MakeSectionHeader("搜索引擎列表", dark));
         var wsEngines = _library.GetWebSearchEngines();
         for (int wi = 0; wi < wsEngines.Length; wi++)
         {
@@ -806,13 +912,17 @@ public sealed partial class SettingsView
                 RenderActivePage();
         };
         PageBodyStack.Children.Add(new FluentSettingsCard("添加搜索引擎", "汉典、豆瓣、韦氏词典，或自定义链接…", "plus", addWsBtn, dark: dark));
+    }
 
-        // --- 多引擎翻译 ---
+    private void BuildToolsTranslatePage(bool dark)
+    {
+        PageBodyStack.Children.Add(MakeToolsBackButton());
+
         var trProviders = _library.GetTranslateProviders();
         var trHeaderRow = new Grid();
         trHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         trHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        trHeaderRow.Children.Add(MakeSectionHeader("多引擎翻译", dark));
+        trHeaderRow.Children.Add(MakeSectionHeader("翻译引擎", dark, first: true));
         var statusBadges = new Dictionary<string, TextBlock>();
         var testAllBtn = new Button
         {
@@ -862,6 +972,7 @@ public sealed partial class SettingsView
             var prov = trProviders[ti];
             int idxCap = ti;
             var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            acts.Children.Add(TranslateUI.CreatePricingBadge(YuyueCoreMethods.TranslateProviderPricing(prov.Kind), dark, compact: false));
             var latencyLabel = new TextBlock
             {
                 FontSize = 11,
@@ -869,7 +980,7 @@ public sealed partial class SettingsView
                 VerticalAlignment = VerticalAlignment.Center,
                 MaxWidth = 140,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 0, 4, 0),
+                Margin = new Thickness(4, 0, 4, 0),
             };
             statusBadges[prov.Id] = latencyLabel;
             acts.Children.Add(latencyLabel);
@@ -923,7 +1034,38 @@ public sealed partial class SettingsView
             if (XamlRoot is { } xr && await TranslateUI.ShowProviderEditorDialogAsync(xr, _library, null, dark))
                 RenderActivePage();
         };
-        PageBodyStack.Children.Add(new FluentSettingsCard("添加翻译引擎", "腾讯云翻译、DeepL、Lingva 代理、自定义 HTTP 接口…", "plus", addTrBtn, dark: dark));
+        PageBodyStack.Children.Add(new FluentSettingsCard("添加翻译引擎", "bilibili 翻译、智谱 GLM、硅基流动、小米 MiMo、腾讯云、火山、百度、DeepL…", "plus", addTrBtn, dark: dark));
+
+        PageBodyStack.Children.Add(MakeSectionHeader("目标语言与 AI 精翻", dark));
+
+        var supportedLangs = YuyueCoreMethods.TranslateSupportedLanguages();
+        var langPrefs = _library.GetTranslateLanguagePrefs(!L10n.IsEnglish, L10n.IsTraditional);
+        var primaryLangCombo = new ComboBox { MinWidth = 148 };
+        var secondaryLangCombo = new ComboBox { MinWidth = 148 };
+        foreach (var lang in supportedLangs)
+        {
+            primaryLangCombo.Items.Add(lang.NativeName);
+            secondaryLangCombo.Items.Add(lang.NativeName);
+        }
+        bool suppressLangPrefEvents = true;
+        primaryLangCombo.SelectedIndex = Math.Max(0, Array.FindIndex(supportedLangs, x => string.Equals(x.Code, langPrefs.PrimaryTarget, StringComparison.OrdinalIgnoreCase)));
+        secondaryLangCombo.SelectedIndex = Math.Max(0, Array.FindIndex(supportedLangs, x => string.Equals(x.Code, langPrefs.SecondaryTarget, StringComparison.OrdinalIgnoreCase)));
+        suppressLangPrefEvents = false;
+        void SaveLangPrefs()
+        {
+            if (suppressLangPrefEvents || supportedLangs.Length == 0) return;
+            string pCode = supportedLangs[Math.Clamp(primaryLangCombo.SelectedIndex, 0, supportedLangs.Length - 1)].Code;
+            string sCode = supportedLangs[Math.Clamp(secondaryLangCombo.SelectedIndex, 0, supportedLangs.Length - 1)].Code;
+            var saved = _library.SetTranslateLanguagePrefs(new TranslateLanguagePrefs(pCode, sCode));
+            suppressLangPrefEvents = true;
+            primaryLangCombo.SelectedIndex = Math.Max(0, Array.FindIndex(supportedLangs, x => string.Equals(x.Code, saved.PrimaryTarget, StringComparison.OrdinalIgnoreCase)));
+            secondaryLangCombo.SelectedIndex = Math.Max(0, Array.FindIndex(supportedLangs, x => string.Equals(x.Code, saved.SecondaryTarget, StringComparison.OrdinalIgnoreCase)));
+            suppressLangPrefEvents = false;
+        }
+        primaryLangCombo.SelectionChanged += (_, _) => SaveLangPrefs();
+        secondaryLangCombo.SelectionChanged += (_, _) => SaveLangPrefs();
+        PageBodyStack.Children.Add(new FluentSettingsCard("首选目标语言", "翻译外文时的默认目标语言（自动互译）", "translate", primaryLangCombo, dark: dark));
+        PageBodyStack.Children.Add(new FluentSettingsCard("第二目标语言", "选中文字已是首选语言时，自动互译为此语言", "translate", secondaryLangCombo, dark: dark));
 
         var aiModeSeg = YYChrome.MakeSegmentedBar(
             [("onDemand", "按需点击"), ("auto", "自动并发"), ("off", "关闭")],
@@ -945,8 +1087,12 @@ public sealed partial class SettingsView
             var desiredKokoroStyle = (Style)Application.Current.Resources[(kokoroOk || kokoroDl) ? "YYFluentButtonStyle" : "YYFluentAccentButtonStyle"];
             if (!ReferenceEquals(_kokoroBtn.Style, desiredKokoroStyle))
                 _kokoroBtn.Style = desiredKokoroStyle;
+            var kokoroSpeakers = _library.Kokoro.GetAllSpeakers();
+            int kokoroTotal = kokoroSpeakers.Count;
+            int kokoroZh = kokoroSpeakers.Count(s => s.Lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
+            int kokoroEn = kokoroSpeakers.Count(s => s.Lang.StartsWith("en", StringComparison.OrdinalIgnoreCase));
             _kokoroBtn.Content = kokoroOk
-                ? L10n.T("已就绪 (16 款离线音色)")
+                ? L10n.Tr($"已就绪（{kokoroTotal} 款离线音色）", $"Ready ({kokoroTotal} offline voices)")
                 : kokoroDl
                     ? $"{L10n.T("下载中")} {(int)Math.Round(_library.Kokoro.DownloadProgress * 100)}%"
                     : kokoroFail
@@ -956,7 +1102,7 @@ public sealed partial class SettingsView
             if (_kokoroCancelBtn is not null)
                 _kokoroCancelBtn.Visibility = kokoroDl ? Visibility.Visible : Visibility.Collapsed;
             _kokoroCard.Description = kokoroOk
-                ? "已完成安装，12 款中文 + 4 款英文高自然度音色断网直用"
+                ? L10n.Tr($"已完成安装，{kokoroZh} 款中文 + {kokoroEn} 款英文高自然度音色断网直用", $"Installed — {kokoroZh} Chinese + {kokoroEn} English natural voices ready offline")
                 : (kokoroDl || kokoroFail) && !string.IsNullOrWhiteSpace(_library.Kokoro.StatusMessage)
                     ? _library.Kokoro.StatusMessage
                     : "免费、离线、接近真人的本地神经网络朗读模型";
@@ -987,6 +1133,82 @@ public sealed partial class SettingsView
                     : "免费、离线驱动声音克隆与高表现力情感朗读（模型 + 音色包共约 163 MB）";
         }
 
+        if (_cohereCard is not null && _cohereBtn is not null)
+        {
+            var activeTier = Speech.CohereListener.ActiveTier(_library);
+            var spec = Speech.CohereListener.SpecFor(activeTier);
+            bool unsupported = !Speech.CohereListener.RuntimeAvailable() || Speech.CohereListener.State == Speech.CohereStateKind.Unsupported;
+            bool cohereOk = Speech.CohereListener.IsInstalled(_library.DataDir, activeTier);
+            bool cohereDl = Speech.CohereListener.IsDownloading(activeTier);
+            bool cohereOtherDl = Speech.CohereListener.State == Speech.CohereStateKind.Downloading && !cohereDl;
+            bool cohereFail = Speech.CohereListener.State == Speech.CohereStateKind.Failed;
+            var desiredCohereStyle = (Style)Application.Current.Resources[(cohereOk || cohereDl || cohereOtherDl || unsupported) ? "YYFluentButtonStyle" : "YYFluentAccentButtonStyle"];
+            if (!ReferenceEquals(_cohereBtn.Style, desiredCohereStyle))
+                _cohereBtn.Style = desiredCohereStyle;
+            string? cohereBackend = Speech.CohereListener.LastBackend;
+            string sizeLabel = activeTier == Speech.AsrModelTier.Full ? "1.3 GB" : $"{spec.TotalMb} MB";
+            _cohereBtn.Content = unsupported
+                ? L10n.T("当前环境不支持")
+                : cohereOk
+                    ? (!string.IsNullOrWhiteSpace(cohereBackend) ? $"{L10n.T("已就绪")} · {cohereBackend}" : L10n.T("已就绪"))
+                    : cohereDl
+                        ? $"{L10n.T("下载中")} {(int)Math.Round(Speech.CohereListener.DownloadProgress * 100)}%"
+                        : cohereOtherDl
+                            ? L10n.T("另一档位下载中…")
+                            : cohereFail
+                                ? $"{L10n.T("重试下载")} ({sizeLabel})"
+                                : $"{L10n.T("下载离线模型")} ({sizeLabel})";
+            _cohereBtn.IsEnabled = !unsupported && !cohereOk && !cohereDl && !cohereOtherDl;
+            if (_cohereCancelBtn is not null)
+                _cohereCancelBtn.Visibility = cohereDl ? Visibility.Visible : Visibility.Collapsed;
+            if (_cohereRemoveBtn is not null)
+                _cohereRemoveBtn.Visibility = cohereOk ? Visibility.Visible : Visibility.Collapsed;
+            _cohereCard.Description = unsupported
+                ? "当前设备暂不支持该高精度识别引擎，将自动使用轻量离线识别"
+                : cohereOk
+                    ? $"14 语通用离线识别模型已就绪（约 {sizeLabel} · 粤语自动回退 SenseVoice）"
+                    : (cohereDl || cohereFail) && !string.IsNullOrWhiteSpace(Speech.CohereListener.StatusMessage)
+                        ? Speech.CohereListener.StatusMessage
+                        : $"14 语通用离线识别模型，用于播客秒出字幕、离线语音笔记、开口跟读与有声书转写（约 {sizeLabel}）";
+        }
+
+        if (_cohereVadCard is not null && _cohereVadBtn is not null)
+        {
+            bool unsupported = Speech.CohereListener.VadState == Speech.CohereStateKind.Unsupported;
+            bool vadOk = Speech.CohereListener.IsVadInstalled(_library.DataDir);
+            bool vadDl = Speech.CohereListener.VadState == Speech.CohereStateKind.Downloading;
+            bool vadFail = Speech.CohereListener.VadState == Speech.CohereStateKind.Failed;
+            _cohereVadBtn.Content = unsupported
+                ? L10n.T("不可用")
+                : vadOk
+                    ? L10n.T("已开启")
+                    : vadDl
+                        ? $"{L10n.T("下载中")} {(int)Math.Round(Speech.CohereListener.VadDownloadProgress * 100)}%"
+                        : vadFail ? L10n.T("重试 (1.2 MB)") : L10n.T("下载 (1.2 MB)");
+            _cohereVadBtn.IsEnabled = !unsupported && !vadOk && !vadDl;
+            if (_cohereVadRemoveBtn is not null)
+                _cohereVadRemoveBtn.Visibility = vadOk ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (_cohereDiarizeCard is not null && _cohereDiarizeBtn is not null)
+        {
+            bool unsupported = Speech.CohereListener.DiarizeState == Speech.CohereStateKind.Unsupported;
+            bool diarOk = Speech.CohereListener.IsDiarizeInstalled(_library.DataDir);
+            bool diarDl = Speech.CohereListener.DiarizeState == Speech.CohereStateKind.Downloading;
+            bool diarFail = Speech.CohereListener.DiarizeState == Speech.CohereStateKind.Failed;
+            _cohereDiarizeBtn.Visibility = diarOk ? Visibility.Collapsed : Visibility.Visible;
+            _cohereDiarizeBtn.Content = unsupported
+                ? L10n.T("不可用")
+                : diarDl
+                    ? $"{L10n.T("下载中")} {(int)Math.Round(Speech.CohereListener.DiarizeDownloadProgress * 100)}%"
+                    : diarFail ? L10n.T("重试 (133 MB)") : L10n.T("下载 (133 MB)");
+            _cohereDiarizeBtn.IsEnabled = !unsupported && !diarDl;
+            if (_cohereDiarizeSwitch is not null)
+                _cohereDiarizeSwitch.Visibility = diarOk ? Visibility.Visible : Visibility.Collapsed;
+            if (_cohereDiarizeRemoveBtn is not null)
+                _cohereDiarizeRemoveBtn.Visibility = diarOk ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         if (_storageModelsCard is not null)
         {
             string kokoroStatus = _library.Kokoro.IsInstalled
@@ -999,7 +1221,16 @@ public sealed partial class SettingsView
                 : _library.LiveVoice.State == LiveVoiceStateKind.Downloading
                     ? $"下载中 {(int)Math.Round(_library.LiveVoice.DownloadProgress * 100)}%"
                     : "未下载";
-            _storageModelsCard.Description = $"语阅离线语音：{kokoroStatus} · 角色与克隆：{liveStatus} · 音效库：{(SoundLibraryService.IsInstalled(_library.DataDir) ? "已安装" : "未安装")}";
+            long cohereInstalledBytes = Speech.CohereListener.InstalledTotalBytes(_library.DataDir);
+            string cohereSizeText = cohereInstalledBytes >= 1024L * 1024L * 1024L
+                ? $"{cohereInstalledBytes / (1024.0 * 1024.0 * 1024.0):0.0} GB"
+                : $"{Math.Max(1, (int)Math.Round(cohereInstalledBytes / (1024.0 * 1024.0)))} MB";
+            string cohereStatus = cohereInstalledBytes > 0
+                ? $"已安装 ({cohereSizeText})"
+                : Speech.CohereListener.State == Speech.CohereStateKind.Downloading
+                    ? $"下载中 {(int)Math.Round(Speech.CohereListener.DownloadProgress * 100)}%"
+                    : "未下载";
+            _storageModelsCard.Description = $"语阅离线语音：{kokoroStatus} · 角色与克隆：{liveStatus} · Cohere 2.0 识别：{cohereStatus} · 音效库：{(SoundLibraryService.IsInstalled(_library.DataDir) ? "已安装" : "未安装")}";
         }
     }
 
@@ -1080,13 +1311,14 @@ public sealed partial class SettingsView
 
             var rowActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
 
+            var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
             var prevInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            prevInner.Children.Add(YYIcons.Make(isPrev ? "stop" : "play", 10, ThemeHelper.Brush(isPrev ? Microsoft.UI.Colors.White : pVoice.T1), filled: true));
+            prevInner.Children.Add(YYIcons.Make(isPrev ? "stop" : "play", 10, ThemeHelper.Brush(isPrev ? bp.Ink : pVoice.T1), filled: true));
             prevInner.Children.Add(L10n.Skip(new TextBlock
             {
                 Text = L10n.T(isPrev ? "停止" : "试听"),
                 FontSize = 11.5,
-                Foreground = ThemeHelper.Brush(isPrev ? Microsoft.UI.Colors.White : pVoice.T1),
+                Foreground = ThemeHelper.Brush(isPrev ? bp.Ink : pVoice.T1),
                 VerticalAlignment = VerticalAlignment.Center,
             }));
             var prevBtn = new Button
@@ -1272,44 +1504,6 @@ public sealed partial class SettingsView
         };
         hlRight.Children.Add(hlOpenBtn);
         PageBodyStack.Children.Add(new FluentSettingsCard("朗读高亮", hlSummary, "highlighter", hlRight, dark: dark));
-
-        // 桌面书词（单行紧凑入口，含快捷开关 + 完整 17 款样式与字样工作台）
-        var capSvc = global::Yuyue.UI.Shell.DesktopCaptionService.Shared;
-        var capCfg = capSvc.Settings;
-        var capMeta = global::Yuyue.UI.Shell.DesktopCaptionService.GetStyleMeta(capCfg.Style);
-        string capSummary = capCfg.Enabled
-            ? $"{L10n.T(capMeta.Name)} · {L10n.T(capMeta.Tag)}"
-            : L10n.T("17 款悬浮书词样式、锁定穿透与一键金句划线");
-        var capRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        var capSw = new ToggleSwitch { IsOn = capCfg.Enabled, MinWidth = 0, OnContent = null, OffContent = null };
-        capSw.Toggled += (_, _) =>
-        {
-            capSvc.UpdateSettings(s => s with { Enabled = capSw.IsOn });
-            if (capSw.IsOn)
-            {
-                if (!App.CurrentApp.IsDesktopCaptionOpen) App.CurrentApp.ShowDesktopCaption();
-            }
-            else
-            {
-                App.CurrentApp.CloseDesktopCaption();
-            }
-        };
-        var capOpenBtn = new Button
-        {
-            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Height = 28,
-            MinHeight = 28,
-            Content = YYChrome.MakeOpenContent("调整", dark),
-        };
-        capOpenBtn.Click += async (_, _) =>
-        {
-            if (RootGrid.XamlRoot is not { } xr) return;
-            await DesktopCaptionDialog.ShowAsync(xr, _library, dark);
-            RenderActivePage();
-        };
-        capRight.Children.Add(capSw);
-        capRight.Children.Add(capOpenBtn);
-        PageBodyStack.Children.Add(new FluentSettingsCard("桌面书词", capSummary, "text-quote", capRight, dark: dark));
 
         // 2. Unified Voice Sources Section (Offline Kokoro + Active Cloud/Local + Add Catalog)
         var activeSources = CloudVoiceService.AllProviders
@@ -1500,8 +1694,8 @@ public sealed partial class SettingsView
             {
                 DisconnectVoiceProvider(prCap);
                 ShowSettingsSavedToast(isFree
-                    ? $"已隐藏“{pName}”，随时可在添加列表重新开启"
-                    : $"已断开“{pName}”");
+                    ? $"已隐藏「{pName}」，随时可在添加列表重新开启"
+                    : $"已断开「{pName}」");
                 RenderActivePage();
             };
             rowActs.Children.Add(disconnectBtn);
@@ -1618,7 +1812,7 @@ public sealed partial class SettingsView
                     _ownerWindow.ShowToast($"已导入声剧音效库（{cnt} 条音效）");
                     RenderActivePage();
                 }
-                catch (Exception ex) { _ownerWindow.ShowToast($"导入音效包失败：{ex.Message}"); }
+                catch (Exception ex) { _ownerWindow.ShowToast(UserErrorFormatter.Format(ex, "导入音效包失败，请确认压缩包完整后重试")); }
             }
         };
         sfxPanel.Children.Add(sfxImportBtn);
@@ -1634,6 +1828,181 @@ public sealed partial class SettingsView
             "cast",
             sfxPanel,
             dark: dark));
+
+        // 3.5 Offline ASR (Cohere Transcribe 2.0 Nano/Full + Silero VAD + Sortformer Diarize + SenseVoice)
+        var curTier = Speech.CohereListener.ActiveTier(_library);
+        Speech.CohereListener.RefreshState(_library.DataDir, curTier);
+        PageBodyStack.Children.Add(MakeSectionHeader("离线语音识别", dark));
+        string curAsrEngine = string.IsNullOrWhiteSpace(_library.Prefs.AsrEngine) ? "auto" : _library.Prefs.AsrEngine;
+        var asrEngineSeg = YYChrome.MakeSegmentedBar(
+            [("auto", "自动"), ("cohere", "Cohere 2.0"), ("sensevoice", "SenseVoice")],
+            curAsrEngine,
+            s =>
+            {
+                _library.Prefs.AsrEngine = s;
+                _library.SavePrefs();
+                RenderActivePage();
+            },
+            dark,
+            fontSize: 11.5,
+            height: 28);
+        PageBodyStack.Children.Add(new FluentSettingsCard(
+            "识别引擎",
+            "自动模式下优先使用 Cohere 2.0（首次按需下载；粤语与 ARM64 设备自动使用 SenseVoice）",
+            "waveform",
+            asrEngineSeg,
+            dark: dark));
+
+        if (Speech.CohereListener.RuntimeAvailable() && Speech.CohereListener.FullTierSupported && !string.Equals(curAsrEngine, "sensevoice", StringComparison.OrdinalIgnoreCase))
+        {
+            string curTierKey = curTier == Speech.AsrModelTier.Full ? "full" : "nano";
+            var asrTierSeg = YYChrome.MakeSegmentedBar(
+                [("nano", "轻量 Nano (319 MB)"), ("full", "高清 2.0 Full (1.3 GB)")],
+                curTierKey,
+                s =>
+                {
+                    _library.Prefs.AsrModelTier = s;
+                    _library.SavePrefs();
+                    Speech.CohereListener.RefreshState(_library.DataDir, Speech.CohereListener.ActiveTier(_library));
+                    RenderActivePage();
+                },
+                dark,
+                fontSize: 11.5,
+                height: 28);
+            PageBodyStack.Children.Add(new FluentSettingsCard(
+                "识别模型档位",
+                curTier == Speech.AsrModelTier.Full
+                    ? "2B 旗舰模型：中英混讲与外语精听误差降低过半，建议 ≥ 8 GB 内存设备使用"
+                    : "450M 轻量模型：启动快、占内存少，适合日常播客与有声书",
+                "sliders",
+                asrTierSeg,
+                dark: dark));
+        }
+
+        var cleanModeSw = new ToggleSwitch { IsOn = _library.Prefs.AsrCleanMode };
+        cleanModeSw.Toggled += (_, _) =>
+        {
+            _library.Prefs.AsrCleanMode = cleanModeSw.IsOn;
+            _library.SavePrefs();
+        };
+        PageBodyStack.Children.Add(new FluentSettingsCard(
+            "去除语气词与重复（纯净转写）",
+            "关闭后按逐字原声保留“嗯、啊”与口吃重复；声音克隆与开口跟读始终逐字原样",
+            "sliders",
+            cleanModeSw,
+            dark: dark));
+
+        var cohereActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        _cohereBtn = new Button { Height = 28, MinHeight = 28 };
+        _cohereBtn.Click += (_, _) =>
+        {
+            _ = Speech.CohereListener.DownloadAsync(_library.DataDir, Speech.CohereListener.ActiveTier(_library));
+        };
+        _cohereCancelBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+            Height = 28,
+            MinHeight = 28,
+            Content = L10n.T("取消"),
+        };
+        _cohereCancelBtn.Click += (_, _) => Speech.CohereListener.CancelDownload();
+        _cohereRemoveBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
+            Height = 28,
+            MinHeight = 28,
+            Content = L10n.T("清理"),
+            Foreground = ThemeHelper.Brush(pVoice.Danger),
+        };
+        _cohereRemoveBtn.Click += (_, _) =>
+        {
+            Speech.CohereListener.DeleteModel(_library.DataDir, Speech.CohereListener.ActiveTier(_library));
+            RenderActivePage();
+        };
+        cohereActs.Children.Add(_cohereBtn);
+        cohereActs.Children.Add(_cohereCancelBtn);
+        cohereActs.Children.Add(_cohereRemoveBtn);
+        _cohereCard = new FluentSettingsCard(
+            curTier == Speech.AsrModelTier.Full ? "Cohere Transcribe 2.0 Full" : "Cohere Transcribe 2.0 Nano",
+            "",
+            "waveform",
+            cohereActs,
+            dark: dark);
+        PageBodyStack.Children.Add(_cohereCard);
+
+        if (Speech.CohereListener.RuntimeAvailable())
+        {
+            var vadActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            _cohereVadBtn = new Button
+            {
+                Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+                Height = 28,
+                MinHeight = 28,
+            };
+            _cohereVadBtn.Click += (_, _) => _ = Speech.CohereListener.DownloadVadAsync(_library.DataDir);
+            _cohereVadRemoveBtn = new Button
+            {
+                Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
+                Height = 28,
+                MinHeight = 28,
+                Content = L10n.T("清理"),
+                Foreground = ThemeHelper.Brush(pVoice.Danger),
+            };
+            _cohereVadRemoveBtn.Click += (_, _) =>
+            {
+                Speech.CohereListener.DeleteVad(_library.DataDir);
+                RenderActivePage();
+            };
+            vadActs.Children.Add(_cohereVadBtn);
+            vadActs.Children.Add(_cohereVadRemoveBtn);
+            _cohereVadCard = new FluentSettingsCard(
+                "神经静音降噪（Silero VAD · 1.2 MB）",
+                "精准剔除播客片头音乐与背景噪音，减少静音误识别",
+                "waveform",
+                vadActs,
+                dark: dark);
+            PageBodyStack.Children.Add(_cohereVadCard);
+
+            var diarActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            _cohereDiarizeSwitch = new ToggleSwitch { IsOn = _library.Prefs.AsrDiarizeEnabled };
+            _cohereDiarizeSwitch.Toggled += (_, _) =>
+            {
+                _library.Prefs.AsrDiarizeEnabled = _cohereDiarizeSwitch.IsOn;
+                _library.SavePrefs();
+            };
+            _cohereDiarizeBtn = new Button
+            {
+                Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+                Height = 28,
+                MinHeight = 28,
+            };
+            _cohereDiarizeBtn.Click += (_, _) => _ = Speech.CohereListener.DownloadDiarizeAsync(_library.DataDir);
+            _cohereDiarizeRemoveBtn = new Button
+            {
+                Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
+                Height = 28,
+                MinHeight = 28,
+                Content = L10n.T("清理"),
+                Foreground = ThemeHelper.Brush(pVoice.Danger),
+            };
+            _cohereDiarizeRemoveBtn.Click += (_, _) =>
+            {
+                Speech.CohereListener.DeleteDiarize(_library.DataDir);
+                RenderActivePage();
+            };
+            diarActs.Children.Add(_cohereDiarizeSwitch);
+            diarActs.Children.Add(_cohereDiarizeBtn);
+            diarActs.Children.Add(_cohereDiarizeRemoveBtn);
+            _cohereDiarizeCard = new FluentSettingsCard(
+                "播客多人说话人分离（Sortformer · 133 MB）",
+                "自动区分访谈播客中的最多 4 位主播/嘉宾并标注说话人",
+                "people",
+                diarActs,
+                dark: dark);
+            PageBodyStack.Children.Add(_cohereDiarizeCard);
+        }
+
+        UpdateVoiceModelCards();
 
         // 4. Cloud TTS Daily Budget Cap
         PageBodyStack.Children.Add(MakeSectionHeader("云端用量保护", dark));
@@ -1756,7 +2125,7 @@ public sealed partial class SettingsView
 
             body.Children.Add(new TextBlock
             {
-                Text = L10n.T(isLocal ? "API Key（局域网可选，本机可留空）" : (prov == CloudTtsProvider.Volcengine ? "Access Token（本机加密保存）" : "API Key（本机加密保存）")),
+                Text = L10n.T(isLocal ? "API 密钥（局域网可选，本机可留空）" : (prov == CloudTtsProvider.Volcengine ? "访问令牌（本机加密保存）" : "API 密钥（本机加密保存）")),
                 FontSize = 12,
                 Foreground = ThemeHelper.Brush(p.T2),
             });
@@ -1774,7 +2143,7 @@ public sealed partial class SettingsView
                 {
                     Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Content = L10n.T("一键复用「书伴」的同厂 API Key"),
+                    Content = L10n.T("一键复用「书伴」的同厂 API 密钥"),
                 };
                 reuseBtn.Click += (_, _) => { keyBox.Password = sharedKey; };
                 body.Children.Add(reuseBtn);
@@ -1944,7 +2313,7 @@ public sealed partial class SettingsView
             {
                 if (!_disposed)
                 {
-                    statusTb.Text = $"{L10n.T("加载失败：")}{ex.Message}";
+                    statusTb.Text = $"{L10n.T("加载失败：")}{UserErrorFormatter.Format(ex, "加载社区音色失败，请检查网络后重试")}";
                     statusTb.Foreground = ThemeHelper.Brush(p.Danger);
                 }
             }
@@ -1958,7 +2327,7 @@ public sealed partial class SettingsView
         fishPanel.Children.Add(new Border { Height = 1, Background = ThemeHelper.Brush(p.Line), Margin = new Thickness(0, 2, 0, 2) });
         fishPanel.Children.Add(new TextBlock
         {
-            Text = L10n.T("自定义音色（reference_id）"),
+            Text = L10n.T("自定义音色（音色 ID）"),
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
             Foreground = ThemeHelper.Brush(p.T2),
@@ -1970,7 +2339,7 @@ public sealed partial class SettingsView
         var fishRefBox = new TextBox
         {
             Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
-            PlaceholderText = L10n.T("粘贴 reference_id 或 fish.audio/m/…"),
+            PlaceholderText = L10n.T("粘贴音色 ID 或 fish.audio 音色链接"),
         };
         var fishRefNameBox = new TextBox
         {
@@ -2017,7 +2386,7 @@ public sealed partial class SettingsView
             {
                 if (!_disposed)
                 {
-                    fishRefStatusTb.Text = ex.Message;
+                    fishRefStatusTb.Text = UserErrorFormatter.Format(ex, "添加自定义音色失败，请检查音色 ID 或网络后重试");
                     fishRefStatusTb.Foreground = ThemeHelper.Brush(p.Danger);
                 }
             }
@@ -2041,7 +2410,7 @@ public sealed partial class SettingsView
         });
         fishPanel.Children.Add(new TextBlock
         {
-            Text = L10n.T("从 fish.audio 复制音色 reference_id 或详情页链接粘贴即可；刷新列表不会清除已添加的自定义音色。"),
+            Text = L10n.T("从 fish.audio 复制音色 ID 或详情页链接粘贴即可；刷新列表不会清除已添加的自定义音色。"),
             FontSize = 11,
             Foreground = ThemeHelper.Brush(p.T3),
             TextWrapping = TextWrapping.Wrap,
@@ -2092,7 +2461,7 @@ public sealed partial class SettingsView
             {
                 if (!_disposed)
                 {
-                    statusTb.Text = $"{L10n.T("测试失败：")}{ex.Message}";
+                    statusTb.Text = $"{L10n.T("测试失败：")}{UserErrorFormatter.Format(ex, "连接测试失败，请检查密钥与网络后重试")}";
                     statusTb.Foreground = ThemeHelper.Brush(p.Danger);
                 }
             }
@@ -2243,7 +2612,7 @@ public sealed partial class SettingsView
                     : isLive
                         ? L10n.T("本机运行中")
                         : canReuseKey
-                            ? L10n.T("可复用书伴 Key")
+                            ? L10n.T("可复用书伴密钥")
                             : CloudVoiceService.ProviderBadge(prCap) is { Length: > 0 } b ? L10n.T(b) : null;
             if (!string.IsNullOrEmpty(subTag))
             {
@@ -2298,7 +2667,7 @@ public sealed partial class SettingsView
                     BroadcastVoiceWithoutSelfRefresh();
                     dialogOpen = false;
                     dlgRef?.Hide();
-                    ShowSettingsSavedToast($"已重新开启“{CloudVoiceService.ProviderDisplayName(prCap, _library.Prefs)}”");
+                    ShowSettingsSavedToast($"已重新开启「{CloudVoiceService.ProviderDisplayName(prCap, _library.Prefs)}」");
                     RenderActivePage();
                     return;
                 }
@@ -2445,7 +2814,7 @@ public sealed partial class SettingsView
         var root = new StackPanel { Spacing = 8, Padding = new Thickness(20, 14, 20, 14) };
         root.Children.Add(YYChrome.MakeDialogHeader(
             L10n.T("添加声音来源"),
-            L10n.T("绿点表示免 Key、已就绪、本机运行或可复用书伴 Key"),
+            L10n.T("绿点表示免密钥、已就绪、本机运行或可复用书伴密钥"),
             () => { dialogOpen = false; dlgRef?.Hide(); },
             dark,
             titleSize: 16));

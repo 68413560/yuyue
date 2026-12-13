@@ -88,7 +88,7 @@ fun CompanionSettings(open: (String) -> Unit) {
                 ServiceRow(p, {
                     Text(p.title, style = YY.font(11.5f, FontWeight.Medium), color = YY.c.t1)
                     if (current?.provider == p) InUse()
-                }, (listOf(if (config.model.isEmpty()) t("未选择模型") else config.model) + if (config.key.isEmpty()) emptyList() else listOf("Key " + config.maskedKey)).joinToString(" · ")) { open(p.id) }
+                }, (listOf(if (config.model.isEmpty()) t("未选择模型") else config.model) + if (config.key.isEmpty()) emptyList() else listOf(t("密钥 ") + config.maskedKey)).joinToString(" · ")) { open(p.id) }
             }
             row {
                 Row(Modifier.fillMaxWidth().clickable { adding = true }.padding(vertical = YY.s(8)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(10))) {
@@ -101,7 +101,7 @@ fun CompanionSettings(open: (String) -> Unit) {
                 }
             }
         }
-        YYNote(t("API Key 仅在本机加密保存，不同步、不上传；调用费用由服务商直接结算。播客文稿生成同样使用此处所选模型。"))
+        YYNote(t("API 密钥仅在本机加密保存，不同步、不上传；调用费用由服务商直接结算。播客文稿生成同样使用此处所选模型。"))
         Spacer(Modifier.height(YY.s(12)))
         CompanionQuickPromptsSection()
         Spacer(Modifier.height(YY.s(12)))
@@ -881,9 +881,9 @@ private fun KeyCard(provider: CompanionProvider, changed: () -> Unit) {
     YYGroup {
         if (provider.isCustom) row { YYField(t("名称"), 64f) { Field(name, t("比如 公司的模型")) { name = it; draft().takeIf { d -> d.isConnected }?.save() } } }
         row {
-            YYField("API Key", 64f) {
+            YYField(t("API 密钥"), 64f) {
                 if (!editing) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (config.key.isEmpty()) t("没填") else config.maskedKey, style = YY.font(11.5f), color = YY.c.t2, modifier = Modifier.weight(1f))
+                    Text(if (config.key.isEmpty()) t("未填写") else config.maskedKey, style = YY.font(11.5f), color = YY.c.t2, modifier = Modifier.weight(1f))
                     Text(t("更换"), style = YY.font(10.5f), color = YY.c.t2, modifier = Modifier.clickable { editing = true }.padding(start = YY.s(8), top = YY.s(6), bottom = YY.s(6)))
                 } else app.yuyue.me.Secret(newKey, if (config.key.isNotEmpty()) t("粘贴新密钥") else if (provider.needsKey) provider.keyHint else t("可不填")) { newKey = it }
             }
@@ -911,7 +911,7 @@ private fun KeyCard(provider: CompanionProvider, changed: () -> Unit) {
     YYNote(when {
         provider.local -> t("本机或局域网里跑的，提问和书里相关的几段原文只发到这个地址。")
         provider.isCustom -> t("提问和书里相关的几段原文直接发到这个地址，语阅不经手。")
-        else -> t("粘贴后自动验证，有效才会替换。API Key 仅在本机加密保存，调用费用由你自己的 %@ 账号结算。", provider.account)
+        else -> t("粘贴后自动验证，有效才会替换。API 密钥仅在本机加密保存，调用费用由你自己的 %@ 账号结算。", provider.account)
     })
 }
 
@@ -1140,7 +1140,7 @@ private fun ProviderForm(provider: CompanionProvider, adding: Boolean, back: (()
     fun fetchModels(openPicker: Boolean = true) {
         if (fetchingModels) return
         if (!draft.isConnected) {
-            failed = if (provider.needsKey && draft.key.isEmpty()) t("请先填好 API Key") else t("请先填好接口地址")
+            failed = if (provider.needsKey && draft.key.isEmpty()) t("请先填写 API 密钥") else t("请先填写接口地址")
             return
         }
         fetchingModels = true
@@ -1172,7 +1172,7 @@ private fun ProviderForm(provider: CompanionProvider, adding: Boolean, back: (()
     val note = when {
         provider.local -> t("本机或局域网里跑的，提问和书里相关的几段原文只发到这个地址。")
         provider.isCustom -> t("提问和书里相关的几段原文直接发到这个地址，语阅不经手。")
-        else -> t("Key 只存在这台设备上，加密保存。费用走你自己的 %@ 账号，语阅不经手，也看不到。", provider.account)
+        else -> t("密钥仅加密保存在本机。费用由你的 %@ 账号直接结算，语阅不经手，也无法查看。", provider.account)
     }
 
     if (choosingModel) {
@@ -1247,12 +1247,12 @@ private fun ProviderForm(provider: CompanionProvider, adding: Boolean, back: (()
                 signingIn = false
             }
         }
-        Text(t("或者粘贴一个已有的 Key"), style = YY.font(10f), color = YY.c.t3, modifier = Modifier.padding(start = YY.s(4), top = YY.s(10), bottom = YY.s(6)))
+        Text(t("或粘贴已有密钥"), style = YY.font(10f), color = YY.c.t3, modifier = Modifier.padding(start = YY.s(4), top = YY.s(10), bottom = YY.s(6)))
     }
     YYGroup {
         if (provider.isCustom) row { YYField(t("名称"), 64f) { Field(name, t("比如 公司的模型")) { name = it } } }
         row {
-            YYField("API Key", 64f) {
+            YYField(t("API 密钥"), 64f) {
                 if (keyLocked) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(config.maskedKey, style = YY.font(11.5f), color = YY.c.t2, modifier = Modifier.weight(1f))
                     YYButton(t("更换"), ButtonKind.Plain, ButtonSize.Small) { config = config.copy(key = ""); keyLocked = false }
@@ -1262,7 +1262,7 @@ private fun ProviderForm(provider: CompanionProvider, adding: Boolean, back: (()
                         if (showKey) Field(config.key, hint) { config = config.copy(key = it.trim()) }
                         else Secret(config.key, hint) { config = config.copy(key = it.trim()) }
                     }
-                    Text(if (showKey) t("隐藏密钥") else t("显示 Key"), style = YY.font(10.5f), color = YY.c.t3,
+                    Text(if (showKey) t("隐藏密钥") else t("显示密钥"), style = YY.font(10.5f), color = YY.c.t3,
                         modifier = Modifier.clickable { showKey = !showKey }.padding(start = YY.s(8), top = YY.s(6), bottom = YY.s(6)))
                 }
             }
@@ -1289,7 +1289,7 @@ private fun ProviderForm(provider: CompanionProvider, adding: Boolean, back: (()
                 when {
                     fetchingModels -> CircularProgressIndicator(Modifier.size(YY.s(12)), color = YY.c.t3, strokeWidth = 1.5.dp)
                     fetchedModels.isNotEmpty() -> Text(t("已获取 %lld 个", fetchedModels.size), style = YY.font(10.5f, tnum = true), color = YY.c.t3)
-                    !draft.isConnected -> Text(if (provider.needsKey && draft.key.isEmpty()) t("先填 Key") else t("先填接口地址"), style = YY.font(10.5f), color = YY.c.t3)
+                    !draft.isConnected -> Text(if (provider.needsKey && draft.key.isEmpty()) t("请先填写密钥") else t("请先填写接口地址"), style = YY.font(10.5f), color = YY.c.t3)
                 }
             }
         }

@@ -136,8 +136,8 @@ fun VoiceClonePanel(
     }
 
     suspend fun evaluateSample(samples: FloatArray, rate: Int, expectedText: String, checkTranscript: Boolean) {
-        val heard = if (checkTranscript && Listener.installed(dataDir)) {
-            withContext(Dispatchers.Default) { Listener.text(dataDir, samples, rate, cardLang) }
+        val heard = if (checkTranscript && Listener.preferredInstalled(dataDir, cardLang)) {
+            withContext(Dispatchers.Default) { Listener.textPreferred(dataDir, samples, rate, cardLang) }
         } else null
         val chk = withContext(Dispatchers.Default) {
             core.cardCheck(samples.asList(), rate.toUInt(), expectedText, heard)
@@ -211,8 +211,8 @@ fun VoiceClonePanel(
                     return@launch
                 }
                 val (samples, rate) = decoded
-                val heard = if (Listener.installed(dataDir)) {
-                    Listener.text(dataDir, samples, rate, cardLang).orEmpty()
+                val heard = if (Listener.preferredInstalled(dataDir, cardLang)) {
+                    Listener.textPreferred(dataDir, samples, rate, cardLang).orEmpty()
                 } else ""
                 step = CloneStep.ConfirmImport(samples, rate, heard.ifEmpty { script })
             } finally {
@@ -383,11 +383,11 @@ fun VoiceClonePanel(
 
                     Text(
                         if (recording) {
-                            t("正在录音 %@ · 念完停顿 1.2 秒自动停", "%02d:%02d".format(recSeconds.toInt() / 60, recSeconds.toInt() % 60))
+                            t("正在录音 %@ · 读完停顿 1.2 秒自动停止", "%02d:%02d".format(recSeconds.toInt() / 60, recSeconds.toInt() % 60))
                         } else if (!consent) {
-                            t("先勾上面那一行同意声明就能开始录")
+                            t("请先勾选上方同意声明，再开始录音")
                         } else {
-                            t("点一下开始录，念完停顿一秒自动结束")
+                            t("轻点开始录音，读完停顿约 1 秒后自动结束")
                         },
                         fontSize = 11.5.sp,
                         color = YY.c.t2,
@@ -401,7 +401,7 @@ fun VoiceClonePanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(t("不联网，录音只留在这台设备"), fontSize = 11.sp, color = YY.c.t3)
+                    Text(t("无需联网，录音仅保存在本机"), fontSize = 11.sp, color = YY.c.t3)
                     YYOpenLabel(
                         title = t("导入一段录音"),
                         style = YY.font(11.5f, FontWeight.Medium),
@@ -591,7 +591,7 @@ fun VoiceClonePanel(
                         step = CloneStep.Record
                     }
                     YYButton(
-                        if (saving) t("存下…") else t("用这个声音"),
+                        if (saving) t("正在保存…") else t("使用此声音"),
                         kind = ButtonKind.Main,
                         size = ButtonSize.Small,
                         enabled = !saving && name.isNotBlank(),
@@ -631,7 +631,7 @@ fun VoiceClonePanel(
                                 }
                                 onSaved(saved)
                             } catch (e: Exception) {
-                                errorMsg = e.message ?: t("保存声音卡失败")
+                                errorMsg = app.yuyue.library.Library.message(e)
                                 saving = false
                             }
                         }

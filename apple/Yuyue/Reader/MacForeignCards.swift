@@ -38,6 +38,24 @@ struct WordCard: View {
                     .help(definitionTall ? String(localized: "恢复适中高度") : String(localized: "展开更高释义"))
                     .accessibilityLabel(definitionTall ? Text("恢复适中高度") : Text("展开更高释义"))
                 }
+                if ShadowingFeature.enabled {
+                    Button {
+                        let info = ShadowingWordInfo(
+                            phonetic: lookup.definition?.phonetic,
+                            meaning: lookup.definition?.line ?? lookup.definition?.meaning ?? lookup.gloss
+                        )
+                        let word = lookup.definition?.headword ?? lookup.word
+                        let ctx = lookup.context
+                        let sec = lookup.section
+                        model.closeLookup()
+                        model.openSelectionShadowing(word, contextSentence: ctx, initialWordInfo: info, forceWord: true, section: sec)
+                    } label: {
+                        Image(systemName: "waveform.and.mic").font(.yy(size: 11.5, weight: .medium)).foregroundStyle(YYColor.t1)
+                            .frame(width: 28, height: 28).background(YYColor.inset, in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .help(String(localized: "跟读这个词"))
+                }
                 Button { model.say(lookup.word) } label: {
                     Image(systemName: "headphones").font(.yy(size: 12, weight: .medium)).foregroundStyle(YYColor.t1)
                         .frame(width: 28, height: 28).background(YYColor.inset, in: .circle)
@@ -173,19 +191,35 @@ struct SentenceCard: View {
     }
 }
 
-/// The small buttons at the foot of a card: plain inset, or filled in the tint.
+/// The small buttons at the foot of a card (`细笔清框`, `9pt` continuous radius).
 struct CardButton: ButtonStyle {
     let filled: Bool
-    private let tint = YYTint.standard
 
     func makeBody(configuration: Configuration) -> some View {
+        CardButtonBody(configuration: configuration, filled: filled)
+    }
+}
+
+private struct CardButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let filled: Bool
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
+
+    var body: some View {
+        let tint = YYButtonPalette.tint(for: tintID)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let lift = filled
+            ? YYPillLift.primary(tint: tint, scheme: scheme, hover: false, pressed: configuration.isPressed)
+            : YYPillLift.secondary(scheme: scheme, onPaper: false, hover: false, pressed: configuration.isPressed)
         configuration.label
             .labelStyle(CardLabel())
             .font(.yy(size: 11, weight: .semibold))
-            .foregroundStyle(filled ? tint.onBlack : YYColor.t1)
+            .foregroundStyle(filled ? YYPillLift.primaryInk(tint: tint, scheme: scheme) : YYColor.t1)
             .padding(.horizontal, 9).frame(height: 24)
-            .background(filled ? tint.black : YYColor.inset, in: .capsule)
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .background { YYShapeLift(shape: shape, lift: lift) }
+            .contentShape(shape)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
     }
 }
 

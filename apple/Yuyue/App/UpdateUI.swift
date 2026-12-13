@@ -36,25 +36,36 @@ struct UpdateButton: View {
 
     var body: some View {
         let tall = wide && kind == .main
-        Button(action: action) {
-            Text(title)
-                .font(YYUI.font(tall ? 15 : 13, kind == .quiet ? .medium : .semibold))
-                .foregroundStyle(foreground)
-                .frame(maxWidth: wide ? .infinity : nil)
-                .frame(height: YYUI.s(tall ? 40 : 32))
-                .padding(.horizontal, wide ? 0 : YYUI.s(14))
-                .background { if kind == .main { Capsule().fill(tint.black) } }
-                .overlay { if kind == .main { Capsule().strokeBorder(tint.edge, lineWidth: 0.5) } }
-                .opacity(enabled ? 1 : 0.55)
+        if kind == .main {
+            Button(action: action) {
+                Text(title)
+                    .font(YYUI.font(tall ? 15 : 13, .semibold))
+                    .foregroundStyle(foreground)
+                    .frame(maxWidth: wide ? .infinity : nil)
+                    .frame(height: YYUI.s(tall ? 40 : 32))
+                    .padding(.horizontal, wide ? 0 : YYUI.s(14))
+            }
+            .buttonStyle(YYPillChrome(role: .primary))
+            .disabled(!enabled)
+        } else {
+            Button(action: action) {
+                Text(title)
+                    .font(YYUI.font(13, kind == .quiet ? .medium : .semibold))
+                    .foregroundStyle(foreground)
+                    .frame(maxWidth: wide ? .infinity : nil)
+                    .frame(height: YYUI.s(32))
+                    .padding(.horizontal, wide ? 0 : YYUI.s(14))
+                    .opacity(enabled ? 1 : 0.55)
+            }
+            .buttonStyle(YYPressStyle())
+            .disabled(!enabled)
         }
-        .buttonStyle(YYPressStyle())
-        .disabled(!enabled)
     }
 
     private var foreground: Color {
         switch kind {
-        case .main, .ghost: tint.accent
-        case .quiet: YYColor.t2
+        case .main: tint.accent
+        case .ghost, .quiet: YYColor.t2
         }
     }
 }
@@ -78,13 +89,13 @@ struct UpdateNotesCard: View {
                     Text(section.title)
                         .font(YYUI.font(11, .semibold))
                         .tracking(1.6)
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                         .padding(.top, YYUI.s(16))
                         .padding(.bottom, YYUI.s(6))
                 }
                 ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: YYUI.s(8)) {
-                        Circle().fill(tint.accent.opacity(0.85)).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0.height }
+                        Circle().fill(YYColor.t3.opacity(0.65)).frame(width: 4, height: 4).alignmentGuide(.firstTextBaseline) { $0.height }
                         Text(item).font(YYUI.font(13.5)).foregroundStyle(UpdatePaper.ink).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, YYUI.s(3))
@@ -210,7 +221,7 @@ struct PhoneUpdate: View {
         .toolbar {
             if showsClose {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }.foregroundStyle(YYTint.standard.accent)
+                    Button("关闭") { dismiss() }.foregroundStyle(YYColor.t2)
                 }
             }
         }
@@ -365,7 +376,7 @@ struct PhoneUpdate: View {
             YuyueMark().padding(.bottom, YYUI.s(12))
             if let kicker {
                 Text(kicker).font(YYUI.font(12, .semibold)).tracking(kickerWarn ? 1.2 : 1.8)
-                    .foregroundStyle(kickerWarn ? YYColor.warn : YYTint.standard.accent)
+                    .foregroundStyle(kickerWarn ? YYColor.warn : YYColor.t2)
             }
             if let name {
                 Text(name).font(YYUI.font(17, .bold)).padding(.top, YYUI.s(8))
@@ -395,12 +406,12 @@ struct PhoneUpdateHowTo: View {
     var body: some View {
         YYPage {
             VStack(alignment: .leading, spacing: 0) {
-                Text("iPhone 无法直接安装下载的 .ipa 文件，请在电脑上签名后安装。")
+                Text("iOS / iPadOS 无法直接安装下载的 .ipa 文件，请在电脑上签名后安装。")
                     .font(YYUI.font(14.5))
                     .foregroundStyle(YYColor.t1)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, YYUI.s(8))
-                step("1", String(localized: "在电脑上下载"), String(localized: "打开这一版的发布页，下载 .ipa。手机上下不了，也装不上。"))
+                step("1", String(localized: "在电脑上下载"), String(localized: "打开这一版的发布页，在电脑上下载 .ipa。当前设备无法直接下载和安装。"))
                 step("2", String(localized: "用你的 Apple ID 签名"), String(localized: "Impactor 可以签并装上。也可以用 Xcode 从源代码编译。"))
                 step("3", String(localized: "打开开发者模式"), String(localized: "免费 Apple ID 的签名 7 天后过期，到时要重新签。"))
                 Text("Impactor 为第三方签名工具，使用时需登录 Apple ID（建议使用备用账号）；系统策略调整可能导致该安装方式失效。")
@@ -430,7 +441,7 @@ struct PhoneUpdateHowTo: View {
                         Image(systemName: "chevron.left")
                         Text("更新")
                     }
-                    .foregroundStyle(YYTint.standard.accent)
+                    .foregroundStyle(YYColor.t2)
                 }
             }
         }
@@ -440,10 +451,10 @@ struct PhoneUpdateHowTo: View {
         HStack(alignment: .top, spacing: YYUI.s(12)) {
             Text(n)
                 .font(YYUI.font(12, .semibold))
-                .foregroundStyle(YYTint.standard.accent)
+                .foregroundStyle(YYColor.t2)
                 .frame(width: YYUI.s(22), height: YYUI.s(22))
-                .background(YYTint.standard.black, in: Circle())
-                .overlay(Circle().strokeBorder(YYTint.standard.edge, lineWidth: 0.5))
+                .background(YYColor.inset, in: Circle())
+                .overlay(Circle().strokeBorder(YYColor.line, lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(YYUI.font(14.5, .semibold))
                 Text(detail).font(YYUI.font(12.5)).foregroundStyle(YYColor.t2).fixedSize(horizontal: false, vertical: true)
@@ -495,7 +506,7 @@ struct PhoneSignature: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }.foregroundStyle(YYTint.standard.accent)
+                    Button("关闭") { dismiss() }.foregroundStyle(YYColor.t2)
                 }
             }
             .navigationDestination(isPresented: $howTo) { PhoneUpdateHowTo() }

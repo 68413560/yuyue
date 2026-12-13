@@ -7,8 +7,13 @@
 //! Large transcripts are stored in `<data>/podcast_hub/issues/<id>.json` alongside the SQLite
 //! registers so sync batches stay lean.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TRANSCRIPT_IO_LOCK: Mutex<()> = Mutex::new(());
+static TRANSCRIPT_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 use serde_json::{Value, json};
 
@@ -252,7 +257,8 @@ impl YuyueCore {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let tmp = path.with_extension(format!("json.{}", std::process::id()));
+        let seq = TRANSCRIPT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_extension(format!("json.{}.{seq}", std::process::id()));
         std::fs::write(&tmp, serde_json::to_string(file)?)?;
         std::fs::rename(&tmp, &path)?;
         Ok(())
@@ -510,7 +516,7 @@ impl YuyueCore {
                 ("fidelity", json!(PodcastFidelity::L0AudioOnly.key())),
                 ("edition", json!(PodcastEdition::Full.key())),
                 ("track", json!(PodcastTrack::Original.key())),
-                ("language", json!(if language.is_empty() { "zh-Hans".to_string() } else { language })),
+                ("language", json!(if language.trim().is_empty() { "auto".to_string() } else { language })),
                 ("audioUrl", json!(audio_url)),
                 ("localAudioPath", json!(local_audio_path)),
                 ("artworkUrl", json!(artwork_url)),
@@ -651,6 +657,16 @@ impl YuyueCore {
     pub fn podcast_set_transcript(
         &self,
         issue_id: String,
+        sentences: Vec<MagazineSentence>,
+        fidelity: PodcastFidelity,
+    ) -> Result<()> {
+        let _io_guard = TRANSCRIPT_IO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        self.podcast_set_transcript_locked(&issue_id, sentences, fidelity)
+    }
+
+    fn podcast_set_transcript_locked(
+        &self,
+        issue_id: &str,
         mut sentences: Vec<MagazineSentence>,
         fidelity: PodcastFidelity,
     ) -> Result<()> {
@@ -672,7 +688,7 @@ impl YuyueCore {
         }
         let highlight_sec: u32 = highlight_sec_sum.round() as u32;
 
-        self.save_transcript_file(&issue_id, &IssueTranscriptFile { sentences, highlight_ids })?;
+        self.save_transcript_file(issue_id, &IssueTranscriptFile { sentences, highlight_ids })?;
         lock(&self.store).set_fields(
             &format!("pod_issue/{issue_id}"),
             &[
@@ -681,6 +697,107 @@ impl YuyueCore {
                 ("highlightSec", json!(highlight_sec)),
             ],
         )
+    }
+
+    /// Incrementally merges a newly transcribed `[range_start_sec, range_end_sec)` slice into an
+    /// issue's transcript so users see first-screen subtitles in seconds and can jump ahead
+    /// (focus-first) while remaining slices finish in the background.
+    ///
+    /// Preserves existing sentences outside `[range_start_sec, range_end_sec)` AND keeps their
+    /// sentence IDs stable (so step-mode playback, popovers, and highlights never jump when
+    /// earlier chunks backfill), retains translations / coach notes on overlapping sentences,
+    /// updates the issue's language when `detected_language` is supplied for an auto/untagged
+    /// issue, and returns the merged chronological sentence list.
+    pub fn podcast_merge_transcript_chunk(
+        &self,
+        issue_id: String,
+        range_start_sec: f64,
+        range_end_sec: f64,
+        chunk_sentences: Vec<MagazineSentence>,
+        detected_language: Option<String>,
+        fidelity: PodcastFidelity,
+    ) -> Result<Vec<MagazineSentence>> {
+        let _io_guard = TRANSCRIPT_IO_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let existing = self.load_transcript_file(&issue_id).sentences;
+        let lo = range_start_sec.min(range_end_sec);
+        let hi = range_start_sec.max(range_end_sec);
+
+        let mut old_in_range: Vec<MagazineSentence> = Vec::new();
+        let mut merged: Vec<MagazineSentence> = Vec::with_capacity(existing.len() + chunk_sentences.len());
+        let mut used_ids: HashSet<String> = HashSet::with_capacity(existing.len() + chunk_sentences.len());
+        for s in existing {
+            let mid = (s.t0 + s.t1) * 0.5;
+            if mid >= lo && mid < hi {
+                old_in_range.push(s);
+            } else {
+                used_ids.insert(s.id.clone());
+                merged.push(s);
+            }
+        }
+
+        for mut s in chunk_sentences {
+            let mut inherited_id: Option<String> = None;
+            if let Some(prev) = old_in_range.iter().find(|o| {
+                o.text_orig == s.text_orig || ((o.t0 - s.t0).abs() < 0.8 && (o.t1 - s.t1).abs() < 0.8)
+            }) {
+                if !used_ids.contains(&prev.id) {
+                    inherited_id = Some(prev.id.clone());
+                }
+                if s.text_trans.is_none() {
+                    s.text_trans = prev.text_trans.clone();
+                }
+                if s.coach_note.is_none() {
+                    s.coach_note = prev.coach_note.clone();
+                }
+                if s.book_id.is_none() {
+                    s.book_id = prev.book_id.clone();
+                    s.book_title = prev.book_title.clone();
+                    s.book_section = prev.book_section;
+                    s.book_sentence = prev.book_sentence;
+                    s.book_quote = prev.book_quote.clone();
+                }
+            }
+            if let Some(id) = inherited_id {
+                s.id = id;
+            } else {
+                let t0_ms = (s.t0.max(0.0) * 1000.0).round() as u64;
+                let mut candidate = format!("tr-{t0_ms}");
+                if used_ids.contains(&candidate) {
+                    let mut suffix = 1u32;
+                    loop {
+                        let next = format!("tr-{t0_ms}-{suffix}");
+                        if !used_ids.contains(&next) {
+                            candidate = next;
+                            break;
+                        }
+                        suffix += 1;
+                    }
+                }
+                s.id = candidate;
+            }
+            used_ids.insert(s.id.clone());
+            merged.push(s);
+        }
+
+        merged.sort_by(|a, b| a.t0.total_cmp(&b.t0).then_with(|| a.t1.total_cmp(&b.t1)));
+
+        self.podcast_set_transcript_locked(&issue_id, merged, fidelity)?;
+
+        if let Some(det) = detected_language.map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty() && s != "auto") {
+            let ent = format!("pod_issue/{issue_id}");
+            let cur_lang = lock(&self.store)
+                .get(&ent, "language")
+                .ok()
+                .flatten()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default();
+            let cur_primary = cur_lang.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+            if cur_primary.is_empty() || cur_primary == "auto" {
+                let _ = lock(&self.store).set(&ent, "language", json!(det));
+            }
+        }
+
+        Ok(self.podcast_transcript(issue_id))
     }
 
     /// Imports raw subtitle bytes (SRT / WebVTT / LRC / Enhanced LRC / JSON, auto-detecting
@@ -695,7 +812,10 @@ impl YuyueCore {
         let issue = self.podcast_issue(issue_id.clone())?;
         let sentences = parse_podcast_subtitle_bytes(bytes, file_name_or_mime);
         if sentences.is_empty() {
-            return Err(CoreError::bad_book("字幕文件里没有识别到有效的时间轴内容"));
+            return Err(CoreError::bad_book(crate::i18n::tr(
+                "字幕文件中未识别到有效时间轴，请确认文件为 SRT、VTT 或 LRC 格式",
+                "No valid timed subtitles were found. Check that the file is SRT, VTT, or LRC.",
+            )));
         }
         let count = sentences.len() as u32;
         let inferred_dur = sentences.last().map(|s| s.t1.ceil() as u32).unwrap_or(0);
@@ -1136,6 +1256,68 @@ mod tests {
         let legacy_loaded = core.podcast_transcript(local.id.clone());
         assert_eq!(legacy_loaded.len(), 1);
         assert_eq!(legacy_loaded[0].words.len(), 10);
+
+        // Progressive focus-first merge: chunk [30, 60) arrives before [0, 30), then merges in order.
+        let focus_issue = core
+            .podcast_import_single_issue(
+                "Progressive Ep".into(),
+                "Show".into(),
+                String::new(),
+                String::new(),
+                None,
+                Some("/tmp/prog.mp3".into()),
+                None,
+                120,
+                "auto".into(),
+                super::PodcastSourceKind::LocalAudio,
+            )
+            .expect("import progressive");
+        let later = crate::podcast_hub::parse::podcast_sentences_from_words(
+            vec![
+                crate::audiobook::anchor::HeardWord { text: "Second".into(), t0: 32.0, t1: 32.5 },
+                crate::audiobook::anchor::HeardWord { text: "part.".into(), t0: 32.5, t1: 33.1 },
+            ],
+            Some("Show".into()),
+            "en".into(),
+        );
+        let first_merge = core
+            .podcast_merge_transcript_chunk(
+                focus_issue.id.clone(),
+                30.0,
+                60.0,
+                later,
+                Some("en".into()),
+                super::PodcastFidelity::L2Magazine,
+            )
+            .expect("merge focus chunk");
+        assert_eq!(first_merge.len(), 1);
+        let second_part_id = first_merge[0].id.clone();
+        assert_eq!(core.podcast_issue(focus_issue.id.clone()).unwrap().language, "en");
+
+        let earlier = crate::podcast_hub::parse::podcast_sentences_from_words(
+            vec![
+                crate::audiobook::anchor::HeardWord { text: "First".into(), t0: 1.0, t1: 1.4 },
+                crate::audiobook::anchor::HeardWord { text: "part.".into(), t0: 1.4, t1: 2.0 },
+            ],
+            Some("Show".into()),
+            "en".into(),
+        );
+        let full_merge = core
+            .podcast_merge_transcript_chunk(
+                focus_issue.id.clone(),
+                0.0,
+                30.0,
+                earlier,
+                None,
+                super::PodcastFidelity::L2Magazine,
+            )
+            .expect("merge intro chunk");
+        assert_eq!(full_merge.len(), 2);
+        assert_eq!(full_merge[0].text_orig, "First part.");
+        assert_eq!(full_merge[1].text_orig, "Second part.");
+        // Backfilling an earlier chunk must NOT renumber the already-playing later sentence ID.
+        assert_eq!(full_merge[1].id, second_part_id);
+        assert_ne!(full_merge[0].id, full_merge[1].id);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

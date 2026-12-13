@@ -90,7 +90,7 @@ struct PhoneBooks: View {
     private var emptyLine: String {
         switch status {
         case .reading: String(localized: "没有在读的书")
-        case .want: String(localized: "还没有想读的书")
+        case .want: String(localized: "暂无想读的书")
         case .finished: String(localized: "读完的书会在这里")
         case .paused: String(localized: "没有搁置的书")
         case .dropped: String(localized: "没有弃读的书")

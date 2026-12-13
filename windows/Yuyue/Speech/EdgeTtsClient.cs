@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
+using Yuyue.Core;
 
 namespace Yuyue.Speech;
 
@@ -235,7 +236,7 @@ public static class EdgeTtsClient
 
         token.ThrowIfCancellationRequested();
         if (!turnEnded)
-            throw new IOException("Edge TTS closed before Path:turn.end.");
+            throw new UserFacingException(L10n.T("微软 Edge 语音连接中断，请重试"));
 
         return audioOut.ToArray();
     }

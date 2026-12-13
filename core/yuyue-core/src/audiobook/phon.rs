@@ -67,6 +67,82 @@ const LIGHT: &str = "啊呀呢吧嘛哦哇啦呐儿";
 const ZH_DIGITS: &str = "零〇一二两三四五六七八九";
 const ZH_UNITS: &str = "十百千万亿";
 
+/// True for Japanese Kana (Hiragana / Katakana) which are written without word spaces.
+fn is_kana(c: char) -> bool {
+    matches!(c as u32, 0x3040..=0x309F | 0x30A0..=0x30FF | 0x31F0..=0x31FF)
+}
+
+/// Folds Katakana into Hiragana so spoken/written Japanese forms match identically.
+fn fold_kana(c: char) -> char {
+    let u = c as u32;
+    if (0x30A1..=0x30F6).contains(&u) {
+        char::from_u32(u - 0x60).unwrap_or(c)
+    } else {
+        c
+    }
+}
+
+/// Folds common European Latin, Vietnamese, Greek, and Arabic accents/variants so multilingual
+/// audiobook alignment & shadowing tolerate minor orthographic or ASR diacritic differences.
+fn fold_script_char(c: char, out: &mut String) {
+    match c {
+        // Arabic tatweel & harakat (vowel marks) are stripped.
+        '\u{0640}' | '\u{064B}'..='\u{065F}' | '\u{0670}' => {}
+        // Arabic Alef / Teh Marbuta / Alef Maksura normalization.
+        'أ' | 'إ' | 'آ' | 'ٱ' => out.push('ا'),
+        'ة' => out.push('ه'),
+        'ى' => out.push('ي'),
+        // Greek monotonic accents & final sigma.
+        'ά' | 'Ά' => out.push('α'),
+        'έ' | 'Έ' => out.push('ε'),
+        'ή' | 'Ή' => out.push('η'),
+        'ί' | 'ΐ' | 'ϊ' | 'Ί' | 'Ϊ' => out.push('ι'),
+        'ό' | 'Ό' => out.push('ο'),
+        'ύ' | 'ΰ' | 'ϋ' | 'Ύ' | 'Ϋ' => out.push('υ'),
+        'ώ' | 'Ώ' => out.push('ω'),
+        'ς' => out.push('σ'),
+        // German sharp s & ligatures.
+        'ß' => out.push_str("ss"),
+        'æ' | 'Æ' => out.push_str("ae"),
+        'œ' | 'Œ' => out.push_str("oe"),
+        // Latin & Vietnamese diacritics.
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą'
+        | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => out.push('a'),
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => out.push('c'),
+        'ď' | 'đ' => out.push('d'),
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě'
+        | 'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => out.push('e'),
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'ỉ' | 'ị' => out.push('i'),
+        'ł' => out.push('l'),
+        'ñ' | 'ń' | 'ņ' | 'ň' => out.push('n'),
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő'
+        | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => out.push('o'),
+        'ś' | 'ŝ' | 'ş' | 'š' => out.push('s'),
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų'
+        | 'ụ' | 'ủ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => out.push('u'),
+        'ý' | 'ÿ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => out.push('y'),
+        'ź' | 'ż' | 'ž' => out.push('z'),
+        other => out.push(other),
+    }
+}
+
+/// Normalizes a single alphabetic word across Latin/European/Vietnamese/Greek/Arabic/Hangul scripts.
+pub(crate) fn fold_word(raw: &str) -> String {
+    let mut w = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch == '’' {
+            w.push('\'');
+        } else if ch.is_ascii() {
+            w.push(ch.to_ascii_lowercase());
+        } else {
+            for lc in ch.to_lowercase() {
+                fold_script_char(lc, &mut w);
+            }
+        }
+    }
+    w
+}
+
 fn zh_digit(c: char) -> Option<u64> {
     Some(match c {
         '零' | '〇' => 0,
@@ -293,20 +369,32 @@ pub fn phon(text: &str, chinese: bool) -> Vec<Tok> {
             i += 1;
             continue;
         }
+        if is_kana(c) {
+            let folded = fold_kana(c);
+            let mut buf = [0u8; 4];
+            let k = intern_fast(folded.encode_utf8(&mut buf));
+            let light = matches!(folded, 'ー' | 'っ' | 'ん');
+            out.push(Tok { key: k, keys: vec![k], src: i as u32, light, word: None });
+            i += 1;
+            continue;
+        }
         if c.is_alphabetic() {
             let start = i;
-            while i < chars.len() && (chars[i].is_alphabetic() || chars[i] == '\'' || chars[i] == '’' || (chars[i] == '-' && i + 1 < chars.len() && chars[i + 1].is_alphabetic())) {
+            while i < chars.len()
+                && !is_han(chars[i])
+                && !is_kana(chars[i])
+                && (chars[i].is_alphabetic()
+                    || matches!(chars[i] as u32, 0x0640 | 0x064B..=0x065F | 0x0670)
+                    || chars[i] == '\''
+                    || chars[i] == '’'
+                    || (chars[i] == '-' && i + 1 < chars.len() && chars[i + 1].is_alphabetic()))
+            {
                 i += 1;
             }
-            let mut w = String::with_capacity(i - start);
-            for &ch in &chars[start..i] {
-                if ch == '’' {
-                    w.push('\'');
-                } else if ch.is_ascii() {
-                    w.push(ch.to_ascii_lowercase());
-                } else {
-                    w.extend(ch.to_lowercase());
-                }
+            let raw: String = chars[start..i].iter().collect();
+            let w = fold_word(&raw);
+            if w.is_empty() {
+                continue;
             }
             // Fast guard: only build the 9-word lookahead when `w` can start an English number phrase.
             let could_be_num = w.split('-').all(|p| small_en_num(p).is_some());
@@ -372,7 +460,7 @@ pub fn same(a: &Tok, b: &Tok) -> bool {
         return true;
     }
     match (&a.word, &b.word) {
-        (Some(x), Some(y)) if x.len() >= 5 && y.len() >= 5 => near(x, y),
+        (Some(x), Some(y)) if x.chars().count() >= 5 && y.chars().count() >= 5 => near(x, y),
         _ => false,
     }
 }
@@ -450,5 +538,28 @@ mod tests {
         assert!(eq("twenty-one", "21", false));
         assert!(eq("Elizabeth", "Elisabeth", false));
         assert!(!eq("cat", "cut", false));
+    }
+
+    #[test]
+    fn multilingual_14_lang_folding_works() {
+        // French / German / Spanish / Polish / Vietnamese diacritics
+        assert!(eq("Café résumé naïve", "cafe resume naive", false));
+        assert!(eq("Straße über schön", "strasse uber schon", false));
+        assert!(eq("España niño", "espana nino", false));
+        assert!(eq("Łódź żółć", "lodz zolc", false));
+        assert!(eq("Tiếng Việt", "tieng viet", false));
+        // Japanese Katakana / Hiragana equivalence & per-char tokenization
+        assert!(eq("カタカナテスト", "かたかなてすと", false));
+        assert_eq!(phon("こんにちは世界", false).len(), 7);
+        // Korean Hangul words — short 2-char words must NOT match with edit distance 1 (6 UTF-8 bytes != 6 chars).
+        assert!(eq("안녕하세요 세계", "안녕하세요 세계", false));
+        assert!(!eq("사과", "사고", false));
+        assert!(!eq("사람", "사랑", false));
+        // Greek accents & final sigma — short 3-letter words must NOT fuzzy-match.
+        assert!(eq("Καλημέρα κόσμος", "καλημερα κοσμοσ", false));
+        assert!(!eq("και", "ναι", false));
+        // Arabic vowel diacritics & Alef variants — short 3-letter words must NOT fuzzy-match.
+        assert!(eq("أَهْلاً بِكُمْ", "اهلا بكم", false));
+        assert!(!eq("كتب", "كلب", false));
     }
 }

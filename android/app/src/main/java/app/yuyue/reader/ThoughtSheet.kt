@@ -275,6 +275,9 @@ fun ThoughtDialog(
                         copyValue(text.trim())
                         copiedNote = true
                     },
+                    onVoiceInsert = { spoken ->
+                        text = if (text.isBlank()) spoken else if (text.endsWith("\n") || text.endsWith(" ")) text + spoken else "$text $spoken"
+                    },
                     onDelete = { confirmingDelete = true },
                     onCancel = ::requestCancel,
                     onSave = ::submitSave,
@@ -557,6 +560,7 @@ private fun ThoughtBottomBar(
     copiedNote: Boolean,
     onStyleChange: ((MarkStyle) -> Unit)?,
     onCopyNote: () -> Unit,
+    onVoiceInsert: (String) -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
@@ -671,6 +675,7 @@ private fun ThoughtBottomBar(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                OfflineVoiceMicButton(compact = true, onInsert = onVoiceInsert)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

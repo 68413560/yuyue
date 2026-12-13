@@ -156,7 +156,7 @@ public sealed class LiveVoiceModel
             }
 
             RegisterIfInstalled();
-            if (!IsReady) throw new InvalidOperationException("解压后未找到完整模型文件");
+            if (!IsReady) throw new UserFacingException("离线语音文件不完整，请重新下载");
             Notify();
         }
         catch (OperationCanceledException)
@@ -169,7 +169,7 @@ public sealed class LiveVoiceModel
         catch (Exception ex)
         {
             State = LiveVoiceStateKind.Failed;
-            StatusMessage = $"下载失败：{ex.Message}";
+            StatusMessage = UserErrorFormatter.Format(ex, "离线语音下载失败，请检查网络后重试");
             Notify();
         }
     }

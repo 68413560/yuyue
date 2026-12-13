@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using Windows.Networking.Connectivity;
 using Yuyue.Core;
 
@@ -299,12 +300,20 @@ public static class ModelDownload
         return null;
     }
 
-    internal static async Task<bool> MatchesDigestAsync(string path, string? expectedBlake3, long expectedBytes = 0, CancellationToken ct = default)
+    internal static async Task<bool> MatchesDigestAsync(string path, string? expectedDigest, long expectedBytes = 0, CancellationToken ct = default)
     {
         if (!File.Exists(path)) return false;
         if (expectedBytes > 0 && new FileInfo(path).Length != expectedBytes) return false;
-        if (string.IsNullOrEmpty(expectedBlake3)) return true;
+        if (string.IsNullOrEmpty(expectedDigest)) return true;
+        if (expectedDigest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+        {
+            string wantHex = expectedDigest[7..];
+            await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+            byte[] hash = await SHA256.HashDataAsync(fs, ct);
+            string actualHex = Convert.ToHexString(hash);
+            return string.Equals(actualHex, wantHex, StringComparison.OrdinalIgnoreCase);
+        }
         string actual = await Task.Run(() => YuyueCoreMethods.FileDigest(path), ct);
-        return string.Equals(actual, expectedBlake3, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(actual, expectedDigest, StringComparison.OrdinalIgnoreCase);
     }
 }

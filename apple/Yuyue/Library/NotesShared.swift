@@ -9,7 +9,7 @@ enum ShelfNotesLayout {
     static let sideTopPadding: CGFloat = 14
 }
 
-/// The pill label of a header menu (导出) or in-place toggle (选择 / 完成), matching YYPillChrome's height, type and hover lift.
+/// The framed label of a header menu (导出) or in-place toggle (选择 / 完成), matching YYPillChrome's height, 9pt radius and hover response.
 struct ShelfMenuPill: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -21,6 +21,7 @@ struct ShelfMenuPill: View {
     @State private var hover = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         HStack(spacing: 5) {
             Image(systemName: systemImage)
                 .font(.yy(size: 11, weight: .semibold))
@@ -34,17 +35,17 @@ struct ShelfMenuPill: View {
         .frame(height: 28)
         .background {
             if active {
-                Capsule()
+                shape
                     .fill(YYColor.ok.opacity(scheme == .dark ? (hover ? 0.24 : 0.18) : (hover ? 0.15 : 0.10)))
                     .overlay {
-                        Capsule()
-                            .strokeBorder(YYColor.ok.opacity(scheme == .dark ? 0.48 : 0.36), lineWidth: 0.75)
+                        shape
+                            .strokeBorder(YYColor.ok.opacity(scheme == .dark ? 0.48 : 0.36), lineWidth: 1)
                     }
             } else {
-                YYCapsuleLift(lift: .secondary(scheme: scheme, onPaper: false, hover: hover))
+                YYShapeLift(shape: shape, lift: .secondary(scheme: scheme, onPaper: false, hover: hover))
             }
         }
-        .contentShape(.capsule)
+        .contentShape(shape)
         .opacity(enabled ? 1 : 0.4)
         .animation(.easeOut(duration: YYMotion.reduce ? 0.01 : 0.2), value: hover)
         .animation(YYMotion.quick, value: active)
@@ -54,7 +55,7 @@ struct ShelfMenuPill: View {
     }
 }
 
-/// Circular icon button matching `ShelfMenuPill`'s height, hairline lift, and hover response.
+/// Square 9pt icon button matching `ShelfMenuPill`'s height, hairline frame, and hover response.
 struct ShelfIconCircle: View {
     let systemImage: String
     @Environment(\.isEnabled) private var enabled
@@ -62,12 +63,13 @@ struct ShelfIconCircle: View {
     @State private var hover = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         Image(systemName: systemImage)
             .font(.yy(size: 12, weight: .medium))
             .foregroundStyle(YYColor.t1)
             .frame(width: 28, height: 28)
-            .background { YYCapsuleLift(lift: .secondary(scheme: scheme, onPaper: false, hover: hover)) }
-            .contentShape(.circle)
+            .background { YYShapeLift(shape: shape, lift: .secondary(scheme: scheme, onPaper: false, hover: hover)) }
+            .contentShape(shape)
             .opacity(enabled ? 1 : 0.4)
             .animation(.easeOut(duration: YYMotion.reduce ? 0.01 : 0.2), value: hover)
             #if os(macOS)
@@ -99,7 +101,6 @@ struct NoteCard<Content: View>: View {
     }
 }
 
-#if os(macOS)
 private enum ShelfFilterChipTokens {
     static let selectedBorderDark = Color(yy: YYRGBA(255, 255, 255, 0.08))
     static let lightShadowColor = Color(yy: YYRGBA(51, 46, 41, 0.04))
@@ -193,7 +194,9 @@ struct ShelfFilterChip<Leading: View>: View {
             .animation(EInk.on || YYMotion.reduce ? nil : .easeOut(duration: 0.14), value: hover)
         }
         .buttonStyle(ShelfFilterChipButtonStyle())
+        #if os(macOS)
         .onHover { hover = $0 }
+        #endif
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -263,7 +266,6 @@ private struct ShelfFilterChipButtonStyle: ButtonStyle {
             .animation(instant ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.13), value: configuration.isPressed)
     }
 }
-#endif
 
 extension MarkStyle {
     /// The solid dot standing for the colour in 笔记's filters.

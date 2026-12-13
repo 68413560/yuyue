@@ -149,7 +149,7 @@ struct CollectionPicker: View {
         .padding(.horizontal, 10)
         .frame(height: 30)
         .background(YYColor.card, in: .rect(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(tint.accent, lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(focus == .field ? tint.accent : YYColor.line, lineWidth: focus == .field ? 1.25 : 0.5))
         #endif
     }
 
@@ -174,7 +174,7 @@ struct CollectionPicker: View {
                 }
             }
             if library.collections.isEmpty {
-                Text("还没有合集，点右上角建一个")
+                Text("暂无合集，点右上角新建")
                     .font(.yy(size: 12))
                     .foregroundStyle(YYColor.t3)
                     .frame(maxWidth: .infinity, minHeight: 60)

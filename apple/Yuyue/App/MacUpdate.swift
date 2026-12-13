@@ -55,7 +55,7 @@ struct MacUpdateDialog: View {
                 .padding(.top, 14)
             HStack { Spacer(); UpdateButton(title: String(localized: "稍后提醒")) { center.remindLater() }; UpdateButton(title: String(localized: "跳过此版本")) { center.skip() }; Spacer() }
                 .padding(.top, 8)
-            Text("下好后核对签名，换掉语阅，再打开。正在听的会停一下，进度还在。")
+            Text("下载并校验签名后将自动更新并重启语阅。正在进行的朗读会暂时中断，阅读进度不会丢失。")
                 .font(YYUI.font(11.5)).foregroundStyle(YYColor.t3).padding(.top, 10)
         }
     }
@@ -316,22 +316,22 @@ struct MacUpdateSettings: View {
                 .settingsAnchor(.aboutAutoUpdate)
                 AboutRow(String(localized: "更新渠道"),
                          detail: String(localized: "测试版先拿到新功能；换回正式版后随下个正式版恢复")) {
-                    Menu {
-                        ForEach(UpdateChannel.allCases) { c in
-                            Button { center.channel = c } label: {
-                                if c == center.channel { Label(c.title, systemImage: "checkmark") } else { Text(c.title) }
+                    YYPaperDropdown(
+                        entries: UpdateChannel.allCases.map { c in
+                            .option(
+                                id: c.id,
+                                title: c.title,
+                                detail: c == .stable ? String(localized: "稳定发布") : String(localized: "抢先体验"),
+                                selected: c == center.channel
+                            ) {
+                                center.channel = c
                             }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(center.channel.title).font(.yy(size: 12)).foregroundStyle(YYColor.t2)
-                            Image(systemName: "chevron.up.chevron.down").font(.yy(size: 8.5, weight: .semibold)).foregroundStyle(YYColor.t3)
-                        }
+                        },
+                        align: .trailing,
+                        minWidth: 168
+                    ) {
+                        YYPaperPickerLabel(title: center.channel.title, compact: true)
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
                 }
                 .help(UpdateChannel.detail)
                 .settingsAnchor(.aboutChannel)
@@ -482,11 +482,11 @@ struct MacUpdateSettings: View {
                     .foregroundStyle(UpdatePaper.ink)
                 Text("可以安装")
                     .font(.yy(size: 11, weight: .semibold))
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.ok)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 1.5)
-                    .background(tint.black, in: Capsule())
-                    .overlay(Capsule().strokeBorder(tint.edge, lineWidth: 0.5))
+                    .padding(.vertical, 2)
+                    .background(YYColor.ok.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(YYColor.ok.opacity(0.28), lineWidth: 0.75))
                 Spacer(minLength: 8)
                 if !meta.isEmpty {
                     Text(meta)
@@ -506,7 +506,7 @@ struct MacUpdateSettings: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Circle()
-                            .fill(tint.accent)
+                            .fill(YYColor.t3.opacity(0.65))
                             .frame(width: 4, height: 4)
                             .alignmentGuide(.firstTextBaseline) { $0.height }
                         Text(item)
@@ -876,7 +876,8 @@ private struct AboutLinkButton: View {
                 Text(verbatim: title)
                     .underline(hover, color: YYColor.t3)
                 Image(systemName: "arrow.up.right")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 8.5, weight: .medium))
+                    .opacity(0.75)
             }
             .font(.yy(size: 12, weight: prominent ? .medium : .regular))
             .foregroundStyle(prominent ? YYColor.t1 : (hover ? YYColor.t1 : YYColor.t3))
@@ -982,7 +983,7 @@ private struct ChangelogSheetContent: View {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Circle()
-                                .fill(tint.accent.opacity(0.85))
+                                .fill(YYColor.t3.opacity(0.65))
                                 .frame(width: 4, height: 4)
                                 .alignmentGuide(.firstTextBaseline) { $0.height }
                             Text(item)
@@ -1011,12 +1012,12 @@ private struct ChangelogSheetContent: View {
 
     private func badge(_ text: String) -> some View {
         Text(text)
-            .font(.yy(size: 10, weight: .semibold))
-            .foregroundStyle(tint.accent)
+            .font(.yy(size: 10, weight: .medium))
+            .foregroundStyle(YYColor.t2)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(tint.black, in: Capsule())
-            .overlay(Capsule().strokeBorder(tint.edge, lineWidth: 0.5))
+            .background(YYColor.inset, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(YYColor.line, lineWidth: 0.5))
     }
 }
 
@@ -1026,17 +1027,17 @@ private struct PrivacySheetContent: View {
             (String(localized: "没有账号，也没有广告"),
              String(localized: "语阅没有账号、没有广告，也不做跨应用追踪。默认开启匿名使用统计，仅记录功能使用形态（如导入格式、界面浏览、朗读与音频功能使用），不关联身份，绝不收集书名、笔记、搜索词、网址或邮箱，可随时在「关于」页关闭。")),
             (String(localized: "书与笔记留在本地"),
-             String(localized: "书、进度、笔记和生词都存在这台设备上。打开同步时，它们只在你的设备和你自己选的网盘（iCloud 云盘、WebDAV，Google Drive 即将支持）之间传，语阅看不到。")),
+             String(localized: "书、进度、笔记和生词都保存在这台设备上。开启同步后，它们只在你的设备和你选择的网盘（iCloud 云盘、WebDAV、Google Drive 或 S3 对象存储）之间传输，语阅看不到。")),
             (String(localized: "你自己的服务密钥"),
-             String(localized: "书伴默认用设备自带的模型，不联网。你填了自己的 Key 时，提问和书里相关的几段原文会直接发给你选的服务商，费用和隐私条款按你和它的约定；Key 只存在这台 Mac 上 App 沙盒文件夹里的明文文件中，只有你的用户账号能读，不同步、不上传。")),
+             String(localized: "书伴默认使用设备自带模型，无需联网。当你填写自己的密钥时，提问和书中相关片段会直接发给你所选的服务商，费用和隐私条款按你与服务商的约定；密钥仅保存在本机应用目录中，仅限当前系统账号访问，不同步、不上传。")),
             (String(localized: "云端声音与笔记导出"),
-             String(localized: "免费在线语音会把当前要读的句子发给在线语音服务；自行配置的云端声音和笔记导出（Notion、flomo、新枝）只在你选用并填了 Key 或链接时联网，要读的句子或要发的笔记直接发给你选的服务。读过的声音存在这台设备上。")),
-            (String(localized: "离线翻译与本地语音"),
-             String(localized: "外文查词与翻译使用系统离线翻译；按需从 GitHub Releases、魔搭（ModelScope）或 Hugging Face 下载的对齐模型、声音包、开源字体与本地语音模型都在设备上离线运行（字体预览样字按需从 Google Fonts 加载），原文与录音不出本机。")),
+             String(localized: "百度在线语音和微软 Edge 语音会将当前朗读的句子发往对应在线语音服务；自行配置的云端声音和笔记导出（Notion、flomo、新枝）仅在你选用并填写密钥或链接时联网，朗读句子或笔记内容直接发往你所选服务。已朗读的音频缓存在本机。")),
+            (String(localized: "查词翻译与本地语音"),
+             String(localized: "离线词典查词在设备本地完成；主动触发在线多引擎翻译时，仅将选中文本发往你所选的翻译引擎；按需从 GitHub Releases、魔搭（ModelScope）或 Hugging Face 下载的对齐模型、声音包、开源字体与本地语音模型都在设备上离线运行（字体预览样字按需从 Google Fonts 加载，试听页每日名句按需拉取一言接口），书库与录音不出本机。")),
             (String(localized: "问题反馈与崩溃诊断"),
              String(localized: "主动提交的反馈和截图仅发给开发者，不会公开，也不收集邮箱；应用意外闪退时会在下次启动自动上报匿名崩溃堆栈和基础设备信息，用于排查修复，不关联个人身份。")),
             (String(localized: "匿名检查更新与签名校验"),
-             String(localized: "自动检查更新每天只从 GitHub 读取一次版本号文件，不带任何关于你和设备的信息（可在「关于」页关闭）；安装包经 Sparkle EdDSA 签名校验后才会替换。")),
+             String(localized: "自动检查更新每天仅从 GitHub 读取一次版本号文件，不附带任何个人或设备信息（可在「关于」页关闭）；安装包经安全签名校验后才会替换。")),
         ]
     }
 
@@ -1073,7 +1074,7 @@ private struct LicencesSheetContent: View {
         ("rars · rust-lzo1x · foliate-js", "MIT"),
         ("zhconv", "GPL-2.0-or-later"),
         ("OpenCC dictionaries", "Apache-2.0"),
-        ("ONNX Runtime", "MIT"),
+        ("ONNX Runtime · transcribe.cpp / ggml", "MIT"),
         ("ECDICT · pinyin / pypinyin", "MIT"),
         ("Simple Icons", "CC0 1.0"),
     ]
@@ -1086,6 +1087,12 @@ private struct LicencesSheetContent: View {
             ("Kokoro-82M-v1.1-zh",
              String(localized: "按需下载的本地中英离线旁白语音模型"),
              "Apache-2.0"),
+            ("Cohere Transcribe 2.0 (Nano / Full)",
+             String(localized: "按需下载的本地 14 语离线语音识别模型（Q4_K_M）"),
+             "Apache-2.0"),
+            ("Silero VAD v6.2 · NVIDIA Sortformer v2.1",
+             String(localized: "可选神经静音降噪（MIT）与播客 4 说话人分离模型（NVIDIA Open Model License）"),
+             "MIT / NVIDIA"),
             ("3D-Speaker CAM++",
              String(localized: "按需下载的本地声纹识别模型"),
              "Apache-2.0"),

@@ -1,5 +1,4 @@
 import SwiftUI
-@preconcurrency import Translation
 import YuyueCore
 #if os(macOS)
 import AppKit
@@ -38,20 +37,69 @@ enum TranslatePrefs {
         }
     }
 
+    private static func keyStorageName(for providerID: String) -> String {
+        "translate.cred.\(providerID).key"
+    }
+
+    private static func secretStorageName(for providerID: String) -> String {
+        "translate.cred.\(providerID).secret"
+    }
+
+    private static func readSecret(storageKey: String) -> String {
+        if let stored = Keychain.read(storageKey) {
+            if UserDefaults.standard.object(forKey: storageKey) != nil {
+                UserDefaults.standard.removeObject(forKey: storageKey)
+            }
+            return stored
+        }
+        if let legacy = UserDefaults.standard.string(forKey: storageKey) {
+            let trimmed = legacy.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                Keychain.write(storageKey, trimmed)
+                if Keychain.read(storageKey) == trimmed {
+                    UserDefaults.standard.removeObject(forKey: storageKey)
+                }
+                return trimmed
+            } else {
+                UserDefaults.standard.removeObject(forKey: storageKey)
+            }
+        }
+        return ""
+    }
+
+    private static func writeSecret(_ value: String, storageKey: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.removeObject(forKey: storageKey)
+        if trimmed.isEmpty {
+            Keychain.delete(storageKey)
+        } else {
+            Keychain.write(storageKey, trimmed)
+        }
+    }
+
     static func apiKey(for providerID: String) -> String {
-        UserDefaults.standard.string(forKey: "translate.cred.\(providerID).key") ?? ""
+        readSecret(storageKey: keyStorageName(for: providerID))
     }
 
     static func setApiKey(_ value: String, for providerID: String) {
-        UserDefaults.standard.set(value.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "translate.cred.\(providerID).key")
+        writeSecret(value, storageKey: keyStorageName(for: providerID))
     }
 
     static func apiSecret(for providerID: String) -> String {
-        UserDefaults.standard.string(forKey: "translate.cred.\(providerID).secret") ?? ""
+        readSecret(storageKey: secretStorageName(for: providerID))
     }
 
     static func setApiSecret(_ value: String, for providerID: String) {
-        UserDefaults.standard.set(value.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "translate.cred.\(providerID).secret")
+        writeSecret(value, storageKey: secretStorageName(for: providerID))
+    }
+
+    static func deleteCredentials(for providerID: String) {
+        let keyName = keyStorageName(for: providerID)
+        let secretName = secretStorageName(for: providerID)
+        Keychain.delete(keyName)
+        Keychain.delete(secretName)
+        UserDefaults.standard.removeObject(forKey: keyName)
+        UserDefaults.standard.removeObject(forKey: secretName)
     }
 
     static func credentials(for providerID: String, bearerToken: String = "") -> TranslateCredentials {
@@ -92,8 +140,15 @@ struct TranslateBrandOrb: View {
         let (glyph, sfSymbol, tint): (String?, String?, Color) = switch source {
         case .provider(.microsoftEdge): ("M", nil, Color(hex: "#008373"))
         case .provider(.googleFree): ("G", nil, Color(hex: "#4285F4"))
+        case .provider(.bilibiliTranslate): ("B", nil, Color(hex: "#FB7299"))
+        case .provider(.myMemory): ("MM", nil, Color(hex: "#0D9488"))
         case .provider(.lingva): ("L", nil, Color(hex: "#6366F1"))
+        case .provider(.zhipuFree): ("智", nil, Color(hex: "#2563EB"))
+        case .provider(.siliconFlowFree): ("硅", nil, Color(hex: "#7C3AED"))
+        case .provider(.xiaomiMimo): ("米", nil, Color(hex: "#FF6900"))
         case .provider(.tencentTmt): ("腾", nil, Color(hex: "#006EFF"))
+        case .provider(.volcengineMt): ("火", nil, Color(hex: "#EA580C"))
+        case .provider(.baiduFanyi): ("百", nil, Color(hex: "#2932E1"))
         case .provider(.deepLFree): ("D", nil, dark ? Color(hex: "#60A5FA") : Color(hex: "#0F2B46"))
         case .provider(.customHttp): ("{}", nil, Color(hex: "#059669"))
         case .companionAI: (nil, "sparkle", Color(hex: "#7C3AED"))
@@ -110,12 +165,83 @@ struct TranslateBrandOrb: View {
                     .foregroundStyle(tint)
             } else if let glyph {
                 Text(glyph)
-                    .font(.system(size: glyph.count > 1 ? size * 0.40 : size * 0.48, weight: .semibold, design: .rounded))
+                    .font(.system(size: glyph.count > 1 ? size * 0.36 : size * 0.48, weight: .semibold, design: .rounded))
                     .foregroundStyle(tint)
                     .lineLimit(1)
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// 分级免费 / 限时免费 / 免费额度标识胶囊（由 Rust Core 结构化 `TranslatePricingTier` 驱动）。
+struct TranslatePricingBadge: View {
+    let info: TranslatePricingInfo
+    var compact: Bool = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        let tint: Color = switch info.tier {
+        case .freeNoKey, .officialFree: YYColor.ok
+        case .limitedFree: dark ? Color(hex: "#F59E0B") : Color(hex: "#D97706")
+        case .freeQuota: dark ? Color(hex: "#60A5FA") : Color(hex: "#2563EB")
+        case .custom: YYColor.t2
+        }
+        Text(compact ? info.shortBadge : info.badge)
+            .font(.yy(size: compact ? 9.5 : 10, weight: .medium))
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, compact ? 5.5 : 6.5)
+            .padding(.vertical, compact ? 1.5 : 2)
+            .background(tint.opacity(dark ? 0.20 : 0.11), in: .capsule)
+    }
+}
+
+/// 目标语言偏好读取与自动互译解析辅助（跨端同步设置 `settings/translate_prefs`）。
+enum TranslateLanguageHelper {
+    static var uiChinese: Bool {
+        (Bundle.main.preferredLocalizations.first ?? "zh").hasPrefix("zh")
+    }
+
+    static var uiTraditional: Bool {
+        AppLanguage.running == .zhHant
+    }
+
+    static func loadPrefs(core: YuyueCore) -> TranslateLanguagePrefs {
+        if let prefs = try? core.translateLanguagePrefs(uiChinese: uiChinese, uiTraditional: uiTraditional) {
+            return prefs
+        }
+        let primary = uiChinese ? (uiTraditional ? "zh-Hant" : "zh-Hans") : "en"
+        let secondary = uiChinese ? "en" : (uiTraditional ? "zh-Hant" : "zh-Hans")
+        return TranslateLanguagePrefs(primaryTarget: primary, secondaryTarget: secondary)
+    }
+
+    static func resolveTarget(core: YuyueCore, text: String, bookLang: String?) -> String {
+        let prefs = loadPrefs(core: core)
+        return translateResolveTargetLang(
+            text: text,
+            bookLang: bookLang,
+            primaryTarget: prefs.primaryTarget,
+            secondaryTarget: prefs.secondaryTarget
+        )
+    }
+
+    static func label(for code: String, in languages: [TranslateLanguageOption]) -> String {
+        if code == "auto" { return String(localized: "自动检测") }
+        let lower = code.lowercased()
+        if let exact = languages.first(where: { $0.code.lowercased() == lower }) {
+            return exact.nativeName
+        }
+        if lower == "zh" || lower == "zh-cn" || lower == "zh-sg" {
+            return languages.first(where: { $0.code == "zh-Hans" })?.nativeName ?? "简体中文"
+        }
+        if lower == "zh-tw" || lower == "zh-hk" || lower == "zh-mo" {
+            return languages.first(where: { $0.code == "zh-Hant" })?.nativeName ?? "繁體中文"
+        }
+        let prefix = lower.split(separator: "-").first.map(String.init) ?? lower
+        return languages.first(where: { $0.code.lowercased() == prefix })?.nativeName ?? code
     }
 }
 
@@ -157,13 +283,15 @@ actor TranslateHttpClient {
         for h in spec.headers { req.setValue(h.value, forHTTPHeaderField: h.name) }
         let (data, resp) = try await Self.session.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        let raw = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (200 ..< 300).contains(status), !raw.isEmpty else {
+        let raw = String(decoding: data, as: UTF8.self)
+        guard (200 ..< 300).contains(status), !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw NSError(domain: "TranslateEdgeAuth", code: status, userInfo: [NSLocalizedDescriptionKey: "HTTP \(status)"])
         }
-        edgeToken = raw
-        edgeTokenExpiry = Date().addingTimeInterval(480)
-        return raw
+        let finalURL = resp.url?.absoluteString ?? spec.url
+        let sessionToken = try translateParseEdgeAuthResponse(body: raw, finalUrl: finalURL)
+        edgeToken = sessionToken
+        edgeTokenExpiry = Date().addingTimeInterval(3000)
+        return sessionToken
     }
 
     func execute(
@@ -231,7 +359,7 @@ actor TranslateHttpClient {
                 let token = try await fetchEdgeToken(forceRefresh: forceRefreshToken)
                 creds = TranslateCredentials(apiKey: creds.apiKey, apiSecret: creds.apiSecret, bearerToken: token)
             } catch {
-                return RawAttempt(ok: false, parsed: nil, errorMessage: String(localized: "获取微软翻译令牌失败：\(error.localizedDescription)"), retriableAuth: false)
+                return RawAttempt(ok: false, parsed: nil, errorMessage: String(localized: "连接微软翻译服务失败，请检查网络后重试"), retriableAuth: false)
             }
         }
 
@@ -281,21 +409,28 @@ actor TranslateHttpClient {
             return RawAttempt(ok: false, parsed: parsed, errorMessage: Self.formatError(parsed, status: status), retriableAuth: retriable)
         } catch is CancellationError {
             return RawAttempt(ok: false, parsed: nil, errorMessage: nil, retriableAuth: false)
+        } catch let urlError as URLError {
+            let msg: String = switch urlError.code {
+            case .notConnectedToInternet: String(localized: "当前未连接网络，请联网后重试")
+            case .timedOut, .networkConnectionLost: String(localized: "翻译请求超时或网络中断，请稍后重试")
+            default: String(localized: "无法连接翻译服务，请检查网络或服务地址后重试")
+            }
+            return RawAttempt(ok: false, parsed: nil, errorMessage: msg, retriableAuth: false)
         } catch {
-            return RawAttempt(ok: false, parsed: nil, errorMessage: error.localizedDescription, retriableAuth: false)
+            return RawAttempt(ok: false, parsed: nil, errorMessage: String(localized: "翻译请求失败，请稍后重试"), retriableAuth: false)
         }
     }
 
     nonisolated static func formatError(_ parsed: TranslateParseResult, status: UInt16) -> String {
         let base: String = switch parsed.errorKind {
-        case .authFailed: String(localized: "鉴权失败，请检查密钥配置")
+        case .authFailed: String(localized: "身份验证失败，请检查密钥是否正确")
         case .rateLimited: String(localized: "请求过于频繁，请稍后重试")
         case .quotaExceeded: String(localized: "免费额度或账户配额已用尽")
         case .unsupportedLanguage: String(localized: "当前引擎不支持此语言方向")
         case .badRequest: String(localized: "请求参数或规则模板有误")
         case .serverError: String(localized: "翻译服务端暂时不可用")
         case .invalidResponse: String(localized: "返回格式解析失败")
-        case .httpStatus, nil: String(localized: "请求失败（HTTP \(status)）")
+        case .httpStatus, nil: String(localized: "翻译请求失败（状态码 \(status)）")
         }
         if let raw = parsed.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
             return "\(base)：\(raw)"
@@ -305,8 +440,8 @@ actor TranslateHttpClient {
 
     nonisolated static func supportsNativeBatch(_ kind: TranslateProviderKind) -> Bool {
         switch kind {
-        case .microsoftEdge, .tencentTmt, .deepLFree: true
-        case .googleFree, .lingva, .customHttp: false
+        case .microsoftEdge, .tencentTmt, .volcengineMt, .deepLFree: true
+        case .googleFree, .bilibiliTranslate, .myMemory, .lingva, .zhipuFree, .siliconFlowFree, .xiaomiMimo, .baiduFanyi, .customHttp: false
         }
     }
 }
@@ -451,23 +586,16 @@ struct MultiTranslateView: View {
     @Binding var pinned: Bool
 
     @State private var sourceText: String = ""
-    @State private var targetLang: String = "zh-Hans"
+    @State private var sourceLang: String = "auto"
+    @State private var detectedSourceLang: String? = nil
+    @State private var targetMode: String = "auto"
+    @State private var resolvedTargetLang: String = "zh-Hans"
+    @State private var languages: [TranslateLanguageOption] = translateSupportedLanguages()
     @State private var items: [TranslateEngineItem] = []
     @State private var dictEntry: DictEntry?
     @State private var dictKept: Bool = false
     @State private var copiedFeedback: String?
     @State private var runGeneration = 0
-
-    private static let targets: [(code: String, label: String)] = [
-        ("zh-Hans", "简体中文"),
-        ("zh-Hant", "繁體中文"),
-        ("en", "English"),
-        ("ja", "日本語"),
-        ("ko", "한국어"),
-        ("fr", "Français"),
-        ("de", "Deutsch"),
-        ("es", "Español"),
-    ]
 
     private var primaryTranslation: String? {
         for item in items {
@@ -476,6 +604,58 @@ struct MultiTranslateView: View {
             }
         }
         return nil
+    }
+
+    private func autoTarget(for text: String) -> String {
+        TranslateLanguageHelper.resolveTarget(core: core, text: text, bookLang: bookLanguage)
+    }
+
+    private func syncLanguageRouting(for text: String) {
+        if targetMode == "auto" {
+            resolvedTargetLang = autoTarget(for: text)
+        } else {
+            resolvedTargetLang = targetMode
+        }
+        if sourceLang == "auto" {
+            let det = translateDetectSourceLang(text: text)
+            detectedSourceLang = det == "auto" ? nil : det
+        } else {
+            detectedSourceLang = nil
+        }
+    }
+
+    private var sourcePickerTitle: String {
+        if sourceLang == "auto" {
+            if let det = detectedSourceLang, det != "auto" {
+                return String(localized: "自动 · \(TranslateLanguageHelper.label(for: det, in: languages))")
+            }
+            return String(localized: "自动检测")
+        }
+        return TranslateLanguageHelper.label(for: sourceLang, in: languages)
+    }
+
+    private var targetPickerTitle: String {
+        let label = TranslateLanguageHelper.label(for: resolvedTargetLang, in: languages)
+        if targetMode == "auto" {
+            return String(localized: "自动 · \(label)")
+        }
+        return label
+    }
+
+    private var canSwapLanguages: Bool {
+        let src = sourceLang == "auto" ? (detectedSourceLang ?? translateDetectSourceLang(text: sourceText)) : sourceLang
+        return src != "auto" && src != resolvedTargetLang
+    }
+
+    private func swapLanguages() {
+        let currentSrc = sourceLang == "auto" ? (detectedSourceLang ?? translateDetectSourceLang(text: sourceText)) : sourceLang
+        let currentDst = resolvedTargetLang
+        guard currentSrc != "auto", currentSrc != currentDst else { return }
+        sourceLang = currentDst
+        targetMode = currentSrc
+        resolvedTargetLang = currentSrc
+        detectedSourceLang = nil
+        triggerTranslate()
     }
 
     var body: some View {
@@ -517,77 +697,140 @@ struct MultiTranslateView: View {
                     }
                 }
             }
-            .frame(maxHeight: isPhone ? 420 : 380)
+            .frame(maxHeight: isPhone ? .infinity : 380)
             Rectangle().fill(YYColor.line).frame(height: 0.5)
             footerToolbar
         }
-        .background(YYColor.card)
+        .background(YYColor.card.ignoresSafeArea())
         .onAppear {
+            languages = translateSupportedLanguages()
             sourceText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let uiChinese = (Bundle.main.preferredLocalizations.first ?? "zh").hasPrefix("zh")
-            let uiTraditional = AppLanguage.running == .zhHant
-            targetLang = translateDetectTargetLang(
-                text: sourceText,
-                bookLang: bookLanguage,
-                uiChinese: uiChinese,
-                uiTraditional: uiTraditional
-            )
+            sourceLang = "auto"
+            targetMode = "auto"
+            syncLanguageRouting(for: sourceText)
             triggerTranslate()
         }
         .onChange(of: initialText) { _, newVal in
             let next = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !next.isEmpty, next != sourceText else { return }
             sourceText = next
-            let uiChinese = (Bundle.main.preferredLocalizations.first ?? "zh").hasPrefix("zh")
-            let uiTraditional = AppLanguage.running == .zhHant
-            targetLang = translateDetectTargetLang(
-                text: next,
-                bookLang: bookLanguage,
-                uiChinese: uiChinese,
-                uiTraditional: uiTraditional
-            )
+            sourceLang = "auto"
+            targetMode = "auto"
+            syncLanguageRouting(for: next)
+            triggerTranslate()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .translateSettingsChanged)) { _ in
+            syncLanguageRouting(for: sourceText)
             triggerTranslate()
         }
     }
 
     private var headerBar: some View {
-        HStack(spacing: 8) {
+        let autoResolvedLabel = TranslateLanguageHelper.label(for: autoTarget(for: sourceText), in: languages)
+        return HStack(spacing: 6) {
             Menu {
-                ForEach(Self.targets, id: \.code) { t in
+                Button {
+                    sourceLang = "auto"
+                    syncLanguageRouting(for: sourceText)
+                    triggerTranslate()
+                } label: {
+                    if sourceLang == "auto" {
+                        Label(String(localized: "自动检测"), systemImage: "checkmark")
+                    } else {
+                        Text("自动检测")
+                    }
+                }
+                Divider()
+                ForEach(languages, id: \.code) { lang in
                     Button {
-                        targetLang = t.code
+                        sourceLang = lang.code
+                        detectedSourceLang = nil
                         triggerTranslate()
                     } label: {
-                        if targetLang == t.code {
-                            Label(t.label, systemImage: "checkmark")
+                        if sourceLang == lang.code {
+                            Label(lang.nativeName, systemImage: "checkmark")
                         } else {
-                            Text(t.label)
+                            Text(lang.nativeName)
                         }
                     }
                 }
             } label: {
-                HStack(spacing: 5) {
-                    Text("自动检测")
-                        .font(.yy(size: 11.5))
+                HStack(spacing: 4) {
+                    Text(sourcePickerTitle)
+                        .font(.yy(size: 11.5, weight: .medium))
                         .foregroundStyle(YYColor.t2)
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(YYColor.t3)
-                    Text(Self.targets.first(where: { $0.code == targetLang })?.label ?? targetLang)
-                        .font(.yy(size: 12, weight: .semibold))
-                        .foregroundStyle(YYColor.t1)
+                        .lineLimit(1)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 8.5, weight: .semibold))
                         .foregroundStyle(YYColor.t3)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(YYColor.inset, in: .capsule)
             }
-            #if os(macOS)
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            #endif
+            .fixedSize()
+            .help(String(localized: "源语言"))
+
+            Button(action: swapLanguages) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(canSwapLanguages ? YYColor.t2 : YYColor.t3.opacity(0.45))
+                    .frame(width: 24, height: 24)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSwapLanguages)
+            .help(String(localized: "互换源语言与目标语言"))
+
+            Menu {
+                Button {
+                    targetMode = "auto"
+                    syncLanguageRouting(for: sourceText)
+                    triggerTranslate()
+                } label: {
+                    let autoTitle = String(localized: "自动选择（\(autoResolvedLabel)）")
+                    if targetMode == "auto" {
+                        Label(autoTitle, systemImage: "checkmark")
+                    } else {
+                        Text(autoTitle)
+                    }
+                }
+                Divider()
+                ForEach(languages, id: \.code) { lang in
+                    Button {
+                        targetMode = lang.code
+                        resolvedTargetLang = lang.code
+                        triggerTranslate()
+                    } label: {
+                        if targetMode == lang.code {
+                            Label(lang.nativeName, systemImage: "checkmark")
+                        } else {
+                            Text(lang.nativeName)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(targetPickerTitle)
+                        .font(.yy(size: 11.5, weight: .semibold))
+                        .foregroundStyle(YYColor.t1)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(YYColor.t3)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(YYColor.inset, in: .capsule)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(String(localized: "目标语言"))
 
             Spacer(minLength: 4)
 
@@ -620,8 +863,9 @@ struct MultiTranslateView: View {
             .buttonStyle(YYPressStyle(scale: 0.94))
             .help(String(localized: "关闭"))
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
+        .padding(.horizontal, isPhone ? 16 : 13)
+        .padding(.top, isPhone ? YYUI.sheetGrabberTop : 9)
+        .padding(.bottom, isPhone ? 10 : 9)
     }
 
     private var sourceEditorBar: some View {
@@ -656,8 +900,8 @@ struct MultiTranslateView: View {
                 .help(String(localized: "重新翻译"))
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
+        .padding(.horizontal, isPhone ? 16 : 13)
+        .padding(.vertical, isPhone ? 10 : 9)
     }
 
     private func localDictBanner(_ entry: DictEntry) -> some View {
@@ -692,8 +936,8 @@ struct MultiTranslateView: View {
                 .lineLimit(3)
                 .textSelection(.enabled)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
+        .padding(.horizontal, isPhone ? 16 : 13)
+        .padding(.vertical, isPhone ? 10 : 9)
         .background(YYColor.inset.opacity(0.45))
     }
 
@@ -704,6 +948,10 @@ struct MultiTranslateView: View {
                 Text(item.name)
                     .font(.yy(size: 12, weight: .semibold))
                     .foregroundStyle(YYColor.t1)
+                    .lineLimit(1)
+                if let prov = item.provider {
+                    TranslatePricingBadge(info: translateProviderPricing(kind: prov.kind), compact: true)
+                }
                 if case .done(_, _, _, let ms) = item.state {
                     Text("\(ms) ms")
                         .font(.yy(size: 10).monospacedDigit())
@@ -811,11 +1059,11 @@ struct MultiTranslateView: View {
                 }
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
+        .padding(.horizontal, isPhone ? 16 : 13)
+        .padding(.vertical, isPhone ? 12 : 10)
     }
 
-    /// 底部极简纯图标操作栏。
+    /// 底部极简纯图标操作栏（不使用重黑胶囊按钮）。
     private var footerToolbar: some View {
         HStack(spacing: 14) {
             Button {
@@ -885,8 +1133,9 @@ struct MultiTranslateView: View {
                 .help(String(localized: "翻译引擎设置"))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, isPhone ? 16 : 12)
+        .padding(.top, isPhone ? 8 : 6)
+        .padding(.bottom, isPhone ? 12 : 6)
     }
 
     private func flashFeedback(_ text: String) {
@@ -904,6 +1153,7 @@ struct MultiTranslateView: View {
         let gen = runGeneration
 
         // 1. Local MDict hit for short words/phrases.
+        dictKept = false
         if trimmed.count <= 48 && trimmed.split(whereSeparator: \.isWhitespace).count <= 2 {
             let cleaned = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "“”\"'‘’,.;:!?()"))
             dictEntry = (try? core.lookUp(word: cleaned)) ?? nil
@@ -934,7 +1184,9 @@ struct MultiTranslateView: View {
         items = nextItems
 
         // 3. Fire every enabled HTTP engine concurrently.
-        let target = targetLang
+        syncLanguageRouting(for: trimmed)
+        let source = sourceLang
+        let target = resolvedTargetLang
         for provider in enabled {
             let creds = TranslatePrefs.credentials(for: provider.id)
             Task {
@@ -942,10 +1194,13 @@ struct MultiTranslateView: View {
                     provider: provider,
                     credentials: creds,
                     texts: [trimmed],
-                    sourceLang: "auto",
+                    sourceLang: source,
                     targetLang: target
                 )
                 guard gen == runGeneration else { return }
+                if res.ok, source == "auto", let det = res.detectedLang, !det.isEmpty, det != "auto" {
+                    detectedSourceLang = det
+                }
                 if let idx = items.firstIndex(where: { $0.id == provider.id }) {
                     if res.ok, let tr = res.translations.first {
                         items[idx].state = .done(text: tr, phonetic: res.phonetic, dict: res.dict, latencyMs: res.latencyMs)
@@ -975,7 +1230,8 @@ struct MultiTranslateView: View {
         let trimmed = sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let gen = runGeneration
-        let target = targetLang
+        let source = sourceLang
+        let target = resolvedTargetLang
         items[index].state = .loading
         let creds = TranslatePrefs.credentials(for: provider.id)
         Task {
@@ -983,10 +1239,13 @@ struct MultiTranslateView: View {
                 provider: provider,
                 credentials: creds,
                 texts: [trimmed],
-                sourceLang: "auto",
+                sourceLang: source,
                 targetLang: target
             )
             guard gen == runGeneration, let idx = items.firstIndex(where: { $0.id == provider.id }) else { return }
+            if res.ok, source == "auto", let det = res.detectedLang, !det.isEmpty, det != "auto" {
+                detectedSourceLang = det
+            }
             if res.ok, let tr = res.translations.first {
                 items[idx].state = .done(text: tr, phonetic: res.phonetic, dict: res.dict, latencyMs: res.latencyMs)
             } else {
@@ -1002,12 +1261,13 @@ struct MultiTranslateView: View {
         let cfg = CompanionConfig.current
         guard cfg.isReady else { return }
         let gen = runGeneration
-        let targetName = Self.targets.first(where: { $0.code == targetLang })?.label ?? targetLang
+        let targetName = TranslateLanguageHelper.label(for: resolvedTargetLang, in: languages)
+        let sourceClause = sourceLang == "auto" ? "" : " from \(TranslateLanguageHelper.label(for: sourceLang, in: languages))"
         items[index].state = .loading
         let start = ContinuousClock.now
         Task {
             do {
-                let sys = "Translate the following excerpt naturally and accurately into \(targetName). Output only the translation."
+                let sys = "Translate the following excerpt\(sourceClause) naturally and accurately into \(targetName). Output only the translation."
                 let raw = try await Companion.answer(cfg, system: sys, prompt: trimmed, maxTokens: 1024, fast: true, source: .companion)
                 let cleaned = BookCompanion.stripThinking(raw).visible.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard gen == runGeneration, let idx = items.firstIndex(where: { $0.id == "__companion_ai" }) else { return }
@@ -1034,34 +1294,67 @@ enum TranslatePingState: Equatable {
 
 extension TranslateProviderConfig: @retroactive Identifiable {}
 
-private func translateProviderSubtitle(_ p: TranslateProviderConfig) -> String {
+private func translateKindIsFreeLLM(_ kind: TranslateProviderKind) -> Bool {
+    kind == .zhipuFree || kind == .siliconFlowFree || kind == .xiaomiMimo
+}
+
+private func translateKindHasModel(_ kind: TranslateProviderKind) -> Bool {
+    kind == .bilibiliTranslate || translateKindIsFreeLLM(kind)
+}
+
+func translateProviderSubtitle(_ p: TranslateProviderConfig) -> String {
+    let pricing = translateProviderPricing(kind: p.kind)
+    let hasKey = !TranslatePrefs.apiKey(for: p.id).isEmpty
     switch p.kind {
-    case .microsoftEdge: String(localized: "免配置免费 · 支持整页批量翻译")
-    case .googleFree: p.endpoint.isEmpty ? String(localized: "免配置免费 · 可填写镜像地址") : p.endpoint
-    case .lingva: p.endpoint.isEmpty ? "https://lingva.ml" : p.endpoint
-    case .tencentTmt: TranslatePrefs.apiKey(for: p.id).isEmpty ? String(localized: "500 万字/月免费 · 未填密钥") : String(localized: "已填 SecretId · \(p.endpoint.isEmpty ? "ap-guangzhou" : p.endpoint)")
-    case .deepLFree: TranslatePrefs.apiKey(for: p.id).isEmpty ? String(localized: "50 万字/月免费 · 未填密钥") : String(localized: "已保存本机 API Key")
-    case .customHttp: p.endpoint.isEmpty ? String(localized: "自定义 HTTP / JSON") : p.endpoint
+    case .microsoftEdge:
+        return p.endpoint.isEmpty ? pricing.detail : p.endpoint
+    case .googleFree:
+        return p.endpoint.isEmpty ? pricing.detail : p.endpoint
+    case .bilibiliTranslate:
+        let model = p.bodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !model.isEmpty {
+            return String(localized: "\(pricing.badge) · \(model)")
+        }
+        return p.endpoint.isEmpty ? pricing.detail : p.endpoint
+    case .myMemory:
+        return hasKey ? String(localized: "已填邮箱 · 每日 5 万字免费") : pricing.detail
+    case .lingva:
+        return p.endpoint.isEmpty ? "https://lingva.ml" : p.endpoint
+    case .zhipuFree, .siliconFlowFree, .xiaomiMimo:
+        let model = p.bodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? pricing.defaultModel
+            : p.bodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        return hasKey ? String(localized: "已填本机密钥 · \(model)") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .tencentTmt:
+        return hasKey ? String(localized: "已填 SecretId · \(p.endpoint.isEmpty ? "ap-guangzhou" : p.endpoint)") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .volcengineMt:
+        return hasKey ? String(localized: "已填本机访问密钥") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .baiduFanyi:
+        return hasKey ? String(localized: "已填本机 APP ID") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .deepLFree:
+        return hasKey ? String(localized: "已保存本机 API 密钥") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .customHttp:
+        return p.endpoint.isEmpty ? pricing.detail : p.endpoint
     }
 }
 
 private func translateKindShortTag(_ kind: TranslateProviderKind) -> String {
-    switch kind {
-    case .microsoftEdge: String(localized: "直连 · 支持批量")
-    case .googleFree: String(localized: "可填反代地址")
-    case .lingva: String(localized: "开源免 Key 代理")
-    case .tencentTmt: String(localized: "500 万字 / 月")
-    case .deepLFree: String(localized: "50 万字 / 月")
-    case .customHttp: "HTTP / JSON"
-    }
+    translateProviderPricing(kind: kind).badge
 }
 
 private func translateKindTitle(_ kind: TranslateProviderKind) -> String {
     switch kind {
     case .microsoftEdge: String(localized: "微软翻译")
-    case .googleFree: String(localized: "Google 镜像")
+    case .googleFree: String(localized: "Google 翻译")
+    case .bilibiliTranslate: String(localized: "bilibili 翻译")
+    case .myMemory: "MyMemory"
     case .lingva: "Lingva"
+    case .zhipuFree: String(localized: "智谱 GLM-4-Flash")
+    case .siliconFlowFree: String(localized: "硅基流动免费模型")
+    case .xiaomiMimo: String(localized: "小米 MiMo")
     case .tencentTmt: String(localized: "腾讯云翻译")
+    case .volcengineMt: String(localized: "火山翻译")
+    case .baiduFanyi: String(localized: "百度翻译")
     case .deepLFree: "DeepL"
     case .customHttp: String(localized: "自定义添加")
     }
@@ -1069,27 +1362,34 @@ private func translateKindTitle(_ kind: TranslateProviderKind) -> String {
 
 private func translateKindHint(_ kind: TranslateProviderKind) -> String {
     switch kind {
-    case .microsoftEdge: String(localized: "开箱免配置使用，仅在网络受限时填写自建镜像地址。")
-    case .googleFree: String(localized: "默认直连 Google 翻译，也可填入自建反代镜像地址。")
-    case .lingva: String(localized: "开源 Google 翻译前端代理，可替换为你自己的实例地址。")
-    case .tencentTmt: String(localized: "SecretId 与 SecretKey 仅保存在当前设备，不同步、不上传。")
-    case .deepLFree: String(localized: "以 :fx 结尾的密钥会自动走 DeepL Free 接口；密钥仅存本机。")
-    case .customHttp: String(localized: "支持变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 DeepLX 与 LibreTranslate。")
+    case .microsoftEdge: String(localized: "开箱免配置免费使用（必应 Web v3 接口，支持批量翻译）；仅网络受限时填写自建镜像地址。")
+    case .googleFree: String(localized: "默认直连 Google 翻译，也可填入自建反向代理镜像地址。")
+    case .bilibiliTranslate: String(localized: "B站开源 Index-Translate 免费公网接口，免密钥开箱即用；默认 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。")
+    case .myMemory: String(localized: "免密钥每日 5,000 字免费；选填邮箱可将免费额度提升至每日 50,000 字。")
+    case .lingva: String(localized: "开源 Google 翻译前端代理；公共节点偶发限流，建议替换为你自己的实例地址。")
+    case .zhipuFree: String(localized: "智谱开放平台官方永久免费模型（默认 glm-4-flash）；API 密钥仅保存在当前设备，不同步、不上传。")
+    case .siliconFlowFree: String(localized: "硅基流动官方永久免费模型（默认 Qwen/Qwen2.5-7B-Instruct，也可填 Qwen/Qwen3-8B 等）；密钥仅存本机。")
+    case .xiaomiMimo: String(localized: "小米 MiMo 开放平台限时免费模型（默认 mimo-v2-flash）；密钥仅存本机，限时活动以官方公告为准。")
+    case .tencentTmt: String(localized: "每月 500 万字符免费额度；SecretId 与 SecretKey 仅保存在当前设备，不同步、不上传。")
+    case .volcengineMt: String(localized: "每月 200 万字符免费额度，支持批量；AccessKeyId 与 SecretAccessKey 仅存本机。")
+    case .baiduFanyi: String(localized: "百度翻译开放平台每月免费字符额度；APP ID 与密钥仅保存在当前设备。")
+    case .deepLFree: String(localized: "每月 50 万字符免费，自动识别免费版（以 :fx 结尾）与专业版密钥；密钥仅存本机。")
+    case .customHttp: String(localized: "支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 DeepLX 与 LibreTranslate。")
     }
 }
 
 private func translateKindNeedsKey(_ kind: TranslateProviderKind) -> Bool {
-    kind == .tencentTmt || kind == .deepLFree
+    translateProviderPricing(kind: kind).needsKey
+}
+
+private func translateKindNeedsSecret(_ kind: TranslateProviderKind) -> Bool {
+    translateProviderPricing(kind: kind).needsSecret
 }
 
 private func translateDefaultName(_ kind: TranslateProviderKind) -> String {
     switch kind {
-    case .tencentTmt: String(localized: "腾讯云翻译")
-    case .deepLFree: "DeepL"
-    case .lingva: "Lingva"
-    case .googleFree: String(localized: "Google 镜像")
-    case .microsoftEdge: String(localized: "微软翻译")
     case .customHttp: "DeepLX"
+    default: translateKindTitle(kind)
     }
 }
 
@@ -1103,11 +1403,12 @@ private func translateDefaultEndpoint(_ kind: TranslateProviderKind) -> String {
 
 struct TranslateSettingsSection: View {
     let core: YuyueCore
-    let isPhone: Bool
 
     @AppStorage(TranslatePrefs.aiModeKey) private var aiModeRaw = TranslatePrefs.AiMode.onDemand.rawValue
 
     @State private var providers: [TranslateProviderConfig] = []
+    @State private var langPrefs: TranslateLanguagePrefs = TranslateLanguagePrefs(primaryTarget: "zh-Hans", secondaryTarget: "en")
+    @State private var supportedLangs: [TranslateLanguageOption] = translateSupportedLanguages()
     #if !os(macOS)
     @State private var editing: TranslateProviderConfig?
     @State private var pingStates: [String: TranslatePingState] = [:]
@@ -1122,7 +1423,7 @@ struct TranslateSettingsSection: View {
             set: {
                 aiModeRaw = $0.rawValue
                 #if os(macOS)
-                ForeignFocus.shared.flash(String(localized: "书伴 AI 精翻"), $0.title)
+                ToolsFocus.shared.flash(String(localized: "书伴 AI 精翻"), $0.title)
                 #endif
                 NotificationCenter.default.post(name: .translateSettingsChanged, object: nil)
             }
@@ -1132,7 +1433,7 @@ struct TranslateSettingsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             #if os(macOS)
-            let focus = ForeignFocus.shared
+            let focus = ToolsFocus.shared
             let _ = focus.tick
             SettingsCard {
                 ForEach(Array(providers.enumerated()), id: \.element.id) { idx, provider in
@@ -1174,12 +1475,22 @@ struct TranslateSettingsSection: View {
                 }
                 ForeignAddServiceRow(
                     title: String(localized: "添加翻译引擎"),
-                    detail: String(localized: "腾讯云翻译、DeepL、Lingva 代理、自定义 HTTP 接口…")
+                    detail: String(localized: "bilibili 翻译、智谱 GLM、硅基流动、小米 MiMo、腾讯云、火山、百度、DeepL…")
                 ) {
                     addingNew = true
                 }
             }
             SettingsCard {
+                SettingsRow(String(localized: "首选目标语言"), detail: String(localized: "翻译外文时的默认目标语言（自动互译）")) {
+                    languageMenu(current: langPrefs.primaryTarget) { next in
+                        updateLanguagePrefs(primary: next, secondary: langPrefs.secondaryTarget)
+                    }
+                }
+                SettingsRow(String(localized: "第二目标语言"), detail: String(localized: "选中文字已是首选语言时，自动互译为此语言")) {
+                    languageMenu(current: langPrefs.secondaryTarget) { next in
+                        updateLanguagePrefs(primary: langPrefs.primaryTarget, secondary: next)
+                    }
+                }
                 SettingsRow(String(localized: "书伴 AI 精翻"), detail: String(localized: "查词 / 划句翻译卡片中如何调用书伴大模型"), stackWhenNarrow: true) {
                     YYSegments(
                         items: TranslatePrefs.AiMode.allCases.map { ($0, $0.title) },
@@ -1235,6 +1546,16 @@ struct TranslateSettingsSection: View {
                 .padding(.horizontal, 4)
             }
             YYGroup {
+                YYRow(title: String(localized: "首选目标语言")) {
+                    languageMenu(current: langPrefs.primaryTarget) { next in
+                        updateLanguagePrefs(primary: next, secondary: langPrefs.secondaryTarget)
+                    }
+                }
+                YYRow(title: String(localized: "第二目标语言")) {
+                    languageMenu(current: langPrefs.secondaryTarget) { next in
+                        updateLanguagePrefs(primary: langPrefs.primaryTarget, secondary: next)
+                    }
+                }
                 VStack(alignment: .leading, spacing: YYUI.s(6)) {
                     Text("书伴 AI 精翻").font(YYUI.font(11.5)).foregroundStyle(YYColor.t1)
                     YYSegments(
@@ -1260,11 +1581,11 @@ struct TranslateSettingsSection: View {
                 reload()
                 #if os(macOS)
                 if let latencyMs {
-                    ForeignFocus.shared.pingStates[saved.id] = .ok(latencyMs)
+                    ToolsFocus.shared.pingStates[saved.id] = .ok(latencyMs)
                 }
-                ForeignFocus.shared.selected = .translate(saved.id)
-                ForeignFocus.shared.tick &+= 1
-                ForeignFocus.shared.flash(saved.name, String(localized: "已添加"))
+                ToolsFocus.shared.selected = .translate(saved.id)
+                ToolsFocus.shared.tick &+= 1
+                ToolsFocus.shared.flash(saved.name, String(localized: "已添加"))
                 #else
                 if let latencyMs {
                     pingStates[saved.id] = .ok(latencyMs)
@@ -1274,7 +1595,11 @@ struct TranslateSettingsSection: View {
             } onClose: {
                 addingNew = false
             }
-            .yySettingsSheetWindow()
+            .buttonStyle(.automatic)
+            .paperWindow()
+            #if os(iOS)
+            .presentationDragIndicator(.visible)
+            #endif
         }
         #if !os(macOS)
         .sheet(item: $editing) { prov in
@@ -1285,7 +1610,9 @@ struct TranslateSettingsSection: View {
             } onClose: {
                 editing = nil
             }
-            .yySettingsSheetWindow()
+            .paperWindow()
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         }
         #endif
     }
@@ -1304,7 +1631,13 @@ struct TranslateSettingsSection: View {
                 HStack(spacing: YYUI.s(8)) {
                     TranslateBrandOrb(source: .provider(p.kind), size: YYUI.s(24))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(p.name).font(YYUI.font(11.5, .medium)).foregroundStyle(YYColor.t1)
+                        HStack(spacing: 5) {
+                            Text(p.name)
+                                .font(YYUI.font(11.5, .medium))
+                                .foregroundStyle(YYColor.t1)
+                                .lineLimit(1)
+                            TranslatePricingBadge(info: translateProviderPricing(kind: p.kind), compact: true)
+                        }
                         Text(detail)
                             .font(YYUI.font(10))
                             .foregroundStyle(isError ? YYColor.danger : YYColor.t3)
@@ -1382,8 +1715,56 @@ struct TranslateSettingsSection: View {
     }
     #endif
 
+    private func languageMenu(current: String, onSelect: @escaping (String) -> Void) -> some View {
+        Menu {
+            ForEach(supportedLangs, id: \.code) { lang in
+                Button {
+                    onSelect(lang.code)
+                } label: {
+                    if lang.code == current {
+                        Label(lang.nativeName, systemImage: "checkmark")
+                    } else {
+                        Text(lang.nativeName)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(TranslateLanguageHelper.label(for: current, in: supportedLangs))
+                    .font(.yy(size: 12))
+                    .foregroundStyle(YYColor.t2)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(YYColor.t3)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(YYColor.inset, in: .capsule)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func updateLanguagePrefs(primary: String, secondary: String) {
+        let next = TranslateLanguagePrefs(primaryTarget: primary, secondaryTarget: secondary)
+        if let saved = try? core.setTranslateLanguagePrefs(prefs: next) {
+            langPrefs = saved
+            #if os(macOS)
+            ToolsFocus.shared.flash(
+                String(localized: "翻译目标语言"),
+                "\(TranslateLanguageHelper.label(for: saved.primaryTarget, in: supportedLangs)) ⇄ \(TranslateLanguageHelper.label(for: saved.secondaryTarget, in: supportedLangs))"
+            )
+            #endif
+            NotificationCenter.default.post(name: .translateSettingsChanged, object: nil)
+        }
+    }
+
     private func reload() {
         providers = (try? core.translateProviders()) ?? []
+        supportedLangs = translateSupportedLanguages()
+        langPrefs = TranslateLanguageHelper.loadPrefs(core: core)
     }
 
     private func toggle(_ p: TranslateProviderConfig, enabled: Bool) {
@@ -1394,8 +1775,8 @@ struct TranslateSettingsSection: View {
             errorMsg = nil
             reload()
             #if os(macOS)
-            ForeignFocus.shared.tick &+= 1
-            ForeignFocus.shared.flash(p.name, enabled ? String(localized: "已开启") : String(localized: "已停用"))
+            ToolsFocus.shared.tick &+= 1
+            ToolsFocus.shared.flash(p.name, enabled ? String(localized: "已开启") : String(localized: "已停用"))
             #endif
             NotificationCenter.default.post(name: .translateSettingsChanged, object: nil)
         } catch {
@@ -1414,8 +1795,8 @@ struct TranslateSettingsSection: View {
             reload()
         }
         #if os(macOS)
-        ForeignFocus.shared.tick &+= 1
-        ForeignFocus.shared.flash(movedName, String(localized: "顺序已更新"))
+        ToolsFocus.shared.tick &+= 1
+        ToolsFocus.shared.flash(movedName, String(localized: "顺序已更新"))
         #endif
         NotificationCenter.default.post(name: .translateSettingsChanged, object: nil)
     }
@@ -1434,8 +1815,8 @@ struct TranslateSettingsSection: View {
             reload()
         }
         #if os(macOS)
-        ForeignFocus.shared.tick &+= 1
-        ForeignFocus.shared.flash(movedName, String(localized: "顺序已更新"))
+        ToolsFocus.shared.tick &+= 1
+        ToolsFocus.shared.flash(movedName, String(localized: "顺序已更新"))
         #endif
         NotificationCenter.default.post(name: .translateSettingsChanged, object: nil)
         return true
@@ -1444,15 +1825,16 @@ struct TranslateSettingsSection: View {
     private func remove(_ p: TranslateProviderConfig) {
         withAnimation(YYMotion.quick) {
             try? core.removeTranslateProvider(id: p.id)
+            TranslatePrefs.deleteCredentials(for: p.id)
             reload()
         }
         #if os(macOS)
-        if ForeignFocus.shared.selected == .translate(p.id) {
-            ForeignFocus.shared.selected = nil
+        if ToolsFocus.shared.selected == .translate(p.id) {
+            ToolsFocus.shared.selected = nil
         }
-        ForeignFocus.shared.pingStates.removeValue(forKey: p.id)
-        ForeignFocus.shared.tick &+= 1
-        ForeignFocus.shared.flash(p.name, String(localized: "已移除"))
+        ToolsFocus.shared.pingStates.removeValue(forKey: p.id)
+        ToolsFocus.shared.tick &+= 1
+        ToolsFocus.shared.flash(p.name, String(localized: "已移除"))
         #endif
         NotificationCenter.default.post(name: .translateSettingsChanged, object: nil)
     }
@@ -1506,10 +1888,13 @@ private struct TranslateProviderRowMac: View {
                     TranslateBrandOrb(source: .provider(provider.kind), size: 26)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(provider.name)
-                            .font(.yy(size: 12.5, weight: .medium))
-                            .foregroundStyle(YYColor.t1)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(provider.name)
+                                .font(.yy(size: 12.5, weight: .medium))
+                                .foregroundStyle(YYColor.t1)
+                                .lineLimit(1)
+                            TranslatePricingBadge(info: translateProviderPricing(kind: provider.kind), compact: false)
+                        }
                         Text(detailText)
                             .font(.yy(size: 10.5))
                             .foregroundStyle(isFailed ? YYColor.danger : YYColor.t3)
@@ -1604,6 +1989,7 @@ struct TranslateProviderInspectorPanel: View {
     @State private var apiSecret: String
     @State private var enabled: Bool
     @State private var exists: Bool
+    @State private var saveError: String?
 
     init(core: YuyueCore, providerID: String, onBack: @escaping () -> Void) {
         self.core = core
@@ -1632,13 +2018,13 @@ struct TranslateProviderInspectorPanel: View {
             endpoint: endpoint,
             httpMethod: kind == .customHttp ? httpMethod : "",
             headersJson: kind == .customHttp ? headersJson : "",
-            bodyTemplate: kind == .customHttp ? bodyTemplate : "",
+            bodyTemplate: (kind == .customHttp || translateKindHasModel(kind)) ? bodyTemplate : "",
             resultJsonPath: kind == .customHttp ? resultJsonPath : ""
         )
     }
 
     var body: some View {
-        let focus = ForeignFocus.shared
+        let focus = ToolsFocus.shared
         let ping = focus.pingStates[providerID] ?? .idle
         let displayName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? String(localized: "未命名")
@@ -1646,7 +2032,10 @@ struct TranslateProviderInspectorPanel: View {
         if exists {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForeignInspectorBackButton(action: onBack)
+                    ForeignInspectorBackButton(
+                        title: String(localized: "概览"),
+                        action: onBack
+                    )
                     PanelHeader(
                         title: displayName,
                         detail: "\(enabled ? String(localized: "已开启") : String(localized: "已停用")) · \(translateKindShortTag(kind))"
@@ -1666,6 +2055,14 @@ struct TranslateProviderInspectorPanel: View {
                         onSubmit: { persist(resetPing: false, announce: true) }
                     ) {
                         EmptyView()
+                    }
+                    if let saveError {
+                        Text(saveError)
+                            .font(.yy(size: 11))
+                            .lineSpacing(2)
+                            .foregroundStyle(YYColor.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 6)
                     }
                     PanelCard {
                         PanelButton(systemImage: "waveform.path.ecg", tint: YYColor.ok) {
@@ -1693,6 +2090,7 @@ struct TranslateProviderInspectorPanel: View {
                     }
                     PanelDestructive(String(localized: "移除 \(displayName)")) {
                         try? core.removeTranslateProvider(id: providerID)
+                        TranslatePrefs.deleteCredentials(for: providerID)
                         exists = false
                         focus.pingStates.removeValue(forKey: providerID)
                         focus.tick &+= 1
@@ -1729,16 +2127,25 @@ struct TranslateProviderInspectorPanel: View {
 
     private func persist(resetPing: Bool, announce: Bool) {
         let cfg = currentConfig
-        guard !cfg.name.isEmpty else { return }
-        guard (try? core.saveTranslateProvider(provider: cfg)) != nil else { return }
+        guard !cfg.name.isEmpty else {
+            saveError = String(localized: "请填写翻译引擎名称")
+            return
+        }
+        do {
+            _ = try core.saveTranslateProvider(provider: cfg)
+            saveError = nil
+        } catch {
+            saveError = Library.message(for: error)
+            return
+        }
         TranslatePrefs.setApiKey(apiKey, for: providerID)
         TranslatePrefs.setApiSecret(apiSecret, for: providerID)
         if resetPing {
-            ForeignFocus.shared.pingStates[providerID] = .idle
+            ToolsFocus.shared.pingStates[providerID] = .idle
         }
-        ForeignFocus.shared.tick &+= 1
+        ToolsFocus.shared.tick &+= 1
         if announce {
-            ForeignFocus.shared.flash(cfg.name)
+            ToolsFocus.shared.flash(cfg.name)
         }
         NotificationCenter.default.post(name: .translateSettingsChanged, object: nil)
     }
@@ -1790,10 +2197,27 @@ private struct TranslateProviderFormCard<Footer: View>: View {
     @Binding var apiSecret: String
     var onSubmit: () -> Void = {}
     @ViewBuilder var footer: () -> Footer
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let pricing = translateProviderPricing(kind: kind)
         VStack(alignment: .leading, spacing: 6) {
             PanelCard {
+                PanelRow {
+                    Text("资费类型")
+                } trailing: {
+                    HStack(spacing: 8) {
+                        TranslatePricingBadge(info: pricing, compact: false)
+                        if let url = URL(string: pricing.keyUrl), !pricing.keyUrl.isEmpty {
+                            Button { openURL(url) } label: {
+                                YYOpenLabel(String(localized: "免费获取密钥"))
+                                    .font(.yy(size: 11.5, weight: .medium))
+                                    .foregroundStyle(YYTint.standard.accent)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 PanelField(
                     label: String(localized: "名称"),
                     text: $name,
@@ -1801,13 +2225,31 @@ private struct TranslateProviderFormCard<Footer: View>: View {
                     mono: false,
                     submit: onSubmit
                 )
-                if kind == .tencentTmt {
+                if kind == .bilibiliTranslate {
+                    PanelField(label: String(localized: "模型"), text: $bodyTemplate, prompt: pricing.defaultModel, submit: onSubmit)
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
+                } else if translateKindIsFreeLLM(kind) {
+                    PanelField(label: String(localized: "API 密钥"), text: $apiKey, prompt: String(localized: "粘贴免费 API 密钥"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "模型"), text: $bodyTemplate, prompt: pricing.defaultModel, submit: onSubmit)
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
+                } else if kind == .tencentTmt {
                     PanelField(label: "SecretId", text: $apiKey, prompt: "AKID…", submit: onSubmit)
                     PanelField(label: "SecretKey", text: $apiSecret, prompt: String(localized: "粘贴密钥"), secure: true, revealable: true, submit: onSubmit)
                     PanelField(label: String(localized: "地域"), text: $endpoint, prompt: "ap-guangzhou", submit: onSubmit)
+                } else if kind == .volcengineMt {
+                    PanelField(label: "AccessKeyId", text: $apiKey, prompt: "AKLT…", submit: onSubmit)
+                    PanelField(label: "SecretAccessKey", text: $apiSecret, prompt: String(localized: "粘贴密钥"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
+                } else if kind == .baiduFanyi {
+                    PanelField(label: "APP ID", text: $apiKey, prompt: String(localized: "数字 APP ID"), submit: onSubmit)
+                    PanelField(label: String(localized: "密钥"), text: $apiSecret, prompt: String(localized: "粘贴密钥"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
                 } else if kind == .deepLFree {
-                    PanelField(label: "API Key", text: $apiKey, prompt: "xxxx…:fx", secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "API 密钥"), text: $apiKey, prompt: "xxxx…:fx", secure: true, revealable: true, submit: onSubmit)
                     PanelField(label: String(localized: "代理地址"), text: $endpoint, prompt: String(localized: "可不填"), submit: onSubmit)
+                } else if kind == .myMemory {
+                    PanelField(label: String(localized: "邮箱"), text: $apiKey, prompt: String(localized: "选填，提额至 5 万字/日"), submit: onSubmit)
+                    PanelField(label: String(localized: "镜像地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连"), submit: onSubmit)
                 } else if kind == .customHttp {
                     PanelStackedField(
                         label: String(localized: "接口地址"),
@@ -1839,7 +2281,7 @@ private struct TranslateProviderFormCard<Footer: View>: View {
                         YYSegments(items: [("POST", "POST"), ("GET", "GET")], selection: $httpMethod, small: true)
                             .frame(width: 112)
                     }
-                    PanelField(label: "Key", text: $apiKey, prompt: String(localized: "可不填（{{key}}）"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "密钥"), text: $apiKey, prompt: String(localized: "可不填（{{key}}）"), secure: true, revealable: true, submit: onSubmit)
                     PanelField(label: String(localized: "请求头"), text: $headersJson, prompt: String(localized: "选填 JSON"), submit: onSubmit)
                     if httpMethod == "POST" {
                         PanelStackedField(
@@ -1881,8 +2323,9 @@ private struct TranslateProviderAddSheet: View {
     }
 
     private static let groups: [GroupDef] = [
-        GroupDef(id: "free", title: String(localized: "免配置免费"), kinds: [.microsoftEdge, .googleFree, .lingva]),
-        GroupDef(id: "quota", title: String(localized: "官方免费额度"), kinds: [.tencentTmt, .deepLFree]),
+        GroupDef(id: "free", title: String(localized: "免密钥免费"), kinds: [.microsoftEdge, .googleFree, .bilibiliTranslate, .myMemory, .lingva]),
+        GroupDef(id: "llm", title: String(localized: "免费 / 限时免费大模型"), kinds: [.zhipuFree, .siliconFlowFree, .xiaomiMimo]),
+        GroupDef(id: "quota", title: String(localized: "官方免费额度"), kinds: [.tencentTmt, .volcengineMt, .baiduFanyi, .deepLFree]),
     ]
 
     let core: YuyueCore
@@ -1899,6 +2342,8 @@ private struct TranslateProviderAddSheet: View {
     @State private var apiKey = ""
     @State private var apiSecret = ""
     @State private var checking = false
+    @State private var checkGeneration = 0
+    @State private var checkTask: Task<Void, Never>?
     @State private var errorMsg: String?
 
     var body: some View {
@@ -1912,19 +2357,21 @@ private struct TranslateProviderAddSheet: View {
         }
         .animation(YYMotion.standard, value: step)
         .padding(.horizontal, YYUI.s(16))
-        .padding(.bottom, YYUI.s(14))
+        .padding(.bottom, YYUI.s(16))
         .padding(.top, YYUI.sheetGrabberTop)
         #if os(macOS)
-        .frame(width: 480, height: 438, alignment: .top)
+        .frame(width: 496, height: step == .pick ? 640 : 510, alignment: .top)
+        .background(MacPaperSize(width: 496, height: step == .pick ? 640 : 510))
         #else
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         #endif
-        .background(yySettingsSheetBackground)
+        .background(YYColor.bg)
+        .onDisappear { cancelCheck() }
     }
 
     private var pickerView: some View {
         VStack(alignment: .leading, spacing: 0) {
-            YYSheetHeader(title: String(localized: "添加翻译引擎"), subtitle: String(localized: "外文"), close: onClose)
+            YYSheetHeader(title: String(localized: "添加翻译引擎"), subtitle: String(localized: "工具"), close: onClose)
             ScrollView {
                 VStack(alignment: .leading, spacing: YYUI.s(13)) {
                     ForEach(Self.groups) { group in
@@ -1938,18 +2385,16 @@ private struct TranslateProviderAddSheet: View {
                                 spacing: YYUI.s(6)
                             ) {
                                 ForEach(group.kinds, id: \.self) { kind in
+                                    let pricing = translateProviderPricing(kind: kind)
                                     Button { openForm(kind) } label: {
                                         HStack(spacing: YYUI.s(8)) {
                                             TranslateBrandOrb(source: .provider(kind), size: 24)
-                                            VStack(alignment: .leading, spacing: 1.5) {
+                                            VStack(alignment: .leading, spacing: 3) {
                                                 Text(translateKindTitle(kind))
                                                     .font(YYUI.font(11.5))
                                                     .foregroundStyle(YYColor.t1)
                                                     .lineLimit(1)
-                                                Text(translateKindShortTag(kind))
-                                                    .font(YYUI.font(9.5))
-                                                    .foregroundStyle(YYColor.t3)
-                                                    .lineLimit(1)
+                                                TranslatePricingBadge(info: pricing, compact: false)
                                             }
                                             Spacer(minLength: 0)
                                             Image(systemName: "chevron.right")
@@ -1999,7 +2444,7 @@ private struct TranslateProviderAddSheet: View {
         if translateKindNeedsKey(kind) && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return false
         }
-        if kind == .tencentTmt && apiSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if translateKindNeedsSecret(kind) && apiSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return false
         }
         if kind == .customHttp && endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -2013,7 +2458,7 @@ private struct TranslateProviderAddSheet: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: YYUI.s(6)) {
                 Button {
-                    checking = false
+                    cancelCheck()
                     errorMsg = nil
                     step = .pick
                 } label: {
@@ -2028,7 +2473,7 @@ private struct TranslateProviderAddSheet: View {
                 if kind != .customHttp {
                     TranslateBrandOrb(source: .provider(kind), size: 19)
                 }
-                YYSheetHeader(title: translateKindTitle(kind), subtitle: String(localized: "外文"), close: onClose)
+                YYSheetHeader(title: translateKindTitle(kind), subtitle: String(localized: "工具"), close: onClose)
             }
 
             ScrollView {
@@ -2088,17 +2533,26 @@ private struct TranslateProviderAddSheet: View {
     }
 
     private func openForm(_ kind: TranslateProviderKind) {
+        cancelCheck()
         name = translateDefaultName(kind)
         endpoint = translateDefaultEndpoint(kind)
         httpMethod = "POST"
         headersJson = kind == .customHttp ? "{\"Authorization\":\"Bearer {{key}}\"}" : ""
-        bodyTemplate = "{\"text\":\"{{text}}\",\"source_lang\":\"{{from_upper}}\",\"target_lang\":\"{{to_upper}}\"}"
+        bodyTemplate = kind == .customHttp
+            ? "{\"text\":\"{{text}}\",\"source_lang\":\"{{from_upper}}\",\"target_lang\":\"{{to_upper}}\"}"
+            : ""
         resultJsonPath = "$.data"
         apiKey = ""
         apiSecret = ""
-        checking = false
         errorMsg = nil
         step = .form(kind)
+    }
+
+    private func cancelCheck() {
+        checkGeneration &+= 1
+        checkTask?.cancel()
+        checkTask = nil
+        checking = false
     }
 
     private func draftConfig(_ kind: TranslateProviderKind) -> TranslateProviderConfig {
@@ -2110,17 +2564,19 @@ private struct TranslateProviderAddSheet: View {
             endpoint: endpoint,
             httpMethod: kind == .customHttp ? httpMethod : "",
             headersJson: kind == .customHttp ? headersJson : "",
-            bodyTemplate: kind == .customHttp ? bodyTemplate : "",
+            bodyTemplate: (kind == .customHttp || translateKindHasModel(kind)) ? bodyTemplate : "",
             resultJsonPath: kind == .customHttp ? resultJsonPath : ""
         )
     }
 
     private func checkAndAdd(_ kind: TranslateProviderKind) {
+        cancelCheck()
+        let gen = checkGeneration
         let draft = draftConfig(kind)
         let creds = TranslateCredentials(apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines), apiSecret: apiSecret.trimmingCharacters(in: .whitespacesAndNewlines), bearerToken: "")
         checking = true
         errorMsg = nil
-        Task {
+        checkTask = Task {
             let res = await TranslateHttpClient.shared.execute(
                 provider: draft,
                 credentials: creds,
@@ -2128,6 +2584,8 @@ private struct TranslateProviderAddSheet: View {
                 sourceLang: "en",
                 targetLang: "zh-Hans"
             )
+            guard !Task.isCancelled, gen == checkGeneration, step == .form(kind) else { return }
+            checkTask = nil
             checking = false
             if res.ok, !res.translations.isEmpty {
                 saveProvider(kind, latencyMs: res.latencyMs)
@@ -2138,6 +2596,7 @@ private struct TranslateProviderAddSheet: View {
     }
 
     private func saveProvider(_ kind: TranslateProviderKind, latencyMs: Int?) {
+        cancelCheck()
         do {
             let saved = try core.saveTranslateProvider(provider: draftConfig(kind))
             TranslatePrefs.setApiKey(apiKey, for: saved.id)
@@ -2196,7 +2655,7 @@ private struct TranslateProviderEditSheet: View {
             endpoint: endpoint,
             httpMethod: existing.kind == .customHttp ? httpMethod : "",
             headersJson: existing.kind == .customHttp ? headersJson : "",
-            bodyTemplate: existing.kind == .customHttp ? bodyTemplate : "",
+            bodyTemplate: (existing.kind == .customHttp || translateKindHasModel(existing.kind)) ? bodyTemplate : "",
             resultJsonPath: existing.kind == .customHttp ? resultJsonPath : ""
         )
     }
@@ -2250,6 +2709,7 @@ private struct TranslateProviderEditSheet: View {
                     }
                     PanelDestructive(String(localized: "移除 \(existing.name)")) {
                         try? core.removeTranslateProvider(id: existing.id)
+                        TranslatePrefs.deleteCredentials(for: existing.id)
                         onSaved()
                     }
                 }

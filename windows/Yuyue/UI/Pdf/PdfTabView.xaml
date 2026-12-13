@@ -183,7 +183,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Button x:Name="PdfSelNoteBtn" Grid.Column="0" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="想法" FontSize="11.5" Click="PdfSelNote_Click" />
-                            <Button Grid.Column="2" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="从这听" FontSize="11.5" Click="PdfSelSpeak_Click" />
+                            <Button Grid.Column="2" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="从此处朗读" FontSize="11.5" Click="PdfSelSpeak_Click" />
                             <Button Grid.Column="4" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="查词" FontSize="11.5" Click="PdfSelLookup_Click" />
                             <Button Grid.Column="6" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="翻译" FontSize="11.5" Foreground="{ThemeResource YYAccentBrush}" Click="PdfSelTranslate_Click" />
                             <Button Grid.Column="8" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="复制" FontSize="11.5" Click="PdfSelCopy_Click" />
@@ -273,7 +273,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <Button x:Name="TtsPrevBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="28" Height="28" Padding="0" Click="TtsPrev_Click" />
-                    <Button x:Name="TtsPlayBtn" Style="{StaticResource YYFluentAccentButtonStyle}" Width="34" Height="26" MinHeight="26" Padding="0" CornerRadius="13" Click="ToggleListen_Click" />
+                    <Button x:Name="TtsPlayBtn" Style="{StaticResource YYFluentAccentButtonStyle}" BorderThickness="0" Width="34" Height="26" MinHeight="26" Padding="0" CornerRadius="13" Click="ToggleListen_Click" />
                     <Button x:Name="TtsNextBtn" Style="{StaticResource YYToolbarIconButtonStyle}" Width="28" Height="28" Padding="0" Click="TtsNext_Click" />
                 </StackPanel>
                 <TextBlock x:Name="TtsLineText" Grid.Column="1" FontSize="12" Foreground="{ThemeResource YYText1Brush}" MaxLines="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

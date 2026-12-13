@@ -6,6 +6,7 @@ import YuyueCore
 #if canImport(UIKit)
 import UIKit
 #elseif os(macOS)
+import AppKit
 import SystemConfiguration
 #endif
 
@@ -29,10 +30,10 @@ extension BlockedBook {
                 title = String(localized: "找不到这本书的文件")
                 reimport = true
             case .PermissionDenied:
-                title = String(localized: "读不到这个文件")
+                title = String(localized: "无法读取此文件")
                 reimport = true
             case .TooLarge:
-                title = String(localized: "这本书太大了")
+                title = String(localized: "文件体积过大")
                 reimport = false
             case .Empty:
                 title = String(localized: "这个文件是空的")
@@ -158,6 +159,30 @@ final class Library {
         podcastHub = PodcastHub(core: core, dataDir: dir)
         #if os(macOS)
         linkedAccess = LinkedSourceAccess(dataDir: dir)
+        CaptionEngine.shared.onOpenBook = { [weak self] bookID in
+            if OneWindowPerBook.bringToFront(bookID) {
+                NSApp.activate(ignoringOtherApps: true)
+                return
+            }
+            if let self, let book = self.books.first(where: { $0.id == bookID }) {
+                guard self.open(book, nil) else { return }
+            }
+            MacMenuBar.openWindow?(id: "reader", value: bookID)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        #else
+        CaptionEngine.shared.onOpenBook = { [weak self] bookID in
+            self?.presented = bookID
+        }
+        CaptionEngine.shared.onOpenShelf = { [weak self] in
+            self?.presented = nil
+        }
+        #endif
+        CaptionEngine.shared.onPlayBook = { [weak self] bookID, ensurePlaying in
+            guard let self else { return false }
+            return self.playInBackground(bookID: bookID, ensurePlaying: ensurePlaying)
+        }
+        #if os(macOS)
         #if DEBUG
         // `-debugSynth 1`: say one line with the default narrator card and log what came back.
         if UserDefaults.standard.bool(forKey: "debugSynth") {
@@ -218,6 +243,7 @@ final class Library {
             books = try core.books()
             collections = try core.collections()
             Papers.shared.load(core)
+            CaptionEngine.shared.syncCatalog(books: books, collections: collections)
         } catch {
             alert = Self.message(for: error)
         }
@@ -334,8 +360,104 @@ final class Library {
                 m.player?.pause()
                 return
             }
+            if let p = oldValue as? PdfModel, openPdfs.contains(p) {
+                p.player?.pause()
+                return
+            }
             #endif
             oldValue.stopAndClose()
+        }
+    }
+
+    /// Pauses any active audio other than `bookID` (podcasts, open windows, or previous headless playback)
+    /// so switching books from Desktop Book-Lyrics never overlaps two voices.
+    private func pauseOtherAudio(except bookID: String) {
+        if podcastHub.isPlaying {
+            podcastHub.pause()
+        }
+        #if os(macOS)
+        for model in openModels.allObjects where model.bookID != bookID && model.isPlaying {
+            model.player?.pause()
+        }
+        for pdf in openPdfs.allObjects where pdf.bookID != bookID && pdf.isPlaying {
+            pdf.player?.pause()
+        }
+        #endif
+        if let held = nowPlaying, held.bookID != bookID {
+            nowPlaying = nil
+            #if os(macOS)
+            if let m = held as? ReaderModel, openModels.contains(m) {
+                m.player?.pause()
+            } else if let p = held as? PdfModel, openPdfs.contains(p) {
+                p.player?.pause()
+            } else {
+                held.stopAndClose()
+            }
+            #else
+            held.stopAndClose()
+            #endif
+        }
+    }
+
+    /// Starts or toggles audio playback for `bookID` directly in the background without opening or
+    /// activating a reader window (used by Desktop Book-Lyrics Book Picker & Play controls).
+    @discardableResult
+    func playInBackground(bookID: String, ensurePlaying: Bool = true) -> Bool {
+        if let held = nowPlaying, held.bookID == bookID {
+            pauseOtherAudio(except: bookID)
+            if !ensurePlaying || !held.isPlaying {
+                held.togglePlay()
+            }
+            return true
+        }
+        #if os(macOS)
+        if let openModel = openModels.allObjects.first(where: { $0.bookID == bookID }) {
+            pauseOtherAudio(except: bookID)
+            if !ensurePlaying || !openModel.isPlaying {
+                openModel.togglePlay()
+            }
+            return true
+        }
+        if let openPdf = openPdfs.allObjects.first(where: { $0.bookID == bookID }) {
+            pauseOtherAudio(except: bookID)
+            if !ensurePlaying || !openPdf.isPlaying {
+                openPdf.togglePlay()
+            }
+            return true
+        }
+        #endif
+        guard let book = books.first(where: { $0.id == bookID && $0.available && !$0.record && $0.format != .podcast }) else {
+            return false
+        }
+        #if os(macOS)
+        linkedAccess.ensureAccess(forBookID: bookID)
+        #endif
+        pauseOtherAudio(except: bookID)
+        switch book.format {
+        case .audio:
+            let audio = AudiobookPlayer(library: self, book: book)
+            guard audio.recording != nil else { return false }
+            nowPlaying = audio
+            audio.play()
+            return true
+        case .pdf:
+            let pdf = PdfModel(library: self, bookID: bookID)
+            guard pdf.opened, pdf.player != nil else {
+                pdf.close()
+                return false
+            }
+            nowPlaying = pdf
+            pdf.togglePlay()
+            return true
+        default:
+            let model = ReaderModel(library: self, bookID: bookID)
+            guard model.detail != nil, model.player != nil else {
+                model.close()
+                return false
+            }
+            nowPlaying = model
+            model.playFromSavedOrCurrent()
+            return true
         }
     }
     #if os(iOS)
@@ -488,8 +610,8 @@ final class Library {
         run { made = try core.addRecordBook(title: title, authors: [], status: status) }
         return made
     }
-
     #endif
+
     /// 只删文件，留下记录.
     func keepRecordOnly(_ book: BookSummary) {
         closeOpenBook(book.id)
@@ -678,7 +800,7 @@ final class Library {
     #if DEBUG
     /// A delete note that puts nothing back, to look at it; it stays until something replaces it.
     func debugToast() {
-        toast = Toast(icon: "trash", danger: true, title: String(localized: "已删除《三体》"), detail: String(localized: "笔记和进度都留着")) {}
+        toast = Toast(icon: "trash", danger: true, title: String(localized: "已删除《三体》"), detail: String(localized: "已保留笔记与阅读进度")) {}
     }
     #endif
 
@@ -709,7 +831,7 @@ final class Library {
         NotificationCenter.default.post(name: .notesChanged, object: nil)
         let one = marks.count == 1 ? marks[0].1 : nil
         let thoughts = marks.filter { $0.1.note != nil }.count
-        let detail = one.map { $0.note == nil ? "“\($0.text.prefix(16))”" : String(localized: "想法也一起删了") }
+        let detail = one.map { $0.note == nil ? "“\($0.text.prefix(16))”" : String(localized: "关联想法已一并删除") }
             ?? (thoughts > 0 ? String(localized: "其中包含 \(thoughts) 条想法") : String(localized: "\(marks.count) 条划线"))
         show(Toast(icon: "highlighter", danger: true, title: one == nil ? String(localized: "已删除 \(marks.count) 条") : String(localized: "已删除划线"), detail: detail) { [weak self] in
             _ = try? self?.core.restoreMarks(refs: refs)
@@ -1293,11 +1415,11 @@ final class Library {
         if state.settled { imports[i].took = Date.now.timeIntervalSince(importsStarted) }
     }
 
-    /// `萧红 · 已放进“全部”`.
+    /// `萧红 · 已加入「全部」`.
     private static func importedLine(_ book: BookSummary, place: String) -> String {
         var parts: [String] = []
         if !book.authors.isEmpty { parts.append(book.authors.joined(separator: String(localized: "、"))) }
-        parts.append(String(localized: "已放进“\(place)”"))
+        parts.append(String(localized: "已加入「\(place)」"))
         return parts.joined(separator: " · ")
     }
 
@@ -1387,7 +1509,7 @@ final class Library {
         let linked = isLinked(book.id)
         closeOpenBook(book.id)
         run { try core.deleteBook(id: book.id) }
-        let detail = linked ? String(localized: "原文件不会被删除，笔记和进度都留着") : String(localized: "笔记和进度都留着")
+        let detail = linked ? String(localized: "原文件不受影响，已保留笔记与阅读进度") : String(localized: "已保留笔记与阅读进度")
         show(Toast(icon: "trash", danger: true, title: String(localized: "已删除《\(book.title)》"), detail: detail) { [weak self] in
             self?.run { _ = try self?.core.restoreBook(id: book.id) }
         })
@@ -1406,7 +1528,7 @@ final class Library {
         run {
             for id in ids { try core.deleteBook(id: id) }
         }
-        let detail = anyLinked ? String(localized: "原文件不会被删除，笔记和进度都留着") : String(localized: "笔记和进度都留着")
+        let detail = anyLinked ? String(localized: "原文件不受影响，已保留笔记与阅读进度") : String(localized: "已保留笔记与阅读进度")
         show(Toast(icon: "trash", danger: true, title: String(localized: "已删除 \(books.count) 本书"), detail: detail) { [weak self] in
             self?.run {
                 for id in ids { _ = try self?.core.restoreBook(id: id) }
@@ -1524,6 +1646,64 @@ final class Library {
         }
     }
 
+    /// Returns an app-defined localized description when `error` is one of Yuyue's own typed errors.
+    /// Never dumps raw system `NSError` or framework strings.
+    static func appErrorMessage(for error: Error) -> String? {
+        switch error {
+        case let e as CompanionError: return e.errorDescription
+        case let e as CloudVoice.Failure: return e.errorDescription
+        case let e as CloneEngine.Failure: return e.errorDescription
+        case let e as CardVoiceError: return e.errorDescription
+        case let e as KokoroError: return e.errorDescription
+        case let e as BookRoles.RoleVoiceError: return e.errorDescription
+        case let e as DramaSynth.PlaybackError: return e.errorDescription
+        case let e as NoteExport.Failure: return e.errorDescription
+        case let e as RemoteError: return e.errorDescription
+        case let e as OpenRouterSignIn.Failure: return e.errorDescription
+        case let e as DocumentPickerError: return e.errorDescription
+        case let e as Feedback.Problem: return e.errorDescription
+        case let e as SyncError: return Sync.message(for: e)
+        case let e as AudiobookError: return e.message
+        default: return nil
+        }
+    }
+
+    /// Maps an arbitrary error to a calm user-facing Chinese message, using `fallback` for raw OS/framework errors.
+    static func userMessage(for error: Error, fallback: String = String(localized: "操作未能完成，请稍后重试")) -> String {
+        if isOutOfSpace(error) { return String(localized: "存储空间不足，请清理空间后重试") }
+        if let lost = offline(error) { return lost }
+        if let known = appErrorMessage(for: error), !known.isEmpty { return known }
+        if error is CoreError { return message(for: error) }
+        return fallback
+    }
+
+    /// Nonisolated variant for background `@concurrent` synthesis/transcription workers.
+    nonisolated static func backgroundErrorMessage(for error: Error, fallback: String) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet:
+                return String(localized: "当前未连接网络，请联网后重试")
+            case .networkConnectionLost, .timedOut:
+                return String(localized: "网络连接中断，请恢复网络后重试")
+            default:
+                break
+            }
+        }
+        switch error {
+        case let e as CompanionError: return e.errorDescription ?? fallback
+        case let e as CloudVoice.Failure: return e.errorDescription ?? fallback
+        case let e as CloneEngine.Failure: return e.errorDescription ?? fallback
+        case let e as CardVoiceError: return e.errorDescription ?? fallback
+        case let e as KokoroError: return e.errorDescription ?? fallback
+        case let e as BookRoles.RoleVoiceError: return e.errorDescription ?? fallback
+        case let e as DramaSynth.PlaybackError: return e.errorDescription ?? fallback
+        case let e as NoteExport.Failure: return e.errorDescription ?? fallback
+        case let e as RemoteError: return e.errorDescription ?? fallback
+        case let e as Feedback.Problem: return e.errorDescription ?? fallback
+        default: return fallback
+        }
+    }
+
     static func message(for error: Error) -> String {
         if let error = error as? PdfInfoReader.Failure {
             return error == .locked ? String(localized: "此 PDF 受密码保护，无法打开") : String(localized: "无法读取此 PDF 文件")
@@ -1534,26 +1714,31 @@ final class Library {
             #if os(iOS)
             return String(localized: "没有权限读取这个文件，请重新从「导入」选择")
             #else
-            return String(localized: "没有权限读这个文件，从访达拖进来或用“导入”选一次就行")
+            return String(localized: "没有权限读取此文件，请从访达拖入或通过「导入」重新选择")
             #endif
         }
-        guard let error = error as? CoreError else { return error.localizedDescription }
+        if let known = appErrorMessage(for: error), !known.isEmpty { return known }
+        guard let error = error as? CoreError else { return String(localized: "操作未能完成，请稍后重试") }
         switch error {
         case .Unsupported: return String(localized: "不支持这种文件，目前能打开 EPUB、PDF、MOBI、AZW3、TXT、MD")
         case .Protected: return String(localized: "此书受 DRM 版权保护，暂无法打开")
         case .Empty: return String(localized: "这个文件是空的，里面没有内容")
-        case .TooLarge: return String(localized: "这本书太大了，读不进来")
+        case .TooLarge: return String(localized: "文件体积过大，暂无法导入")
         case .PasswordProtected: return String(localized: "此压缩包受密码保护，无法打开")
         case .PermissionDenied:
             #if os(iOS)
             return String(localized: "没有权限读取这个文件，请重新从「导入」选择")
             #else
-            return String(localized: "没有权限读这个文件，从访达拖进来或用“导入”选一次就行")
+            return String(localized: "没有权限读取此文件，请从访达拖入或通过「导入」重新选择")
             #endif
         case .OutOfSpace: return String(localized: "磁盘空间不足，请清理空间后重新导入")
         case .BadBook: return String(localized: "无法读取此书，文件可能已损坏或格式不匹配")
         case .NotFound: return String(localized: "找不到此书文件，可能已被移动或删除。请从书架移除后重新导入。")
-        case .Io(let message), .Db(let message), .Invalid(let message): return String(localized: "出错了（\(message)）")
+        case .Io: return String(localized: "读写文件失败，请确认文件可用后重试")
+        case .Db: return String(localized: "本地书库读写异常，请重启语阅后重试")
+        case .Invalid(let message):
+            let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? String(localized: "文件格式或内容异常，无法处理") : clean
         }
     }
 
@@ -1584,8 +1769,8 @@ final class Library {
     /// The network went, or was never there: said plainly, with what happens next.
     static func offline(_ error: Error) -> String? {
         switch (error as? URLError)?.code {
-        case .notConnectedToInternet?: String(localized: "没有联网，连上网再试")
-        case .networkConnectionLost?, .timedOut?: String(localized: "网断了，下载停在半路。连好网再点一次，会重新下")
+        case .notConnectedToInternet?: String(localized: "当前未连接网络，请联网后重试")
+        case .networkConnectionLost?, .timedOut?: String(localized: "网络连接中断，下载未完成。恢复网络后请重试。")
         default: nil
         }
     }

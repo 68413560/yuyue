@@ -196,7 +196,7 @@ public sealed class RemoteLibraryService
         }
         catch (Exception ex)
         {
-            return (false, $"连接失败：{ex.Message}");
+            return (false, UserErrorFormatter.Format(ex, "连接失败，请检查地址与网络后重试"));
         }
     }
 
@@ -215,7 +215,7 @@ public sealed class RemoteLibraryService
             using var resp = await client.SendAsync(req, ct);
             if (resp.StatusCode == HttpStatusCode.MethodNotAllowed)
             {
-                throw new InvalidOperationException("这个地址不是 WebDAV 入口（HTTP 405），请确认路径包含 /dav/（OpenList / AList 需填到具体网盘目录）。");
+                throw new UserFacingException("路径不是有效的 WebDAV 目录，请确认地址包含 /dav/（OpenList / AList 请填写到具体网盘目录）。");
             }
             resp.EnsureSuccessStatusCode();
 
@@ -460,7 +460,7 @@ public sealed class RemoteLibraryService
         CancellationToken ct = default)
     {
         if (audioTracks.Count == 0)
-            throw new InvalidOperationException("当前文件夹里没有可播放的音频文件。");
+            throw new UserFacingException("当前文件夹中没有可播放的音频文件。");
 
         using var client = CreateClient(src, timeoutSec: 120);
         var parts = new List<AudioIdPart>(audioTracks.Count);
@@ -479,7 +479,7 @@ public sealed class RemoteLibraryService
                 using var headResp = await client.SendAsync(headReq, ct);
                 size = headResp.Content.Headers.ContentLength ?? 0;
             }
-            if (size <= 0) throw new InvalidOperationException($"无法获取音频大小：{tr.Title}");
+            if (size <= 0) throw new UserFacingException($"无法获取音频文件大小：{tr.Title}");
 
             byte[] headSlice = await FetchRangeBytesAsync(client, tr.Url, 0, Math.Min(size - 1, HashSliceBytes - 1), ct);
             long tailStart = Math.Max(0, size - HashSliceBytes);
@@ -1065,7 +1065,7 @@ public sealed class RemoteLibraryService
             }
             catch (Exception ex)
             {
-                if (!modalClosed) SetFooterStatus($"边下边听准备失败：{ex.Message}", p.Danger);
+                if (!modalClosed) SetFooterStatus(UserErrorFormatter.Format(ex, "边下边听准备失败，请重试"), p.Danger);
             }
             finally { if (!modalClosed) streamAllBtn.IsEnabled = true; }
         };
@@ -1326,7 +1326,7 @@ public sealed class RemoteLibraryService
                                 if (modalClosed) return;
                                 actBtn.IsEnabled = true;
                                 actBtn.Content = L10n.T("重试");
-                                SetFooterStatus($"下载失败：{ex.Message}", p.Danger);
+                                SetFooterStatus(UserErrorFormatter.Format(ex, "下载失败，请稍后重试"), p.Danger);
                             }
                         }
                     };
@@ -1363,11 +1363,11 @@ public sealed class RemoteLibraryService
                 if (modalClosed || mySeq != loadSeq) return;
                 // Keep discovered `currentSearchTpl` intact on transient network failure (#24)
                 searchBox.Visibility = currentSearchTpl is not null ? Visibility.Visible : Visibility.Collapsed;
-                SetFooterStatus($"读取失败：{ex.Message}", p.Danger);
+                SetFooterStatus(UserErrorFormatter.Format(ex, "读取失败，请检查网络或书库配置后重试"), p.Danger);
 
                 var retryContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
                 retryContent.Children.Add(YYIcons.Make("refresh", 13, ThemeHelper.Brush(Microsoft.UI.Colors.White)));
-                retryContent.Children.Add(new TextBlock { Text = L10n.T("再试一次"), FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                retryContent.Children.Add(new TextBlock { Text = L10n.T("重试"), FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
                 var retryBtn = YYChrome.MakeDialogButton(retryContent, () => _ = LoadUrlAsync(url, folderTitle), dark, _library.Prefs.Tint, "primary", height: 30, horizontalPadding: 16);
 
                 var editContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
@@ -1380,7 +1380,7 @@ public sealed class RemoteLibraryService
                     showAddOrEditFormAction?.Invoke();
                 }, dark, _library.Prefs.Tint, "secondary", height: 30, horizontalPadding: 14);
                 entriesPanel.Children.Clear();
-                entriesPanel.Children.Add(BuildWorkspaceStateCard("alert-triangle", p.Warn, "无法连接到该远程书库", ex.Message, retryBtn, editBtn));
+                entriesPanel.Children.Add(BuildWorkspaceStateCard("alert-triangle", p.Warn, "无法连接到该远程书库", UserErrorFormatter.Format(ex, "请检查网络连接或书库地址后重试"), retryBtn, editBtn));
                 L10n.ApplyTree(entriesPanel);
             }
         }

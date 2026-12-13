@@ -47,7 +47,7 @@ public static class DramaSynthService
             "声剧演播正在重新打磨，以提升多角色分声与场景音效的稳定性，当前版本暂不可用。普通朗读与有声书功能仍可正常使用，敬请期待后续版本。"),
         DramaUnavailableFeature.Bubbles => (
             "对话气泡暂未开放",
-            "对话气泡与角色识别能力正在一同重新打磨，以提升复杂文本下的排版与认人准确度，当前版本暂不可用。敬请期待后续版本。"),
+            "对话气泡与角色识别能力正在一同重新打磨，以提升复杂文本下的排版与角色识别准确度，当前版本暂不可用。敬请期待后续版本。"),
         _ => (
             "声剧与人物配音暂未开放",
             "角色识别、人物声音与声剧演播正在重新打磨，以带来更稳定的多人演播体验，当前版本暂不可用。普通朗读与有声书功能仍可正常使用，敬请期待后续版本。"),
@@ -919,7 +919,7 @@ public static class DramaSynthService
         }
         catch (Exception ex)
         {
-            return new DramaResult.Failed(ex.Message);
+            return new DramaResult.Failed(UserErrorFormatter.Format(ex, "语音合成失败，请稍后重试"));
         }
     }
 
@@ -946,7 +946,7 @@ public static class DramaSynthService
         }
         catch (Exception ex)
         {
-            return new DramaResult.Failed(ex.Message);
+            return new DramaResult.Failed(UserErrorFormatter.Format(ex, "音效生成失败，请稍后重试"));
         }
     }
 

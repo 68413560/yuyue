@@ -30,7 +30,7 @@ enum BookAction: CaseIterable {
         case .listenFromStart: String(localized: "从头听")
         case .audiobook: String(localized: "有声书…")
         case .toggleFinished where book.format == .audio: book.status == .finished ? String(localized: "标为没听完") : String(localized: "标为听完")
-        case .toggleFinished: book.status == .finished ? String(localized: "标为没读完") : String(localized: "标为读完")
+        case .toggleFinished: book.status == .finished ? String(localized: "标为未读完") : String(localized: "标为读完")
         case .editInfo: String(localized: "编辑信息…")
         case .addToCollection: String(localized: "加入合集…")
         case .revealInFinder: String(localized: "在访达中显示")
@@ -81,7 +81,7 @@ struct BookMenuCard: View {
                             item: .status(s),
                             title: s.name,
                             symbol: s == book.status ? "checkmark" : s.symbol,
-                            color: s == book.status ? tint.accent : YYColor.t1,
+                            color: YYColor.t1,
                             bold: s == book.status
                         ) {
                             setStatus(s)
@@ -184,17 +184,13 @@ struct BookMenuCard: View {
     }
 
     private func row(_ action: BookAction) -> some View {
-        let color: Color = switch action {
-        case .resume: tint.accent
-        case .delete: YYColor.danger
-        default: YYColor.t1
-        }
+        let color: Color = action == .delete ? YYColor.danger : YYColor.t1
         return itemRow(
             item: .action(action),
             title: action.title(for: book),
             symbol: action.symbol(for: book),
             color: color,
-            bold: action == .resume
+            bold: false
         ) {
             perform(action)
         }
@@ -277,7 +273,7 @@ struct StatusMenuCard: View {
             VStack(spacing: 0) {
                 ForEach(ReadingStatus.shelfOrder) { s in
                     MenuCardRow(title: s.name, symbol: s == book.status ? "checkmark" : s.symbol,
-                                color: s == book.status ? tint.accent : YYColor.t1, bold: s == book.status) {
+                                color: YYColor.t1, bold: s == book.status) {
                         setStatus(s)
                         close()
                     }

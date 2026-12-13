@@ -37,6 +37,7 @@ struct PhoneReaderChrome: View {
     @State private var timerDirectShown = false
     @State private var restSessionID = UUID()
     @State private var toolbarSettingsShown = false
+    @State private var translateSettingsShown = false
     @State private var pendingMoreAction: (() -> Void)?
     @State private var reopenTypeset = false
     @State private var chromeActivity = 0
@@ -341,11 +342,25 @@ struct PhoneReaderChrome: View {
                 openToolbarSettings: {
                     pendingMoreAction = { toolbarSettingsShown = true }
                 },
+                openTranslateSettings: {
+                    pendingMoreAction = { translateSettingsShown = true }
+                },
                 dismiss: { moreShown = false }
             )
         }
         .sheet(isPresented: $toolbarSettingsShown) {
             PhoneReaderToolbarSheet(previewPaper: paper)
+        }
+        .sheet(isPresented: $translateSettingsShown) {
+            NavigationStack {
+                PhoneTranslateSettings(core: model.core)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { translateSettingsShown = false }
+                        }
+                    }
+            }
+            .preferredColorScheme(nil)
         }
         .sheet(isPresented: $timerDirectShown) {
             ScrollView {
@@ -364,7 +379,14 @@ struct PhoneReaderChrome: View {
             .presentationBackground(YYColor.card)
         }
         .sheet(isPresented: $listenShown) {
-            ScrollView { ListenCard(model: model) }
+            ScrollView {
+                ListenCard(model: model, openShadowing: {
+                    listenShown = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        model.openBookShadowingStream()
+                    }
+                })
+            }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(YYColor.card)
@@ -1154,7 +1176,7 @@ struct PhoneReaderChrome: View {
                     if q.isEmpty {
                         Text("输入要找的字")
                     } else if model.hits.isEmpty {
-                        Text("没找到“\(q)”")
+                        Text("未找到「\(q)」")
                     } else if model.hitsCapped {
                         Text("第 \((model.hitIndex ?? 0) + 1) / \(model.hits.count)+ 处")
                     } else {
@@ -1201,7 +1223,7 @@ struct PhoneReaderChrome: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    YYSheetHeader(title: model.hits.isEmpty ? String(localized: "没找到") : (model.hitsCapped ? String(localized: "\(model.hits.count)+ 处") : String(localized: "\(model.hits.count) 处")),
+                    YYSheetHeader(title: model.hits.isEmpty ? String(localized: "未找到匹配内容") : (model.hitsCapped ? String(localized: "\(model.hits.count)+ 处") : String(localized: "\(model.hits.count) 处")),
                                   subtitle: q.isEmpty ? nil : "“\(q)”") { hitsShown = false }
                     if !q.isEmpty, model.detail?.summary.format != .pdf {
                         Button {
@@ -1313,7 +1335,7 @@ struct PhoneReaderChrome: View {
         let noted = NotedBook.load(library, only: [model.bookID])
         guard !noted.isEmpty else {
             // Nothing to export isn't a failure: a passing note.
-            model.show(Library.Toast(icon: "highlighter", title: String(localized: "这本书还没有划线和想法"), detail: String(localized: "选中文字点“划线”，就会出现在这里")))
+            model.show(Library.Toast(icon: "highlighter", title: String(localized: "本书暂无划线与想法"), detail: String(localized: "选中文字点「划线」，即可记录在此")))
             return
         }
         let title = model.detail?.summary.title ?? String(localized: "笔记")

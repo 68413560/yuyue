@@ -319,7 +319,7 @@ struct MacWordsView: View {
                 .scaledToFit()
                 .frame(width: 28, height: 28)
                 .foregroundStyle(YYColor.t3)
-            Text("还没有生词").font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t1)
+            Text("暂无生词").font(.yy(size: 13, weight: .semibold)).foregroundStyle(YYColor.t1)
             Text("读外文书时点一个词，在释义卡片里点“加入生词本”，就记在这里，带着原句")
                 .font(.yy(size: 12)).foregroundStyle(YYColor.t2)
         }

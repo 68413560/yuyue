@@ -197,7 +197,7 @@ struct PodcastStudioSheet: View {
                 PodcastGlyphView(glyph: .vocab, size: 13.5, lineWidth: 1.45)
             }
         }
-        .foregroundStyle(active ? tint.accent : YYColor.t2)
+        .foregroundStyle(active ? YYColor.t1 : YYColor.t2)
         .frame(width: 18, height: 18)
     }
 
@@ -268,12 +268,12 @@ struct PodcastStudioSheet: View {
 
                                 VStack(alignment: .leading, spacing: 1.5) {
                                     Text(item.title)
-                                        .font(.yy(size: 12.5, weight: active ? .medium : .regular))
-                                        .foregroundStyle(active ? tint.accent : YYColor.t1)
+                                        .font(.yy(size: 12.5, weight: active ? .semibold : .regular))
+                                        .foregroundStyle(active ? YYColor.t1 : YYColor.t2)
                                         .lineLimit(1)
                                     Text(formatMicroNote(for: item))
                                         .font(.yy(size: 10))
-                                        .foregroundStyle(active ? tint.accent.opacity(0.75) : YYColor.t3)
+                                        .foregroundStyle(YYColor.t3)
                                         .lineLimit(1)
                                 }
 
@@ -285,7 +285,7 @@ struct PodcastStudioSheet: View {
                                 RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                                     .fill(
                                         active
-                                            ? PodcastStyle.rowTintWash(tint, scheme)
+                                            ? (scheme == .dark ? Color.white.opacity(0.08) : Color(yy: YYRGBA(240, 236, 228)))
                                             : (hovered ? PodcastStyle.leafSurface(scheme) : Color.clear)
                                     )
                             )
@@ -335,7 +335,11 @@ struct PodcastStudioSheet: View {
                         .font(.yy(size: 11))
                         .foregroundStyle(YYColor.t3)
                         .lineLimit(1)
+                        #if os(macOS)
                         .help(String(localized: "在「设置 · 书伴」连接大模型后可生成完整双人对谈"))
+                        #else
+                        .help(String(localized: "在「我的 › 书伴」连接大模型后可生成完整双人对谈"))
+                        #endif
                 }
             }
 
@@ -343,20 +347,15 @@ struct PodcastStudioSheet: View {
 
             PodcastPaperPill(title: String(localized: "取消"), height: 30, horizontalPadding: 14, action: onClose)
 
-            Button(action: generate) {
-                Text(
-                    library.podcastHub.isGeneratingStudio
-                        ? String(localized: "正在生成…")
-                        : String(localized: "开始生成")
-                )
-                .font(.yy(size: 12, weight: .medium))
-                .foregroundStyle(YYColor.card)
-                .padding(.horizontal, 16)
-                .frame(height: 30)
-                .background(YYColor.t1, in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(YYPressStyle(scale: 0.97))
+            PodcastPaperPill(
+                title: library.podcastHub.isGeneratingStudio
+                    ? String(localized: "正在生成…")
+                    : String(localized: "开始生成"),
+                accent: true,
+                height: 30,
+                horizontalPadding: 16,
+                action: generate
+            )
             .disabled(library.podcastHub.isGeneratingStudio)
         }
         .padding(.top, 2)
@@ -391,7 +390,7 @@ struct PodcastStudioSheet: View {
                     .font(.yy(size: 11, weight: on ? .medium : .regular))
                     .lineLimit(1)
             }
-            .foregroundStyle(on ? tint.accent : YYColor.t3)
+            .foregroundStyle(on ? YYColor.t1 : YYColor.t3)
             .frame(maxWidth: .infinity)
             .frame(height: 23)
             .background {
@@ -425,7 +424,7 @@ struct PodcastStudioSheet: View {
                             Text(item.title)
                                 .font(.yy(size: 12.5, weight: active ? .medium : .regular))
                         }
-                        .foregroundStyle(active ? tint.accent : YYColor.t2)
+                        .foregroundStyle(active ? YYColor.t1 : YYColor.t2)
                         .padding(.horizontal, 12)
                         .frame(height: 30)
                         .background(active ? YYColor.card : YYColor.inset.opacity(0.7), in: Capsule())
@@ -459,14 +458,8 @@ struct PodcastStudioSheet: View {
                             ? String(localized: "正在生成…")
                             : String(localized: "开始生成")
                     )
-                    .font(.yy(size: 12.5, weight: .medium))
-                    .foregroundStyle(YYColor.card)
-                    .padding(.horizontal, 18)
-                    .frame(height: 34)
-                    .background(YYColor.t1, in: Capsule())
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(YYPressStyle(scale: 0.97))
+                .buttonStyle(YYButtonStyle(kind: .main, size: .regular))
                 .disabled(library.podcastHub.isGeneratingStudio)
             }
         }
@@ -502,7 +495,7 @@ struct PodcastStudioSheet: View {
         } label: {
             HStack(spacing: 6) {
                 PodcastGlyphView(glyph: .waveform, size: 12, lineWidth: 1.5)
-                    .foregroundStyle(tint.accent)
+                    .foregroundStyle(YYColor.t2)
                 Text(voiceStyleTitle(voiceStyle, cloned: cloned))
                     .font(.yy(size: 12, weight: .medium))
                     .foregroundStyle(YYColor.t1)
@@ -617,7 +610,7 @@ struct PodcastStudioSheet: View {
                     Text(String(localized: "已选 \(selectedBookIDs.count) 本"))
                         .font(.yy(size: 11, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
 
                     if selectedBookIDs.count > 1 || kind != .bookGuide {
                         Button {
@@ -642,13 +635,13 @@ struct PodcastStudioSheet: View {
                             HStack(spacing: 5) {
                                 Text(book.title)
                                     .font(.yy(size: 11.5, weight: .medium))
-                                    .foregroundStyle(tint.accent)
+                                    .foregroundStyle(YYColor.t1)
                                     .lineLimit(1)
                                 if pct > 0 {
                                     Text("\(pct)%")
                                         .font(.yy(size: 10))
                                         .monospacedDigit()
-                                        .foregroundStyle(tint.accent.opacity(0.75))
+                                        .foregroundStyle(YYColor.t3)
                                 }
                                 Button {
                                     withAnimation(YYMotion.quick) {
@@ -656,7 +649,7 @@ struct PodcastStudioSheet: View {
                                     }
                                 } label: {
                                     PodcastGlyphView(glyph: .xmark, size: 8.5, lineWidth: 1.7)
-                                        .foregroundStyle(tint.accent.opacity(0.75))
+                                        .foregroundStyle(YYColor.t3)
                                         .frame(width: 14, height: 14)
                                         .contentShape(.rect)
                                 }
@@ -667,7 +660,7 @@ struct PodcastStudioSheet: View {
                             .frame(height: 24)
                             .background(YYColor.card, in: Capsule())
                             .overlay(
-                                Capsule().strokeBorder(PodcastStyle.accentRing(tint, scheme), lineWidth: 0.5)
+                                Capsule().strokeBorder(PodcastStyle.pillBorder(scheme), lineWidth: 0.5)
                             )
                             .shadow(color: PodcastStyle.pillShadow(scheme), radius: 1, y: 0.5)
                         }
@@ -755,10 +748,10 @@ struct PodcastStudioSheet: View {
 
                     // Compact 2-column grid — shows 6–8 books cleanly at once, zero wasted middle space!
                     if allBooks.isEmpty {
-                        Text("书架里还没有书，将根据你的选题直接生成。")
+                        Text("书架暂无书籍，将根据你的选题直接生成。")
                             .font(.yy(size: 12))
                             .foregroundStyle(YYColor.t3)
-                            .frame(maxWidth: .infinity, minHeight: 132, alignment: .center)
+                            .frame(maxWidth: .infinity, minHeight: 248, alignment: .center)
                     } else if filteredBooks.isEmpty {
                         VStack(spacing: 6) {
                             Text(
@@ -776,11 +769,11 @@ struct PodcastStudioSheet: View {
                                 }
                             }
                         }
-                        .frame(maxWidth: .infinity, minHeight: 148, alignment: .center)
+                        .frame(maxWidth: .infinity, minHeight: 248, alignment: .center)
                     } else {
                         let rowCount = max(1, (filteredBooks.count + 1) / 2)
                         let naturalH = CGFloat(rowCount) * 46 + CGFloat(max(0, rowCount - 1)) * 8 + 20
-                        let maxH: CGFloat = showsSelectedTokenBar ? 134 : 160
+                        let maxH: CGFloat = showsSelectedTokenBar ? 236 : 268
                         let needsScroll = naturalH > maxH
                         ScrollView {
                             LazyVGrid(columns: gridCols, spacing: 8) {
@@ -791,7 +784,7 @@ struct PodcastStudioSheet: View {
                             .padding(10)
                         }
                         .scrollIndicators(.hidden)
-                        .frame(height: min(maxH, naturalH))
+                        .frame(height: max(220, min(maxH, naturalH)))
                         .mask {
                             if needsScroll {
                                 VStack(spacing: 0) {
@@ -846,12 +839,12 @@ struct PodcastStudioSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(book.title)
                         .font(.yy(size: 12.5, weight: selected ? .medium : .regular))
-                        .foregroundStyle(selected ? tint.accent : YYColor.t1)
+                        .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
                     Text(subline)
                         .font(.yy(size: 10.5))
                         .monospacedDigit()
-                        .foregroundStyle(selected ? tint.accent.opacity(0.75) : YYColor.t3)
+                        .foregroundStyle(YYColor.t3)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -903,7 +896,7 @@ struct PodcastStudioSheet: View {
                     Text(String(localized: "共 \(min(15, words.count)) 词"))
                         .font(.yy(size: 11, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t2)
                 }
             }
             .padding(.horizontal, 2)
@@ -932,7 +925,7 @@ struct PodcastStudioSheet: View {
                     Spacer(minLength: 0)
                 }
                 .padding(14)
-                .frame(maxWidth: .infinity, minHeight: 158, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 248, alignment: .topLeading)
             }
         }
     }
@@ -1091,7 +1084,7 @@ private struct StudioDurationPickerRow: View {
                     Text("\(stop)")
                         .font(.yy(size: 10, weight: active ? .semibold : .regular))
                         .monospacedDigit()
-                        .foregroundStyle(active ? tint.accent : YYColor.t3.opacity(isHoveringTrack ? 0.92 : 0.78))
+                        .foregroundStyle(active ? YYColor.t1 : YYColor.t3.opacity(isHoveringTrack ? 0.92 : 0.78))
                         .position(x: lx, y: 29.5)
                         .allowsHitTesting(false)
                 }
@@ -1150,7 +1143,7 @@ private struct StudioDurationPickerRow: View {
                         .font(.yy(size: 12.5, weight: .semibold))
                         .monospacedDigit()
                         .multilineTextAlignment(.trailing)
-                        .foregroundStyle(tint.accent)
+                        .foregroundStyle(YYColor.t1)
                         .frame(width: 26)
                         #if os(iOS)
                         .keyboardType(.numberPad)

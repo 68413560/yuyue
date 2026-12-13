@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.yuyue.design.YY
+import app.yuyue.t
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -101,7 +102,7 @@ fun PencilSignature(modifier: Modifier = Modifier) {
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(0.45.dp) else Modifier)
             .pointerInput(Unit) { detectTapGestures(onTap = { run++ }) }
-            .semantics { contentDescription = "CTT" },
+            .semantics { contentDescription = t("作者签名") },
     ) {
         val k = size.width / 60f
         for (i in 0..2) {
