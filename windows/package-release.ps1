@@ -149,14 +149,16 @@ if ($Arch -eq "x64") {
     $requiredFiles += @(
         "transcribe.dll",
         "ggml.dll",
-        "ggml-base.dll",
-        "ggml-cpu.dll"
+        "ggml-base.dll"
     )
 }
 $missing = @()
 foreach ($rel in $requiredFiles) {
     $full = Join-Path $StageDir $rel
     if (-not (Test-Path $full)) { $missing += $rel }
+}
+if ($Arch -eq "x64" -and -not (Get-ChildItem -Path $StageDir -Filter "ggml-cpu*.dll" -ErrorAction SilentlyContinue)) {
+    $missing += "ggml-cpu*.dll"
 }
 if ($missing.Count -gt 0) {
     throw "Release staging verification failed! Missing required files: $($missing -join ', ')"
