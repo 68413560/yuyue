@@ -28,10 +28,10 @@ public static class WebSearchUI
 
     private const int MaxFaviconBytes = 512 * 1024;
     private const int MaxHtmlBytes = 64 * 1024;
-    private static readonly TimeSpan FaviconDiskTtl = TimeSpan.FromDays(14);
+    private static readonly System.TimeSpan FaviconDiskTtl = System.TimeSpan.FromDays(14);
     private const string FaviconUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-    private static readonly HttpClient s_faviconHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private static readonly HttpClient s_faviconHttp = new() { Timeout = System.TimeSpan.FromSeconds(5) };
     private static readonly ConcurrentDictionary<string, byte[]> s_faviconMem = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, byte> s_faviconFailed = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, Task<byte[]?>> s_faviconInFlight = new(StringComparer.Ordinal);
@@ -326,7 +326,7 @@ public static class WebSearchUI
 
     private static async Task ApplyFaviconAsync(
         Border border,
-        DispatcherQueue dq,
+        Microsoft.UI.Dispatching.DispatcherQueue dq,
         string urlTemplate,
         bool dark,
         double size,
