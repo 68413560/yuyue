@@ -68,17 +68,31 @@ internal static class DesktopCaptionDialog
             Child = previewCard,
         };
 
-        void SyncPreviewSurface()
+        Color BlendOver(Color fg, Color bg)
+        {
+            double a = fg.A / 255.0;
+            byte r = (byte)Math.Clamp((int)Math.Round(fg.R * a + bg.R * (1.0 - a)), 0, 255);
+            byte g = (byte)Math.Clamp((int)Math.Round(fg.G * a + bg.G * (1.0 - a)), 0, 255);
+            byte b = (byte)Math.Clamp((int)Math.Round(fg.B * a + bg.B * (1.0 - a)), 0, 255);
+            return Color.FromArgb(255, r, g, b);
+        }
+
+        Color SyncPreviewSurface()
         {
             bool sysDark = !lightPreview;
-            previewFrame.Background = new SolidColorBrush(PreviewSceneBg(lightPreview));
-            previewCard.Background = new SolidColorBrush(DesktopCaptionService.BackdropSurfaceColor(service.Backdrop, sysDark, service.BackdropOpacity));
+            var scene = PreviewSceneBg(lightPreview);
+            var surface = BlendOver(DesktopCaptionService.BackdropSurfaceColor(service.Backdrop, sysDark, service.BackdropOpacity), scene);
+            previewFrame.Background = new SolidColorBrush(scene);
+            previewCard.Background = new SolidColorBrush(surface);
             previewCard.BorderBrush = new SolidColorBrush(PreviewCardBorder(service.Backdrop, sysDark));
+            if (previewWeb.DefaultBackgroundColor != surface)
+                previewWeb.DefaultBackgroundColor = surface;
+            return surface;
         }
 
         async Task RefreshPreviewAsync()
         {
-            SyncPreviewSurface();
+            var surface = SyncPreviewSurface();
             if (!previewReady || dialogClosed) return;
             bool backdropDark = DesktopCaptionService.IsBackdropDark(service.Backdrop, systemDark: !lightPreview);
             string json = service.BuildBridgeJson(
@@ -86,10 +100,11 @@ internal static class DesktopCaptionDialog
                 lit: false,
                 previewMode: true,
                 overridePlaying: true);
+            string hex = $"#{surface.R:X2}{surface.G:X2}{surface.B:X2}";
             try
             {
                 await previewWeb.CoreWebView2.ExecuteScriptAsync(
-                    $"window.yyCaption&&window.yyCaption.updateState({json});window.yyCaption&&window.yyCaption.setDemo(true);");
+                    $"document.documentElement.style.backgroundColor='{hex}';if(document.body)document.body.style.backgroundColor='{hex}';window.yyCaption&&window.yyCaption.updateState({json});window.yyCaption&&window.yyCaption.setDemo(true);");
             }
             catch { }
         }
@@ -753,6 +768,7 @@ internal static class DesktopCaptionDialog
             {
                 var core = await ReaderWebViewHost.EnsureInitializedCoreWebView2Async(previewWeb, library.DataDir);
                 if (dialogClosed) return;
+                SyncPreviewSurface();
                 string readerDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Reader");
                 core.SetVirtualHostNameToFolderMapping(
                     "yuyue-caption-preview.local",

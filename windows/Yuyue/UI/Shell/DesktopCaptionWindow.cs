@@ -99,6 +99,7 @@ public sealed class DesktopCaptionWindow : Window
     private Button? _verticalMarkBtn;
 
     private bool _webReady;
+    private string? _lastWebBgHex;
     private bool _closed;
     private bool? _builtVertical;
     private bool? _builtShowCover;
@@ -290,8 +291,11 @@ public sealed class DesktopCaptionWindow : Window
         _root.PointerEntered += (_, _) => SetHovered(true);
         _root.PointerExited += (_, _) => { if (!HasOpenPopover && !_coverFlipped) SetHovered(false); };
 
-        _webView.DefaultBackgroundColor = Colors.Transparent;
-        _dragOverlay.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        var initPal = ResolveBackdrop(hovered: false);
+        var initSurface = SolidSurface(initPal);
+        _webView.DefaultBackgroundColor = initSurface;
+        _webHost.Background = new SolidColorBrush(initSurface);
+        _dragOverlay.Background = new SolidColorBrush(Colors.Transparent);
         AttachDragHandlers(_dragOverlay);
         _webHost.Children.Add(_webView);
         _webHost.Children.Add(_dragOverlay);
@@ -372,7 +376,7 @@ public sealed class DesktopCaptionWindow : Window
         if (vertical)
         {
             _cardBorder.Padding = new Thickness(showCover ? 14 : 10, 12, showCover ? 14 : 10, 10);
-            _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(showCover ? 46 : 28) });
+            _cardBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
             _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(9) });
@@ -453,7 +457,7 @@ public sealed class DesktopCaptionWindow : Window
                 var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
                 _shelfCornerBtn = MakeFlatIconBtn(
                     YYIcons.Make("shelf", size: 13.5, stroke: new SolidColorBrush(muted), filled: false),
-                    24,
+                    26,
                     L10n.T("切换书籍 / 书单"),
                     ToggleBookPicker);
                 bar.Children.Add(_shelfCornerBtn);
@@ -485,12 +489,12 @@ public sealed class DesktopCaptionWindow : Window
             foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var leftBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, HorizontalAlignment = showCover ? HorizontalAlignment.Left : HorizontalAlignment.Center };
-            _prevBtn = MakeFlatIconBtn("⏮", muted, 24, 10.5, L10n.T("上一句"), () => _service.TriggerSkipPrevious());
+            var leftBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = showCover ? HorizontalAlignment.Left : HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            _prevBtn = MakeFlatIconBtn(YYIcons.Make("backward-end", 12, new SolidColorBrush(muted)), 26, L10n.T("上一句"), () => _service.TriggerSkipPrevious());
             leftBtns.Children.Add(_prevBtn);
             _playBtn = MakePlayPillBtn(ink, pill, 28, 10.5);
             leftBtns.Children.Add(_playBtn);
-            _nextBtn = MakeFlatIconBtn("⏭", muted, 24, 10.5, L10n.T("下一句"), () => _service.TriggerSkipNext());
+            _nextBtn = MakeFlatIconBtn(YYIcons.Make("forward-end", 12, new SolidColorBrush(muted)), 26, L10n.T("下一句"), () => _service.TriggerSkipNext());
             leftBtns.Children.Add(_nextBtn);
             if (showCover)
             {
@@ -593,11 +597,11 @@ public sealed class DesktopCaptionWindow : Window
         }
 
         var rightCol = new Grid();
-        rightCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
+        rightCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         rightCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         rightCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(32) });
 
-        var topRow = new Grid();
+        var topRow = new Grid { MinHeight = 28 };
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _kickerText = new TextBlock
@@ -619,10 +623,10 @@ public sealed class DesktopCaptionWindow : Window
         ToolTipService.SetToolTip(kickerBtn, L10n.T("切换书籍 / 书单"));
         kickerBtn.Click += (_, _) => ToggleBookPicker();
         topRow.Children.Add(kickerBtn);
-        var cornerBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var cornerBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         _shelfCornerBtn = MakeFlatIconBtn(
             YYIcons.Make("shelf", size: 13.5, stroke: new SolidColorBrush(muted), filled: false),
-            24,
+            26,
             L10n.T("切换书籍 / 书单"),
             ToggleBookPicker);
         cornerBar.Children.Add(_shelfCornerBtn);
@@ -643,14 +647,15 @@ public sealed class DesktopCaptionWindow : Window
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = showCover ? HorizontalAlignment.Left : HorizontalAlignment.Center,
-            Margin = showCover ? new Thickness(-6, 0, 0, 0) : new Thickness(0),
+            Margin = showCover ? new Thickness(-4, 0, 0, 0) : new Thickness(0),
         };
-        _prevBtn = MakeFlatIconBtn("⏮", muted, 29, 12.5, L10n.T("上一句"), () => _service.TriggerSkipPrevious());
+        _prevBtn = MakeFlatIconBtn(YYIcons.Make("backward-end", 13.5, new SolidColorBrush(muted)), 28, L10n.T("上一句"), () => _service.TriggerSkipPrevious());
         transport.Children.Add(_prevBtn);
-        _playBtn = MakePlayPillBtn(ink, pill, 32, 11.5);
+        _playBtn = MakePlayPillBtn(ink, pill, 32, 12);
         transport.Children.Add(_playBtn);
-        _nextBtn = MakeFlatIconBtn("⏭", muted, 29, 12.5, L10n.T("下一句"), () => _service.TriggerSkipNext());
+        _nextBtn = MakeFlatIconBtn(YYIcons.Make("forward-end", 13.5, new SolidColorBrush(muted)), 28, L10n.T("下一句"), () => _service.TriggerSkipNext());
         transport.Children.Add(_nextBtn);
         ctrl.Children.Add(transport);
         _speedBtn = MakeSpeedPillBtn(ink, pill, compact: false);
@@ -665,13 +670,42 @@ public sealed class DesktopCaptionWindow : Window
         UpdateChromeVisibility();
     }
 
+    private static Color SolidSurface(BackdropPalette pal) =>
+        Color.FromArgb(255, pal.Fill.R, pal.Fill.G, pal.Fill.B);
+
+    private void SyncSurfaceBackground(BackdropPalette pal, bool forceWebScript = false)
+    {
+        // Match card, host grid, and WebView2 to the exact same opaque RGB surface so WebView2
+        // never punches through to inactive Acrylic (#F2F2F2) and shows a grey box seam.
+        var solidSurface = SolidSurface(pal);
+        var brush = new SolidColorBrush(solidSurface);
+        _cardBorder.Background = brush;
+        _cardBorder.BorderBrush = new SolidColorBrush(pal.Border);
+        _webHost.Background = brush;
+        if (_webView.DefaultBackgroundColor != solidSurface)
+            _webView.DefaultBackgroundColor = solidSurface;
+        if (_webReady && !_closed)
+        {
+            string hex = $"#{solidSurface.R:X2}{solidSurface.G:X2}{solidSurface.B:X2}";
+            if (forceWebScript || !string.Equals(_lastWebBgHex, hex, StringComparison.Ordinal))
+            {
+                _lastWebBgHex = hex;
+                try
+                {
+                    _ = _webView.CoreWebView2?.ExecuteScriptAsync(
+                        $"document.documentElement.style.backgroundColor='{hex}';if(document.body)document.body.style.backgroundColor='{hex}';");
+                }
+                catch { }
+            }
+        }
+    }
+
     private void UpdateChromeVisibility()
     {
         bool alwaysShow = !_service.IsSessionActive || HasOpenPopover;
         bool show = !_service.Locked && (_hovered || _coverFlipped || alwaysShow);
         var pal = ResolveBackdrop(hovered: show);
-        _cardBorder.Background = new SolidColorBrush(pal.Fill);
-        _cardBorder.BorderBrush = new SolidColorBrush(pal.Border);
+        SyncSurfaceBackground(pal);
         foreach (var el in _hoverChrome)
         {
             el.Opacity = show ? 1.0 : 0.0;
@@ -736,10 +770,10 @@ public sealed class DesktopCaptionWindow : Window
         }
 
         _cardBorder.Padding = new Thickness(18, 12, 18, 12);
-        _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
+        _cardBody.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var top = new Grid();
+        var top = new Grid { MinHeight = 28 };
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.Children.Add(new TextBlock
@@ -930,7 +964,7 @@ public sealed class DesktopCaptionWindow : Window
         hd.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         hd.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         hd.Children.Add(new TextBlock { Text = L10n.T("伴听工具"), FontSize = 10, Foreground = new SolidColorBrush(muted), VerticalAlignment = VerticalAlignment.Center });
-        var close = MakeFlatIconBtn("✕", muted, 18, 9, L10n.T("翻回封面"), ToggleCoverFlip);
+        var close = MakeFlatIconBtn(YYIcons.Make("xmark", 9.5, new SolidColorBrush(muted)), 20, L10n.T("翻回封面"), ToggleCoverFlip);
         Grid.SetColumn(close, 1);
         hd.Children.Add(close);
         root.Children.Add(hd);
@@ -941,10 +975,10 @@ public sealed class DesktopCaptionWindow : Window
         tiles.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         tiles.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        (_markTileBtn, _) = AddBackTile(tiles, 0, 0, "☆", L10n.T("摘录"), tileBg, borderCol, ink, () => _service.TriggerMarkHeard());
+        (_markTileBtn, _) = AddBackTile(tiles, 0, 0, YYIcons.Make("star", 13, new SolidColorBrush(ink)), L10n.T("摘录"), tileBg, borderCol, ink, () => _service.TriggerMarkHeard());
         AddBackTile(tiles, 0, 1, YYIcons.Make("shelf", size: 13.5, stroke: new SolidColorBrush(ink), filled: false), L10n.T("换书"), tileBg, borderCol, ink, ToggleBookPicker);
-        (_jumpTileBtn, _jumpTileLabel) = AddBackTile(tiles, 1, 0, "↗", _service.ShortJumpLabel, tileBg, borderCol, ink, () => _service.TriggerJumpToSource());
-        AddBackTile(tiles, 1, 1, "🔒", L10n.T("穿透"), tileBg, borderCol, ink, () => _service.SetLocked(true));
+        (_jumpTileBtn, _jumpTileLabel) = AddBackTile(tiles, 1, 0, YYIcons.Make("arrow-up-right", 13, new SolidColorBrush(ink)), _service.ShortJumpLabel, tileBg, borderCol, ink, () => _service.TriggerJumpToSource());
+        AddBackTile(tiles, 1, 1, YYIcons.Make("lock", 13, new SolidColorBrush(ink)), L10n.T("穿透"), tileBg, borderCol, ink, () => _service.SetLocked(true));
         Grid.SetRow(tiles, 1);
         root.Children.Add(tiles);
 
@@ -975,18 +1009,6 @@ public sealed class DesktopCaptionWindow : Window
         };
     }
 
-    private static (Button Btn, TextBlock Label) AddBackTile(Grid parent, int row, int col, string icon, string label, Color bg, Color border, Color fg, Action onClick) =>
-        AddBackTile(
-            parent,
-            row,
-            col,
-            new TextBlock { Text = icon, FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(fg) },
-            label,
-            bg,
-            border,
-            fg,
-            onClick);
-
     private static (Button Btn, TextBlock Label) AddBackTile(Grid parent, int row, int col, UIElement icon, string label, Color bg, Color border, Color fg, Action onClick)
     {
         var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 3 };
@@ -1015,10 +1037,14 @@ public sealed class DesktopCaptionWindow : Window
     {
         var btn = new Button
         {
+            Style = (Style)Application.Current.Resources["YYToolbarIconButtonStyle"],
             Width = size,
             Height = size,
+            MinWidth = size,
+            MinHeight = size,
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(Colors.Transparent),
@@ -1030,24 +1056,22 @@ public sealed class DesktopCaptionWindow : Window
         return btn;
     }
 
-    private static Button MakeFlatIconBtn(string glyph, Color fg, double size, double fontSize, string tip, Action onClick) =>
-        MakeFlatIconBtn(
-            new TextBlock { Text = glyph, FontSize = fontSize, Foreground = new SolidColorBrush(fg), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-            size,
-            tip,
-            onClick);
-
-    private Button MakePlayPillBtn(Color fg, Color bg, double size, double fontSize)
+    private Button MakePlayPillBtn(Color fg, Color bg, double size, double iconSize)
     {
         var btn = new Button
         {
             Width = size,
             Height = size,
+            MinWidth = size,
+            MinHeight = size,
             CornerRadius = new CornerRadius(size / 2),
             Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(bg),
             BorderThickness = new Thickness(0),
-            Content = new TextBlock { Text = _service.IsPlaying ? "❚❚" : "▶", FontSize = fontSize, Foreground = new SolidColorBrush(fg), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Content = YYIcons.Make(_service.IsPlaying ? "pause" : "play", iconSize, new SolidColorBrush(fg), filled: true),
         };
         ToolTipService.SetToolTip(btn, _service.IsSessionActive ? L10n.T("播放 / 暂停") : L10n.T("选书听书"));
         btn.Click += (_, _) => _service.TriggerTogglePlayPause();
@@ -1188,9 +1212,11 @@ public sealed class DesktopCaptionWindow : Window
 
         bool activeSession = _service.IsSessionActive;
         bool playing = activeSession && _service.IsPlaying;
-        if (_playBtn?.Content is TextBlock ptb) ptb.Text = playing ? "❚❚" : "▶";
         if (_playBtn is not null)
+        {
+            _playBtn.Content = YYIcons.Make(playing ? "pause" : "play", _builtVertical == true ? 10.5 : 12, new SolidColorBrush(pal.Ink), filled: true);
             ToolTipService.SetToolTip(_playBtn, activeSession ? L10n.T("播放 / 暂停") : _service.JumpActionLabel);
+        }
         if (_prevBtn is not null) { _prevBtn.IsEnabled = activeSession; _prevBtn.Opacity = activeSession ? 1.0 : 0.36; }
         if (_nextBtn is not null) { _nextBtn.IsEnabled = activeSession; _nextBtn.Opacity = activeSession ? 1.0 : 0.36; }
         bool canMark = _service.CanMarkHeard;
@@ -2002,6 +2028,7 @@ public sealed class DesktopCaptionWindow : Window
         {
             var core = await ReaderWebViewHost.EnsureInitializedCoreWebView2Async(_webView, _library.DataDir);
             if (_closed) return;
+            SyncSurfaceBackground(ResolveBackdrop(hovered: _hovered || HasOpenPopover || _coverFlipped || !_service.IsSessionActive));
             string readerDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Reader");
             core.SetVirtualHostNameToFolderMapping(
                 "yuyue-caption.local",
@@ -2011,6 +2038,7 @@ public sealed class DesktopCaptionWindow : Window
             {
                 if (_closed) return;
                 _webReady = true;
+                SyncSurfaceBackground(ResolveBackdrop(hovered: _hovered || HasOpenPopover || _coverFlipped || !_service.IsSessionActive), forceWebScript: true);
                 PushFullState(animateLine: false);
             };
             core.Navigate("https://yuyue-caption.local/caption.html");

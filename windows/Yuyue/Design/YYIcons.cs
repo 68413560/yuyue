@@ -122,6 +122,8 @@ public static class YYIcons
             "play" => ("M5.2,3.2 L13,8 L5.2,12.8 Z", 16.0, true),
             "pause" => ("M4.6,3.2 H7 V12.8 H4.6 Z M9,3.2 H11.4 V12.8 H9 Z", 16.0, true),
             "stop" => ("M4.2,4.2 H11.8 V11.8 H4.2 Z", 16.0, true),
+            "backward-end" => ("M3.6,3.8 V12.2 M12.4,4.0 L6.4,8 L12.4,12.0 Z", 16.0, false),
+            "forward-end" => ("M3.6,4.0 L9.6,8 L3.6,12.0 Z M12.4,3.8 V12.2", 16.0, false),
             "chevron-left" => ("M10,3.2 L5.2,8 L10,12.8", 16.0, false),
             "chevron-right" => ("M6,3.2 L10.8,8 L6,12.8", 16.0, false),
             "chevron-down" => ("M3.5,5.75 L8,10.25 L12.5,5.75", 16.0, false),
