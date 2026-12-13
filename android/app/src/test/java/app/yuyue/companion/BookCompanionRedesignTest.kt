@@ -20,6 +20,44 @@ import java.io.File
 import java.nio.file.Files
 
 class BookCompanionRedesignTest {
+    @Test fun companionDefaultsRespectCustomModelsAndEndpoints() {
+        assumeTrue("Native yuyue_core library required", nativeCoreAvailable())
+        val openAI = requireNotNull(CompanionProvider.find("openai"))
+        val claude = requireNotNull(CompanionProvider.find("claude"))
+        assertEquals("gpt-5.4-mini", openAI.defaultFastModel)
+        assertEquals("claude-haiku-4-5", claude.defaultFastModel)
+        val empty = CompanionConfig(openAI, "", "", "")
+        assertEquals("gpt-5.4-mini", empty.resolvingSavedModels().model)
+        assertEquals("max_completion_tokens", empty.completionLimitKey)
+        val old = empty.copy(model = "gpt-5-mini", fastModel = "gpt-5-mini", url = "https://api.openai.com/v1")
+        assertEquals("gpt-5.4-mini", old.resolvingSavedModels().model)
+        assertEquals("gpt-5.4-mini", old.resolvingSavedModels().fastModel)
+        val gateway = old.copy(url = "https://example.invalid/v1/")
+        assertEquals(gateway, gateway.resolvingSavedModels())
+        assertEquals("max_tokens", gateway.completionLimitKey)
+        val sonnet = empty.copy(provider = claude, model = "claude-sonnet-4-5")
+        assertEquals("claude-sonnet-4-6", sonnet.resolvingSavedModels().model)
+        val custom = sonnet.copy(model = "claude-haiku-4-5")
+        assertEquals(custom, custom.resolvingSavedModels())
+        val router = empty.copy(provider = requireNotNull(CompanionProvider.find("openrouter")), model = "openai/gpt-5.4")
+        assertEquals("openai/gpt-5.4-mini", router.resolvedFastModel)
+        assertEquals("anthropic/claude-haiku-4.5", router.copy(model = "anthropic/claude-sonnet-4.6").resolvedFastModel)
+        assertEquals("google/gemini-2.5-flash", router.copy(model = "google/gemini-2.5-pro").resolvedFastModel)
+        val parsed = uniffi.yuyue_core.companionParseModelList(
+            "openai",
+            """{"data":[{"id":"babbage-002","created":1692634615},{"id":"text-embedding-3-small","created":1705948997},{"id":"gpt-5.6-mini","created":1793500000}]}""",
+        )
+        assertEquals("gpt-5.6-mini", parsed.suggestedModel)
+        val err = runCatching {
+            Companion.throwHttpError(404, """{"error":{"code":"model_not_found","message":"retired"}}""", isModelRequest = true)
+        }.exceptionOrNull() as? CompanionError
+        assertEquals(CompanionError.Kind.ModelUnavailable, err?.kind)
+        val listErr = runCatching {
+            Companion.throwHttpError(404, """{"error":{"message":"not found"}}""", isModelRequest = false)
+        }.exceptionOrNull() as? CompanionError
+        assertEquals(CompanionError.Kind.Other, listErr?.kind)
+    }
+
     @Test fun seekIntoAlignedSentenceDoesNotConfirmIt() {
         fun row(sentence: UInt, start: UInt, end: UInt, by: SyncBy = SyncBy.AUTO) =
             SyncRow(0u, sentence, start, end, by, 255u, false)

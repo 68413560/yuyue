@@ -715,53 +715,34 @@ enum ModelNames {
     static let recommended: [String: [Pick]] = [
         "claude": [.init(id: "claude-opus-4-6", name: "Claude Opus 4.6", why: String(localized: "最聪明，读懂难书")),
                    .init(id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", why: String(localized: "聪明又快，平时首选")),
-                   .init(id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", why: String(localized: "均衡稳定，文笔自然")),
                    .init(id: "claude-haiku-4-5", name: "Claude Haiku 4.5", why: String(localized: "最快最省，速查够用"))],
-        "openai": [.init(id: "gpt-5", name: "GPT-5", why: String(localized: "旗舰推理，适合深读")),
-                   .init(id: "gpt-5-mini", name: "GPT-5 mini", why: String(localized: "快又省，日常问答首选")),
-                   .init(id: "gpt-4.1", name: "GPT-4.1", why: String(localized: "长文与指令遵循稳")),
-                   .init(id: "o4-mini", name: "o4-mini", why: String(localized: "擅长逻辑分析"))],
+        "openai": [.init(id: "gpt-5.4", name: "GPT-5.4", why: String(localized: "旗舰推理，适合深读")),
+                   .init(id: "gpt-5.4-mini", name: "GPT-5.4 mini", why: String(localized: "快又省，日常问答首选"))],
         "deepseek": [.init(id: "deepseek-chat", name: "DeepSeek V3", why: String(localized: "中文自然，快又便宜")),
                      .init(id: "deepseek-reasoner", name: "DeepSeek R1", why: String(localized: "深度思考，适合难书拆解"))],
         "gemini": [.init(id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", why: String(localized: "超长上下文，整本书吃透")),
                    .init(id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", why: String(localized: "极速响应，性价比高"))],
-        "openrouter": [.init(id: "anthropic/claude-sonnet-4-5", name: "Claude Sonnet 4.5", why: String(localized: "读书最稳")),
+        "openrouter": [.init(id: "anthropic/claude-sonnet-4.6", name: "Claude Sonnet 4.6", why: String(localized: "读书最稳")),
                        .init(id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro", why: String(localized: "超长上下文，问全书稳")),
                        .init(id: "google/gemini-2.5-flash", name: "Gemini 2.5 Flash", why: String(localized: "快又便宜")),
                        .init(id: "deepseek/deepseek-chat", name: "DeepSeek V3", why: String(localized: "中文好，很省"))],
-        "moonshot": [.init(id: "kimi-k2-turbo-preview", name: "Kimi K2 Turbo", why: String(localized: "长书一口气读完")),
-                     .init(id: "kimi-latest", name: "Kimi Latest", why: String(localized: "自动跟进最新主力模型")),
-                     .init(id: "moonshot-v1-128k", name: "Moonshot 128K", why: String(localized: "长章节检索稳定"))],
-        "dashscope": [.init(id: "qwen-max", name: String(localized: "通义千问 Max"), why: String(localized: "中文旗舰")),
-                      .init(id: "qwen-plus", name: String(localized: "通义千问 Plus"), why: String(localized: "均衡好用，平时首选")),
-                      .init(id: "qwq-plus", name: "QwQ Plus", why: String(localized: "深度推理"))],
-        "zhipu": [.init(id: "glm-4.6", name: "GLM-4.6", why: String(localized: "中文旗舰，理解细腻")),
-                  .init(id: "glm-4-plus", name: "GLM-4 Plus", why: String(localized: "均衡稳定")),
-                  .init(id: "glm-4-flash", name: "GLM-4 Flash", why: String(localized: "极速免费层常用"))],
-        "volcengine": [.init(id: "doubao-seed-1-6-250615", name: String(localized: "豆包 Seed 1.6"), why: String(localized: "主力综合模型")),
-                       .init(id: "doubao-seed-1-6-thinking-250615", name: String(localized: "豆包 Seed 1.6 思考"), why: String(localized: "深度思考")),
-                       .init(id: "doubao-seed-1-6-flash-250615", name: String(localized: "豆包 Seed 1.6 Flash"), why: String(localized: "轻量极速"))],
-        "siliconflow": [.init(id: "deepseek-ai/DeepSeek-V3", name: "DeepSeek V3", why: String(localized: "日常首选")),
-                        .init(id: "deepseek-ai/DeepSeek-R1", name: "DeepSeek R1", why: String(localized: "深度推理")),
-                        .init(id: "Qwen/Qwen3-235B-A22B", name: "Qwen3 235B", why: String(localized: "通义开源旗舰"))],
-        "minimax": [.init(id: "MiniMax-M2", name: "MiniMax M2", why: String(localized: "长文本与文学语感好")),
-                    .init(id: "MiniMax-Text-01", name: "MiniMax Text 01", why: String(localized: "超长上下文"))],
-        "xai": [.init(id: "grok-4", name: "Grok 4", why: String(localized: "旗舰推理")),
-                .init(id: "grok-3-mini", name: "Grok 3 mini", why: String(localized: "轻量快速"))],
-        "mistral": [.init(id: "mistral-large-latest", name: "Mistral Large", why: String(localized: "西文理解细腻")),
-                    .init(id: "mistral-small-latest", name: "Mistral Small", why: String(localized: "快速轻量"))],
-        "groq": [.init(id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B", why: String(localized: "极速响应")),
-                 .init(id: "llama-3.1-8b-instant", name: "Llama 3.1 8B", why: String(localized: "毫秒级返回"))],
     ]
 
     private static let names: [String: String] = Dictionary(
         recommended.values.flatMap { $0 }.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
 
     /// Resolves recommended models against live fetched `available` IDs when present,
-    /// or returns curated presets when the endpoint doesn't expose `GET /models`.
-    /// For multi-provider gateways (`magpie`, custom relays), surfaces smart top picks from `available`.
+    /// or falls back to curated presets / the Core provider default when `GET /models` is unavailable.
+    /// For multi-provider gateways (`magpie`, custom relays) or future model generations, surfaces
+    /// version-agnostic top picks from `available`.
     static func resolvedRecommendations(for providerID: String, available: [String]) -> [Pick] {
-        let presets = recommended[providerID, default: []]
+        var presets = recommended[providerID, default: []]
+        if presets.isEmpty, let provider = CompanionProvider.find(providerID), !provider.defaultModel.isEmpty {
+            presets.append(Pick(id: provider.defaultModel, name: name(provider.defaultModel), why: String(localized: "默认推荐")))
+            if !provider.defaultFastModel.isEmpty && provider.defaultFastModel != provider.defaultModel {
+                presets.append(Pick(id: provider.defaultFastModel, name: name(provider.defaultFastModel), why: String(localized: "轻量快速")))
+            }
+        }
         if available.isEmpty {
             return presets
         }
@@ -779,16 +760,15 @@ enum ModelNames {
             }
             if !matched.isEmpty { return matched }
         }
-        // Gateway / local relay heuristics (e.g. magpie, OneAPI, LiteLLM): pick up to 4 standout models.
+        // Version-agnostic family fallback for gateways, local relays, and newer model generations.
         let patterns: [(needle: String, why: String)] = [
-            ("claude-sonnet-4", String(localized: "读书最稳，兼顾速度与理解")),
-            ("claude-opus-4", String(localized: "最聪明，适合啃难书")),
-            ("gemini-2.5-pro", String(localized: "超长上下文，适合全书检索")),
-            ("gemini-2.5-flash", String(localized: "快又省，日常随手问")),
-            ("gpt-5", String(localized: "综合推理强")),
-            ("deepseek-r1", String(localized: "深度思考")),
+            ("claude-sonnet", String(localized: "读书最稳，兼顾速度与理解")),
+            ("claude-opus", String(localized: "最聪明，适合啃难书")),
+            ("gemini-", String(localized: "长上下文，适合全书检索")),
+            ("gpt-", String(localized: "综合推理强")),
+            ("deepseek-reasoner", String(localized: "深度思考")),
             ("deepseek-chat", String(localized: "中文自然流畅")),
-            ("deepseek-v3", String(localized: "中文自然流畅")),
+            ("qwen-", String(localized: "中文均衡好用")),
         ]
         var picks: [Pick] = []
         var used = Set<String>()
