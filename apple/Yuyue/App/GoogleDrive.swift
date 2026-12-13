@@ -242,7 +242,7 @@ nonisolated struct GoogleDriveFolder: SyncFolder {
         put.setValue(type, forHTTPHeaderField: "Content-Type")
         let (data, done) = try await URLSession.shared.upload(for: put, fromFile: file)
         let status = (done as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else { throw SyncError.status(status) }
+        guard (200..<300).contains(status) else { throw Self.driveError(status: status, data: data) }
         struct Made: Decodable { let id: String }
         if let made = try? JSONDecoder().decode(Made.self, from: data) { session.setFileID(made.id, for: name) }
     }
@@ -258,7 +258,11 @@ nonisolated struct GoogleDriveFolder: SyncFolder {
             let (temp, response) = try await URLSession.shared.download(for: r)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401, attempt == 0 { try? FileManager.default.removeItem(at: temp); continue }
-            guard (200..<300).contains(status) else { try? FileManager.default.removeItem(at: temp); throw SyncError.status(status) }
+            guard (200..<300).contains(status) else {
+                let errData = try? Data(contentsOf: temp)
+                try? FileManager.default.removeItem(at: temp)
+                throw Self.driveError(status: status, data: errData)
+            }
             try Self.place(temp, at: file)
             return
         }
@@ -278,10 +282,33 @@ nonisolated struct GoogleDriveFolder: SyncFolder {
             let (data, response) = try await URLSession.shared.data(for: r)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401, attempt == 0 { continue }
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(status) else { throw SyncError.status(status) }
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(status) else {
+                throw Self.driveError(status: status, data: data)
+            }
             return (data, http)
         }
         throw SyncError.signedOut
+    }
+
+    private static func driveError(status: Int, data: Data?) -> SyncError {
+        struct Payload: Decodable {
+            struct Body: Decodable {
+                struct Item: Decodable { let reason: String? }
+                let message: String?
+                let status: String?
+                let errors: [Item]?
+            }
+            let error: Body?
+        }
+        let body = data.flatMap { try? JSONDecoder().decode(Payload.self, from: $0) }?.error
+        let reason = body?.errors?.first?.reason?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? body?.status?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let message = body?.message?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        if status == 401 || reason == "authError" || reason == "insufficientPermissions" {
+            DriveSession.shared.forget()
+            return .signedOut
+        }
+        return .drive(status: status, reason: reason, message: message)
     }
 
     /// The account's address, to show under 同步方式.
@@ -299,6 +326,8 @@ private nonisolated extension Data {
 }
 
 private nonisolated extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+
     var formEncoded: String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")

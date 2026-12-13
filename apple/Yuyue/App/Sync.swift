@@ -54,6 +54,7 @@ final class Sync {
     }
 
     private(set) var state = State.idle
+    private(set) var needsReauth = false
     private(set) var lastSynced: Date?
     private(set) var devices: [DeviceInfo] = []
     /// Book IDs currently being downloaded on demand from the sync folder.
@@ -388,6 +389,7 @@ final class Sync {
                 let books = Self.shouldSyncBookFiles(syncsFiles: self.syncsFiles, allowCellular: self.syncsFilesOnCellular, onWifi: onWifi)
 
                 state = .syncing
+                needsReauth = false
                 do {
                     let (exchangeApplied, files) = try await Self.exchange(core: core, folder: folder, force: runForce, prepare: needsPrepare)
                     var applied = exchangeApplied
@@ -415,6 +417,9 @@ final class Sync {
                     state = .idle
                 } catch {
                     self.preparedTargetKey = nil
+                    if case .signedOut = error as? SyncError {
+                        needsReauth = true
+                    }
                     state = .failed(Self.message(for: error))
                 }
                 loadDevices()
@@ -540,6 +545,7 @@ final class Sync {
         cancelBookDownloads()
         resetRemoteCache()
         method = .googleDrive
+        needsReauth = false
         targetRevision &+= 1
         now()
     }
@@ -789,6 +795,7 @@ final class Sync {
         }
         method = .none
         state = .idle
+        needsReauth = false
         targetRevision &+= 1
     }
 
@@ -1195,6 +1202,18 @@ final class Sync {
             case "PermanentRedirect", "AuthorizationHeaderMalformed": String(localized: "区域或寻址方式不匹配")
             default: status == 401 || status == 403 ? String(localized: "AccessKey 无效或权限不足") : String(localized: "服务器返回错误（\(status)）")
             }
+        case SyncError.drive(let status, let reason, let message):
+            switch reason {
+            case "storageQuotaExceeded": String(localized: "Google Drive 云端空间不足")
+            case "rateLimitExceeded", "userRateLimitExceeded": String(localized: "Google Drive 请求过于频繁，请稍后重试")
+            case "accessNotConfigured": String(localized: "Google Drive 服务尚未启用，请稍后重试或改用 WebDAV / S3")
+            default:
+                if let message, !message.isEmpty {
+                    String(localized: "Google Drive 返回错误（\(status)）：\(String(message.prefix(140)))")
+                } else {
+                    String(localized: "Google Drive 返回错误（\(status)）")
+                }
+            }
         case SyncError.noFolder: String(localized: "未找到同步文件夹，请重新选择")
         case SyncError.signedOut: String(localized: "Google 账号授权已失效，请重新登录")
         case SyncError.signInFailed: String(localized: "Google 登录未通过，请重试")
@@ -1217,6 +1236,7 @@ nonisolated enum SyncError: Error {
     case status(Int)
     case webdavStatus(Int, method: WebDAVMethod, detail: String?)
     case s3(status: Int, code: String?, message: String?)
+    case drive(status: Int, reason: String?, message: String?)
     case noFolder
     /// Google took the sign-in back, or it ran out.
     case signedOut

@@ -134,6 +134,10 @@ struct PhoneSync: View {
                     } else if failed, sync.method == .s3 {
                         NavigationLink { PhoneS3(sync: sync, checkNow: true) } label: { Text("立即检查") }
                             .buttonStyle(YYButtonStyle(kind: .plain, size: .small))
+                    } else if failed, sync.method == .googleDrive, sync.needsReauth {
+                        Button("重新登录") { pick(.googleDrive) }
+                            .buttonStyle(YYButtonStyle(kind: .plain, size: .small))
+                            .disabled(signingIn)
                     } else {
                         Button("立即同步") { sync.now(force: true) }
                             .buttonStyle(YYButtonStyle(kind: .plain, size: .small))

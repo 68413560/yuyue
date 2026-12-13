@@ -25,12 +25,24 @@
     <LangVersion>12</LangVersion>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <YuyueAirAppKey Condition="'$(YuyueAirAppKey)' == ''">$(YUYUE_AIR_APP_KEY)</YuyueAirAppKey>
+    <YuyueGoogleClientId Condition="'$(YuyueGoogleClientId)' == ''">$(YUYUE_GOOGLE_DESKTOP_CLIENT_ID)</YuyueGoogleClientId>
+    <YuyueGoogleClientId Condition="'$(YuyueGoogleClientId)' == ''">$(YY_GOOGLE_CLIENT_ID)</YuyueGoogleClientId>
+    <YuyueGoogleClientSecret Condition="'$(YuyueGoogleClientSecret)' == ''">$(YUYUE_GOOGLE_DESKTOP_CLIENT_SECRET)</YuyueGoogleClientSecret>
+    <YuyueGoogleClientSecret Condition="'$(YuyueGoogleClientSecret)' == ''">$(YY_GOOGLE_CLIENT_SECRET)</YuyueGoogleClientSecret>
   </PropertyGroup>
 
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>YuyueAirAppKey</_Parameter1>
       <_Parameter2>$(YuyueAirAppKey)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>YuyueGoogleClientId</_Parameter1>
+      <_Parameter2>$(YuyueGoogleClientId)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>YuyueGoogleClientSecret</_Parameter1>
+      <_Parameter2>$(YuyueGoogleClientSecret)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 

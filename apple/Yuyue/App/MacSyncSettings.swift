@@ -919,6 +919,26 @@ private struct GoogleDriveInspector: View {
                     }
                 }
                 PanelHint(String(localized: "数据存放在你自己的 Google Drive 隐藏应用目录里，语阅看不到其他文件。"))
+                if case .failed = sync.state {
+                    PanelCard {
+                        PanelButton(systemImage: "arrow.clockwise", tint: YYColor.t1) {
+                            Text(focus.signingInGoogle ? String(localized: "在弹出的窗口里登录 Google…") : String(localized: "重新登录 Google 账号"))
+                            Spacer(minLength: 6)
+                            if focus.signingInGoogle {
+                                ProgressView().controlSize(.mini)
+                            }
+                        } action: {
+                            signIn()
+                        }
+                        .disabled(focus.signingInGoogle)
+                    }
+                    if let problem = focus.googleProblem {
+                        Text(problem)
+                            .font(.yy(size: PanelScale.k * 11))
+                            .foregroundStyle(YYColor.danger)
+                            .padding(.horizontal, 12)
+                    }
+                }
                 PanelDestructive(String(localized: "退出并停止同步")) {
                     sync.stop()
                 }

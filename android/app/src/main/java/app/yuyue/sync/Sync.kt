@@ -70,7 +70,7 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
     sealed interface State {
         data object Idle : State
         data object Syncing : State
-        data class Failed(val message: String) : State
+        data class Failed(val message: String, val needsReauth: Boolean = false) : State
     }
 
     data class WebDAVAccount(
@@ -336,12 +336,21 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
     }
 
     /** Google Drive, once the phone's account has allowed it: checks it can be listed, then
-     *  keeps it and syncs. */
-    suspend fun connectDrive() {
-        val folder = DriveFolder(context)
-        folder.prepare()
-        folder.list()
+     *  keeps it and syncs. Reuses the freshly granted [initialToken] directly so multi-account
+     *  devices don't immediately re-trigger account resolution. */
+    suspend fun connectDrive(initialToken: String? = null) {
+        val folder = DriveFolder(context, initialToken = initialToken)
+        try {
+            folder.prepare()
+            folder.list()
+        } catch (e: Exception) {
+            DriveAuth.clearCachedToken()
+            throw e
+        }
         val email = folder.email()
+        if (!initialToken.isNullOrBlank()) {
+            DriveAuth.cacheToken(initialToken, email)
+        }
         Prefs.set(DriveAuth.EMAIL, email ?: "")
         withContext(Dispatchers.Main) {
             driveEmail = email
@@ -376,7 +385,7 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
     private fun folder(): SyncFolder? = when (method) {
         "webdav" -> webdav?.let(::WebDAVFolder)
         "s3" -> s3?.let(::S3Folder)
-        "drive" -> DriveFolder(context)
+        "drive" -> DriveFolder(context, accountEmail = driveEmail)
         else -> null
     }
 
@@ -387,6 +396,11 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
         pendingSync = false
         pendingForce = false
         preparedTargetKey = null
+        if (method == "drive") {
+            DriveAuth.clearCachedToken()
+            Prefs.set(DriveAuth.EMAIL, "")
+            driveEmail = null
+        }
         Prefs.set(METHOD, "none")
         method = "none"
         state = State.Idle
@@ -471,7 +485,7 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
                 state = State.Idle
             } catch (e: Exception) {
                 preparedTargetKey = null
-                state = State.Failed(message(e))
+                state = State.Failed(message(e), needsReauth = isReauthError(e))
             }
             loadDevices()
             loadConflicts()
@@ -767,6 +781,8 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
 
     class S3Error(val status: Int, val code: String?, val detail: String?) : IOException(code ?: "HTTP $status")
 
+    class DriveError(val status: Int, val reason: String?, val serverMessage: String?) : IOException(reason ?: "HTTP $status")
+
     /** The Google account has to allow 语阅 again. */
     class SignedOut : IOException("signed out")
 
@@ -875,8 +891,28 @@ class Sync(private val context: Context, private val core: YuyueCore, private va
             else -> S3Addressing.AUTO
         }
 
+        internal fun isReauthError(e: Throwable): Boolean =
+            e is SignedOut || (e is DriveAuth.AuthError && e.kind == DriveAuth.ErrorKind.SIGN_IN_REQUIRED)
+
         fun message(e: Throwable): String = when {
             e is SignedOut -> t("Google 账号授权已失效，请重新登录")
+            e is DriveAuth.AuthError -> when (e.kind) {
+                DriveAuth.ErrorKind.NOT_REGISTERED -> t("此安装包的 Google Drive 授权尚未配置（状态码 %lld），请改用 WebDAV 或 S3 同步", e.statusCode)
+                DriveAuth.ErrorKind.PLAY_SERVICES_UNAVAILABLE -> t("本机未安装或未启用 Google Play 服务（状态码 %lld），请改用 WebDAV 或 S3 同步", e.statusCode)
+                DriveAuth.ErrorKind.NETWORK -> t("无法连接 Google 服务器，请检查网络或代理设置后重试")
+                DriveAuth.ErrorKind.SIGN_IN_REQUIRED -> t("请先在本机登录 Google 账号后重试")
+                DriveAuth.ErrorKind.OTHER -> t("Google 账号授权失败（状态码 %lld），请稍后重试", e.statusCode)
+            }
+            e is DriveError -> when (e.reason) {
+                "storageQuotaExceeded" -> t("Google Drive 云端空间不足")
+                "rateLimitExceeded", "userRateLimitExceeded" -> t("Google Drive 请求过于频繁，请稍后重试")
+                "accessNotConfigured" -> t("Google Drive 服务尚未启用，请稍后重试或改用 WebDAV / S3")
+                else -> if (!e.serverMessage.isNullOrBlank()) {
+                    t("Google Drive 返回错误（%lld）：%@", e.status, e.serverMessage.take(140))
+                } else {
+                    t("Google Drive 返回错误（%lld）", e.status)
+                }
+            }
             e is S3Error -> when (e.code) {
                 "InvalidAccessKeyId", "SignatureDoesNotMatch" -> t("访问密钥无效或签名不匹配")
                 "NoSuchBucket" -> t("找不到这个存储桶")

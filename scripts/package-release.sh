@@ -17,6 +17,11 @@ if [ -z "${YUYUE_AIR_APP_KEY:-}" ] && [ -f "$HOME/.config/yuyue/air-app-key" ]; 
   YUYUE_AIR_APP_KEY="$(tr -d '\r\n' < "$HOME/.config/yuyue/air-app-key")"
 fi
 export YUYUE_AIR_APP_KEY="${YUYUE_AIR_APP_KEY:-}"
+# 同步 · Google Drive (Apple iOS/macOS OAuth Client ID)：可由环境变量 GOOGLE_CLIENT_ID 或 ~/.config/yuyue/google-client-id 注入。
+if [ -z "${GOOGLE_CLIENT_ID:-}" ] && [ -f "$HOME/.config/yuyue/google-client-id" ]; then
+  GOOGLE_CLIENT_ID="$(tr -d '\r\n' < "$HOME/.config/yuyue/google-client-id")"
+fi
+export GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 
 want=("$@")
 [ ${#want[@]} -eq 0 ] && want=(mac ios android)
@@ -52,6 +57,9 @@ apple_build() { # destination derived-data-folder [settings…]
   local extra=()
   if [ -n "${YUYUE_AIR_APP_KEY:-}" ]; then
     extra+=("YUYUE_AIR_APP_KEY=$YUYUE_AIR_APP_KEY")
+  fi
+  if [ -n "${GOOGLE_CLIENT_ID:-}" ]; then
+    extra+=("GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
   fi
   xcodebuild -project "$ROOT/apple/Yuyue.xcodeproj" -scheme Yuyue -configuration Release \
     -destination "$destination" -derivedDataPath "$derived" ${extra[@]+"${extra[@]}"} "$@" build -quiet

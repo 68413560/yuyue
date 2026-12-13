@@ -95,10 +95,10 @@ fun SyncPage(sync: Sync) {
     var driveProblem by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    fun connect() {
+    fun connect(initialToken: String) {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { sync.connectDrive() }
+                withContext(Dispatchers.IO) { sync.connectDrive(initialToken = initialToken) }
             } catch (e: Exception) {
                 driveProblem = Sync.message(e)
             }
@@ -106,7 +106,37 @@ fun SyncPage(sync: Sync) {
         }
     }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (runCatching { DriveAuth.token(context, result.data) }.isSuccess) connect() else driving = false
+        when (val outcome = DriveAuth.resolveIntentResult(context, result.resultCode, result.data)) {
+            is DriveAuth.IntentOutcome.Token -> connect(outcome.value)
+            DriveAuth.IntentOutcome.Canceled -> { driving = false }
+            is DriveAuth.IntentOutcome.Failed -> {
+                driving = false
+                driveProblem = Sync.message(outcome.error)
+            }
+        }
+    }
+    fun launchDriveAuth() {
+        if (driving) return
+        driving = true
+        driveProblem = null
+        DriveAuth.authorize(context) { r ->
+            r.onSuccess { e ->
+                when (e) {
+                    is DriveAuth.Either.Ask -> {
+                        try {
+                            allow.launch(IntentSenderRequest.Builder(e.sender).build())
+                        } catch (ex: Exception) {
+                            driving = false
+                            driveProblem = Sync.message(DriveAuth.classifyException(ex))
+                        }
+                    }
+                    is DriveAuth.Either.Token -> connect(e.value)
+                }
+            }.onFailure {
+                driving = false
+                driveProblem = Sync.message(it)
+            }
+        }
     }
     LaunchedEffect(Unit) {
         sync.loadDevices()
@@ -115,24 +145,22 @@ fun SyncPage(sync: Sync) {
     YYPage {
         SettingsLead(t("通过个人云盘在多台设备间同步"))
         Spacer(Modifier.height(YY.s(10)))
-        StatusCard(sync, onCheckWebDAV = { checkNow = true; editing = true })
+        StatusCard(sync, onCheckWebDAV = { checkNow = true; editing = true }, onReconnectDrive = ::launchDriveAuth)
         ConflictsBanner(sync)
         YYLabel(t("同步方式"))
         YYGroup {
             row {
-                MethodRow(Icons.globe, "Google Drive", if (sync.method == "drive" && sync.on) sync.driveEmail ?: t("已连接") else t("使用本机上的 Google 账号"),
+                val driveFailed = sync.method == "drive" && sync.state is Sync.State.Failed
+                val driveNeedsReauth = (sync.state as? Sync.State.Failed)?.needsReauth == true
+                val driveSubtitle = when {
+                    driveFailed && driveNeedsReauth -> t("授权已失效，点击重新登录")
+                    sync.method == "drive" && sync.on -> sync.driveEmail ?: t("已连接")
+                    else -> t("使用本机上的 Google 账号")
+                }
+                MethodRow(Icons.globe, "Google Drive", driveSubtitle,
                     on = sync.method == "drive" && sync.on, chevron = false, busy = driving) {
-                    if (sync.method == "drive") return@MethodRow
-                    driving = true
-                    driveProblem = null
-                    DriveAuth.authorize(context) { r ->
-                        r.onSuccess { e ->
-                            when (e) {
-                                is DriveAuth.Either.Ask -> allow.launch(IntentSenderRequest.Builder(e.sender).build())
-                                is DriveAuth.Either.Token -> connect()
-                            }
-                        }.onFailure { driving = false; driveProblem = t("无法连接 Google 账号，请检查网络或 Google 服务后重试") }
-                    }
+                    if (sync.method == "drive" && !driveFailed) return@MethodRow
+                    launchDriveAuth()
                 }
             }
             row {
@@ -181,8 +209,9 @@ fun SyncPage(sync: Sync) {
 }
 
 @Composable
-private fun StatusCard(sync: Sync, onCheckWebDAV: () -> Unit = {}) {
-    val failed = sync.state is Sync.State.Failed
+private fun StatusCard(sync: Sync, onCheckWebDAV: () -> Unit = {}, onReconnectDrive: () -> Unit = {}) {
+    val failedState = sync.state as? Sync.State.Failed
+    val failed = failedState != null
     val tint = YY.tint
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(sync.on, sync.lastSynced, sync.devices) {
@@ -234,6 +263,8 @@ private fun StatusCard(sync: Sync, onCheckWebDAV: () -> Unit = {}) {
             if (sync.on) {
                 if (failed && sync.method == "webdav") {
                     YYButton(t("立即检查"), ButtonKind.Plain, ButtonSize.Small, onClick = onCheckWebDAV)
+                } else if (failedState?.needsReauth == true && sync.method == "drive") {
+                    YYButton(t("重新登录"), ButtonKind.Plain, ButtonSize.Small, onClick = onReconnectDrive)
                 } else {
                     YYButton(t("立即同步"), ButtonKind.Plain, ButtonSize.Small, enabled = sync.state != Sync.State.Syncing) { sync.now(force = true) }
                 }

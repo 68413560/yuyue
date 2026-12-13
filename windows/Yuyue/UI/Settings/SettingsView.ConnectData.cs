@@ -1834,40 +1834,7 @@ public sealed partial class SettingsView
         }
         else if (_library.Prefs.SyncMethod == "gdrive")
         {
-            var gClientIdBox = new TextBox
-            {
-                Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
-                Width = 260,
-                Text = _library.Prefs.GoogleClientId,
-                PlaceholderText = "….apps.googleusercontent.com",
-            };
-            gClientIdBox.TextChanged += (_, _) =>
-            {
-                _library.Prefs.GoogleClientId = (gClientIdBox.Text ?? "").Trim();
-                _library.SavePrefs();
-            };
-            PageBodyStack.Children.Add(new FluentSettingsCard(
-                "Google OAuth Client ID",
-                "填写 Google Cloud 桌面端 OAuth Client ID（以 .apps.googleusercontent.com 结尾）",
-                "lock",
-                gClientIdBox,
-                dark: dark));
-
-            var gSecretBox = new PasswordBox
-            {
-                Style = (Style)Application.Current.Resources["YYCompactPasswordBoxStyle"],
-                Width = 260,
-                Password = _library.Secrets.Get("sync.google.secret") ?? "",
-                PlaceholderText = "GOCSPX-…（选填）",
-            };
-            gSecretBox.PasswordChanged += (_, _) => _library.Secrets.Set("sync.google.secret", (gSecretBox.Password ?? "").Trim());
-            PageBodyStack.Children.Add(new FluentSettingsCard(
-                "Google OAuth Client Secret（选填）",
-                "部分 Google Cloud 桌面端凭据换取令牌时需附带 Client Secret，仅在本机加密保存",
-                "lock",
-                gSecretBox,
-                dark: dark));
-
+            bool hasBuiltInOAuth = _library.Sync.HasBuiltInGoogleOAuth;
             bool gConnected = !string.IsNullOrWhiteSpace(_library.Secrets.Get(SyncService.GoogleRefreshSecretKey));
             string gDesc = gConnected
                 ? (!string.IsNullOrWhiteSpace(_library.Prefs.GoogleEmail)
@@ -1958,6 +1925,47 @@ public sealed partial class SettingsView
                 "cloud",
                 gActs,
                 dark: dark));
+
+            var gClientIdBox = new TextBox
+            {
+                Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
+                Width = 260,
+                Text = _library.Prefs.GoogleClientId,
+                PlaceholderText = "….apps.googleusercontent.com",
+            };
+            gClientIdBox.TextChanged += (_, _) =>
+            {
+                _library.Prefs.GoogleClientId = (gClientIdBox.Text ?? "").Trim();
+                _library.SavePrefs();
+            };
+
+            var gSecretBox = new PasswordBox
+            {
+                Style = (Style)Application.Current.Resources["YYCompactPasswordBoxStyle"],
+                Width = 260,
+                Password = _library.Secrets.Get("sync.google.secret") ?? "",
+                PlaceholderText = "GOCSPX-…（选填）",
+            };
+            gSecretBox.PasswordChanged += (_, _) => _library.Secrets.Set("sync.google.secret", (gSecretBox.Password ?? "").Trim());
+
+            bool expandCustomOAuth = !hasBuiltInOAuth || !string.IsNullOrWhiteSpace(_library.Prefs.GoogleClientId);
+            var gAdvancedExp = new FluentSettingsExpander(
+                hasBuiltInOAuth ? "高级：自定义 Google OAuth 凭据" : "Google OAuth 凭据",
+                hasBuiltInOAuth
+                    ? "默认已内置语阅官方授权，一般无需填写；仅自建 Google Cloud 项目时覆盖"
+                    : "此本地构建未内置 OAuth 凭据，请填写 Google Cloud 桌面端凭据",
+                "lock",
+                initiallyExpanded: expandCustomOAuth,
+                dark: dark);
+            gAdvancedExp.AddKeyValueRow(
+                "Google OAuth Client ID",
+                "填写 Google Cloud 桌面端 OAuth Client ID（以 .apps.googleusercontent.com 结尾）",
+                gClientIdBox);
+            gAdvancedExp.AddKeyValueRow(
+                "Google OAuth Client Secret（选填）",
+                "部分 Google Cloud 桌面端凭据换取令牌时需附带 Client Secret，仅在本机加密保存",
+                gSecretBox);
+            PageBodyStack.Children.Add(gAdvancedExp);
         }
 
         if (_library.Sync.IsEnabled)

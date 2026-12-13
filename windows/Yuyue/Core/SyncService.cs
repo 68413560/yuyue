@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -56,10 +57,47 @@ public sealed class SyncService
         }
     }
 
+    private static readonly string s_buildGoogleClientId = ReadBuildMetadata("YuyueGoogleClientId");
+    private static readonly string s_buildGoogleClientSecret = ReadBuildMetadata("YuyueGoogleClientSecret");
+
+    private static string ReadBuildMetadata(string key)
+    {
+        foreach (var attr in typeof(SyncService).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+        {
+            if (string.Equals(attr.Key, key, StringComparison.Ordinal))
+                return (attr.Value ?? "").Trim();
+        }
+        return "";
+    }
+
+    public bool HasBuiltInGoogleOAuth =>
+        !string.IsNullOrWhiteSpace(s_buildGoogleClientId)
+        || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("YY_GOOGLE_CLIENT_ID"))
+        || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("YUYUE_GOOGLE_DESKTOP_CLIENT_ID"));
+
     public string EffectiveGoogleClientId =>
         !string.IsNullOrWhiteSpace(_library.Prefs.GoogleClientId)
             ? _library.Prefs.GoogleClientId.Trim()
-            : (Environment.GetEnvironmentVariable("YY_GOOGLE_CLIENT_ID")?.Trim() ?? "");
+            : (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("YY_GOOGLE_CLIENT_ID"))
+                ? Environment.GetEnvironmentVariable("YY_GOOGLE_CLIENT_ID")!.Trim()
+                : (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("YUYUE_GOOGLE_DESKTOP_CLIENT_ID"))
+                    ? Environment.GetEnvironmentVariable("YUYUE_GOOGLE_DESKTOP_CLIENT_ID")!.Trim()
+                    : s_buildGoogleClientId));
+
+    public string EffectiveGoogleClientSecret
+    {
+        get
+        {
+            // When the user supplied a custom Client ID, never mix in the built-in Client Secret.
+            if (!string.IsNullOrWhiteSpace(_library.Prefs.GoogleClientId))
+                return (_library.Secrets.Get("sync.google.secret") ?? "").Trim();
+            string envSecret = Environment.GetEnvironmentVariable("YY_GOOGLE_CLIENT_SECRET")?.Trim()
+                ?? Environment.GetEnvironmentVariable("YUYUE_GOOGLE_DESKTOP_CLIENT_SECRET")?.Trim()
+                ?? "";
+            if (!string.IsNullOrEmpty(envSecret)) return envSecret;
+            return s_buildGoogleClientSecret;
+        }
+    }
 
     public bool IsEnabled => _library.Prefs.SyncMethod switch
     {
@@ -254,7 +292,7 @@ public sealed class SyncService
     public async Task ConnectGoogleDriveAsync(CancellationToken ct = default)
     {
         string clientId = EffectiveGoogleClientId;
-        string clientSecret = _library.Secrets.Get("sync.google.secret");
+        string clientSecret = EffectiveGoogleClientSecret;
         if (string.IsNullOrWhiteSpace(clientId) || !clientId.EndsWith(".apps.googleusercontent.com", StringComparison.OrdinalIgnoreCase))
             throw new SyncDiagnosticException("请先填入 Google Cloud OAuth 桌面端 Client ID（以 .apps.googleusercontent.com 结尾）。");
 
@@ -1025,7 +1063,7 @@ public sealed class SyncService
         if (_library.Prefs.SyncMethod == "gdrive")
         {
             var clientId = EffectiveGoogleClientId;
-            var secret = _library.Secrets.Get("sync.google.secret");
+            var secret = EffectiveGoogleClientSecret;
             var refresh = _library.Secrets.Get(GoogleRefreshSecretKey);
             if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(refresh))
                 throw new SyncDiagnosticException("Google Drive 尚未登录或已过期，请重新登录。");
@@ -1464,7 +1502,7 @@ public sealed class SyncService
                 using var initRes = await _http.SendAsync(initReq);
                 if (initRes.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue;
                 if (!initRes.IsSuccessStatusCode)
-                    throw new SyncDiagnosticException($"Google Drive 创建上传会话失败（{(int)initRes.StatusCode}）");
+                    throw CreateDriveError((int)initRes.StatusCode, await initRes.Content.ReadAsStringAsync());
                 uploadLocation = initRes.Headers.Location?.ToString();
                 break;
             }
@@ -1481,7 +1519,7 @@ public sealed class SyncService
             using var putRes = await _http.SendAsync(putReq);
             var raw = await putRes.Content.ReadAsStringAsync();
             if (!putRes.IsSuccessStatusCode)
-                throw new SyncDiagnosticException($"Google Drive 上传文件失败（{(int)putRes.StatusCode}）");
+                throw CreateDriveError((int)putRes.StatusCode, raw);
             try
             {
                 using var doc = JsonDocument.Parse(raw);
@@ -1506,7 +1544,7 @@ public sealed class SyncService
                 using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
                 if (res.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue;
                 if (!res.IsSuccessStatusCode)
-                    throw new SyncDiagnosticException($"Google Drive 下载文件失败（{(int)res.StatusCode}）");
+                    throw CreateDriveError((int)res.StatusCode, await res.Content.ReadAsStringAsync());
                 await using var fs = File.Create(localPath);
                 await res.Content.CopyToAsync(fs);
                 return;
@@ -1537,10 +1575,55 @@ public sealed class SyncService
                 using var res = await _http.SendAsync(req);
                 if (res.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue;
                 if (!res.IsSuccessStatusCode)
-                    throw new SyncDiagnosticException($"Google Drive 返回错误 {(int)res.StatusCode}");
+                    throw CreateDriveError((int)res.StatusCode, await res.Content.ReadAsStringAsync());
                 return await res.Content.ReadAsByteArrayAsync();
             }
             throw new SyncDiagnosticException("Google Drive 授权已失效，请重新登录。");
+        }
+
+        private static SyncDiagnosticException CreateDriveError(int status, string? rawBody)
+        {
+            string? reason = null;
+            string? message = null;
+            if (!string.IsNullOrWhiteSpace(rawBody))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(rawBody);
+                    if (doc.RootElement.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
+                    {
+                        if (err.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String)
+                            message = msgEl.GetString()?.Trim();
+                        if (err.TryGetProperty("errors", out var errsEl) && errsEl.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var item in errsEl.EnumerateArray())
+                            {
+                                if (item.TryGetProperty("reason", out var rEl) && rEl.ValueKind == JsonValueKind.String)
+                                {
+                                    reason = rEl.GetString()?.Trim();
+                                    break;
+                                }
+                            }
+                        }
+                        if (string.IsNullOrWhiteSpace(reason) && err.TryGetProperty("status", out var stEl) && stEl.ValueKind == JsonValueKind.String)
+                            reason = stEl.GetString()?.Trim();
+                    }
+                }
+                catch { }
+            }
+
+            string text = status == 401 || reason is "authError" or "insufficientPermissions"
+                ? "Google Drive 授权已失效，请重新登录。"
+                : reason switch
+                {
+                    "storageQuotaExceeded" => "Google Drive 云端空间不足。",
+                    "rateLimitExceeded" or "userRateLimitExceeded" => "Google Drive 请求过于频繁，请稍后重试。",
+                    "accessNotConfigured" => "Google Drive 服务尚未启用，请稍后重试或改用 WebDAV / S3。",
+                    _ => !string.IsNullOrWhiteSpace(message)
+                        ? $"Google Drive 返回错误（{status}）：{(message.Length > 140 ? message[..140] : message)}"
+                        : $"Google Drive 返回错误（{status}）。",
+                };
+            return new SyncDiagnosticException(text);
         }
 
         public void Dispose() => _http.Dispose();
