@@ -27,6 +27,8 @@ export interface Settings {
   /** 墨水屏模式: grayscale images/videos inside the book (off for colour e-ink screens). */
   einkGray?: string | number | boolean | null;
   tint?: string | null;
+  /** Custom theme tint overrides (`--yy-tc-*`) when `tint === 'custom'` (null: none). */
+  tintStyle?: string | null;
   fontSize?: number | string | null;
   fontWeight?: number | string | null;
   lineHeight?: number | string | null;
@@ -57,7 +59,7 @@ const ATTRS: { [k: string]: { attr: string; kind: Kind; values?: string[]; def: 
   motion: { attr: 'data-yy-motion', kind: 'enum', values: ['full', 'reduced'], def: 'full' },
   eink: { attr: 'data-yy-eink', kind: 'bool', def: '0' },
   einkGray: { attr: 'data-yy-eink-gray', kind: 'bool', def: '0' },
-  tint: { attr: 'data-yy-tint', kind: 'enum', values: ['camel', 'sage', 'mist', 'blush', 'blue', 'ink'], def: null },
+  tint: { attr: 'data-yy-tint', kind: 'enum', values: ['camel', 'sage', 'mist', 'blush', 'blue', 'ink', 'custom'], def: null },
   inkStyle: { attr: 'data-yy-ink-style', kind: 'enum', values: ['line', 'fill', 'sweep', 'focus'], def: null },
 };
 
@@ -76,6 +78,16 @@ const VARS: { [k: string]: [string, string, string | null] } = {
 const PAPER_PROPS = ['--yy-p-bg', '--yy-p-ink', '--yy-p-ink-2', '--yy-p-line', '--yy-p-accent', '--yy-p-hl', '--yy-p-wave',
   '--yy-p-glass', '--yy-p-main', '--yy-p-on-main', '--yy-p-pa', 'color-scheme'];
 const INK_PROPS = ['--yy-read-l', '--yy-read-d', '--yy-read-bg-l', '--yy-read-bg-d'];
+const TINT_PROPS = [
+  '--yy-tc-accent-l', '--yy-tc-accent-d',
+  '--yy-tc-accent-soft-l', '--yy-tc-accent-soft-d',
+  '--yy-tc-edge-l', '--yy-tc-edge-d',
+  '--yy-tc-fill-l', '--yy-tc-fill-d',
+  '--yy-tc-main-l', '--yy-tc-main-d',
+  '--yy-tc-mk-line-l', '--yy-tc-mk-dot-l',
+  '--yy-tc-mk-line-d', '--yy-tc-mk-dot-d',
+];
+const SAFE_CSS_COLOR = /^(?:#[0-9a-fA-F]{6}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/;
 
 // Font keywords. Latin text (:lang(en)) gets a matching Latin face; CJK faces have poor Latin.
 const FONTS: { [k: string]: [string, string] } = {
@@ -221,6 +233,17 @@ export function applyToRootDetailed(s: Settings): ApplyResult {
       if (i > 0 && INK_PROPS.indexOf(name) >= 0) own[name] = part.slice(i + 1).trim();
     }
     for (const name of INK_PROPS) setVar(name, own[name] || null, false, true);
+  }
+
+  if ('tintStyle' in src) {
+    const own: { [name: string]: string } = {};
+    for (const part of String(src.tintStyle || '').split(';')) {
+      const i = part.indexOf(':');
+      const name = part.slice(0, i).trim();
+      const val = part.slice(i + 1).trim();
+      if (i > 0 && TINT_PROPS.indexOf(name) >= 0 && SAFE_CSS_COLOR.test(val)) own[name] = val;
+    }
+    for (const name of TINT_PROPS) setVar(name, own[name] || null, false, false);
   }
 
   if ('fontWeight' in src) {

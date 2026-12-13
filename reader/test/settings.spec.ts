@@ -192,6 +192,67 @@ test('null resets to the defaults; missing keys keep their value', async ({ page
   });
 });
 
+test('custom tintStyle overrides reader tint vars across light/dark papers, preserves e-ink, and clears cleanly', async ({ page }) => {
+  await open(page, 'beiying/s/0.html', { paper: 'kami' });
+  await clearMessages(page);
+  await apply(page, {
+    tint: 'custom',
+    tintStyle: '--yy-tc-accent-l:#2563EB;--yy-tc-accent-d:#7BB6FA;--yy-tc-accent-soft-l:#E8EFFB;--yy-tc-accent-soft-d:#222A38;--yy-tc-main-l:#2563EB;--yy-tc-main-d:#4A7AC2;--yy-tc-mk-line-l:rgba(37,99,235,0.88);--yy-tc-mk-dot-l:rgba(37,99,235,0.82);--yy-tc-mk-line-d:rgba(123,182,250,0.90);--yy-tc-mk-dot-d:rgba(123,182,250,0.84);--yy-evil:url(x)',
+  });
+  // Visual-only update: zero relayouts.
+  expect((await messages(page, 'layout')).length).toBe(0);
+  expect(await page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      attr: document.documentElement.getAttribute('data-yy-tint'),
+      main: cs.getPropertyValue('--yy-p-main').trim(),
+      mkLine: cs.getPropertyValue('--yy-mk-line').trim(),
+      evil: document.documentElement.style.getPropertyValue('--yy-evil').trim(),
+    };
+  })).toEqual({
+    attr: 'custom',
+    main: '#2563EB',
+    mkLine: 'rgba(37,99,235,0.88)',
+    evil: '',
+  });
+
+  // Dark paper switches automatically to dark custom mark/main vars.
+  await apply(page, { paper: 'kaminight' });
+  expect(await page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      main: cs.getPropertyValue('--yy-p-main').trim(),
+      mkLine: cs.getPropertyValue('--yy-mk-line').trim(),
+    };
+  })).toEqual({
+    main: '#4A7AC2',
+    mkLine: 'rgba(123,182,250,0.90)',
+  });
+
+  // E-ink paper stays monochrome regardless of custom tint.
+  await apply(page, { paper: 'eink' });
+  expect(await page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      main: cs.getPropertyValue('--yy-p-main').trim(),
+      mkLine: cs.getPropertyValue('--yy-mk-line').trim(),
+    };
+  })).toEqual({
+    main: '#141414',
+    mkLine: '#1F1F1F',
+  });
+
+  // Switching back to preset clears inline --yy-tc-* properties.
+  await apply(page, { paper: 'kami', tint: 'sage', tintStyle: null });
+  expect(await page.evaluate(() => ({
+    attr: document.documentElement.getAttribute('data-yy-tint'),
+    varVal: document.documentElement.style.getPropertyValue('--yy-tc-main-l').trim(),
+  }))).toEqual({
+    attr: 'sage',
+    varVal: '',
+  });
+});
+
 test('我的纸: its colours and texture over the preset, and gone again with null', async ({ page }) => {
   await open(page, 'beiying/s/0.html');
   const look = (): Promise<{ bg: string; ink: string; scheme: string; texture: string; ps: string }> =>

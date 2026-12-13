@@ -84,7 +84,7 @@ paper default in the reader CSS: `auto` or an absent variable means "use the pap
 | `data-yy-compress` | `0` `1` | 中文标点挤压 (applies the `pz-*` classes below) |
 | `data-yy-motion` | `full` `reduced` | `reduced`: no ink-line animation (墨水屏模式, system reduced motion, 沉浸 option) |
 | `data-yy-ink-style` | `text` `fill` `sweep` `focus` `line` or absent | read-aloud sentence highlight style (文字变色、底色高亮、流光扫读、聚光专注、墨线; absent = `text`) |
-| `data-yy-tint` | `camel` `sage` `mist` `blush` `blue` `ink` or absent | accent ink palette override |
+| `data-yy-tint` | `camel` `sage` `mist` `blush` `blue` `ink` `custom` or absent | accent ink palette override (`custom` pairs with inline `--yy-tc-*` from `tintStyle`) |
 | `data-yy-step` | `1` or absent | sentence-by-sentence playback mode (`yy.setStepMode`) |
 | `data-yy-kind` | `image` `boilerplate` or absent | section kind promoted from `<main data-kind="…">` on boot |
 | `data-yy-ui` | `zh` `zh-Hant` `en` | UI language used for reader-generated labels (set via `yy.setUi`) |
@@ -126,7 +126,7 @@ paper default in the reader CSS: `auto` or an absent variable means "use the pap
 
 | Call | Effect |
 |---|---|
-| `applySettings(s)` | `s` has the keys of §2 in camelCase (`paper`, `paperStyle`, `texture`, `bgImage`, `bgImageMode`, `bgImageOpacity`, `eink`, `einkGray`, `tint`, `inkStyle`, `inkColors`, `mode`, `writing`, `paging`, `justify`, `indent`, `compress`, `motion`, `fontSize`, `fontWeight`, `lineHeight`, `paragraphSpacing`, `font`, `margin`, `top`, `bottom`, `cols`); missing keys keep their current value, `null` means paper default. Re-lays out when geometry changes, keeps the first visible sentence in view, posts `layout` |
+| `applySettings(s)` | `s` has the keys of §2 in camelCase (`paper`, `paperStyle`, `texture`, `bgImage`, `bgImageMode`, `bgImageOpacity`, `eink`, `einkGray`, `tint`, `tintStyle`, `inkStyle`, `inkColors`, `mode`, `writing`, `paging`, `justify`, `indent`, `compress`, `motion`, `fontSize`, `fontWeight`, `lineHeight`, `paragraphSpacing`, `font`, `margin`, `top`, `bottom`, `cols`); missing keys keep their current value, `null` means paper default. Re-lays out when geometry changes, keeps the first visible sentence in view, posts `layout` |
 | `scrollToPage(p, animated)` | go to page `p`. In `native` paging always instant (native animates by itself) |
 | `nextPage(animated)` / `prevPage(animated)` | returns `false` (and does nothing) at the last/first page, so native can move to the next/previous section |
 | `scrollToSentence(s, animated, opts?)` | go to the page where sentence `s` starts (scrolled mode: `opts.align === 'top'` aligns to top, default `'third'` brings it to the top third); returns the page |

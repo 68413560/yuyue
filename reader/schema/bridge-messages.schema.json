@@ -904,6 +904,12 @@
             "null"
           ]
         },
+        "tintStyle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "fontSize": {
           "type": [
             "number",
