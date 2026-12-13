@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -317,6 +319,89 @@ fun BookVolumeControl(
                         cursorX += segW + gapPx
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight top-bar / toolbar entry trigger for [BookVolumeControl].
+ *
+ * - Default (`followSystem == true`): quiet icon-only circular button (`44dp` touch target).
+ * - Custom (`followSystem == false`): compact soft-accent pill showing speaker icon + `125%` / `静音`.
+ */
+@Composable
+fun BookVolumeButton(
+    followSystem: Boolean,
+    volume: Float,
+    active: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = BookVolumeStore.clamp(volume)
+    val pct = (clamped * 100f).roundToInt()
+    val custom = !followSystem
+    val muted = custom && pct == 0
+    val minTouch = maxOf(44.dp, YY.s(36))
+    val stateText = when {
+        followSystem -> t("跟随系统")
+        muted -> t("静音")
+        else -> "$pct%"
+    }
+
+    if (!custom) {
+        Box(
+            modifier = modifier
+                .size(minTouch)
+                .clip(CircleShape)
+                .background(if (active) YY.tint.accentSoft else Color.Transparent)
+                .pressable(label = t("音量"), scale = 0.92f, onClick = onClick)
+                .semantics {
+                    contentDescription = t("音量")
+                    stateDescription = stateText
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.speakerWave,
+                contentDescription = null,
+                tint = if (active) YY.tint.accent else YY.c.t1,
+                modifier = Modifier.size(YY.s(20)),
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .heightIn(min = minTouch)
+                .clip(CircleShape)
+                .pressable(label = t("音量"), scale = 0.94f, onClick = onClick)
+                .semantics {
+                    contentDescription = t("音量")
+                    stateDescription = stateText
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(YY.s(32))
+                    .clip(CircleShape)
+                    .background(YY.tint.accentSoft)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    if (muted) Icons.speakerSlash else Icons.speakerWave,
+                    contentDescription = null,
+                    tint = YY.tint.accent,
+                    modifier = Modifier.size(YY.s(15)),
+                )
+                Text(
+                    text = if (muted) t("静音") else "$pct%",
+                    style = YY.font(11.5f, FontWeight.SemiBold, tnum = true),
+                    color = YY.tint.accent,
+                    maxLines = 1,
+                )
             }
         }
     }

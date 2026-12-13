@@ -138,6 +138,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         BuildSleepMenu();
         LoadBookMetadata();
         InitBookVolume();
+        BuildVolumeFlyout();
         InitLoudnessGain();
 
         double startSec = 0;
@@ -188,6 +189,50 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         BookVolumeStore.Save(_library.Prefs, _bookId, CurrentBookVolumeState);
         _library.SavePrefsDebounced();
         ApplyPlayerVolume();
+        UpdateVolumeButton();
+    }
+
+    private void BuildVolumeFlyout()
+    {
+        if (VolumeBtn is null) return;
+        VolumeBtn.Flyout = BookVolumeControlBuilder.CreateFlyout(
+            getTheme: () => (ThemeHelper.IsDark(_library.Prefs.ToElementTheme()), _library.Prefs.Tint),
+            getState: () => CurrentBookVolumeState,
+            setFollowSystem: follow =>
+            {
+                if (_followSystemVolume == follow) return;
+                _followSystemVolume = follow;
+                SaveAndApplyBookVolume();
+            },
+            setVolume: vol =>
+            {
+                float clamped = BookVolumeStore.Clamp(vol);
+                _followSystemVolume = false;
+                _bookVolume = clamped;
+                if (clamped >= BookVolumeStore.MinRestoreVolume) _lastNonZeroVolume = clamped;
+                SaveAndApplyBookVolume();
+            },
+            toggleMute: () =>
+            {
+                var (next, remembered) = BookVolumeStore.ToggleMute(CurrentBookVolumeState, _lastNonZeroVolume);
+                _followSystemVolume = next.FollowSystem;
+                _bookVolume = next.ClampedVolume;
+                _lastNonZeroVolume = remembered;
+                SaveAndApplyBookVolume();
+            });
+    }
+
+    private void UpdateVolumeButton(bool? darkOverride = null)
+    {
+        if (_disposed || VolumeBtn is null) return;
+        bool dark = darkOverride ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        var p = ThemeHelper.Palette(dark);
+        BookVolumeControlBuilder.UpdateToolbarButton(
+            VolumeBtn,
+            CurrentBookVolumeState,
+            dark,
+            _library.Prefs.Tint,
+            ThemeHelper.Brush(p.T2));
     }
 
     private void SyncPosTimer()
@@ -963,32 +1008,7 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
         SleepBtn.Content = YYIcons.Make("moon", 16, ThemeHelper.Brush(_sleepDeadlineUtc is not null ? tc.Accent : p.T2));
         RateBtn.Content = $"{_rate:0.##}×";
 
-        BookVolumeHost.Content = BookVolumeControlBuilder.BuildPanel(
-            dark: dark,
-            tintId: _library.Prefs.Tint,
-            getState: () => CurrentBookVolumeState,
-            setFollowSystem: follow =>
-            {
-                if (_followSystemVolume == follow) return;
-                _followSystemVolume = follow;
-                SaveAndApplyBookVolume();
-            },
-            setVolume: vol =>
-            {
-                float clamped = BookVolumeStore.Clamp(vol);
-                _followSystemVolume = false;
-                _bookVolume = clamped;
-                if (clamped >= BookVolumeStore.MinRestoreVolume) _lastNonZeroVolume = clamped;
-                SaveAndApplyBookVolume();
-            },
-            toggleMute: () =>
-            {
-                var (next, remembered) = BookVolumeStore.ToggleMute(CurrentBookVolumeState, _lastNonZeroVolume);
-                _followSystemVolume = next.FollowSystem;
-                _bookVolume = next.ClampedVolume;
-                _lastNonZeroVolume = remembered;
-                SaveAndApplyBookVolume();
-            });
+        UpdateVolumeButton(dark);
 
         UpdatePlayVisuals();
         RenderRightPane();

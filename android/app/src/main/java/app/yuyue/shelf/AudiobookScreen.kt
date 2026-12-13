@@ -65,6 +65,7 @@ import app.yuyue.library.Library
 import app.yuyue.speech.AudiobookPlayer
 import app.yuyue.speech.Player
 import app.yuyue.t
+import app.yuyue.design.BookVolumeButton
 import app.yuyue.design.BookVolumeControl
 import app.yuyue.design.ButtonKind
 import app.yuyue.design.ButtonSize
@@ -113,6 +114,7 @@ fun AudiobookScreen(library: Library, bookID: String, close: () -> Unit) {
     BackHandler(onBack = close)
     var list by remember { mutableStateOf<Int?>(null) }
     var settingsShown by remember { mutableStateOf(false) }
+    var volumeShown by remember { mutableStateOf(false) }
     // 合成, 微调 or another device changed the map or the settings.
     androidx.compose.runtime.LaunchedEffect(player) {
         app.yuyue.speech.Recordings.changed.collect { if (it == player.bookID) player.loadMap() }
@@ -169,6 +171,13 @@ fun AudiobookScreen(library: Library, bookID: String, close: () -> Unit) {
             Box(Modifier.size(maxOf(44.dp, YY.s(36))).clip(CircleShape).pressable(label = t("收起"), scale = 0.92f, onClick = close), contentAlignment = Alignment.Center) {
                 Icon(Icons.chevronDown, t("收起"), tint = YY.c.t1, modifier = Modifier.size(YY.s(22)))
             }
+            Spacer(Modifier.weight(1f))
+            BookVolumeButton(
+                followSystem = player.followSystemVolume,
+                volume = player.bookVolume,
+                active = volumeShown,
+                onClick = { volumeShown = true },
+            )
         }
         SquareCover(player.summary, Modifier.align(Alignment.CenterHorizontally).padding(top = YY.s(14), bottom = YY.s(18)).width(YY.s(188)))
         // 进度冲突: another device listened further on.
@@ -187,14 +196,6 @@ fun AudiobookScreen(library: Library, bookID: String, close: () -> Unit) {
         Times(player)
         NoticeLine(player)
         Controls(player, Modifier.padding(vertical = YY.s(14)))
-        BookVolumeControl(
-            followSystem = player.followSystemVolume,
-            volume = player.bookVolume,
-            onFollowSystemChange = { player.changeFollowSystemVolume(it) },
-            onVolumeChange = { player.changeBookVolume(it) },
-            onToggleMute = { player.toggleMute() },
-            modifier = Modifier.padding(bottom = YY.s(12)),
-        )
         player.waitingFor?.let { w ->
             Text(player.stream.problem[player.bookID] ?: t("正在下载第 %lld 集，完成后自动继续播放", (w + 1).toLong()),
                 style = YY.font(11f), color = YY.c.t3, modifier = Modifier.padding(top = 0.dp, bottom = YY.s(8)))
@@ -207,6 +208,7 @@ fun AudiobookScreen(library: Library, bookID: String, close: () -> Unit) {
     }
     list?.let { ChapterSheet(player, it, { list = it }) { list = null } }
     if (settingsShown) RecordingSheet(player) { settingsShown = false }
+    if (volumeShown) VolumeSheet(player) { volumeShown = false }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         player.toast?.let { toast ->
             androidx.compose.runtime.LaunchedEffect(toast.id) {
@@ -247,6 +249,29 @@ private fun NoticeLine(player: AudiobookPlayer) {
         if (n.kind == AudiobookPlayer.Notice.Kind.Extra && n.action != null) {
             Text("  |  ", style = YY.font(11f), color = YY.c.t3)
             Text(n.action, style = YY.font(11f, FontWeight.SemiBold), color = YY.tint.accent)
+        }
+    }
+}
+
+/** 本书独立音量与 150% 响度增强: lightweight bottom sheet opened from the top-right volume trigger. */
+@OptIn(ExperimentalMaterial3Api::class)
+@UnstableApi
+@Composable
+private fun VolumeSheet(player: AudiobookPlayer, dismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = YY.c.card,
+        dragHandle = { YYSheetDragHandle() },
+    ) {
+        Box(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = YY.s(28))) {
+            BookVolumeControl(
+                followSystem = player.followSystemVolume,
+                volume = player.bookVolume,
+                onFollowSystemChange = { player.changeFollowSystemVolume(it) },
+                onVolumeChange = { player.changeBookVolume(it) },
+                onToggleMute = { player.toggleMute() },
+            )
         }
     }
 }

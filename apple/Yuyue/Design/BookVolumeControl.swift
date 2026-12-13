@@ -256,6 +256,110 @@ struct BookVolumeControl: View {
     }
 }
 
+/// Lightweight entry button for `BookVolumeControl` (iOS top bar & macOS toolbar).
+///
+/// - Default (`followSystem == true`): quiet speaker icon.
+/// - Custom (`followSystem == false`): soft-accent capsule showing speaker icon + `125%` / `静音`.
+struct BookVolumeButton: View {
+    let followSystem: Bool
+    let volume: Float
+    var active: Bool = false
+    let action: () -> Void
+
+    #if os(macOS)
+    @State private var hovering = false
+    #endif
+
+    private var tint: YYTint { YYTint.standard }
+    private var clamped: Float { BookVolumeStore.clamp(volume) }
+    private var pct: Int { Int((clamped * 100).rounded()) }
+    private var custom: Bool { !followSystem }
+    private var isMuted: Bool { custom && pct == 0 }
+
+    private var symbol: String {
+        if isMuted { return "speaker.slash" }
+        if !custom { return "speaker.wave.2" }
+        if clamped <= 0.34 { return "speaker.wave.1" }
+        if clamped <= 0.72 { return "speaker.wave.2" }
+        return "speaker.wave.3"
+    }
+
+    private var stateText: String {
+        if followSystem { return String(localized: "跟随系统") }
+        return isMuted ? String(localized: "静音") : "\(pct)%"
+    }
+
+    var body: some View {
+        #if os(macOS)
+        Button(action: action) {
+            Group {
+                if custom {
+                    HStack(spacing: 4) {
+                        Image(systemName: symbol)
+                            .font(.yy(size: 13.5, weight: .semibold))
+                        Text(isMuted ? String(localized: "静音") : "\(pct)%")
+                            .font(.yy(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(tint.accent)
+                    .padding(.horizontal, 9)
+                    .frame(height: MacToolbar.toolHeight)
+                    .background(tint.accentSoft, in: .capsule)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.yy(size: 15, weight: .medium))
+                        .foregroundStyle(active ? tint.accent : YYColor.t1.opacity(hovering ? 1.0 : 0.82))
+                        .frame(width: MacToolbar.toolWidth, height: MacToolbar.toolHeight)
+                        .background(active ? tint.accentSoft : (hovering ? YYColor.t1.opacity(0.06) : .clear), in: .capsule)
+                }
+            }
+            .contentShape(.capsule)
+            .animation(YYMotion.quick, value: active)
+            .animation(YYMotion.quick, value: hovering)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .padding(.horizontal, MacToolbar.capsulePadX)
+        .frame(height: MacToolbar.capsuleHeight)
+        .yyGlass(Capsule(), fill: YYColor.glass, line: YYColor.line, shadow: 0.06, radius: 7, interactive: true)
+        .accessibilityLabel(Text("音量"))
+        .accessibilityValue(Text(stateText))
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .help("\(String(localized: "音量")) · \(stateText)")
+        #else
+        Button(action: action) {
+            Group {
+                if custom {
+                    HStack(spacing: 4) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Text(isMuted ? String(localized: "静音") : "\(pct)%")
+                            .font(.yy(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(tint.accent)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(tint.accentSoft, in: .capsule)
+                    .frame(minHeight: 40)
+                    .contentShape(.rect)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(active ? tint.accent : YYColor.t1)
+                        .frame(width: 40, height: 40)
+                        .background(active ? tint.accentSoft : .clear, in: .circle)
+                        .contentShape(.circle)
+                }
+            }
+        }
+        .buttonStyle(YYPressStyle(scale: 0.92))
+        .accessibilityLabel(Text("音量"))
+        .accessibilityValue(Text(stateText))
+        #endif
+    }
+}
+
 /// Compact 34×20pt switch matching MacMoreMiniSwitch / Android MoreMiniSwitch.
 private struct VolumeMiniSwitch: View {
     let isOn: Bool

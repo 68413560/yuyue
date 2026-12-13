@@ -12,6 +12,7 @@ struct AudiobookScreen: View {
     @State private var scrubbing: Double?
     @State private var timer = false
     @State private var settingsShown = false
+    @State private var volumeShown = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     @AppStorage(LiquidGlass.key) private var liquidChosen = false
@@ -64,6 +65,28 @@ struct AudiobookScreen: View {
             ShelfButtonToolbar(liquid: liquid, ink: YYColor.t1, glass: YYColor.glass, line: YYColor.line) {
                 openWindow(id: "library")
             }
+            ToolbarItem(placement: .primaryAction) {
+                BookVolumeButton(
+                    followSystem: player.followSystemVolume,
+                    volume: player.bookVolume,
+                    active: volumeShown
+                ) {
+                    volumeShown.toggle()
+                }
+                .popover(isPresented: $volumeShown, arrowEdge: .bottom) {
+                    BookVolumeControl(
+                        followSystem: player.followSystemVolume,
+                        volume: player.bookVolume,
+                        onFollowSystemChange: { player.setFollowSystemVolume($0) },
+                        onVolumeChange: { player.setBookVolume($0) },
+                        onToggleMute: { player.toggleMute() }
+                    )
+                    .frame(width: 268)
+                    .padding(14)
+                    .presentationBackground(YYColor.card)
+                }
+            }
+            .withoutGlass()
         }
         .yyHideWindowToolbarChrome()
         // 合成 here shows how it's going in this window too.
@@ -76,6 +99,13 @@ struct AudiobookScreen: View {
                     .font(.body.weight(.semibold))
                     .frame(width: 40, height: 40)
                 Spacer()
+                BookVolumeButton(
+                    followSystem: player.followSystemVolume,
+                    volume: player.bookVolume,
+                    active: volumeShown
+                ) {
+                    volumeShown = true
+                }
             }
             .padding(.horizontal, 12)
             controls(cover: 188, width: nil)
@@ -89,6 +119,9 @@ struct AudiobookScreen: View {
         }
         .overlay(alignment: .top) { toast.padding(.top, 50).yyToastMotion(value: player.toast?.id) }
         .overlay(alignment: .bottom) { sleepReturn.padding(.horizontal, 16).padding(.bottom, 12).animation(YYMotion.standard, value: player.sleepReturn != nil && player.elsewhere == nil) }
+        .sheet(isPresented: $volumeShown) {
+            AudiobookVolumeSheet(player: player)
+        }
         .sheet(isPresented: $settingsShown) {
             ScrollView {
                 RecordingSettings(player: player)
@@ -223,14 +256,6 @@ struct AudiobookScreen: View {
             buttons
                 .padding(.vertical, 14)
                 .padding(.horizontal, width == nil ? 4 : 40)
-            BookVolumeControl(
-                followSystem: player.followSystemVolume,
-                volume: player.bookVolume,
-                onFollowSystemChange: { player.setFollowSystemVolume($0) },
-                onVolumeChange: { player.setBookVolume($0) },
-                onToggleMute: { player.toggleMute() }
-            )
-            .padding(.bottom, 12)
             waitingLine
                 .padding(.top, -10)
                 .animation(YYMotion.quick, value: player.waiting)
@@ -742,6 +767,35 @@ private struct RoutePicker: UIViewRepresentable {
 #endif
 
 #if os(iOS)
+/// Compact bottom sheet for per-book volume & 150% loudness boost on the audiobook screen.
+private struct AudiobookVolumeSheet: View {
+    let player: AudiobookPlayer
+    @State private var measuredHeight: CGFloat = 148
+
+    var body: some View {
+        BookVolumeControl(
+            followSystem: player.followSystemVolume,
+            volume: player.bookVolume,
+            onFollowSystemChange: { player.setFollowSystemVolume($0) },
+            onVolumeChange: { player.setBookVolume($0) },
+            onToggleMute: { player.toggleMute() }
+        )
+        .padding(.horizontal, 16)
+        .padding(.top, YYUI.sheetGrabberTop)
+        .padding(.bottom, 22)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { h in
+            let rounded = ceil(h)
+            if rounded > 0, abs(rounded - measuredHeight) > 0.5 {
+                measuredHeight = rounded
+            }
+        }
+        .presentationDetents([.height(max(128, measuredHeight))])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(YYColor.card)
+    }
+}
+
 private struct SharedFile: Identifiable {
     let url: URL
     var id: URL { url }
