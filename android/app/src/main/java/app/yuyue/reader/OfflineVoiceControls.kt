@@ -1492,207 +1492,64 @@ fun ShadowingPracticeSheet(
                 verticalArrangement = if (isWordView) Arrangement.Center else Arrangement.spacedBy(9.dp),
             ) {
                 if (isWordView) {
-                    val word = activeItem.text
-                    val isCjk = ShadowingTextSplitter.containsCjk(word)
-                    val matched = activeReport?.let {
-                        it.accuracyPct.toInt() >= 95 || (it.tokens.size == 1 && it.tokens[0].kind == ShadowTokenKind.MATCHED)
-                    }
-                    var wordLayout by remember(word) { mutableStateOf<TextLayoutResult?>(null) }
-                    Text(
-                        text = word,
-                        onTextLayout = { wordLayout = it },
-                        textDecoration = if (cue.range != null) TextDecoration.Underline else null,
-                        fontFamily = YY.serif,
-                        fontSize = when {
-                            isCjk -> 32.sp
-                            word.length > 16 -> 28.sp
-                            else -> 32.sp
+                    ShadowingWordBody(
+                        word = activeItem.text,
+                        cue = cue,
+                        activeReport = activeReport,
+                        activeWordInfo = activeWordInfo,
+                        activeWordSaved = activeWordSaved,
+                        recording = recording,
+                        canToggleVocab = request.onToggleVocab != null,
+                        showInSentence = activeDrill == null && request.contextSentence != null,
+                        pal = pal,
+                        onPlayWord = { playOriginalAt(speed) },
+                        onSlowPlay = {
+                            speed = 0.75f
+                            playOriginalAt(0.75f)
                         },
-                        lineHeight = if (isCjk) 48.sp else 44.sp,
-                        color = if (cue.range != null || matched == true) pal.ok else pal.ink,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = !recording) { playOriginalAt(speed) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                            .missedDots(wordLayout, if (matched == false && cue.range == null) listOf(word.indices) else emptyList(), pal.warn),
+                        onToggleVocab = {
+                            val word = activeItem.text
+                            val ctx = if (activeDrill != null) {
+                                if (baseMode == ShadowingPracticeMode.Para && paraWhole) fullText else items.getOrNull(currentIndex)?.text
+                            } else {
+                                request.contextSentence
+                            }
+                            val target = !activeWordSaved
+                            scope.launch {
+                                val saved = withContext(Dispatchers.IO) {
+                                    request.onToggleVocab?.invoke(word, activeWordInfo, ctx, target) ?: false
+                                }
+                                val cur = drill
+                                if (cur != null && cur.word == word) drill = cur.copy(saved = saved)
+                                else wordSaved = saved
+                            }
+                        },
+                        onPracticeInSentence = {
+                            val ctxSentence = request.contextSentence ?: return@ShadowingWordBody
+                            stopAllActive()
+                            baseMode = ShadowingPracticeMode.Phrase
+                            items = listOf(ShadowingPracticeItem("ctx-0", ctxSentence))
+                            fullText = ctxSentence
+                            currentIndex = 0
+                            lastPcm = null
+                            errorHint = null
+                        },
                     )
-                    activeWordInfo?.phonetic?.takeIf { it.isNotBlank() }?.let { ph ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(ph, fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, color = pal.muted)
-                    }
-                    activeWordInfo?.meaning?.takeIf { it.isNotBlank() }?.let { meaning ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            meaning,
-                            style = YY.font(13f),
-                            color = pal.secondary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 310.dp),
-                        )
-                    }
-                    if (activeReport != null && matched != null) {
-                        Spacer(Modifier.height(14.dp))
-                        val heardText = activeReport.tokens.firstNotNullOfOrNull { it.heard?.trim()?.takeIf(String::isNotEmpty) }
-                        val verdictText = when {
-                            matched -> t("读准了")
-                            heardText != null -> t("听起来像「%@」，再试一次", heardText)
-                            else -> t("未识别到清晰发音，再试一次")
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (matched) pal.okSoft else pal.coralSoft)
-                                .border(0.5.dp, if (matched) pal.okEdge else pal.coralEdge, CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (matched) pal.ok else pal.coral))
-                            Text(
-                                verdictText,
-                                style = YY.font(12.5f, if (matched) FontWeight.SemiBold else FontWeight.Medium),
-                                color = if (matched) pal.ok else pal.coral,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (matched == false) {
-                            ShadowNeutralChip(
-                                icon = Icons.speakerWave,
-                                text = t("0.75× 慢读"),
-                                pal = pal,
-                            ) {
-                                speed = 0.75f
-                                playOriginalAt(0.75f)
-                            }
-                        }
-                        if (request.onToggleVocab != null && ShadowingTextSplitter.cleanLookupToken(word).isNotEmpty()) {
-                            ShadowNeutralChip(
-                                icon = if (activeWordSaved) Icons.check else Icons.add,
-                                text = if (activeWordSaved) t("已收生词本") else t("生词本"),
-                                highlighted = activeWordSaved,
-                                pal = pal,
-                            ) {
-                                val ctx = if (activeDrill != null) {
-                                    if (baseMode == ShadowingPracticeMode.Para && paraWhole) fullText else items.getOrNull(currentIndex)?.text
-                                } else {
-                                    request.contextSentence
-                                }
-                                val target = !activeWordSaved
-                                scope.launch {
-                                    val saved = withContext(Dispatchers.IO) {
-                                        request.onToggleVocab.invoke(word, activeWordInfo, ctx, target)
-                                    }
-                                    val cur = drill
-                                    if (cur != null && cur.word == word) drill = cur.copy(saved = saved)
-                                    else wordSaved = saved
-                                }
-                            }
-                        }
-                        val ctxSentence = request.contextSentence
-                        if (activeDrill == null && ctxSentence != null) {
-                            ShadowNeutralChip(
-                                icon = Icons.chevronRight,
-                                text = t("在原句中练"),
-                                pal = pal,
-                            ) {
-                                stopAllActive()
-                                baseMode = ShadowingPracticeMode.Phrase
-                                items = listOf(ShadowingPracticeItem("ctx-0", ctxSentence))
-                                fullText = ctxSentence
-                                currentIndex = 0
-                                lastPcm = null
-                                errorHint = null
-                            }
-                        }
-                    }
                 } else {
-                    val text = activeItem.text
-                    val dense = (baseMode == ShadowingPracticeMode.Para && paraWhole) || text.length > 140
-                    val isUnspaced = ShadowingTextSplitter.isUnspacedLanguage(effectiveLang, text)
-                    if (blindListen && !peekRevealed && activeReport == null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 86.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(pal.chipBg)
-                                .border(0.5.dp, pal.hairline, RoundedCornerShape(14.dp))
-                                .padding(7.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                        ) {
-                            Icon(Icons.ear, null, tint = pal.muted, modifier = Modifier.size(22.dp))
-                            Text(t("盲听中 · 先听原句再开口跟读"), style = YY.font(13f), color = pal.secondary)
-                            ShadowNeutralChip(icon = Icons.eye, text = t("查看原文"), pal = pal) { peekRevealed = true }
-                        }
-                    } else {
-                        val size = if (dense) 17.5.sp else 21.sp
-                        val issues = remember(text, activeReport) {
-                            shadowingAlignment(text, activeReport).filter { it.second.kind != ShadowTokenKind.MATCHED }.map { it.first }
-                        }
-                        val sounding = cue.range
-                        if (isUnspaced) {
-                            var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
-                            val line = buildAnnotatedString {
-                                append(text)
-                                issues.forEach { addStyle(SpanStyle(color = pal.warn), it.first, it.last + 1) }
-                                if (sounding != null && sounding.last < text.length) {
-                                    addStyle(SpanStyle(color = pal.ok, background = pal.okSoft, textDecoration = TextDecoration.Underline),
-                                        sounding.first, sounding.last + 1)
-                                }
-                            }
-                            Text(line, fontFamily = YY.serif, fontSize = size, lineHeight = 30.sp, color = pal.ink,
-                                onTextLayout = { layout = it },
-                                modifier = Modifier.missedDots(layout, issues.filterNot { it.overlaps(sounding) }, pal.warn))
-                        } else {
-                            val words = remember(text) { Regex("""\S+""").findAll(text).toList() }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                words.forEach { part ->
-                                    val word = part.value
-                                    val active = part.range.overlaps(sounding)
-                                    val missed = issues.any { it.overlaps(part.range) }
-                                    var layout by remember(word) { mutableStateOf<TextLayoutResult?>(null) }
-                                    Text(word, fontFamily = YY.serif, fontSize = size,
-                                        color = if (active) pal.ok else if (missed) pal.warn else pal.ink,
-                                        textDecoration = if (active) TextDecoration.Underline else null,
-                                        onTextLayout = { layout = it },
-                                        modifier = Modifier.clickable(enabled = !busy) { enterDrill(word) }
-                                            .background(if (active) pal.okSoft else Color.Transparent, RoundedCornerShape(4.dp))
-                                            .missedDots(layout, if (missed && !active) listOf(word.indices) else emptyList(), pal.warn))
-                                }
-                            }
-                        }
-                        activeItem.translation?.takeIf { showTranslation && it.isNotBlank() }?.let {
-                            Text(it, style = YY.font(14f), color = pal.muted)
-                        }
-                        if (activeReport != null) {
-                            val issues = activeReport.tokens.filter { it.kind != ShadowTokenKind.MATCHED }
-                                .distinctBy { it.expected to it.heard }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(activeReport.accuracyPct.toInt().toString() + "%", style = YY.font(12f), color = pal.secondary)
-                                activeReport.paceRatio?.let { Text(String.format(Locale.US, "%.2f×", it), style = YY.font(12f), color = pal.secondary) }
-                                if (activeReport.hesitationCount > 0u) Text(t("· 卡顿 %lld", activeReport.hesitationCount.toLong()), style = YY.font(12f), color = pal.secondary)
-                                if (issues.isEmpty()) Text(t("· 全句准确"), style = YY.font(12f), color = pal.secondary)
-                            }
-                            issues.forEach { issue ->
-                                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { enterDrill(issue.expected) }.heightIn(min = 36.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (issue.heard.isNullOrBlank()) t("未听到") + " " + issue.expected else issue.expected + " → " + issue.heard,
-                                        modifier = Modifier.weight(1f), style = YY.font(13f), color = pal.warn)
-                                    Text(t("单练"), style = YY.font(13f), color = pal.secondary)
-                                    Icon(Icons.chevronRight, null, tint = pal.secondary, modifier = Modifier.size(12.dp))
-                                }
-                            }
-                        }
-                    }
+                    ShadowingSentenceBody(
+                        item = activeItem,
+                        dense = (baseMode == ShadowingPracticeMode.Para && paraWhole) || activeItem.text.length > 140,
+                        effectiveLang = effectiveLang,
+                        blindListen = blindListen,
+                        peekRevealed = peekRevealed,
+                        showTranslation = showTranslation,
+                        busy = busy,
+                        cue = cue,
+                        activeReport = activeReport,
+                        pal = pal,
+                        onReveal = { peekRevealed = true },
+                        onEnterDrill = ::enterDrill,
+                    )
                 }
             }
 
@@ -1838,5 +1695,226 @@ private fun ShadowNeutralChip(
     ) {
         Icon(icon, null, tint = if (highlighted) pal.ok else pal.ink, modifier = Modifier.size(if (compact) 10.dp else 12.dp))
         Text(text, style = YY.font(if (compact) 11f else 12f, FontWeight.Medium), color = if (highlighted) pal.ok else pal.ink)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShadowingWordBody(
+    word: String,
+    cue: ShadowingCue,
+    activeReport: ShadowingReport?,
+    activeWordInfo: ShadowingWordInfo?,
+    activeWordSaved: Boolean,
+    recording: Boolean,
+    canToggleVocab: Boolean,
+    showInSentence: Boolean,
+    pal: ShadowingColors,
+    onPlayWord: () -> Unit,
+    onSlowPlay: () -> Unit,
+    onToggleVocab: () -> Unit,
+    onPracticeInSentence: () -> Unit,
+) {
+    val isCjk = ShadowingTextSplitter.containsCjk(word)
+    val matched = activeReport?.let {
+        it.accuracyPct.toInt() >= 95 || (it.tokens.size == 1 && it.tokens[0].kind == ShadowTokenKind.MATCHED)
+    }
+    var wordLayout by remember(word) { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = word,
+        onTextLayout = { wordLayout = it },
+        textDecoration = if (cue.range != null) TextDecoration.Underline else null,
+        fontFamily = YY.serif,
+        fontSize = when {
+            isCjk -> 32.sp
+            word.length > 16 -> 28.sp
+            else -> 32.sp
+        },
+        lineHeight = if (isCjk) 48.sp else 44.sp,
+        color = if (cue.range != null || matched == true) pal.ok else pal.ink,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !recording, onClick = onPlayWord)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .missedDots(wordLayout, if (matched == false && cue.range == null) listOf(word.indices) else emptyList(), pal.warn),
+    )
+    activeWordInfo?.phonetic?.takeIf { it.isNotBlank() }?.let { ph ->
+        Spacer(Modifier.height(6.dp))
+        Text(ph, fontFamily = FontFamily.Monospace, fontSize = 13.5.sp, color = pal.muted)
+    }
+    activeWordInfo?.meaning?.takeIf { it.isNotBlank() }?.let { meaning ->
+        Spacer(Modifier.height(6.dp))
+        Text(
+            meaning,
+            style = YY.font(13f),
+            color = pal.secondary,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 310.dp),
+        )
+    }
+    if (activeReport != null && matched != null) {
+        Spacer(Modifier.height(14.dp))
+        val heardText = activeReport.tokens.firstNotNullOfOrNull { it.heard?.trim()?.takeIf(String::isNotEmpty) }
+        val verdictText = when {
+            matched -> t("读准了")
+            heardText != null -> t("听起来像「%@」，再试一次", heardText)
+            else -> t("未识别到清晰发音，再试一次")
+        }
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (matched) pal.okSoft else pal.coralSoft)
+                .border(0.5.dp, if (matched) pal.okEdge else pal.coralEdge, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(if (matched) pal.ok else pal.coral))
+            Text(
+                verdictText,
+                style = YY.font(12.5f, if (matched) FontWeight.SemiBold else FontWeight.Medium),
+                color = if (matched) pal.ok else pal.coral,
+            )
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (matched == false) {
+            ShadowNeutralChip(icon = Icons.speakerWave, text = t("0.75× 慢读"), pal = pal, onClick = onSlowPlay)
+        }
+        if (canToggleVocab && ShadowingTextSplitter.cleanLookupToken(word).isNotEmpty()) {
+            ShadowNeutralChip(
+                icon = if (activeWordSaved) Icons.check else Icons.add,
+                text = if (activeWordSaved) t("已收生词本") else t("生词本"),
+                highlighted = activeWordSaved,
+                pal = pal,
+                onClick = onToggleVocab,
+            )
+        }
+        if (showInSentence) {
+            ShadowNeutralChip(icon = Icons.chevronRight, text = t("在原句中练"), pal = pal, onClick = onPracticeInSentence)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShadowingSentenceBody(
+    item: ShadowingPracticeItem,
+    dense: Boolean,
+    effectiveLang: String,
+    blindListen: Boolean,
+    peekRevealed: Boolean,
+    showTranslation: Boolean,
+    busy: Boolean,
+    cue: ShadowingCue,
+    activeReport: ShadowingReport?,
+    pal: ShadowingColors,
+    onReveal: () -> Unit,
+    onEnterDrill: (String) -> Unit,
+) {
+    val text = item.text
+    val isUnspaced = ShadowingTextSplitter.isUnspacedLanguage(effectiveLang, text)
+    if (blindListen && !peekRevealed && activeReport == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 86.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(pal.chipBg)
+                .border(0.5.dp, pal.hairline, RoundedCornerShape(14.dp))
+                .padding(7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        ) {
+            Icon(Icons.ear, null, tint = pal.muted, modifier = Modifier.size(22.dp))
+            Text(t("盲听中 · 先听原句再开口跟读"), style = YY.font(13f), color = pal.secondary)
+            ShadowNeutralChip(icon = Icons.eye, text = t("查看原文"), pal = pal, onClick = onReveal)
+        }
+        return
+    }
+    val size = if (dense) 17.5.sp else 21.sp
+    val issues = remember(text, activeReport) {
+        shadowingAlignment(text, activeReport).filter { it.second.kind != ShadowTokenKind.MATCHED }.map { it.first }
+    }
+    val sounding = cue.range
+    if (isUnspaced) {
+        var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+        val line = buildAnnotatedString {
+            append(text)
+            issues.forEach { addStyle(SpanStyle(color = pal.warn), it.first, it.last + 1) }
+            if (sounding != null && sounding.last < text.length) {
+                addStyle(
+                    SpanStyle(color = pal.ok, background = pal.okSoft, textDecoration = TextDecoration.Underline),
+                    sounding.first,
+                    sounding.last + 1,
+                )
+            }
+        }
+        Text(
+            line,
+            fontFamily = YY.serif,
+            fontSize = size,
+            lineHeight = 30.sp,
+            color = pal.ink,
+            onTextLayout = { layout = it },
+            modifier = Modifier.missedDots(layout, issues.filterNot { it.overlaps(sounding) }, pal.warn),
+        )
+    } else {
+        val words = remember(text) { Regex("""\S+""").findAll(text).toList() }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            words.forEach { part ->
+                val word = part.value
+                val active = part.range.overlaps(sounding)
+                val missed = issues.any { it.overlaps(part.range) }
+                var layout by remember(word) { mutableStateOf<TextLayoutResult?>(null) }
+                Text(
+                    word,
+                    fontFamily = YY.serif,
+                    fontSize = size,
+                    color = if (active) pal.ok else if (missed) pal.warn else pal.ink,
+                    textDecoration = if (active) TextDecoration.Underline else null,
+                    onTextLayout = { layout = it },
+                    modifier = Modifier
+                        .clickable(enabled = !busy) { onEnterDrill(word) }
+                        .background(if (active) pal.okSoft else Color.Transparent, RoundedCornerShape(4.dp))
+                        .missedDots(layout, if (missed && !active) listOf(word.indices) else emptyList(), pal.warn),
+                )
+            }
+        }
+    }
+    item.translation?.takeIf { showTranslation && it.isNotBlank() }?.let {
+        Text(it, style = YY.font(14f), color = pal.muted)
+    }
+    if (activeReport != null) {
+        val tokenIssues = activeReport.tokens.filter { it.kind != ShadowTokenKind.MATCHED }
+            .distinctBy { it.expected to it.heard }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(activeReport.accuracyPct.toInt().toString() + "%", style = YY.font(12f), color = pal.secondary)
+            activeReport.paceRatio?.let { Text(String.format(Locale.US, "%.2f×", it), style = YY.font(12f), color = pal.secondary) }
+            if (activeReport.hesitationCount > 0u) Text(t("· 卡顿 %lld", activeReport.hesitationCount.toLong()), style = YY.font(12f), color = pal.secondary)
+            if (tokenIssues.isEmpty()) Text(t("· 全句准确"), style = YY.font(12f), color = pal.secondary)
+        }
+        tokenIssues.forEach { issue ->
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = !busy) { onEnterDrill(issue.expected) }.heightIn(min = 36.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (issue.heard.isNullOrBlank()) t("未听到") + " " + issue.expected else issue.expected + " → " + issue.heard,
+                    modifier = Modifier.weight(1f),
+                    style = YY.font(13f),
+                    color = pal.warn,
+                )
+                Text(t("单练"), style = YY.font(13f), color = pal.secondary)
+                Icon(Icons.chevronRight, null, tint = pal.secondary, modifier = Modifier.size(12.dp))
+            }
+        }
     }
 }
