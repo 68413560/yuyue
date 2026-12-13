@@ -1102,7 +1102,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
         return try {
             val m = core.addMark(bookID, sel.section.toUInt(), CoreTextPoint(sel.start.s.toUInt(), sel.start.o.toUInt()), CoreTextPoint(sel.end.s.toUInt(), sel.end.o.toUInt()), sel.text.trim(), st, note)
             selection = null
-            pager.call("yy.clearSelection()")
+            pager.clearSelection()
             pager.keepShown(m.id)
             reloadNotes()
             m
@@ -1246,7 +1246,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     }
 
     fun dismissCards() {
-        if (selection != null) pager.call("yy.clearSelection()")
+        if (selection != null || pager.isSelecting) pager.clearSelection()
         selection = null
         openMark = null
         speakerPick = null
@@ -1282,7 +1282,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
                 runCatching { core.footnote(bookID, fromSec, target) }.getOrNull()
             }
             if (note != null) {
-                if (selection != null) pager.call("yy.clearSelection()")
+                if (selection != null || pager.isSelecting) pager.clearSelection()
                 selection = null
                 openMark = null
                 lookup = null
@@ -1295,6 +1295,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     }
 
     override fun bubble(line: uniffi.yuyue_core.BubbleLine, section: Int, choice: String?, x: Double, y: Double) {
+        if (selection != null || pager.isSelecting) pager.clearSelection()
         selection = null
         openMark = null
         if (!choice.isNullOrEmpty()) return setSpeaker(uniffi.yuyue_core.UserChoice.Person(choice), section, line)

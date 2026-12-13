@@ -289,3 +289,20 @@ test('selection and copy exclude ruby annotations (rt/rp) and footnote refs whil
   const [enSel] = await waitMessages(page, 'selection');
   expect(enSel.text).toBe('whatsoever. You may copy');
 });
+
+test('hiding document via visibilitychange finishes an active mark handle drag', async ({ page }) => {
+  await open(page, 'beiying/s/0.html', { paging: 'native' });
+  await page.evaluate(() => {
+    window.yy.setMarks([{ id: 'm1', start: { s: 2, o: 2 }, end: { s: 2, o: 6 }, style: 'yellow' }]);
+    window.yy.setActiveMark('m1');
+  });
+  await clearMessages(page);
+  await page.evaluate(() => {
+    document.querySelector('yy-handle[data-edge="end"]')!.dispatchEvent(new PointerEvent('pointerdown', {
+      pointerType: 'touch', pointerId: 21, isPrimary: true,
+    }));
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect((await messages(page, 'markDrag')).map((m) => m.dragging)).toEqual([true, false]);
+});

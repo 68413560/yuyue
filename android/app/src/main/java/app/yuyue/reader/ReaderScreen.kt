@@ -262,11 +262,21 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
         }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_START,
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> RestReminderManager.setForeground(true)
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> RestReminderManager.setForeground(false)
+                androidx.lifecycle.Lifecycle.Event.ON_START -> RestReminderManager.setForeground(true)
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    RestReminderManager.setForeground(true)
+                    model.pager.onHostResume(
+                        hasActiveSelection = model.selection != null,
+                        isDraggingMark = model.markDragging,
+                    )
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    RestReminderManager.setForeground(false)
+                    model.pager.onHostPause()
+                }
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
                     RestReminderManager.setForeground(false)
+                    model.pager.onHostPause()
                     model.flush(refreshShelf = true)
                     library.sync.pushIfDirty()
                 }

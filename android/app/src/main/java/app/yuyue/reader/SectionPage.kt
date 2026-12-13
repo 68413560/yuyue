@@ -207,6 +207,7 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
         // Keep WebViews at alpha=1 at all times: Android's ViewGroup draw pass skips alpha=0
         // children and can stall Chromium's initial paint / `ready` callback. Visual masking while
         // a jump settles is handled by ReaderPager's overlay curtain instead.
+        webView.resetTouchState()
         webView.alpha = 1f
         webView.stopLoading()
         webView.scrollTo(0, 0)
@@ -224,6 +225,7 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
         scrolledTo = null
         settled = false
         lastLoadError = null
+        webView.resetTouchState()
         webView.stopLoading()
         webView.loadUrl("about:blank")
     }
@@ -523,8 +525,19 @@ class SectionPage(context: Context, private val core: YuyueCore, private val boo
 
 /** The WebView of one section. Its own scrolling is off: the pager moves it. */
 class ReaderWebView(context: Context) : WebView(context) {
-    /** Text is selected on the page, so drags extend the selection instead of turning it. */
-    var selecting = false
+    /** Active text selection reported by the reader bridge (`selection`). */
+    var hasTextSelection = false
+
+    /** Active highlight boundary handle drag reported by the reader bridge (`markDrag`). */
+    var isDraggingMark = false
+
+    /** True if Chromium started a native selection ActionMode during the current touch gesture
+     *  (covers long-press-and-drag before JS posts `selection`; always cleared on down/up/cancel). */
+    var actionModeInTouch = false
+        internal set
+
+    /** Text is selected or a highlight handle is being dragged, so drags extend it instead of turning pages. */
+    val selecting: Boolean get() = hasTextSelection || isDraggingMark
 
     /** A finger is on the page: what moves it now is the reader, not the ink line. */
     var touched = false
@@ -538,20 +551,35 @@ class ReaderWebView(context: Context) : WebView(context) {
 
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
         when (e.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> touched = true
-            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> touched = false
+            android.view.MotionEvent.ACTION_DOWN -> {
+                touched = true
+                actionModeInTouch = false
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                touched = false
+                actionModeInTouch = false
+            }
         }
         return super.dispatchTouchEvent(e)
     }
 
-    /** Cleanly cancels an active touch/drag when handing off to an adjacent WebView slot. */
+    /** Cleanly cancels an active touch/drag when handing off to an adjacent WebView slot or pausing. */
     fun cancelTouch() {
+        actionModeInTouch = false
         if (!touched) return
         touched = false
         val now = android.os.SystemClock.uptimeMillis()
         val cancel = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
         super.dispatchTouchEvent(cancel)
         cancel.recycle()
+    }
+
+    /** Clears all touch/selection tracking when the WebView is reloaded or recycled. */
+    fun resetTouchState() {
+        hasTextSelection = false
+        isDraggingMark = false
+        actionModeInTouch = false
+        touched = false
     }
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
@@ -561,9 +589,15 @@ class ReaderWebView(context: Context) : WebView(context) {
 
     /** Selected words get 语阅's own card (划线 · 想法 · 复制 …), not the system's toolbar over it;
      *  the selection and its handles stay. */
-    override fun startActionMode(callback: android.view.ActionMode.Callback?, type: Int): android.view.ActionMode = NoToolbar(this)
+    override fun startActionMode(callback: android.view.ActionMode.Callback?, type: Int): android.view.ActionMode {
+        if (touched) actionModeInTouch = true
+        return NoToolbar(this)
+    }
 
-    override fun startActionMode(callback: android.view.ActionMode.Callback?): android.view.ActionMode = NoToolbar(this)
+    override fun startActionMode(callback: android.view.ActionMode.Callback?): android.view.ActionMode {
+        if (touched) actionModeInTouch = true
+        return NoToolbar(this)
+    }
 
     private class NoToolbar(private val view: android.view.View) : android.view.ActionMode() {
         override fun setTitle(title: CharSequence?) {}

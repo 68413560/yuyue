@@ -1149,6 +1149,12 @@ export function initSelection(turn: (page: number) => void): void {
     pressing = false;
     finishHandleDrag();
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      pressing = false;
+      finishHandleDrag();
+    }
+  });
   document.addEventListener('selectionchange', () => {
     if (!pressing && !touchSelection) schedule(250);
   });

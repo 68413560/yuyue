@@ -203,6 +203,10 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     private var pendingTurn = 0
     /** True when the current touch began inside a horizontally scrollable Markdown table. */
     private var touchOverScrollableTable = false
+    /** Monotonic gesture token so stale async `canScrollTableAt` callbacks cannot poison later touches. */
+    private var touchSeq = 0
+    /** Active pointer ID tracked across horizontal drags so multi-touch or palm lifts stay smooth. */
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
 
     // Cover transition overlay (single recycled viewport snapshot + trailing edge shadow).
     private var coverBitmap: android.graphics.Bitmap? = null
@@ -426,13 +430,18 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         pendingOpen = null
         cancelPendingOpenRunnable()
         pendingTurn = 0
-        dragging = false
+        endTouchTracking()
         cancelAnimator()
         scrollAnimator?.cancel()
         scrollAnimator = null
         cancelCover()
         cancelCurl()
         resetVerticalPull()
+        (slots + spare).forEach {
+            it.webView.hasTextSelection = false
+            it.webView.isDraggingMark = false
+            it.webView.actionModeInTouch = false
+        }
         if (!forceReload) {
             val existing = slots.firstOrNull { it.section == section && it.isReady }
             if (existing != null) {
@@ -1460,23 +1469,96 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
 
     // MARK: Touch
 
+    private fun shouldYieldHorizontalTouchToWebView(): Boolean {
+        val wv = current?.webView
+        return PagerTouchPolicy.shouldYieldHorizontalToWebView(
+            hasTextSelection = wv?.hasTextSelection == true,
+            isDraggingMark = wv?.isDraggingMark == true,
+            actionModeInTouch = wv?.actionModeInTouch == true,
+            overScrollableTable = touchOverScrollableTable,
+        )
+    }
+
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (!PagerTouchPolicy.shouldAllowChildDisallowIntercept(mode, disallowIntercept, shouldYieldHorizontalTouchToWebView())) {
+            return
+        }
+        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
+    private fun activePointerIndex(e: MotionEvent): Int {
+        if (activePointerId != MotionEvent.INVALID_POINTER_ID) {
+            val idx = e.findPointerIndex(activePointerId)
+            if (idx >= 0) return idx
+        }
+        if (e.pointerCount > 0) {
+            activePointerId = e.getPointerId(0)
+            return 0
+        }
+        return -1
+    }
+
+    private fun handleSecondaryPointerUp(e: MotionEvent) {
+        val upIndex = e.actionIndex
+        if (e.getPointerId(upIndex) != activePointerId) return
+        val nextIndex = if (upIndex == 0) 1 else 0
+        if (nextIndex < e.pointerCount) {
+            val prevX = e.getX(upIndex)
+            val prevY = e.getY(upIndex)
+            val nextX = e.getX(nextIndex)
+            val nextY = e.getY(nextIndex)
+            activePointerId = e.getPointerId(nextIndex)
+            downX += nextX - prevX
+            downY += nextY - prevY
+            velocity?.clear()
+        } else {
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+        }
+    }
+
+    private fun endTouchTracking() {
+        dragging = false
+        touchOverScrollableTable = false
+        touchSeq++
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        velocity?.recycle()
+        velocity = null
+        parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
+    private fun nudgeUnreadyNeighbour(forward: Boolean) {
+        val cur = current ?: return
+        val slot = if (forward) nextSlot else previousSlot
+        if (slot?.isReady == true) return
+        if (slot != null) {
+            slot.webView.alpha = 1f
+            slot.webView.invalidate()
+        } else {
+            val hasNeighbour = cur.section?.let { if (forward) next(it) else previous(it) } != null
+            if (hasNeighbour) loadNeighbours()
+        }
+    }
+
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         if (mode == LayoutMode.SCROLLED) return interceptVerticalPull(e)
         if (mode != LayoutMode.PAGINATED) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pendingContinuousEdge = null
+                activePointerId = e.getPointerId(0)
                 downX = e.x
                 downY = e.y
                 dragging = false
                 touchOverScrollableTable = false
+                val seq = ++touchSeq
+                parent?.requestDisallowInterceptTouchEvent(false)
                 if (mayHaveScrollableTables) {
                     current?.webView?.let { wv ->
                         val density = resources.displayMetrics.density.coerceAtLeast(1f)
                         val cx = e.x / density
                         val cy = e.y / density
                         wv.evaluateJavascript("window.yy&&yy.canScrollTableAt($cx,$cy,0)") { res ->
-                            if (!dragging && res == "true") touchOverScrollableTable = true
+                            if (seq == touchSeq && !dragging && res == "true") touchOverScrollableTable = true
                         }
                     }
                 }
@@ -1485,20 +1567,30 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                 // Finish an in-flight turn immediately so rapid taps register as the next page turn
                 // instead of being intercepted and swallowed as a zero-distance drag.
                 finishInFlightTurn()
+                if (coverActive) cancelCover()
+                if (curlActive) cancelCurl()
+                if (!position.isFinite()) position = (current?.page ?: 0).toFloat()
             }
             MotionEvent.ACTION_MOVE -> {
                 velocity?.addMovement(e)
-                val dx = e.x - downX
-                val dy = e.y - downY
-                if (current?.webView?.selecting == true || touchOverScrollableTable) return false
+                val idx = activePointerIndex(e)
+                if (idx < 0) return false
+                val x = e.getX(idx)
+                val y = e.getY(idx)
+                val dx = x - downX
+                val dy = y - downY
+                if (shouldYieldHorizontalTouchToWebView()) return false
                 if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.2f) {
                     startDrag()
-                    downX = e.x
+                    downX = x
                     return true
                 }
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                handleSecondaryPointerUp(e)
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                touchOverScrollableTable = false
+                endTouchTracking()
             }
         }
         return false
@@ -1547,6 +1639,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 downAtTop = false
                 downAtBottom = false
+                parent?.requestDisallowInterceptTouchEvent(false)
             }
         }
         return false
@@ -1555,7 +1648,9 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     private fun startDrag() {
         pendingTurn = 0
         dragging = true
-        startPosition = position
+        val safePos = if (position.isFinite()) position else (current?.page ?: 0).toFloat()
+        position = safePos
+        startPosition = safePos
         dragStartY = downY
         parent?.requestDisallowInterceptTouchEvent(true)
         listener?.turnedByHand(this)
@@ -1568,17 +1663,44 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         if (mode == LayoutMode.SCROLLED) return handleVerticalPullTouch(e)
         velocity?.addMovement(e)
         when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = e.getPointerId(0)
+                downX = e.x
+                downY = e.y
+                if (velocity == null) velocity = VelocityTracker.obtain().apply { addMovement(e) }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                handleSecondaryPointerUp(e)
+            }
             MotionEvent.ACTION_MOVE -> {
+                val idx = activePointerIndex(e)
+                if (idx < 0) return true
+                val x = e.getX(idx)
+                val y = e.getY(idx)
+                if (!dragging) {
+                    val dx0 = x - downX
+                    val dy0 = y - downY
+                    if (!shouldYieldHorizontalTouchToWebView() && abs(dx0) > touchSlop && abs(dx0) > abs(dy0) * 1.2f) {
+                        startDrag()
+                        downX = x
+                    } else {
+                        return true
+                    }
+                }
                 if (dragging) {
                     val cur = current ?: return true
-                    val n = cur.layout?.pageCount ?: 1
-                    val dx = e.x - downX
+                    if (width <= 0) return true
+                    val n = maxOf(1, cur.layout?.pageCount ?: 1)
+                    val dx = x - downX
                     val forwardSign = if (isVertical) 1f else -1f
                     if (useCoverOverlay) {
                         if (!coverActive && abs(dx) > 2f) {
                             val forward = dx * forwardSign > 0f
                             if (beginCover(forward)) {
                                 pendingManualSound = true
+                            } else {
+                                val targetPage = cur.page + if (forward) 1 else -1
+                                if (targetPage >= n || targetPage < 0) nudgeUnreadyNeighbour(forward)
                             }
                         }
                         if (coverActive) {
@@ -1586,7 +1708,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                             renderCover(raw)
                             return true
                         }
-                        if (isVertical && width > 0) {
+                        if (isVertical) {
                             // Book edge in vertical RTL: horizontal rubber-band without touching scrollY.
                             val sign = if (dx >= 0f) 1f else -1f
                             cur.webView.translationX = sign * rubberBand(abs(dx) / width) * width
@@ -1602,16 +1724,19 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                             val corner = PageCurlMath.cornerForStartY(dragStartY, height.toFloat())
                             if (beginCurl(forward, corner, isTap = false)) {
                                 pendingManualSound = true
-                                downX = e.x
+                                downX = x
+                            } else {
+                                val targetPage = cur.page + if (forward) 1 else -1
+                                if (targetPage >= n || targetPage < 0) nudgeUnreadyNeighbour(forward)
                             }
                         }
                         if (curlActive) {
-                            val rawDelta = if (curlForward) (downX - e.x) else (e.x - downX)
-                            curlProgress = if (width > 0) (rawDelta / width).coerceIn(0f, 1f) else 0f
+                            val rawDelta = if (curlForward) (downX - x) else (x - downX)
+                            curlProgress = (rawDelta / width).coerceIn(0f, 1f)
                             val pt = PageCurlMath.dragTouchPoint(
                                 startX = downX,
-                                currentX = e.x,
-                                currentY = e.y,
+                                currentX = x,
+                                currentY = y,
                                 width = width.toFloat(),
                                 height = height.toFloat(),
                                 forward = curlForward,
@@ -1627,6 +1752,8 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                     // Past the book's first or last page the strip gives asymptotically.
                     val low = if (previousSlot?.isReady == true) -1f else 0f
                     val high = if (nextSlot?.isReady == true) n.toFloat() else (n - 1).toFloat()
+                    if (p < 0f && previousSlot?.isReady != true) nudgeUnreadyNeighbour(forward = false)
+                    if (p > (n - 1).toFloat() && nextSlot?.isReady != true) nudgeUnreadyNeighbour(forward = true)
                     if (p < low) p = low - rubberBand(low - p)
                     if (p > high) p = high + rubberBand(p - high)
                     position = p
@@ -1634,34 +1761,55 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (dragging) {
-                    dragging = false
-                    velocity?.computeCurrentVelocity(1000)
-                    val v = velocity?.xVelocity ?: 0f
+                val cancelled = e.actionMasked == MotionEvent.ACTION_CANCEL
+                val wasDragging = dragging
+                val trackedVelocity = velocity
+                val idx = activePointerIndex(e)
+                val upX = if (idx >= 0) e.getX(idx) else downX
+                if (wasDragging && !cancelled) {
+                    trackedVelocity?.computeCurrentVelocity(1000)
+                }
+                val v = if (wasDragging && !cancelled) (trackedVelocity?.xVelocity ?: 0f) else 0f
+                endTouchTracking()
+                if (wasDragging) {
+                    if (cancelled) {
+                        pendingManualSound = false
+                        if (coverActive) {
+                            cancelCover()
+                        } else if (curlActive) {
+                            cancelCurl()
+                        } else if (isVertical) {
+                            current?.webView?.animate()?.cancel()
+                            current?.webView?.translationX = 0f
+                        } else {
+                            val cur = current
+                            val n = maxOf(1, cur?.layout?.pageCount ?: 1)
+                            position = PagerTouchPolicy.resolveCancelPosition(startPosition, cur?.page ?: 0, n)
+                            render()
+                        }
+                        return true
+                    }
                     if (coverActive) {
                         val forwardSign = if (isVertical) 1f else -1f
                         val signedV = (if (coverForward) 1f else -1f) * forwardSign * v
                         val flingCommit = signedV > minFling * 2.2f
                         val flingCancel = signedV < -minFling * 2.2f
                         val commit = when {
-                            e.actionMasked != MotionEvent.ACTION_UP -> false
                             flingCommit -> true
                             flingCancel -> false
                             else -> coverProgress >= 0.35f
                         }
                         val v0 = if (width > 0) signedV / width else 0f
                         settleCover(commit = commit, initialVelocity = v0)
-                        velocity?.recycle()
-                        velocity = null
                         return true
                     }
                     if (isVertical) {
                         val cur = current
                         val n = cur?.layout?.pageCount ?: 1
-                        val dx = e.x - downX
+                        val dx = upX - downX
                         if (cur != null && abs(cur.webView.translationX) > 0.5f) {
                             cur.webView.animate().translationX(0f).setDuration(180).start()
-                        } else if (instantTurn && e.actionMasked == MotionEvent.ACTION_UP && width > 0) {
+                        } else if (instantTurn && width > 0) {
                             val swipeCommit = abs(v) > minFling * 2.5f || abs(dx) > width * 0.12f
                             if (swipeCommit) {
                                 val delta = if (abs(v) > minFling * 2.5f) v else dx
@@ -1675,27 +1823,22 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                                 }
                             }
                         }
-                        velocity?.recycle()
-                        velocity = null
                         return true
                     }
                     if (curlActive) {
                         val flingCommit = if (curlForward) v < -minFling * 2.0f else v > minFling * 2.0f
                         val flingCancel = if (curlForward) v > minFling * 2.0f else v < -minFling * 2.0f
                         val commit = when {
-                            e.actionMasked != MotionEvent.ACTION_UP -> false
                             flingCommit -> true
                             flingCancel -> false
                             else -> curlProgress >= 0.32f
                         }
                         val v0 = if (width > 0) (if (curlForward) -v else v) / width else 0f
                         settleCurl(commit = commit, initialVelocity = v0)
-                        velocity?.recycle()
-                        velocity = null
                         return true
                     }
                     val cur = current
-                    val n = cur?.layout?.pageCount ?: 1
+                    val n = maxOf(1, cur?.layout?.pageCount ?: 1)
                     val base = floor(startPosition + 0.0001f)
                     val movedEnough = abs(position - startPosition) > 0.02f
                     var target = when {
@@ -1711,8 +1854,6 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                     pendingManualSound = true
                     settle(target.coerceIn(low, high), animated = !instantTurn, initialVelocity = v0)
                 }
-                velocity?.recycle()
-                velocity = null
             }
         }
         return true
@@ -1748,13 +1889,21 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                 )
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val shouldCross = e.actionMasked == MotionEvent.ACTION_UP && pullArmed
+                val cancelled = e.actionMasked == MotionEvent.ACTION_CANCEL
+                val shouldCross = !cancelled && pullArmed
                 val dir = pullDir
                 val offset = cur.webView.translationY
                 pulling = false
                 pullDir = 0
                 pullArmed = false
-                hidePullCue(animated = !shouldCross)
+                parent?.requestDisallowInterceptTouchEvent(false)
+                hidePullCue(animated = !shouldCross && !cancelled)
+                if (cancelled) {
+                    verticalAnimator?.cancel()
+                    verticalAnimator = null
+                    cur.webView.translationY = 0f
+                    return true
+                }
                 if (shouldCross) {
                     val target = if (dir > 0) nextSlot else previousSlot
                     if (target?.isReady == true) {
@@ -2000,12 +2149,12 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                 if (section != null && l != null) listener?.bubble(l, section, m.choice, m.x ?: 0.0, m.y ?: 0.0)
             }
             "selection" -> if (page === current) {
-                page.webView.selecting = m.text != null
+                page.webView.hasTextSelection = m.start != null && m.end != null && !m.text.isNullOrBlank()
                 listener?.selected(m)
             }
             "markDrag" -> if (page === current) {
                 val drag = m.dragging == true
-                page.webView.selecting = drag
+                page.webView.isDraggingMark = drag
                 m.id?.let { listener?.markDragging(drag, it) }
             }
             "markRange" -> if (page === current) {
@@ -2126,12 +2275,29 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         slots.forEach(::sendMarks)
     }
 
+    /** True while any loaded WebView believes text selection or handle dragging is active. */
+    val isSelecting: Boolean
+        get() = slots.any { it.webView.selecting } || spare.any { it.webView.selecting }
+
+    /** Clears DOM text selection and immediately unlocks horizontal swipe interception (as on Apple). */
+    fun clearSelection() {
+        (slots + spare).forEach {
+            it.webView.hasTextSelection = false
+            it.webView.isDraggingMark = false
+            it.webView.actionModeInTouch = false
+        }
+        current?.call("yy.clearSelection()")
+    }
+
     /** Shows or hides draggable boundary handles on the active highlight. */
     fun setActiveMark(id: String?, pulse: Boolean = false) {
         if (id != null) {
             current?.call("yy.setActiveMark(${org.json.JSONObject.quote(id)}, $pulse)")
         } else {
-            slots.forEach { it.call("yy.setActiveMark(null)") }
+            slots.forEach {
+                it.webView.isDraggingMark = false
+                it.call("yy.setActiveMark(null)")
+            }
         }
     }
 
@@ -2442,6 +2608,112 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         if (mode == LayoutMode.SCROLLED) slots.forEach(::syncContinuousNeighbors)
     }
 
+    /** Cancels or finishes any in-flight drag/animation/overlay so a screen lock or focus loss
+     *  never leaves horizontal swiping or WebView touches stuck after unlock. */
+    private fun resetTransientInteraction() {
+        if (closed) return
+        val hadActiveDrag = dragging || pulling
+        endTouchTracking()
+        pendingManualSound = false
+        pendingTurn = 0
+        if (coverActive) cancelCover()
+        if (curlActive) cancelCurl()
+        if (hadActiveDrag) {
+            cancelAnimator()
+        } else {
+            finishInFlightTurn()
+        }
+        scrollAnimator?.cancel()
+        scrollAnimator = null
+        resetVerticalPull()
+        (slots + spare).forEach {
+            it.webView.animate().cancel()
+            it.webView.cancelTouch()
+            it.webView.isDraggingMark = false
+            it.webView.actionModeInTouch = false
+        }
+        if (mode == LayoutMode.PAGINATED) {
+            val cur = current
+            if (cur != null) {
+                val maxPage = maxOf(0, (cur.layout?.pageCount ?: 1) - 1)
+                val safePage = cur.page.coerceIn(0, maxPage)
+                cur.page = safePage
+                position = safePage.toFloat()
+                render()
+            }
+        }
+    }
+
+    /** Called when the hosting Activity pauses or stops (e.g. screen lock). */
+    fun onHostPause() {
+        resetTransientInteraction()
+    }
+
+    /** Called when the hosting Activity resumes (e.g. screen unlock): reconciles WebView selection
+     *  flags with ReaderModel and wakes any WebView slot that stalled while off-screen. */
+    fun onHostResume(hasActiveSelection: Boolean, isDraggingMark: Boolean) {
+        if (closed) return
+        if (dragging || coverActive || curlActive || pulling || verticalTransitioning || animator != null || !position.isFinite()) {
+            resetTransientInteraction()
+        } else {
+            parent?.requestDisallowInterceptTouchEvent(false)
+            (slots + spare).forEach {
+                it.webView.cancelTouch()
+                it.webView.actionModeInTouch = false
+            }
+        }
+        val reconciled = PagerTouchPolicy.reconcileWebViewFlags(
+            hasActiveSelection = hasActiveSelection,
+            isDraggingMark = isDraggingMark,
+        )
+        (slots + spare).forEach {
+            if (!reconciled.keepTextSelection) it.webView.hasTextSelection = false
+            if (!reconciled.keepMarkDrag) it.webView.isDraggingMark = false
+        }
+        wakeUnreadySlots()
+        render()
+    }
+
+    private fun wakeUnreadySlots() {
+        for (s in slots) {
+            if (!s.isReady) {
+                s.webView.alpha = 1f
+                s.webView.invalidate()
+            }
+        }
+        if (current?.isReady == true && slots.size == 1) {
+            loadNeighbours()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (closed) return
+        if (!hasWindowFocus) {
+            resetTransientInteraction()
+        } else {
+            if (dragging || coverActive || curlActive || pulling || verticalTransitioning || !position.isFinite()) {
+                resetTransientInteraction()
+            }
+            wakeUnreadySlots()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (closed) return
+        if (visibility != View.VISIBLE) {
+            resetTransientInteraction()
+        } else {
+            wakeUnreadySlots()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        resetTransientInteraction()
+        super.onDetachedFromWindow()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (closed || w <= 0 || h <= 0) return
@@ -2602,5 +2874,40 @@ internal object PagerSettleMath {
             rounded < 0 && hasPrev -> Landing.PreviousSection
             else -> Landing.Page(rounded.coerceIn(0, count - 1))
         }
+    }
+}
+
+/** Pure touch-interception & lock/unlock recovery policy for [ReaderPager] (unit-tested on JVM). */
+internal object PagerTouchPolicy {
+    data class ReconciledFlags(
+        val keepTextSelection: Boolean,
+        val keepMarkDrag: Boolean,
+    )
+
+    fun shouldYieldHorizontalToWebView(
+        hasTextSelection: Boolean,
+        isDraggingMark: Boolean,
+        actionModeInTouch: Boolean,
+        overScrollableTable: Boolean,
+    ): Boolean = hasTextSelection || isDraggingMark || actionModeInTouch || overScrollableTable
+
+    fun shouldAllowChildDisallowIntercept(
+        mode: LayoutMode,
+        disallowIntercept: Boolean,
+        shouldYieldHorizontal: Boolean,
+    ): Boolean = !disallowIntercept || mode != LayoutMode.PAGINATED || shouldYieldHorizontal
+
+    fun reconcileWebViewFlags(
+        hasActiveSelection: Boolean,
+        isDraggingMark: Boolean,
+    ): ReconciledFlags = ReconciledFlags(
+        keepTextSelection = hasActiveSelection,
+        keepMarkDrag = isDraggingMark,
+    )
+
+    fun resolveCancelPosition(startPosition: Float, currentPage: Int, pageCount: Int): Float {
+        val maxPage = maxOf(0, pageCount - 1)
+        val raw = if (startPosition.isFinite()) startPosition.roundToInt() else currentPage
+        return raw.coerceIn(0, maxPage).toFloat()
     }
 }

@@ -2,9 +2,11 @@ package app.yuyue.reader
 
 import app.yuyue.me.General
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.yuyue_core.LayoutMode
 
 class PagerSettleMathTest {
 
@@ -73,5 +75,82 @@ class PagerSettleMathTest {
         assertNull(
             General.bookToReopen(reopenLast = true, lastBook = "deleted-book", availableIds = setOf("book-1")),
         )
+    }
+
+    @Test
+    fun paginatedModeIgnoresSpuriousChildDisallowInterceptWhenIdle() {
+        assertFalse(
+            PagerTouchPolicy.shouldYieldHorizontalToWebView(
+                hasTextSelection = false,
+                isDraggingMark = false,
+                actionModeInTouch = false,
+                overScrollableTable = false,
+            ),
+        )
+        assertFalse(
+            PagerTouchPolicy.shouldAllowChildDisallowIntercept(
+                mode = LayoutMode.PAGINATED,
+                disallowIntercept = true,
+                shouldYieldHorizontal = false,
+            ),
+        )
+        // Releasing disallow-intercept is always allowed.
+        assertTrue(
+            PagerTouchPolicy.shouldAllowChildDisallowIntercept(
+                mode = LayoutMode.PAGINATED,
+                disallowIntercept = false,
+                shouldYieldHorizontal = false,
+            ),
+        )
+    }
+
+    @Test
+    fun paginatedModeYieldsHorizontalTouchForSelectionMarkDragActionModeOrTable() {
+        assertTrue(PagerTouchPolicy.shouldYieldHorizontalToWebView(hasTextSelection = true, isDraggingMark = false, actionModeInTouch = false, overScrollableTable = false))
+        assertTrue(PagerTouchPolicy.shouldYieldHorizontalToWebView(hasTextSelection = false, isDraggingMark = true, actionModeInTouch = false, overScrollableTable = false))
+        assertTrue(PagerTouchPolicy.shouldYieldHorizontalToWebView(hasTextSelection = false, isDraggingMark = false, actionModeInTouch = true, overScrollableTable = false))
+        assertTrue(PagerTouchPolicy.shouldYieldHorizontalToWebView(hasTextSelection = false, isDraggingMark = false, actionModeInTouch = false, overScrollableTable = true))
+        assertTrue(
+            PagerTouchPolicy.shouldAllowChildDisallowIntercept(
+                mode = LayoutMode.PAGINATED,
+                disallowIntercept = true,
+                shouldYieldHorizontal = true,
+            ),
+        )
+    }
+
+    @Test
+    fun scrolledModeAlwaysAllowsChildDisallowIntercept() {
+        assertTrue(
+            PagerTouchPolicy.shouldAllowChildDisallowIntercept(
+                mode = LayoutMode.SCROLLED,
+                disallowIntercept = true,
+                shouldYieldHorizontal = false,
+            ),
+        )
+    }
+
+    @Test
+    fun resumeReconcilesStaleSelectionAndMarkDragFlags() {
+        assertEquals(
+            PagerTouchPolicy.ReconciledFlags(keepTextSelection = false, keepMarkDrag = false),
+            PagerTouchPolicy.reconcileWebViewFlags(hasActiveSelection = false, isDraggingMark = false),
+        )
+        assertEquals(
+            PagerTouchPolicy.ReconciledFlags(keepTextSelection = true, keepMarkDrag = false),
+            PagerTouchPolicy.reconcileWebViewFlags(hasActiveSelection = true, isDraggingMark = false),
+        )
+        assertEquals(
+            PagerTouchPolicy.ReconciledFlags(keepTextSelection = false, keepMarkDrag = true),
+            PagerTouchPolicy.reconcileWebViewFlags(hasActiveSelection = false, isDraggingMark = true),
+        )
+    }
+
+    @Test
+    fun cancelPositionClampsNonFiniteAndOutOfRangeValues() {
+        assertEquals(2f, PagerTouchPolicy.resolveCancelPosition(startPosition = 2.0f, currentPage = 0, pageCount = 5))
+        assertEquals(3f, PagerTouchPolicy.resolveCancelPosition(startPosition = Float.NaN, currentPage = 3, pageCount = 5))
+        assertEquals(4f, PagerTouchPolicy.resolveCancelPosition(startPosition = Float.POSITIVE_INFINITY, currentPage = 9, pageCount = 5))
+        assertEquals(0f, PagerTouchPolicy.resolveCancelPosition(startPosition = -2f, currentPage = 1, pageCount = 5))
     }
 }
