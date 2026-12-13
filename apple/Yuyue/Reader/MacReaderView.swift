@@ -1832,6 +1832,10 @@ struct MacReaderView: View {
             model.panel = nil
             return true
         }
+        if (event.keyCode == 51 || event.keyCode == 117), let target = model.openMark?.mark ?? model.overlappingSelectionMark {
+            model.deleteMark(target)
+            return true
+        }
         if let c = event.charactersIgnoringModifiers, let n = Int(c), (1 ... 4).contains(n) {
             let style = MarkStyle.colours[n - 1]
             if model.selection != nil {
@@ -1839,7 +1843,11 @@ struct MacReaderView: View {
                 return true
             }
             if let open = model.openMark {
-                model.setStyle(style, of: open.mark)
+                if open.mark.style == style {
+                    model.deleteMark(open.mark)
+                } else {
+                    model.setStyle(style, of: open.mark)
+                }
                 return true
             }
         }

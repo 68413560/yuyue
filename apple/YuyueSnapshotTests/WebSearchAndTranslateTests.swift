@@ -84,24 +84,40 @@ struct WebSearchAndTranslateTests {
         #expect(MultiEngineTranslator.cacheSuffix(for: "google_free") == "-google_free")
     }
 
-    @Test @MainActor func webSearchBrandStyleMatchesExactDomainsAndAllPlaceholders() {
+    @Test @MainActor func webSearchUsesFaviconDiscoveryAndGenericFallbackWithoutHardcoding() {
         #expect(WebSearchBrandStyle.normalizedHost(for: "https://www.bing.com/search?q=%s") == "www.bing.com")
         #expect(WebSearchBrandStyle.normalizedHost(for: "https://dict.eudic.net/dicts/en/@") == "dict.eudic.net")
 
-        let bing = WebSearchEngine(id: "custom-bing", name: "My Bing", urlTemplate: "https://www.bing.com/search?q=%s", scope: .all, enabled: true)
-        #expect(WebSearchBrandStyle.style(for: bing, dark: false).glyph == "b")
+        let favUrls = webSearchFaviconUrls(urlTemplate: "https://zh.wikipedia.org/w/index.php?search={q}")
+        #expect(favUrls == ["https://zh.wikipedia.org/apple-touch-icon.png", "https://zh.wikipedia.org/favicon.ico"])
 
-        let fakeBing = WebSearchEngine(id: "custom-fake-bing", name: "Fake", urlTemplate: "https://notbing.com/search?q={q}", scope: .all, enabled: true)
-        #expect(WebSearchBrandStyle.style(for: fakeBing, dark: false).glyph == "F")
+        let html = #"<head><link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch/wikipedia.png"></head>"#
+        #expect(webSearchExtractHtmlIcons(html: html, baseUrl: "https://zh.wikipedia.org/") == ["https://zh.wikipedia.org/static/apple-touch/wikipedia.png"])
 
-        let googleJP = WebSearchEngine(id: "custom-gjp", name: "GJP", urlTemplate: "https://www.google.co.jp/search?q={q}", scope: .all, enabled: true)
-        #expect(WebSearchBrandStyle.style(for: googleJP, dark: false).glyph == "G")
+        let wiki = WebSearchEngine(id: "wiki", name: "维基百科", urlTemplate: "https://zh.wikipedia.org/w/index.php?search={q}", scope: .all, enabled: true)
+        #expect(WebSearchBrandStyle.style(for: wiki, dark: false).glyph == "维")
 
-        let fakeGoogle = WebSearchEngine(id: "custom-fake-google", name: "NotG", urlTemplate: "https://mygoogle.com/search?q={q}", scope: .all, enabled: true)
-        #expect(WebSearchBrandStyle.style(for: fakeGoogle, dark: false).glyph == "N")
+        let custom = WebSearchEngine(id: "custom-bing", name: "My Bing", urlTemplate: "https://www.bing.com/search?q=%s", scope: .all, enabled: true)
+        #expect(WebSearchBrandStyle.style(for: custom, dark: false).glyph == "M")
+    }
 
-        let eudic = WebSearchEngine(id: "custom-eudic", name: "Eudic", urlTemplate: "https://dict.eudic.net/dicts/en/@", scope: .foreign, enabled: true)
-        #expect(WebSearchBrandStyle.style(for: eudic, dark: false).glyph == "欧")
+    @Test func markSelectionMatcherFindsExactAndOverlappingMarks() {
+        let m1 = Mark(id: "m1", section: 0, start: TextPoint(sentence: 4, offset: 6), end: TextPoint(sentence: 4, offset: 7), text: "充", style: .blue, note: nil, at: 1, heard: false)
+        let m2 = Mark(id: "m2", section: 0, start: TextPoint(sentence: 5, offset: 10), end: TextPoint(sentence: 5, offset: 17), text: "以便测试翻页与", style: .pink, note: nil, at: 2, heard: false)
+        let other = Mark(id: "m3", section: 1, start: TextPoint(sentence: 4, offset: 6), end: TextPoint(sentence: 4, offset: 7), text: "充", style: .yellow, note: nil, at: 3, heard: false)
+        let marks = [m1, m2, other]
+
+        let exact = MarkSelectionMatcher.findMatch(in: marks, section: 0, start: TextPoint(sentence: 4, offset: 6), end: TextPoint(sentence: 4, offset: 7), selectedText: "充")
+        #expect(exact.exactOrContained?.id == "m1")
+        #expect(exact.overlapping?.id == "m1")
+
+        let partial = MarkSelectionMatcher.findMatch(in: marks, section: 0, start: TextPoint(sentence: 5, offset: 8), end: TextPoint(sentence: 5, offset: 14), selectedText: "多页，以便测试")
+        #expect(partial.exactOrContained == nil)
+        #expect(partial.overlapping?.id == "m2")
+
+        let adjacent = MarkSelectionMatcher.findMatch(in: marks, section: 0, start: TextPoint(sentence: 4, offset: 7), end: TextPoint(sentence: 4, offset: 9), selectedText: "文字")
+        #expect(adjacent.exactOrContained == nil)
+        #expect(adjacent.overlapping == nil)
     }
 
     @Test @MainActor func translatePrefsMigratesLegacyUserDefaultsToKeychainAndDeletes() {

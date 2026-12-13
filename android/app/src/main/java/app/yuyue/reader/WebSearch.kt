@@ -5,11 +5,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -50,8 +54,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -74,13 +81,23 @@ import app.yuyue.design.YYSheetDragHandle
 import app.yuyue.design.rememberPref
 import app.yuyue.library.Library
 import app.yuyue.t
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import uniffi.yuyue_core.WebSearchEngine
 import uniffi.yuyue_core.WebSearchScope
 import uniffi.yuyue_core.YuyueCore
 import uniffi.yuyue_core.rankWebSearchEngines
 import uniffi.yuyue_core.resolveWebSearchUrl
+import uniffi.yuyue_core.webSearchExtractHtmlIcons
+import uniffi.yuyue_core.webSearchFaviconUrls
 import uniffi.yuyue_core.webSearchPresets
 
 /** 自定义搜索引擎查词本地偏好（引擎列表存储在 Rust Core CRDT 跨端同步）。 */
@@ -88,6 +105,7 @@ object WebSearchPrefs {
     const val PLACEMENT = "webSearch.placement"
     const val OPEN_MODE = "webSearch.openMode"
     const val SMART_LANG = "webSearch.smartLang"
+    const val DEFAULT_PLACEMENT = "off"
 
     val openMode: String get() = Prefs.string(OPEN_MODE, "inApp")
 }
@@ -97,10 +115,9 @@ data class WebSearchRequest(
     val engine: WebSearchEngine,
 )
 
-private data class WebBrandStyle(
+internal data class WebBrandStyle(
     val glyph: String,
     val tint: Color,
-    val serif: Boolean = false,
 )
 
 private fun fnv1a64(text: String): Long {
@@ -124,22 +141,6 @@ internal fun extractSearchHost(urlTemplate: String): String {
     return runCatching { java.net.URI(beforeQuery).host.orEmpty().lowercase() }.getOrDefault("")
 }
 
-internal fun hostMatchesDomain(host: String, domain: String): Boolean {
-    if (host.isEmpty() || domain.isEmpty()) return false
-    val h = host.lowercase()
-    val d = domain.lowercase()
-    return h == d || h.endsWith(".$d")
-}
-
-internal fun hostMatchesGoogle(host: String): Boolean {
-    if (host.isEmpty()) return false
-    val labels = host.lowercase().split('.')
-    val n = labels.size
-    if (n >= 2 && labels[n - 2] == "google") return true
-    if (n >= 3 && labels[n - 3] == "google" && (labels[n - 2] == "co" || labels[n - 2] == "com")) return true
-    return false
-}
-
 internal fun isAllowedWebUrl(url: String?): Boolean {
     val raw = url?.trim() ?: return false
     if (raw.isEmpty()) return false
@@ -154,30 +155,8 @@ internal fun shouldAllowWebViewNavigation(url: String?): Boolean {
     return scheme == "http" || scheme == "https" || scheme == "about"
 }
 
-private fun brandStyleFor(engine: WebSearchEngine, dark: Boolean): WebBrandStyle {
-    when (engine.id) {
-        "bing" -> return WebBrandStyle("b", Color(0xFF008373))
-        "google" -> return WebBrandStyle("G", Color(0xFF4285F4))
-        "wiki", "enwiki" -> return WebBrandStyle("W", if (dark) Color(0xFFD4D7DD) else Color(0xFF3A3D45), serif = true)
-        "zhihu" -> return WebBrandStyle("知", Color(0xFF0066FF))
-        "cambridge" -> return WebBrandStyle("C", Color(0xFFC82333), serif = true)
-        "eudic" -> return WebBrandStyle("欧", Color(0xFF2563EB))
-        "baidu" -> return WebBrandStyle("度", Color(0xFF2932E1))
-        "zdic" -> return WebBrandStyle("汉", Color(0xFF2E6F5E), serif = true)
-        "douban" -> return WebBrandStyle("豆", Color(0xFF007722))
-        "merriam" -> return WebBrandStyle("M", Color(0xFF1F4B7A), serif = true)
-        "jisho" -> return WebBrandStyle("辞", Color(0xFF56A93B))
-        "duckduckgo" -> return WebBrandStyle("D", Color(0xFFDE5833))
-        "perplexity" -> return WebBrandStyle("P", Color(0xFF1FB8CD))
-    }
-    val host = extractSearchHost(engine.urlTemplate)
-    if (hostMatchesDomain(host, "bing.com")) return WebBrandStyle("b", Color(0xFF008373))
-    if (hostMatchesGoogle(host)) return WebBrandStyle("G", Color(0xFF4285F4))
-    if (hostMatchesDomain(host, "wikipedia.org")) return WebBrandStyle("W", if (dark) Color(0xFFD4D7DD) else Color(0xFF3A3D45), serif = true)
-    if (hostMatchesDomain(host, "zhihu.com")) return WebBrandStyle("知", Color(0xFF0066FF))
-    if (hostMatchesDomain(host, "cambridge.org")) return WebBrandStyle("C", Color(0xFFC82333), serif = true)
-    if (hostMatchesDomain(host, "eudic.net")) return WebBrandStyle("欧", Color(0xFF2563EB))
-
+/** 网站图标加载前或离线时的通用首字占位样式（不硬编码特定网站）。 */
+internal fun fallbackBrandStyle(engine: WebSearchEngine): WebBrandStyle {
     val palette = listOf(
         Color(0xFF2563EB),
         Color(0xFF0EA5A4),
@@ -187,39 +166,391 @@ private fun brandStyleFor(engine: WebSearchEngine, dark: Boolean): WebBrandStyle
         Color(0xFF7C3AED),
     )
     val idx = java.lang.Long.remainderUnsigned(fnv1a64(engine.id), palette.size.toLong()).toInt()
-    val first = engine.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    val trimmed = engine.name.trim()
+    val first = if (trimmed.isEmpty()) {
+        "?"
+    } else {
+        val cp = trimmed.codePointAt(0)
+        String(Character.toChars(cp)).uppercase()
+    }
     return WebBrandStyle(first, palette[idx])
 }
 
-/** 纯图标品牌圆点（浅色清透底 + 品牌色标）。 */
+/** 网站真实 Favicon 拉取与内存/磁盘双层缓存（支持 PNG / JPEG / WebP / ICO 多分辨率选最大帧）。 */
+internal object WebSearchFaviconCache {
+    private const val MAX_ICON_BYTES = 512 * 1024
+    private const val MAX_HTML_BYTES = 64 * 1024
+    private const val DISK_TTL_MS = 14L * 24 * 60 * 60 * 1000
+    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private val mem = ConcurrentHashMap<String, ImageBitmap>()
+    private val failed = ConcurrentHashMap.newKeySet<String>()
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ImageBitmap?>>()
+
+    private fun originOf(urlTemplate: String): Pair<String, List<String>>? {
+        val direct = runCatching { webSearchFaviconUrls(urlTemplate) }.getOrDefault(emptyList())
+        if (direct.isEmpty()) return null
+        val origin = direct.first().substringBefore("/apple-touch-icon.png")
+        return origin to direct
+    }
+
+    private fun cacheKey(origin: String): String =
+        java.lang.Long.toUnsignedString(fnv1a64(origin), 16).padStart(16, '0')
+
+    fun peek(urlTemplate: String): ImageBitmap? {
+        val (origin, _) = originOf(urlTemplate) ?: return null
+        return mem[origin]
+    }
+
+    suspend fun load(context: Context, urlTemplate: String): ImageBitmap? {
+        val (origin, directUrls) = originOf(urlTemplate) ?: return null
+        mem[origin]?.let { return it }
+        if (failed.contains(origin)) return null
+
+        val fresh = CompletableDeferred<ImageBitmap?>()
+        val existing = inFlight.putIfAbsent(origin, fresh)
+        if (existing != null) return existing.await()
+
+        val result = try {
+            withContext(Dispatchers.IO) {
+                val cacheDir = File(context.cacheDir, "web-search-favicons").apply { mkdirs() }
+                val cacheFile = File(cacheDir, "${cacheKey(origin)}.img")
+                if (cacheFile.isFile && System.currentTimeMillis() - cacheFile.lastModified() < DISK_TTL_MS) {
+                    runCatching { cacheFile.readBytes() }.getOrNull()?.let { cachedBytes ->
+                        decodeFaviconBitmap(cachedBytes)?.let { bmp ->
+                            val img = bmp.asImageBitmap()
+                            mem[origin] = img
+                            return@withContext img
+                        }
+                    }
+                }
+
+                // 1. Direct website origin icon candidates (apple-touch-icon.png, favicon.ico).
+                for (url in directUrls) {
+                    val fetched = fetchIconBytes(url) ?: continue
+                    val bmp = decodeFaviconBitmap(fetched) ?: continue
+                    runCatching { cacheFile.writeBytes(fetched) }
+                    val img = bmp.asImageBitmap()
+                    mem[origin] = img
+                    return@withContext img
+                }
+
+                // 2. Fallback: inspect homepage HTML <link rel="icon" / "apple-touch-icon">.
+                val page = fetchHtmlHead("$origin/")
+                if (page != null) {
+                    val htmlIcons = runCatching {
+                        webSearchExtractHtmlIcons(page.first, page.second)
+                    }.getOrDefault(emptyList())
+                    for (url in htmlIcons.take(4)) {
+                        val fetched = fetchIconBytes(url) ?: continue
+                        val bmp = decodeFaviconBitmap(fetched) ?: continue
+                        runCatching { cacheFile.writeBytes(fetched) }
+                        val img = bmp.asImageBitmap()
+                        mem[origin] = img
+                        return@withContext img
+                    }
+                }
+
+                failed.add(origin)
+                null
+            }
+        } finally {
+            inFlight.remove(origin, fresh)
+        }
+        fresh.complete(result)
+        return result
+    }
+
+    private fun fetchIconBytes(url: String): ByteArray? {
+        if (!isAllowedWebUrl(url)) return null
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "image/png,image/webp,image/x-icon,image/*;q=0.8,*/*;q=0.5")
+            .build()
+        return runCatching {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                if (contentType.contains("text/html") || contentType.contains("svg")) return@use null
+                val body = resp.body ?: return@use null
+                val len = body.contentLength()
+                if (len > MAX_ICON_BYTES) return@use null
+                val stream = body.byteStream()
+                val buf = ByteArray(8192)
+                val out = java.io.ByteArrayOutputStream()
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n <= 0) break
+                    if (out.size() + n > MAX_ICON_BYTES) return@use null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    private fun fetchHtmlHead(url: String): Pair<String, String>? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
+            .build()
+        return runCatching {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body ?: return@use null
+                val stream = body.byteStream()
+                val buf = ByteArray(8192)
+                val out = java.io.ByteArrayOutputStream()
+                while (out.size() < MAX_HTML_BYTES) {
+                    val toRead = minOf(buf.size, MAX_HTML_BYTES - out.size())
+                    val n = stream.read(buf, 0, toRead)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                }
+                val html = out.toString(Charsets.UTF_8.name())
+                val finalUrl = resp.request.url.toString()
+                html to finalUrl
+            }
+        }.getOrNull()
+    }
+}
+
+private fun isPngHeader(bytes: ByteArray, offset: Int): Boolean =
+    offset + 8 <= bytes.size &&
+        bytes[offset] == 0x89.toByte() &&
+        bytes[offset + 1] == 0x50.toByte() &&
+        bytes[offset + 2] == 0x4E.toByte() &&
+        bytes[offset + 3] == 0x47.toByte() &&
+        bytes[offset + 4] == 0x0D.toByte() &&
+        bytes[offset + 5] == 0x0A.toByte() &&
+        bytes[offset + 6] == 0x1A.toByte() &&
+        bytes[offset + 7] == 0x0A.toByte()
+
+/** Decodes PNG/JPEG/WebP/GIF/BMP and multi-frame Windows `.ico` (picking the highest-resolution frame). */
+internal fun decodeFaviconBitmap(bytes: ByteArray): Bitmap? {
+    if (bytes.size < 8) return null
+    if (bytes[0] == 0.toByte() && bytes[1] == 0.toByte() && bytes[2] == 1.toByte() && bytes[3] == 0.toByte()) {
+        decodeIcoBestBitmap(bytes)?.let { return it }
+    }
+    return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        .getOrNull()
+        ?.takeIf { it.width >= 8 && it.height >= 8 }
+}
+
+private data class IcoEntry(val width: Int, val height: Int, val bpp: Int, val size: Int, val offset: Int)
+
+private fun decodeIcoBestBitmap(bytes: ByteArray): Bitmap? {
+    if (bytes.size < 6) return null
+    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val count = bb.getShort(4).toInt() and 0xFFFF
+    if (count <= 0 || count > 64 || 6 + count * 16 > bytes.size) return null
+
+    val entries = ArrayList<IcoEntry>(count)
+    for (i in 0 until count) {
+        val base = 6 + i * 16
+        val rawW = bytes[base].toInt() and 0xFF
+        val rawH = bytes[base + 1].toInt() and 0xFF
+        val w = if (rawW == 0) 256 else rawW
+        val h = if (rawH == 0) 256 else rawH
+        val bpp = bb.getShort(base + 6).toInt() and 0xFFFF
+        val size = bb.getInt(base + 8)
+        val offset = bb.getInt(base + 12)
+        if (size > 0 && offset >= 6 && offset.toLong() + size.toLong() <= bytes.size.toLong()) {
+            entries.add(IcoEntry(w, h, bpp, size, offset))
+        }
+    }
+    entries.sortWith(compareByDescending<IcoEntry> { it.width * it.height }.thenByDescending { it.bpp })
+
+    for (e in entries) {
+        if (isPngHeader(bytes, e.offset)) {
+            val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, e.offset, e.size) }.getOrNull()
+            if (bmp != null && bmp.width >= 8 && bmp.height >= 8) return bmp
+        } else {
+            val bmp = decodeIcoDib(bytes, e.offset, e.size, e.width, e.height)
+            if (bmp != null && bmp.width >= 8 && bmp.height >= 8) return bmp
+        }
+    }
+    return null
+}
+
+private fun decodeIcoDib(bytes: ByteArray, offset: Int, size: Int, entryW: Int, entryH: Int): Bitmap? {
+    if (size < 40 || offset + 40 > bytes.size) return null
+    val bb = ByteBuffer.wrap(bytes, offset, size).order(ByteOrder.LITTLE_ENDIAN)
+    val headerSize = bb.getInt(0)
+    if (headerSize < 40 || headerSize > size) return null
+    val biW = bb.getInt(4)
+    val biH = bb.getInt(8)
+    val bpp = bb.getShort(14).toInt() and 0xFFFF
+    val compression = bb.getInt(16)
+    val colorsUsed = bb.getInt(32)
+    if (compression != 0) return null // BI_RGB only
+
+    val width = if (biW > 0) biW else entryW
+    val topDown = biH < 0
+    val rawH = kotlin.math.abs(biH)
+    val height = when {
+        rawH == entryH * 2 -> entryH
+        rawH > 0 -> rawH / 2
+        else -> entryH
+    }
+    if (width <= 0 || height <= 0 || width > 512 || height > 512) return null
+    if (bpp != 32 && bpp != 24 && bpp != 8 && bpp != 4 && bpp != 1) return null
+
+    val paletteCount = when {
+        bpp <= 8 -> if (colorsUsed > 0) colorsUsed else (1 shl bpp)
+        else -> 0
+    }
+    val paletteOffset = offset + headerSize
+    val pixelOffset = paletteOffset + paletteCount * 4
+    val rowStride = ((width * bpp + 31) / 32) * 4
+    val xorSize = rowStride * height
+    if (pixelOffset + xorSize > offset + size) return null
+
+    val maskOffset = pixelOffset + xorSize
+    val maskStride = ((width + 31) / 32) * 4
+    val hasMask = maskOffset + maskStride * height <= offset + size
+
+    val palette = if (paletteCount > 0) {
+        IntArray(paletteCount) { i ->
+            val p = paletteOffset + i * 4
+            val b = bytes[p].toInt() and 0xFF
+            val g = bytes[p + 1].toInt() and 0xFF
+            val r = bytes[p + 2].toInt() and 0xFF
+            (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    } else {
+        IntArray(0)
+    }
+
+    val pixels = IntArray(width * height)
+    var hasNonZeroAlpha = false
+    for (row in 0 until height) {
+        val dstY = if (topDown) row else (height - 1 - row)
+        val srcRow = pixelOffset + row * rowStride
+        val dstRow = dstY * width
+        when (bpp) {
+            32 -> for (x in 0 until width) {
+                val p = srcRow + x * 4
+                val b = bytes[p].toInt() and 0xFF
+                val g = bytes[p + 1].toInt() and 0xFF
+                val r = bytes[p + 2].toInt() and 0xFF
+                val a = bytes[p + 3].toInt() and 0xFF
+                if (a != 0) hasNonZeroAlpha = true
+                pixels[dstRow + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            24 -> for (x in 0 until width) {
+                val p = srcRow + x * 3
+                val b = bytes[p].toInt() and 0xFF
+                val g = bytes[p + 1].toInt() and 0xFF
+                val r = bytes[p + 2].toInt() and 0xFF
+                pixels[dstRow + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            8 -> for (x in 0 until width) {
+                val idx = bytes[srcRow + x].toInt() and 0xFF
+                pixels[dstRow + x] = if (idx < palette.size) palette[idx] else 0
+            }
+            4 -> for (x in 0 until width) {
+                val byteVal = bytes[srcRow + (x ushr 1)].toInt() and 0xFF
+                val idx = if ((x and 1) == 0) (byteVal ushr 4) else (byteVal and 0x0F)
+                pixels[dstRow + x] = if (idx < palette.size) palette[idx] else 0
+            }
+            1 -> for (x in 0 until width) {
+                val byteVal = bytes[srcRow + (x ushr 3)].toInt() and 0xFF
+                val idx = (byteVal ushr (7 - (x and 7))) and 1
+                pixels[dstRow + x] = if (idx < palette.size) palette[idx] else 0
+            }
+        }
+    }
+
+    if ((bpp < 32 || !hasNonZeroAlpha) && hasMask) {
+        for (row in 0 until height) {
+            val dstY = if (topDown) row else (height - 1 - row)
+            val mRow = maskOffset + row * maskStride
+            val dstRow = dstY * width
+            for (x in 0 until width) {
+                val transparent = ((bytes[mRow + (x ushr 3)].toInt() ushr (7 - (x and 7))) and 1) != 0
+                val rgb = pixels[dstRow + x] and 0x00FFFFFF
+                pixels[dstRow + x] = if (transparent) 0 else (0xFF shl 24) or rgb
+            }
+        }
+    } else if (bpp == 32 && !hasNonZeroAlpha) {
+        for (i in pixels.indices) {
+            pixels[i] = (0xFF shl 24) or (pixels[i] and 0x00FFFFFF)
+        }
+    }
+
+    return runCatching { Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888) }.getOrNull()
+}
+
+/** 搜索引擎网站图标（优先加载网站真实 Favicon，加载前或离线时回退到首字占位）。 */
 @Composable
 fun WebSearchBrandOrb(
     engine: WebSearchEngine,
     size: Dp = 24.dp,
     active: Boolean = false,
 ) {
+    val context = LocalContext.current
     val dark = YY.c.t1.luminance() > 0.5f
-    val st = remember(engine.id, engine.urlTemplate, engine.name, dark) { brandStyleFor(engine, dark) }
-    val bg = if (active) st.tint else st.tint.copy(alpha = if (dark) 0.22f else 0.12f)
-    val stroke = if (active) st.tint else st.tint.copy(alpha = if (dark) 0.36f else 0.20f)
-    val fg = if (active) Color.White else st.tint
+    var icon by remember(engine.urlTemplate) { mutableStateOf(WebSearchFaviconCache.peek(engine.urlTemplate)) }
+    LaunchedEffect(engine.urlTemplate) {
+        if (icon == null) {
+            icon = WebSearchFaviconCache.load(context, engine.urlTemplate)
+        }
+    }
+    val shape = RoundedCornerShape(size * 0.28f)
+    val loaded = icon
+    if (loaded != null) {
+        val plateBg = if (dark) Color(0xFFF2F1ED) else Color.White
+        val borderColor = if (active) YY.tint.accent else YY.c.line
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(plateBg)
+                .border(if (active) 1.25.dp else 0.6.dp, borderColor, shape)
+                .padding(size * 0.12f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap = loaded,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(size * 0.16f)),
+            )
+        }
+    } else {
+        val st = remember(engine.id, engine.name) { fallbackBrandStyle(engine) }
+        val bg = if (active) st.tint else st.tint.copy(alpha = if (dark) 0.22f else 0.12f)
+        val stroke = if (active) st.tint else st.tint.copy(alpha = if (dark) 0.36f else 0.20f)
+        val fg = if (active) Color.White else st.tint
 
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(bg)
-            .border(if (active) 1.dp else 0.6.dp, stroke, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = st.glyph,
-            fontSize = (size.value * 0.48f).sp,
-            fontWeight = if (st.serif) FontWeight.Bold else FontWeight.SemiBold,
-            fontFamily = if (st.serif) FontFamily.Serif else FontFamily.SansSerif,
-            color = fg,
-            maxLines = 1,
-        )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(bg)
+                .border(if (active) 1.dp else 0.6.dp, stroke, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = st.glyph,
+                fontSize = (size.value * 0.48f).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -523,7 +854,7 @@ fun WebSearchSheet(
 
 @Composable
 fun WebSearchSettingsSection(core: YuyueCore) {
-    var placement by rememberPref(WebSearchPrefs.PLACEMENT, "rail")
+    var placement by rememberPref(WebSearchPrefs.PLACEMENT, WebSearchPrefs.DEFAULT_PLACEMENT)
     var openMode by rememberPref(WebSearchPrefs.OPEN_MODE, "inApp")
     var smartLang by rememberPref(WebSearchPrefs.SMART_LANG, true)
     var engines by remember { mutableStateOf<List<WebSearchEngine>>(emptyList()) }

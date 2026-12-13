@@ -306,3 +306,55 @@ test('hiding document via visibilitychange finishes an active mark handle drag',
   });
   expect((await messages(page, 'markDrag')).map((m) => m.dragging)).toEqual([true, false]);
 });
+
+test('tapping left, center, or right half of a 1-char mark and tapping an underline hits reliably', async ({ page }) => {
+  await open(page, 'beiying/s/0.html', { mode: 'scrolled' });
+  await page.evaluate(() => {
+    window.yy.setMarks([
+      { id: 'one-char', start: { s: 2, o: 3 }, end: { s: 2, o: 4 }, style: 'blue' },
+      { id: 'under', start: { s: 3, o: 1 }, end: { s: 3, o: 5 }, style: 'underline' },
+    ]);
+  });
+
+  const boxes = await page.evaluate(() => {
+    const rectOf = (id: string) => window.yy.markRect(id)!;
+    return { oneChar: rectOf('one-char'), under: rectOf('under') };
+  });
+  expect(boxes.oneChar.width).toBeGreaterThan(6);
+
+  // Tap left edge, center, and right edge (where caretAt lands at m.end) of the 1-char highlight.
+  for (const frac of [0.2, 0.5, 0.85]) {
+    await clearMessages(page);
+    const tx = boxes.oneChar.x + boxes.oneChar.width * frac;
+    const ty = boxes.oneChar.y + boxes.oneChar.height * 0.5;
+    await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y) || document.body;
+      target.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+      target.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+    }, { x: tx, y: ty });
+    const [tap] = await waitMessages(page, 'tap');
+    expect(tap.mark).toBe('one-char');
+  }
+
+  // Tap directly on the underline stroke slightly below the glyphs.
+  await clearMessages(page);
+  const ux = boxes.under.x + boxes.under.width * 0.5;
+  const uy = boxes.under.y + boxes.under.height + 4;
+  await page.evaluate(({ x, y }) => {
+    const target = document.elementFromPoint(x, y) || document.body;
+    target.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 32, isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+    target.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 32, isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+  }, { x: ux, y: uy });
+  const [underTap] = await waitMessages(page, 'tap');
+  expect(underTap.mark).toBe('under');
+
+  // Tap well away from both marks -> mark is null.
+  await clearMessages(page);
+  await page.evaluate(({ x, y }) => {
+    const target = document.elementFromPoint(x, y) || document.body;
+    target.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 33, isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+    target.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 33, isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+  }, { x: boxes.oneChar.x + boxes.oneChar.width + 48, y: boxes.oneChar.y + boxes.oneChar.height * 0.5 });
+  const [missTap] = await waitMessages(page, 'tap');
+  expect(missTap.mark).toBeNull();
+});

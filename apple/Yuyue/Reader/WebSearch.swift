@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import WebKit
 import YuyueCore
@@ -14,11 +15,11 @@ enum WebSearchPrefs {
     static let smartLangKey = "webSearch.smartLang"
 
     enum Placement: String, CaseIterable, Hashable {
-        /// 选词卡底缘极简品牌圆点栏（默认，保持原有 5 个主槽位不动）
+        /// 选词卡底缘快捷查词栏（保持原有 5 个主槽位不动）
         case rail
         /// 收纳在 `⌄` 展开抽屉中
         case drawer
-        /// 关闭
+        /// 关闭（默认）
         case off
 
         var title: String {
@@ -45,7 +46,7 @@ enum WebSearchPrefs {
     }
 
     static var placement: Placement {
-        UserDefaults.standard.string(forKey: placementKey).flatMap(Placement.init(rawValue:)) ?? .rail
+        UserDefaults.standard.string(forKey: placementKey).flatMap(Placement.init(rawValue:)) ?? .off
     }
 
     static var openMode: OpenMode {
@@ -76,11 +77,10 @@ struct WebSearchRequest: Identifiable, Equatable {
     var engine: WebSearchEngine
 }
 
-/// 纯图标品牌圆点视觉定义（清透浅色底 + 品牌辨识色标，不使用暖纸与重黑胶囊）。
+/// 网站图标加载前或离线时的通用首字占位样式（不硬编码特定网站）。
 struct WebSearchBrandStyle {
     let glyph: String
     let tint: Color
-    let serif: Bool
 
     static func normalizedHost(for urlTemplate: String) -> String {
         let sample = urlTemplate
@@ -91,55 +91,7 @@ struct WebSearchBrandStyle {
         return URL(string: sample)?.host?.lowercased() ?? ""
     }
 
-    private static func matchesDomain(_ host: String, _ domain: String) -> Bool {
-        host == domain || host.hasSuffix(".\(domain)")
-    }
-
-    private static func matchesGoogleHost(_ host: String) -> Bool {
-        let labels = host.split(separator: ".")
-        guard labels.count >= 2 else { return false }
-        return labels.dropLast().contains("google")
-    }
-
-    static func style(for engine: WebSearchEngine, dark: Bool) -> WebSearchBrandStyle {
-        let host = normalizedHost(for: engine.urlTemplate)
-        switch engine.id {
-        case "bing":
-            return .init(glyph: "b", tint: Color(hex: "#008373"), serif: false)
-        case "google":
-            return .init(glyph: "G", tint: Color(hex: "#4285F4"), serif: false)
-        case "wiki", "enwiki":
-            return .init(glyph: "W", tint: dark ? Color(hex: "#D4D7DD") : Color(hex: "#3A3D45"), serif: true)
-        case "zhihu":
-            return .init(glyph: "知", tint: Color(hex: "#0066FF"), serif: false)
-        case "cambridge":
-            return .init(glyph: "C", tint: Color(hex: "#C82333"), serif: true)
-        case "eudic":
-            return .init(glyph: "欧", tint: Color(hex: "#2563EB"), serif: false)
-        case "baidu":
-            return .init(glyph: "度", tint: Color(hex: "#2932E1"), serif: false)
-        case "zdic":
-            return .init(glyph: "汉", tint: Color(hex: "#2E6F5E"), serif: true)
-        case "douban":
-            return .init(glyph: "豆", tint: Color(hex: "#007722"), serif: false)
-        case "merriam":
-            return .init(glyph: "M", tint: Color(hex: "#1F4B7A"), serif: true)
-        case "jisho":
-            return .init(glyph: "辞", tint: Color(hex: "#56A93B"), serif: false)
-        case "duckduckgo":
-            return .init(glyph: "D", tint: Color(hex: "#DE5833"), serif: false)
-        case "perplexity":
-            return .init(glyph: "P", tint: Color(hex: "#1FB8CD"), serif: false)
-        default:
-            break
-        }
-        if matchesDomain(host, "bing.com") { return .init(glyph: "b", tint: Color(hex: "#008373"), serif: false) }
-        if matchesGoogleHost(host) { return .init(glyph: "G", tint: Color(hex: "#4285F4"), serif: false) }
-        if matchesDomain(host, "wikipedia.org") { return .init(glyph: "W", tint: dark ? Color(hex: "#D4D7DD") : Color(hex: "#3A3D45"), serif: true) }
-        if matchesDomain(host, "zhihu.com") { return .init(glyph: "知", tint: Color(hex: "#0066FF"), serif: false) }
-        if matchesDomain(host, "cambridge.org") { return .init(glyph: "C", tint: Color(hex: "#C82333"), serif: true) }
-        if matchesDomain(host, "eudic.net") { return .init(glyph: "欧", tint: Color(hex: "#2563EB"), serif: false) }
-
+    static func style(for engine: WebSearchEngine, dark _: Bool) -> WebSearchBrandStyle {
         let palette = [
             Color(hex: "#2563EB"),
             Color(hex: "#0EA5A4"),
@@ -150,7 +102,7 @@ struct WebSearchBrandStyle {
         ]
         let idx = Int(fnv1a(engine.id) % UInt64(palette.count))
         let first = engine.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map(String.init) ?? "?"
-        return .init(glyph: first.uppercased(), tint: palette[idx], serif: false)
+        return .init(glyph: first.uppercased(), tint: palette[idx])
     }
 
     /// Deterministic FNV-1a 64-bit hash (never Swift `hashValue`).
@@ -164,29 +116,232 @@ struct WebSearchBrandStyle {
     }
 }
 
-/// 单个品牌圆点图标。
+/// 网站真实 Favicon 拉取与内存/磁盘双层缓存（ImageIO 原生解析 PNG / JPEG / WebP / 多帧 ICO 并选取最大分辨率）。
+@MainActor
+final class WebSearchFaviconCache {
+    static let shared = WebSearchFaviconCache()
+
+    nonisolated private static let maxIconBytes = 512 * 1024
+    nonisolated private static let maxHtmlBytes = 64 * 1024
+    nonisolated private static let diskTTL: TimeInterval = 14 * 24 * 60 * 60
+    nonisolated private static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+
+    private var mem: [String: CGImage] = [:]
+    private var failed: Set<String> = []
+    private var inFlight: [String: Task<CGImage?, Never>] = [:]
+
+    private init() {}
+
+    private static func originAndCandidates(for urlTemplate: String) -> (origin: String, directUrls: [String])? {
+        let direct = webSearchFaviconUrls(urlTemplate: urlTemplate)
+        guard let first = direct.first else { return nil }
+        let origin = first.replacingOccurrences(of: "/apple-touch-icon.png", with: "")
+        return (origin, direct)
+    }
+
+    func peek(urlTemplate: String) -> CGImage? {
+        guard let (origin, _) = Self.originAndCandidates(for: urlTemplate) else { return nil }
+        return mem[origin]
+    }
+
+    func load(urlTemplate: String) async -> CGImage? {
+        guard let (origin, directUrls) = Self.originAndCandidates(for: urlTemplate) else { return nil }
+        if let hit = mem[origin] { return hit }
+        if failed.contains(origin) { return nil }
+        if let task = inFlight[origin] { return await task.value }
+
+        let task = Task {
+            await Self.fetchOrLoadFromDisk(origin: origin, directUrls: directUrls)
+        }
+        inFlight[origin] = task
+        let img = await task.value
+        inFlight.removeValue(forKey: origin)
+        if let img {
+            if mem.count >= 128 { mem.removeAll() }
+            mem[origin] = img
+        } else {
+            failed.insert(origin)
+        }
+        return img
+    }
+
+    @concurrent nonisolated private static func fetchOrLoadFromDisk(origin: String, directUrls: [String]) async -> CGImage? {
+        let key = String(format: "%016llx", WebSearchBrandStyle.fnv1a(origin))
+        let cacheURL = diskCacheURL(key: key)
+        if let cacheURL,
+           let attrs = try? FileManager.default.attributesOfItem(atPath: cacheURL.path),
+           let mod = attrs[.modificationDate] as? Date,
+           Date().timeIntervalSince(mod) < diskTTL,
+           let data = try? Data(contentsOf: cacheURL),
+           let cg = decodeBestCGImage(data) {
+            return cg
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 5
+        config.timeoutIntervalForResource = 8
+        config.waitsForConnectivity = false
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+
+        // 1. Direct website origin icon candidates (apple-touch-icon.png, favicon.ico).
+        for raw in directUrls {
+            if let data = await fetchIconData(session: session, urlString: raw),
+               let cg = decodeBestCGImage(data) {
+                writeDiskCache(data: data, to: cacheURL)
+                return cg
+            }
+        }
+
+        // 2. Fallback: inspect homepage HTML <link rel="icon" / "apple-touch-icon">.
+        if let (html, finalUrl) = await fetchHtmlHead(session: session, urlString: "\(origin)/") {
+            let htmlIcons = webSearchExtractHtmlIcons(html: html, baseUrl: finalUrl)
+            for raw in htmlIcons.prefix(4) {
+                if let data = await fetchIconData(session: session, urlString: raw),
+                   let cg = decodeBestCGImage(data) {
+                    writeDiskCache(data: data, to: cacheURL)
+                    return cg
+                }
+            }
+        }
+
+        return nil
+    }
+
+    nonisolated private static func diskCacheURL(key: String) -> URL? {
+        guard let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return base.appendingPathComponent("web-search-favicons", isDirectory: true)
+            .appendingPathComponent("\(key).img")
+    }
+
+    nonisolated private static func writeDiskCache(data: Data, to url: URL?) {
+        guard let url else { return }
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    nonisolated private static func fetchIconData(session: URLSession, urlString: String) async -> Data? {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        var req = URLRequest(url: url)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("image/png,image/webp,image/x-icon,image/*;q=0.8,*/*;q=0.5", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await session.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200 ... 299).contains(http.statusCode),
+              !data.isEmpty,
+              data.count <= maxIconBytes else {
+            return nil
+        }
+        let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        if ct.contains("text/html") || ct.contains("svg") {
+            return nil
+        }
+        return data
+    }
+
+    nonisolated private static func fetchHtmlHead(session: URLSession, urlString: String) async -> (String, String)? {
+        guard let url = URL(string: urlString) else { return nil }
+        var req = URLRequest(url: url)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await session.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200 ... 299).contains(http.statusCode),
+              !data.isEmpty else {
+            return nil
+        }
+        let slice = data.prefix(maxHtmlBytes)
+        let html = String(decoding: slice, as: UTF8.self)
+        let finalUrl = http.url?.absoluteString ?? urlString
+        return (html, finalUrl)
+    }
+
+    nonisolated static func decodeBestCGImage(_ data: Data) -> CGImage? {
+        guard data.count >= 8,
+              let src = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        let count = CGImageSourceGetCount(src)
+        guard count > 0 else { return nil }
+        var bestIdx = 0
+        var bestArea = 0
+        for i in 0 ..< count {
+            if let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any],
+               let w = props[kCGImagePropertyPixelWidth] as? Int,
+               let h = props[kCGImagePropertyPixelHeight] as? Int {
+                let area = w * h
+                if area > bestArea {
+                    bestArea = area
+                    bestIdx = i
+                }
+            }
+        }
+        guard let cg = CGImageSourceCreateImageAtIndex(src, bestIdx, nil),
+              cg.width >= 8, cg.height >= 8 else {
+            return nil
+        }
+        return cg
+    }
+}
+
+/// 搜索引擎网站图标（优先显示网站真实 Favicon，加载前或离线时回退到首字占位）。
 struct WebSearchBrandOrb: View {
     let engine: WebSearchEngine
     var size: CGFloat = 22
     var active: Bool = false
     @Environment(\.colorScheme) private var scheme
+    @State private var loadedIcon: CGImage?
+
+    private var tint: YYTint { YYTint.standard }
 
     var body: some View {
         let dark = scheme == .dark
-        let st = WebSearchBrandStyle.style(for: engine, dark: dark)
-        ZStack {
-            Circle()
-                .fill(active ? st.tint : st.tint.opacity(dark ? 0.22 : 0.12))
-            Circle()
-                .strokeBorder(active ? st.tint : st.tint.opacity(dark ? 0.36 : 0.20), lineWidth: active ? 1 : 0.6)
-            Text(st.glyph)
-                .font(st.serif
-                      ? .system(size: size * 0.50, weight: .bold, design: .serif)
-                      : .system(size: size * 0.48, weight: .semibold, design: .rounded))
-                .foregroundStyle(active ? Color.white : st.tint)
-                .lineLimit(1)
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        let shown = loadedIcon ?? WebSearchFaviconCache.shared.peek(urlTemplate: engine.urlTemplate)
+
+        Group {
+            if let cg = shown {
+                let plate = dark ? Color(hex: "#F2F1ED") : Color.white
+                ZStack {
+                    shape.fill(plate)
+                    Image(decorative: cg, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: size * 0.16, style: .continuous))
+                        .padding(size * 0.12)
+                }
+                .overlay {
+                    shape.strokeBorder(active ? tint.accent : YYColor.line, lineWidth: active ? 1.25 : 0.6)
+                }
+            } else {
+                let st = WebSearchBrandStyle.style(for: engine, dark: dark)
+                ZStack {
+                    shape.fill(active ? st.tint : st.tint.opacity(dark ? 0.22 : 0.12))
+                    shape.strokeBorder(active ? st.tint : st.tint.opacity(dark ? 0.36 : 0.20), lineWidth: active ? 1 : 0.6)
+                    Text(st.glyph)
+                        .font(.system(size: size * 0.48, weight: .semibold, design: .rounded))
+                        .foregroundStyle(active ? Color.white : st.tint)
+                        .lineLimit(1)
+                }
+            }
         }
         .frame(width: size, height: size)
+        .task(id: engine.urlTemplate) {
+            if let cached = WebSearchFaviconCache.shared.peek(urlTemplate: engine.urlTemplate) {
+                loadedIcon = cached
+                return
+            }
+            loadedIcon = nil
+            loadedIcon = await WebSearchFaviconCache.shared.load(urlTemplate: engine.urlTemplate)
+        }
     }
 }
 
@@ -965,7 +1120,7 @@ private func webSearchHostSummary(_ tpl: String) -> String {
 struct WebSearchSettingsSection: View {
     let core: YuyueCore
 
-    @AppStorage(WebSearchPrefs.placementKey) private var placementRaw = WebSearchPrefs.Placement.rail.rawValue
+    @AppStorage(WebSearchPrefs.placementKey) private var placementRaw = WebSearchPrefs.Placement.off.rawValue
     @AppStorage(WebSearchPrefs.openModeKey) private var openModeRaw = WebSearchPrefs.OpenMode.inApp.rawValue
     @AppStorage(WebSearchPrefs.smartLangKey) private var smartLang = true
     @State private var engines: [WebSearchEngine] = []
@@ -978,7 +1133,7 @@ struct WebSearchSettingsSection: View {
 
     private var placementBinding: Binding<WebSearchPrefs.Placement> {
         Binding(
-            get: { WebSearchPrefs.Placement(rawValue: placementRaw) ?? .rail },
+            get: { WebSearchPrefs.Placement(rawValue: placementRaw) ?? .off },
             set: { placementRaw = $0.rawValue; NotificationCenter.default.post(name: .webSearchChanged, object: nil) }
         )
     }

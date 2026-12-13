@@ -1,11 +1,17 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net.Http;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI;
 using Yuyue.Core;
@@ -20,34 +26,20 @@ public static class WebSearchUI
 {
     public readonly record struct BrandStyle(string Glyph, Color Tint, bool Serif);
 
+    private const int MaxFaviconBytes = 512 * 1024;
+    private const int MaxHtmlBytes = 64 * 1024;
+    private static readonly TimeSpan FaviconDiskTtl = TimeSpan.FromDays(14);
+    private const string FaviconUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+    private static readonly HttpClient s_faviconHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private static readonly ConcurrentDictionary<string, byte[]> s_faviconMem = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, byte> s_faviconFailed = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Task<byte[]?>> s_faviconInFlight = new(StringComparer.Ordinal);
+
+    /// <summary>网站图标加载前或离线时的通用首字占位样式（不硬编码特定网站）。</summary>
     public static BrandStyle StyleFor(WebSearchEngine engine, bool dark)
     {
-        switch (engine.Id)
-        {
-            case "bing": return new("b", Color.FromArgb(255, 0, 131, 115), false);
-            case "google": return new("G", Color.FromArgb(255, 66, 133, 244), false);
-            case "wiki":
-            case "enwiki": return new("W", dark ? Color.FromArgb(255, 212, 215, 221) : Color.FromArgb(255, 58, 61, 69), true);
-            case "zhihu": return new("知", Color.FromArgb(255, 0, 102, 255), false);
-            case "cambridge": return new("C", Color.FromArgb(255, 200, 35, 51), true);
-            case "eudic": return new("欧", Color.FromArgb(255, 37, 99, 235), false);
-            case "baidu": return new("度", Color.FromArgb(255, 41, 50, 225), false);
-            case "zdic": return new("汉", Color.FromArgb(255, 46, 111, 94), true);
-            case "douban": return new("豆", Color.FromArgb(255, 0, 119, 34), false);
-            case "merriam": return new("M", Color.FromArgb(255, 31, 75, 122), true);
-            case "jisho": return new("辞", Color.FromArgb(255, 86, 169, 59), false);
-            case "duckduckgo": return new("D", Color.FromArgb(255, 222, 88, 51), false);
-            case "perplexity": return new("P", Color.FromArgb(255, 31, 184, 205), false);
-        }
-
-        string host = TryGetHost(engine.UrlTemplate);
-        if (HostMatchesDomain(host, "bing.com")) return new("b", Color.FromArgb(255, 0, 131, 115), false);
-        if (HostMatchesGoogle(host)) return new("G", Color.FromArgb(255, 66, 133, 244), false);
-        if (HostMatchesDomain(host, "wikipedia.org")) return new("W", dark ? Color.FromArgb(255, 212, 215, 221) : Color.FromArgb(255, 58, 61, 69), true);
-        if (HostMatchesDomain(host, "zhihu.com")) return new("知", Color.FromArgb(255, 0, 102, 255), false);
-        if (HostMatchesDomain(host, "cambridge.org")) return new("C", Color.FromArgb(255, 200, 35, 51), true);
-        if (HostMatchesDomain(host, "eudic.net")) return new("欧", Color.FromArgb(255, 37, 99, 235), false);
-
+        _ = dark;
         Color[] palette =
         [
             Color.FromArgb(255, 37, 99, 235),
@@ -65,27 +57,209 @@ public static class WebSearchUI
         return new(first, palette[idx], false);
     }
 
-    internal static bool HostMatchesDomain(string host, string domain)
+    internal static bool LooksLikeRasterImage(byte[]? data)
     {
-        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(domain)) return false;
-        string h = host.Trim().TrimEnd('.');
-        string d = domain.Trim().TrimEnd('.');
-        return string.Equals(h, d, StringComparison.OrdinalIgnoreCase)
-            || h.EndsWith("." + d, StringComparison.OrdinalIgnoreCase);
+        if (data is null || data.Length < 8) return false;
+        // PNG
+        if (data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
+            && data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A)
+            return true;
+        // ICO
+        if (data[0] == 0x00 && data[1] == 0x00 && data[2] == 0x01 && data[3] == 0x00)
+            return true;
+        // JPEG
+        if (data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
+            return true;
+        // GIF
+        if (data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x38)
+            return true;
+        // BMP
+        if (data[0] == 0x42 && data[1] == 0x4D)
+            return true;
+        // WEBP (RIFF....WEBP)
+        if (data.Length >= 12
+            && data[0] == 0x52 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x46
+            && data[8] == 0x57 && data[9] == 0x45 && data[10] == 0x42 && data[11] == 0x50)
+            return true;
+        return false;
     }
 
-    internal static bool HostMatchesGoogle(string host)
+    private static (string Origin, string[] DirectUrls)? GetOriginAndCandidates(string urlTemplate)
     {
-        if (string.IsNullOrWhiteSpace(host)) return false;
-        string[] labels = host.Trim().TrimEnd('.').Split('.', StringSplitOptions.RemoveEmptyEntries);
-        // Match google.<tld>, www.google.<tld>, google.co.<cc>, www.google.com.hk etc.
-        for (int i = 0; i < labels.Length - 1; i++)
+        try
         {
-            if (string.Equals(labels[i], "google", StringComparison.OrdinalIgnoreCase)
-                && (labels.Length - i is 2 or 3))
-                return true;
+            var direct = YuyueCoreMethods.WebSearchFaviconUrls(urlTemplate);
+            if (direct is null || direct.Length == 0) return null;
+            string origin = direct[0].EndsWith("/apple-touch-icon.png", StringComparison.Ordinal)
+                ? direct[0][..^"/apple-touch-icon.png".Length]
+                : direct[0];
+            return (origin, direct);
         }
-        return false;
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string GetFaviconDiskPath(string origin)
+    {
+        string dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Yuyue",
+            "cache",
+            "web-search-favicons");
+        string key = Fnv1a64(origin).ToString("x16", CultureInfo.InvariantCulture);
+        return Path.Combine(dir, $"{key}.img");
+    }
+
+    private static Task<byte[]?> LoadFaviconBytesAsync(string urlTemplate)
+    {
+        var parsed = GetOriginAndCandidates(urlTemplate);
+        if (parsed is null) return Task.FromResult<byte[]?>(null);
+        var (origin, directUrls) = parsed.Value;
+        if (s_faviconMem.TryGetValue(origin, out var memHit))
+            return Task.FromResult<byte[]?>(memHit);
+        if (s_faviconFailed.ContainsKey(origin))
+            return Task.FromResult<byte[]?>(null);
+
+        return s_faviconInFlight.GetOrAdd(origin, _ => FetchFaviconInnerAsync(origin, directUrls));
+    }
+
+    private static async Task<byte[]?> FetchFaviconInnerAsync(string origin, string[] directUrls)
+    {
+        try
+        {
+            string diskPath = GetFaviconDiskPath(origin);
+            try
+            {
+                if (File.Exists(diskPath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(diskPath) < FaviconDiskTtl)
+                {
+                    byte[] cached = await File.ReadAllBytesAsync(diskPath).ConfigureAwait(false);
+                    if (LooksLikeRasterImage(cached))
+                    {
+                        if (s_faviconMem.Count >= 128) s_faviconMem.Clear();
+                        s_faviconMem[origin] = cached;
+                        return cached;
+                    }
+                }
+            }
+            catch { }
+
+            // 1. Direct website origin icon candidates (apple-touch-icon.png, favicon.ico).
+            foreach (string url in directUrls)
+            {
+                byte[]? data = await FetchIconBytesAsync(url).ConfigureAwait(false);
+                if (LooksLikeRasterImage(data))
+                {
+                    CacheFavicon(origin, diskPath, data!);
+                    return data;
+                }
+            }
+
+            // 2. Fallback: inspect homepage HTML <link rel="icon" / "apple-touch-icon">.
+            var page = await FetchHtmlHeadAsync($"{origin}/").ConfigureAwait(false);
+            if (page is not null)
+            {
+                string[] htmlIcons;
+                try { htmlIcons = YuyueCoreMethods.WebSearchExtractHtmlIcons(page.Value.Html, page.Value.FinalUrl); }
+                catch { htmlIcons = []; }
+                foreach (string url in htmlIcons.Take(4))
+                {
+                    byte[]? data = await FetchIconBytesAsync(url).ConfigureAwait(false);
+                    if (LooksLikeRasterImage(data))
+                    {
+                        CacheFavicon(origin, diskPath, data!);
+                        return data;
+                    }
+                }
+            }
+
+            s_faviconFailed[origin] = 1;
+            return null;
+        }
+        finally
+        {
+            s_faviconInFlight.TryRemove(origin, out _);
+        }
+    }
+
+    private static void CacheFavicon(string origin, string diskPath, byte[] data)
+    {
+        if (s_faviconMem.Count >= 128) s_faviconMem.Clear();
+        s_faviconMem[origin] = data;
+        try
+        {
+            string? dir = Path.GetDirectoryName(diskPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllBytes(diskPath, data);
+        }
+        catch { }
+    }
+
+    private static async Task<byte[]?> FetchIconBytesAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return null;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+            req.Headers.TryAddWithoutValidation("User-Agent", FaviconUserAgent);
+            req.Headers.TryAddWithoutValidation("Accept", "image/png,image/webp,image/x-icon,image/*;q=0.8,*/*;q=0.5");
+            using var resp = await s_faviconHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            string ct = resp.Content.Headers.ContentType?.MediaType ?? "";
+            if (ct.Contains("html", StringComparison.OrdinalIgnoreCase)
+                || ct.Contains("svg", StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (resp.Content.Headers.ContentLength is > MaxFaviconBytes) return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = await stream.ReadAsync(buf).ConfigureAwait(false)) > 0)
+            {
+                if (ms.Length + n > MaxFaviconBytes) return null;
+                ms.Write(buf, 0, n);
+            }
+            byte[] bytes = ms.ToArray();
+            return bytes.Length > 0 ? bytes : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<(string Html, string FinalUrl)?> FetchHtmlHeadAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+            req.Headers.TryAddWithoutValidation("User-Agent", FaviconUserAgent);
+            req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5");
+            using var resp = await s_faviconHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            await using var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            byte[] buf = new byte[8192];
+            while (ms.Length < MaxHtmlBytes)
+            {
+                int toRead = (int)Math.Min(buf.Length, MaxHtmlBytes - ms.Length);
+                int n = await stream.ReadAsync(buf.AsMemory(0, toRead)).ConfigureAwait(false);
+                if (n <= 0) break;
+                ms.Write(buf, 0, n);
+            }
+            string html = Encoding.UTF8.GetString(ms.ToArray());
+            string finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri ?? url;
+            return (html, finalUrl);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static ulong Fnv1a64(string text)
@@ -120,12 +294,13 @@ public static class WebSearchUI
         var bg = Color.FromArgb(bgAlpha, st.Tint.R, st.Tint.G, st.Tint.B);
         var stroke = Color.FromArgb(borderAlpha, st.Tint.R, st.Tint.G, st.Tint.B);
         var fg = active ? Colors.White : st.Tint;
+        double corner = Math.Round(size * 0.28);
 
-        return new Border
+        var border = new Border
         {
             Width = size,
             Height = size,
-            CornerRadius = new CornerRadius(size / 2),
+            CornerRadius = new CornerRadius(corner),
             Background = new SolidColorBrush(bg),
             BorderBrush = new SolidColorBrush(stroke),
             BorderThickness = new Thickness(active ? 1 : 0.75),
@@ -133,13 +308,63 @@ public static class WebSearchUI
             {
                 Text = st.Glyph,
                 FontSize = Math.Round(size * 0.48),
-                FontWeight = st.Serif ? FontWeights.Bold : FontWeights.SemiBold,
-                FontFamily = st.Serif ? new FontFamily("Georgia") : new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
+                FontWeight = FontWeights.SemiBold,
+                FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"),
                 Foreground = new SolidColorBrush(fg),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             },
         };
+
+        var dq = border.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
+        if (dq is not null)
+        {
+            _ = ApplyFaviconAsync(border, dq, engine.UrlTemplate, dark, size, active);
+        }
+        return border;
+    }
+
+    private static async Task ApplyFaviconAsync(
+        Border border,
+        DispatcherQueue dq,
+        string urlTemplate,
+        bool dark,
+        double size,
+        bool active)
+    {
+        byte[]? bytes = await LoadFaviconBytesAsync(urlTemplate).ConfigureAwait(false);
+        if (bytes is null || bytes.Length == 0) return;
+
+        dq.TryEnqueue(async () =>
+        {
+            try
+            {
+                using var ms = new InMemoryRandomAccessStream();
+                await ms.WriteAsync(bytes.AsBuffer());
+                ms.Seek(0);
+                var bmp = new BitmapImage();
+                await bmp.SetSourceAsync(ms);
+
+                var p = ThemeHelper.Palette(dark);
+                var plate = dark ? Color.FromArgb(255, 242, 241, 237) : Colors.White;
+                var borderColor = active
+                    ? ThemeHelper.TintColors(App.CurrentApp?.Library?.Prefs.Tint ?? YYTints.Default, dark).Accent
+                    : p.Line;
+                double pad = Math.Max(1.5, Math.Round(size * 0.12));
+                border.Background = new SolidColorBrush(plate);
+                border.BorderBrush = new SolidColorBrush(borderColor);
+                border.BorderThickness = new Thickness(active ? 1.25 : 0.75);
+                border.Padding = new Thickness(pad);
+                border.Child = new Image
+                {
+                    Source = bmp,
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+            }
+            catch { }
+        });
     }
 
     public static UIElement? BuildSelectionOrbsStrip(

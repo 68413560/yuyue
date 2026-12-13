@@ -114,6 +114,8 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     var bookmarks by mutableStateOf<List<Bookmark>>(emptyList())
         private set
     var selection by mutableStateOf<TextSelection?>(null)
+    var overlappingSelectionMark by mutableStateOf<Mark?>(null)
+        private set
     private var _openMark by mutableStateOf<OpenMark?>(null)
     var openMark: OpenMark?
         get() = _openMark
@@ -1102,6 +1104,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
         return try {
             val m = core.addMark(bookID, sel.section.toUInt(), CoreTextPoint(sel.start.s.toUInt(), sel.start.o.toUInt()), CoreTextPoint(sel.end.s.toUInt(), sel.end.o.toUInt()), sel.text.trim(), st, note)
             selection = null
+            overlappingSelectionMark = null
             pager.clearSelection()
             pager.keepShown(m.id)
             reloadNotes()
@@ -1178,6 +1181,9 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     }
 
     fun deleteMark(mark: Mark) {
+        if (selection != null || pager.isSelecting) pager.clearSelection()
+        selection = null
+        overlappingSelectionMark = null
         openMark = null
         run { core.deleteMark(bookID, mark.id) }
         show(Library.Toast(Library.Toast.Icon.Highlight, t("已删除划线"), if (mark.note == null) "“${mark.text.take(16)}”" else t("想法也一起删了"), danger = true) {
@@ -1193,6 +1199,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
         }
         val ids = targets.mapTo(mutableSetOf()) { it.id }
         if (openMark?.mark?.id in ids) openMark = null
+        if (overlappingSelectionMark?.id in ids) overlappingSelectionMark = null
         val refs = targets.map { MarkRef(bookID, it.id) }
         run { core.deleteMarks(refs) }
         val thoughts = targets.count { it.note != null }
@@ -1248,6 +1255,7 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     fun dismissCards() {
         if (selection != null || pager.isSelecting) pager.clearSelection()
         selection = null
+        overlappingSelectionMark = null
         openMark = null
         speakerPick = null
         dismissNote()
@@ -2199,7 +2207,18 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
     override fun tapped(m: ReaderMessage) {
         wordLookupJob?.cancel()
         noteLookupJob?.cancel()
-        if (selection != null || openMark != null) return dismissCards()
+        if (selection != null) return dismissCards()
+        if (openMark != null) {
+            val tappedId = m.mark
+            if (tappedId != null && tappedId != openMark?.mark?.id) {
+                marks.firstOrNull { it.id == tappedId }?.let {
+                    openNote = null
+                    openMark = OpenMark(it, m.x ?: 0.0, m.y ?: 0.0)
+                    return
+                }
+            }
+            return dismissCards()
+        }
         if (lookup != null) {
             val w = m.word
             val tappedStart = w?.optJSONObject("start")?.let { TextPoint(it.optInt("s"), it.optInt("o")) }
@@ -2340,10 +2359,33 @@ class ReaderModel(val library: Library, val bookID: String, val pager: ReaderPag
         val end = m.end
         val text = m.text
         val selected = if (start != null && end != null && !text.isNullOrBlank()) TextSelection(section, start, end, text, m.rect) else null
-        selection = selected
-        if (selected != null) {
+        if (selected != null && start != null && end != null) {
+            val selStart = CoreTextPoint(start.s.coerceAtLeast(0).toUInt(), start.o.coerceAtLeast(0).toUInt())
+            val selEnd = CoreTextPoint(end.s.coerceAtLeast(0).toUInt(), end.o.coerceAtLeast(0).toUInt())
+            val match = MarkSelectionMatcher.findMatch(marks, section.toUInt(), selStart, selEnd, text)
+            if (match.exactOrContained != null) {
+                val matched = match.exactOrContained
+                val rect = m.rect
+                selection = null
+                overlappingSelectionMark = null
+                dismissNote()
+                pager.clearSelection()
+                openMark = OpenMark(
+                    mark = matched,
+                    x = rect?.let { it.x + it.width / 2.0 } ?: 0.0,
+                    y = rect?.y ?: 0.0,
+                    rect = rect,
+                )
+                contextLine = null
+                return
+            }
+            selection = selected
+            overlappingSelectionMark = match.overlapping
             openMark = null
             dismissNote()
+        } else {
+            selection = null
+            overlappingSelectionMark = null
         }
         // 正文模式: words chosen inside a quote offer 谁说的 on the card.
         contextLine = null
@@ -2548,4 +2590,55 @@ object ScriptSettings {
     var version by mutableIntStateOf(0)
         private set
     fun changed() { version++ }
+}
+
+/** Matches newly dragged text selections against existing highlights (mirroring Windows `MarkLookup`). */
+internal object MarkSelectionMatcher {
+    data class Match(val exactOrContained: Mark?, val overlapping: Mark?)
+
+    private fun compare(a: CoreTextPoint, b: CoreTextPoint): Int {
+        val s = a.sentence.compareTo(b.sentence)
+        return if (s != 0) s else a.offset.compareTo(b.offset)
+    }
+
+    private fun normalize(a: CoreTextPoint, b: CoreTextPoint): Pair<CoreTextPoint, CoreTextPoint> =
+        if (compare(a, b) <= 0) a to b else b to a
+
+    fun rangesOverlap(aStart: CoreTextPoint, aEnd: CoreTextPoint, bStart: CoreTextPoint, bEnd: CoreTextPoint): Boolean {
+        val (a0, a1) = normalize(aStart, aEnd)
+        val (b0, b1) = normalize(bStart, bEnd)
+        val aCollapsed = compare(a0, a1) == 0
+        val bCollapsed = compare(b0, b1) == 0
+        if (aCollapsed && bCollapsed) return compare(a0, b0) == 0
+        if (aCollapsed) return compare(b0, a0) <= 0 && compare(a0, b1) <= 0
+        if (bCollapsed) return compare(a0, b0) <= 0 && compare(b0, a1) <= 0
+        return compare(a0, b1) < 0 && compare(b0, a1) < 0
+    }
+
+    fun findMatch(
+        marks: List<Mark>,
+        section: UInt,
+        start: CoreTextPoint,
+        end: CoreTextPoint,
+        selectedText: String?,
+    ): Match {
+        if (marks.isEmpty()) return Match(null, null)
+        val (selStart, selEnd) = normalize(start, end)
+        val trimmedSel = selectedText?.trim().orEmpty()
+        var overlapping: Mark? = null
+        for (i in marks.lastIndex downTo 0) {
+            val m = marks[i]
+            if (m.section != section) continue
+            val (mStart, mEnd) = normalize(m.start, m.end)
+            if (!rangesOverlap(selStart, selEnd, mStart, mEnd)) continue
+            val exactRange = compare(mStart, selStart) == 0 && compare(mEnd, selEnd) == 0
+            val containedSameText = trimmedSel.isNotEmpty() &&
+                compare(mStart, selStart) <= 0 &&
+                compare(selEnd, mEnd) <= 0 &&
+                m.text.trim() == trimmedSel
+            if (exactRange || containedSameText) return Match(m, m)
+            if (overlapping == null) overlapping = m
+        }
+        return Match(null, overlapping)
+    }
 }

@@ -166,6 +166,7 @@ fun ToolsPage(library: Library, push: (MePage) -> Unit) {
     val core = library.core
     var translateCount by remember { mutableIntStateOf(0) }
     var searchCount by remember { mutableIntStateOf(0) }
+    val searchPlacement by app.yuyue.design.rememberPref(app.yuyue.reader.WebSearchPrefs.PLACEMENT, app.yuyue.reader.WebSearchPrefs.DEFAULT_PLACEMENT)
     var captionOpen by remember { mutableStateOf(false) }
     var captionTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(core) {
@@ -190,7 +191,7 @@ fun ToolsPage(library: Library, push: (MePage) -> Unit) {
                 YYRow(
                     title = t("搜索引擎"),
                     icon = Icons.search,
-                    value = t("已开启 %lld 个", searchCount),
+                    value = if (searchPlacement == "off") t("关") else t("已开启 %lld 个", searchCount),
                     chevron = true,
                 ) { push(MePage.ToolsSearch) }
             }

@@ -53,24 +53,6 @@ struct PresetDef {
 
 const PRESETS: &[PresetDef] = &[
     PresetDef {
-        id: "bing",
-        name_zh: "必应",
-        name_en: "Bing",
-        url_template: "https://www.bing.com/search?q={q}",
-        scope: WebSearchScope::All,
-        default_seeded: true,
-        default_enabled: true,
-    },
-    PresetDef {
-        id: "google",
-        name_zh: "Google",
-        name_en: "Google",
-        url_template: "https://www.google.com/search?q={q}",
-        scope: WebSearchScope::All,
-        default_seeded: true,
-        default_enabled: true,
-    },
-    PresetDef {
         id: "wiki",
         name_zh: "维基百科",
         name_en: "Wikipedia",
@@ -80,12 +62,30 @@ const PRESETS: &[PresetDef] = &[
         default_enabled: true,
     },
     PresetDef {
+        id: "bing",
+        name_zh: "必应",
+        name_en: "Bing",
+        url_template: "https://www.bing.com/search?q={q}",
+        scope: WebSearchScope::All,
+        default_seeded: false,
+        default_enabled: true,
+    },
+    PresetDef {
+        id: "google",
+        name_zh: "Google",
+        name_en: "Google",
+        url_template: "https://www.google.com/search?q={q}",
+        scope: WebSearchScope::All,
+        default_seeded: false,
+        default_enabled: true,
+    },
+    PresetDef {
         id: "zhihu",
         name_zh: "知乎",
         name_en: "Zhihu",
         url_template: "https://www.zhihu.com/search?type=content&q={q}",
         scope: WebSearchScope::Chinese,
-        default_seeded: true,
+        default_seeded: false,
         default_enabled: true,
     },
     PresetDef {
@@ -94,7 +94,7 @@ const PRESETS: &[PresetDef] = &[
         name_en: "Cambridge Dictionary",
         url_template: "https://dictionary.cambridge.org/search/direct/?datasetsearch=english-chinese-simplified&q={q}",
         scope: WebSearchScope::Foreign,
-        default_seeded: true,
+        default_seeded: false,
         default_enabled: true,
     },
     PresetDef {
@@ -103,7 +103,7 @@ const PRESETS: &[PresetDef] = &[
         name_en: "Eudic",
         url_template: "https://dict.eudic.net/dicts/en/{q}",
         scope: WebSearchScope::Foreign,
-        default_seeded: true,
+        default_seeded: false,
         default_enabled: true,
     },
     PresetDef {
@@ -112,8 +112,8 @@ const PRESETS: &[PresetDef] = &[
         name_en: "Baidu",
         url_template: "https://www.baidu.com/s?wd={q}",
         scope: WebSearchScope::Chinese,
-        default_seeded: true,
-        default_enabled: false,
+        default_seeded: false,
+        default_enabled: true,
     },
     PresetDef {
         id: "zdic",
@@ -272,6 +272,297 @@ pub fn resolve_web_search_url(url_template: String, query: String) -> Result<Str
         let tail = &template[path_start..];
         Ok(format!("{head}{}", tail.replace('@', &encoded)))
     }
+}
+
+/// Extracts `scheme://host[:port]` from an `http://` or `https://` URL or search URL template.
+fn extract_origin(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let (scheme, scheme_len) = if lower.starts_with("https://") {
+        ("https", 8usize)
+    } else if lower.starts_with("http://") {
+        ("http", 7usize)
+    } else {
+        return None;
+    };
+    let rest = &trimmed[scheme_len..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = rest[..authority_end].trim();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    let authority = authority.to_ascii_lowercase();
+    if authority.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    Some((scheme.to_string(), format!("{scheme}://{authority}")))
+}
+
+/// Returns direct website favicon candidate URLs for a search engine's origin
+/// (high-res `apple-touch-icon.png` first, then standard `favicon.ico`).
+#[uniffi::export]
+pub fn web_search_favicon_urls(url_template: String) -> Vec<String> {
+    let Some((_, origin)) = extract_origin(&url_template) else {
+        return Vec::new();
+    };
+    vec![
+        format!("{origin}/apple-touch-icon.png"),
+        format!("{origin}/favicon.ico"),
+    ]
+}
+
+fn parse_html_attrs(tag: &str) -> Vec<(String, String)> {
+    let bytes = tag.as_bytes();
+    let mut i = 0usize;
+    let len = bytes.len();
+    // Skip `<tagname`
+    while i < len && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' && bytes[i] != b'/' {
+        i += 1;
+    }
+    let mut attrs = Vec::new();
+    while i < len {
+        while i < len && (bytes[i].is_ascii_whitespace() || bytes[i] == b'/' || bytes[i] == b'>') {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let name_start = i;
+        while i < len
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'='
+            && bytes[i] != b'>'
+            && bytes[i] != b'/'
+        {
+            i += 1;
+        }
+        let name = tag[name_start..i].to_ascii_lowercase();
+        if name.is_empty() {
+            i += 1;
+            continue;
+        }
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let value = if i < len && bytes[i] == b'=' {
+            i += 1;
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < len && (bytes[i] == b'"' || bytes[i] == b'\'') {
+                let quote = bytes[i];
+                i += 1;
+                let val_start = i;
+                while i < len && bytes[i] != quote {
+                    i += 1;
+                }
+                let v = tag[val_start..i].to_string();
+                if i < len {
+                    i += 1;
+                }
+                v
+            } else {
+                let val_start = i;
+                while i < len && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                tag[val_start..i].to_string()
+            }
+        } else {
+            String::new()
+        };
+        attrs.push((name, value));
+    }
+    attrs
+}
+
+fn unescape_html_href(raw: &str) -> String {
+    raw.trim()
+        .replace("&amp;", "&")
+        .replace("&#38;", "&")
+        .replace("&#x26;", "&")
+}
+
+fn resolve_icon_href(href: &str, base_url: &str) -> Option<String> {
+    let cleaned = unescape_html_href(href);
+    if cleaned.is_empty() || cleaned.starts_with('#') {
+        return None;
+    }
+    let lower = cleaned.to_ascii_lowercase();
+    if lower.starts_with("data:") || lower.starts_with("javascript:") || lower.starts_with("file:") {
+        return None;
+    }
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Some(cleaned);
+    }
+    let (scheme, origin) = extract_origin(base_url)?;
+    if cleaned.starts_with("//") {
+        return Some(format!("{scheme}:{cleaned}"));
+    }
+    if cleaned.starts_with('/') {
+        return Some(format!("{origin}{cleaned}"));
+    }
+    // Relative path against base_url directory.
+    let base_trimmed = base_url.trim();
+    let without_query = base_trimmed.split(['?', '#']).next().unwrap_or(base_trimmed);
+    let prefix = if without_query.len() <= origin.len() {
+        format!("{origin}/")
+    } else if without_query.ends_with('/') {
+        without_query.to_string()
+    } else if let Some(slash) = without_query[origin.len()..].rfind('/') {
+        without_query[..origin.len() + slash + 1].to_string()
+    } else {
+        format!("{origin}/")
+    };
+    Some(format!("{prefix}{cleaned}"))
+}
+
+fn max_icon_size(sizes: &str) -> u32 {
+    sizes
+        .split_whitespace()
+        .filter_map(|token| {
+            let (w, h) = token.split_once(['x', 'X'])?;
+            let w: u32 = w.parse().ok()?;
+            let h: u32 = h.parse().ok()?;
+            Some(w.min(h))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn is_svg_icon(href: &str, mime_type: &str) -> bool {
+    if mime_type.to_ascii_lowercase().contains("svg") {
+        return true;
+    }
+    let path = href.split(['?', '#']).next().unwrap_or(href);
+    path.to_ascii_lowercase().ends_with(".svg")
+}
+
+/// Extracts raster favicon URLs declared via `<link rel="icon" / "apple-touch-icon">` in page HTML.
+/// Returned URLs are resolved against `base_url`, deduplicated, and ordered highest quality first.
+#[uniffi::export]
+pub fn web_search_extract_html_icons(html: String, base_url: String) -> Vec<String> {
+    let head_slice = {
+        let limit = html.len().min(65_536);
+        let mut end = limit;
+        while end > 0 && !html.is_char_boundary(end) {
+            end -= 1;
+        }
+        &html[..end]
+    };
+    let lower = head_slice.to_ascii_lowercase();
+    let scan_end = lower.find("</head>").unwrap_or(lower.len());
+    let scan = &head_slice[..scan_end];
+    let scan_lower = &lower[..scan_end];
+
+    let mut effective_base = base_url.clone();
+    let mut candidates: Vec<(i32, usize, String)> = Vec::new();
+    let mut pos = 0usize;
+    let mut order = 0usize;
+    while let Some(rel_lt) = scan_lower[pos..].find('<') {
+        let start = pos + rel_lt;
+        let Some(rel_gt) = scan_lower[start..].find('>') else {
+            break;
+        };
+        let end = start + rel_gt + 1;
+        pos = end;
+
+        let tag_lower = &scan_lower[start..end];
+        let tag_raw = &scan[start..end];
+
+        let is_base = tag_lower.starts_with("<base")
+            && tag_lower
+                .as_bytes()
+                .get(5)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>');
+        if is_base {
+            let attrs = parse_html_attrs(tag_raw);
+            if let Some((_, href)) = attrs.iter().find(|(k, _)| k == "href") {
+                if let Some(resolved) = resolve_icon_href(href, &base_url) {
+                    effective_base = resolved;
+                }
+            }
+            continue;
+        }
+
+        let is_link = tag_lower.starts_with("<link")
+            && tag_lower
+                .as_bytes()
+                .get(5)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'/' || *b == b'>');
+        if !is_link {
+            continue;
+        }
+
+        let attrs = parse_html_attrs(tag_raw);
+        let rel = attrs
+            .iter()
+            .find(|(k, _)| k == "rel")
+            .map(|(_, v)| v.to_ascii_lowercase())
+            .unwrap_or_default();
+        let rel_tokens: Vec<&str> = rel.split_whitespace().collect();
+        let is_apple_touch = rel_tokens
+            .iter()
+            .any(|t| *t == "apple-touch-icon" || *t == "apple-touch-icon-precomposed");
+        let is_icon = rel_tokens.iter().any(|t| *t == "icon");
+        if !is_apple_touch && !is_icon {
+            continue;
+        }
+
+        let Some((_, href)) = attrs.iter().find(|(k, _)| k == "href") else {
+            continue;
+        };
+        let mime_type = attrs
+            .iter()
+            .find(|(k, _)| k == "type")
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("");
+        if is_svg_icon(href, mime_type) {
+            continue;
+        }
+        let Some(resolved) = resolve_icon_href(href, &effective_base) else {
+            continue;
+        };
+        let sizes = attrs
+            .iter()
+            .find(|(k, _)| k == "sizes")
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("");
+        let dim = max_icon_size(sizes);
+        let mut score: i32 = if is_apple_touch { 300 } else { 200 };
+        let path_lower = resolved
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(&resolved)
+            .to_ascii_lowercase();
+        if path_lower.ends_with(".png") || mime_type.to_ascii_lowercase().contains("png") {
+            score += 40;
+        } else if path_lower.ends_with(".webp") || mime_type.to_ascii_lowercase().contains("webp") {
+            score += 30;
+        } else if path_lower.ends_with(".ico") || mime_type.to_ascii_lowercase().contains("icon") {
+            score += 10;
+        }
+        // Prefer crisp 48–192px icons over tiny 16px or huge 512px icons.
+        score += match dim {
+            64..=256 => 50,
+            32..=63 => 35,
+            257..=512 => 25,
+            1..=31 => 5,
+            _ => 15,
+        };
+        candidates.push((score, order, resolved));
+        order += 1;
+    }
+
+    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for (_, _, url) in candidates {
+        if seen.insert(url.clone()) {
+            out.push(url);
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -561,8 +852,50 @@ mod tests {
     }
 
     #[test]
+    fn favicon_urls_and_html_icon_extraction() {
+        assert_eq!(
+            web_search_favicon_urls("https://zh.wikipedia.org/w/index.php?search={q}".into()),
+            vec![
+                "https://zh.wikipedia.org/apple-touch-icon.png",
+                "https://zh.wikipedia.org/favicon.ico",
+            ]
+        );
+        assert_eq!(
+            web_search_favicon_urls("http://localhost:8080/search?q=%s".into()),
+            vec![
+                "http://localhost:8080/apple-touch-icon.png",
+                "http://localhost:8080/favicon.ico",
+            ]
+        );
+        assert!(web_search_favicon_urls("javascript:alert({q})".into()).is_empty());
+
+        let html = r#"
+        <html><head>
+          <link rel="icon" type="image/svg+xml" href="/logo.svg">
+          <link rel="shortcut icon" href="/favicon.ico" sizes="16x16">
+          <link rel="icon" type="image/png" sizes="64x64" href="//cdn.example.com/icon-64.png?v=1&amp;ok=1">
+          <link rel="apple-touch-icon" sizes="180x180" href="assets/touch.png">
+        </head><body></body></html>
+        "#;
+        let icons = web_search_extract_html_icons(html.into(), "https://example.com/docs/".into());
+        assert_eq!(
+            icons,
+            vec![
+                "https://example.com/docs/assets/touch.png",
+                "https://cdn.example.com/icon-64.png?v=1&ok=1",
+                "https://example.com/favicon.ico",
+            ]
+        );
+    }
+
+    #[test]
     fn ranks_engines_by_text_script() {
-        let all = default_engines();
+        let defaults = default_engines();
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(defaults[0].id, "wiki");
+        assert!(defaults[0].enabled);
+
+        let all = web_search_presets();
         let foreign = rank_web_search_engines(all.clone(), "ephemeral".into(), true);
         assert_eq!(foreign[0].id, "cambridge");
         assert_eq!(foreign[1].id, "eudic");
@@ -577,18 +910,18 @@ mod tests {
 
         // Disabled smart_lang preserves configured order.
         let raw = rank_web_search_engines(all, "ephemeral".into(), false);
-        assert_eq!(raw[0].id, "bing");
-        assert_eq!(raw[1].id, "google");
+        assert_eq!(raw[0].id, "wiki");
+        assert_eq!(raw[1].id, "bing");
     }
 
     #[test]
     fn crud_order_and_delete_all_do_not_resurrect_defaults() {
         let (core, dir) = temp_core("crud");
         let defaults = core.web_search_engines().unwrap();
-        assert!(defaults.len() >= 6);
-        assert_eq!(defaults[0].id, "bing");
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(defaults[0].id, "wiki");
 
-        // Custom engine saved & reordered to front.
+        // Custom engines saved & reordered to front.
         let added = core
             .save_web_search_engine(WebSearchEngine {
                 id: String::new(),
@@ -600,15 +933,26 @@ mod tests {
             .unwrap();
         assert!(!added.id.is_empty());
 
-        core.order_web_search_engines(vec![added.id.clone(), "google".into()])
+        let bing = core
+            .save_web_search_engine(WebSearchEngine {
+                id: "bing".into(),
+                name: "必应".into(),
+                url_template: "https://www.bing.com/search?q={q}".into(),
+                scope: WebSearchScope::All,
+                enabled: true,
+            })
+            .unwrap();
+
+        core.order_web_search_engines(vec![added.id.clone(), bing.id.clone()])
             .unwrap();
         let list = core.web_search_engines().unwrap();
         assert_eq!(list[0].id, added.id);
-        assert_eq!(list[1].id, "google");
+        assert_eq!(list[1].id, "bing");
+        assert_eq!(list[2].id, "wiki");
 
         // Removing two engines then adding a new one must still append at the tail.
         core.remove_web_search_engine("bing".into()).unwrap();
-        core.remove_web_search_engine("zhihu".into()).unwrap();
+        core.remove_web_search_engine("wiki".into()).unwrap();
         let tail = core
             .save_web_search_engine(WebSearchEngine {
                 id: String::new(),

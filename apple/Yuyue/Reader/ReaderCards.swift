@@ -151,7 +151,7 @@ struct SelectionCard: View {
     var share: (() -> Void)?
     var webSearch: ((WebSearchEngine, String) -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(WebSearchPrefs.placementKey) private var webSearchPlacementRaw = WebSearchPrefs.Placement.rail.rawValue
+    @AppStorage(WebSearchPrefs.placementKey) private var webSearchPlacementRaw = WebSearchPrefs.Placement.off.rawValue
     @State private var expanded = false
     private let tint = YYTint.standard
     #if os(iOS)
@@ -237,7 +237,7 @@ struct SelectionCard: View {
         let hasNote = current?.note?.isEmpty == false
         let allActions = buildActions(hasNote: hasNote)
         let selectedQuery = (current?.text ?? model.selection?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let webPlacement = WebSearchPrefs.Placement(rawValue: webSearchPlacementRaw) ?? .rail
+        let webPlacement = WebSearchPrefs.Placement(rawValue: webSearchPlacementRaw) ?? .off
         let hasWebSearch = webSearch != nil && !selectedQuery.isEmpty && webPlacement != .off
         let showsExpand = allActions.count > 5 || (hasWebSearch && webPlacement == .drawer)
         let primaryActions = allActions.count > 5 ? Array(allActions.prefix(5)) : allActions
@@ -281,8 +281,10 @@ struct SelectionCard: View {
                 Rectangle().fill(YYColor.line).frame(height: 0.5)
                 #endif
             }
+            let overlapping = current == nil && model.selection != nil ? model.overlappingSelectionMark : nil
+            let deleteTarget = current ?? overlapping
             HStack(alignment: .center, spacing: 0) {
-                HStack(alignment: .top, spacing: Self.touch ? 10 : 12) {
+                HStack(alignment: .top, spacing: Self.touch ? (deleteTarget != nil ? 7 : 10) : 12) {
                     ForEach(Array(MarkStyle.fillStyles.enumerated()), id: \.offset) { i, style in
                         Button { pick(style) } label: {
                             VStack(spacing: Self.touch ? 5 : 4) {
@@ -299,29 +301,36 @@ struct SelectionCard: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(YYPressStyle(scale: 0.94))
-                        .help("\(style.name) · 按 \(i + 1)")
+                        .help(current?.style == style ? "\(style.name) · \(String(localized: "删除划线"))" : "\(style.name) · 按 \(i + 1)")
                         .accessibilityLabel(style.name)
                         .accessibilityAddTraits(ringed(style) ? .isSelected : [])
                     }
                 }
-                Spacer(minLength: 8)
-                HStack(spacing: Self.touch ? 6 : 5) {
+                Spacer(minLength: 6)
+                HStack(spacing: Self.touch ? 6 : 6) {
                     MarkStyleRail(
                         selected: current?.style ?? model.lastStyle,
                         touch: Self.touch,
                         onSelect: { pick($0) }
                     )
-                    if let current {
-                        Button { model.deleteMark(current) } label: {
-                            Image(systemName: "trash")
-                                .font(.yy(size: 12.5))
-                                .foregroundStyle(YYColor.danger)
-                                .frame(width: Self.touch ? 30 : 26, height: Self.touch ? 30 : 26)
-                                .contentShape(.circle)
+                    if let deleteTarget {
+                        Button { model.deleteMark(deleteTarget) } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "trash")
+                                    .font(.yy(size: Self.touch ? 11.5 : 11, weight: .medium))
+                                Text("清除")
+                                    .font(.yy(size: 11.5, weight: .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(YYColor.danger)
+                            .padding(.horizontal, Self.touch ? 9 : 8)
+                            .frame(height: Self.touch ? 32 : 28)
+                            .background(YYColor.danger.opacity(scheme == .dark ? 0.18 : 0.10), in: .capsule)
+                            .contentShape(.capsule)
                         }
                         .accessibilityLabel(Text("删除划线"))
-                        .buttonStyle(.plain)
-                        .help("删除划线")
+                        .buttonStyle(YYPressStyle(scale: 0.94))
+                        .help(String(localized: "删除划线"))
                     }
                 }
             }
@@ -471,8 +480,12 @@ struct SelectionCard: View {
 
     private func pick(_ style: MarkStyle) {
         if let current {
-            model.setStyle(style, of: current)
-            model.dismissCards()
+            if current.style == style {
+                model.deleteMark(current)
+            } else {
+                model.setStyle(style, of: current)
+                model.dismissCards()
+            }
         } else {
             model.mark(style)
         }

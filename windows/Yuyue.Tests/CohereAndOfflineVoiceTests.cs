@@ -50,19 +50,20 @@ public sealed class CohereAndOfflineVoiceTests
     }
 
     [Fact]
-    public void WebSearchHostMatchingRejectsSubstringsAndPreservesEmojiGlyph()
+    public void WebSearchDefaultsToOffUsesGenericFallbackAndValidatesRasterMagic()
     {
-        Assert.True(WebSearchUI.HostMatchesDomain("www.bing.com", "bing.com"));
-        Assert.True(WebSearchUI.HostMatchesDomain("bing.com", "bing.com"));
-        Assert.False(WebSearchUI.HostMatchesDomain("notbing.com", "bing.com"));
-        Assert.False(WebSearchUI.HostMatchesDomain("bing.com.evil.org", "bing.com"));
+        var prefs = new DevicePrefs();
+        Assert.Equal("off", prefs.WebSearchPlacement);
 
-        Assert.True(WebSearchUI.HostMatchesGoogle("www.google.com"));
-        Assert.True(WebSearchUI.HostMatchesGoogle("google.co.jp"));
-        Assert.False(WebSearchUI.HostMatchesGoogle("notgoogle.evil.com"));
+        var wiki = new WebSearchEngine("wiki", "维基百科", "https://zh.wikipedia.org/w/index.php?search={q}", WebSearchScope.All, true);
+        Assert.Equal("维", WebSearchUI.StyleFor(wiki, dark: false).Glyph);
 
         var emojiEngine = new WebSearchEngine("custom-emoji", "🔍百科", "https://example.com/?q={q}", WebSearchScope.All, true);
         Assert.Equal("🔍", WebSearchUI.StyleFor(emojiEngine, dark: false).Glyph);
+
+        Assert.True(WebSearchUI.LooksLikeRasterImage([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
+        Assert.True(WebSearchUI.LooksLikeRasterImage([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10]));
+        Assert.False(WebSearchUI.LooksLikeRasterImage(Encoding.UTF8.GetBytes("<html>404</html>")));
     }
 
     [Fact]

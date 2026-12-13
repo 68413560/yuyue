@@ -282,7 +282,7 @@ struct ToolsSettings: View {
                     tint: Color(hex: "#4285F4"),
                     title: String(localized: "搜索引擎"),
                     detail: String(localized: "选词栏品牌圆点快捷搜索，中英文书通用"),
-                    status: String(localized: "已开启 \(enabledSearch) 个")
+                    status: WebSearchPrefs.placement == .off ? String(localized: "关") : String(localized: "已开启 \(enabledSearch) 个")
                 ) {
                     withAnimation(YYMotion.standard) { focus.open(.search) }
                 }

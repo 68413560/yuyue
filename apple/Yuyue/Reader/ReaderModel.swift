@@ -282,6 +282,8 @@ final class ReaderModel {
     var times: [UInt32: SectionTime] = [:]
     /// Text selected on the page, for the card over it.
     var selection: TextSelection?
+    /// Existing highlight partially overlapping `selection`, so the card still offers one-tap removal.
+    var overlappingSelectionMark: Mark?
     /// A highlight clicked on the page, for the card over it.
     var openMark: OpenMark? {
         didSet {
@@ -1946,6 +1948,7 @@ extension ReaderModel: ReaderPagerDelegate {
         #endif
         if let id = m.mark, let mark = marks.first(where: { $0.id == id }) {
             selection = nil
+            overlappingSelectionMark = nil
             if openMark?.mark.id == id {
                 openMark = nil
             } else {
@@ -2023,15 +2026,34 @@ extension ReaderModel: ReaderPagerDelegate {
               let text = m.text, let r = m.rect
         else {
             selection = nil
+            overlappingSelectionMark = nil
+            return
+        }
+        let selStart = TextPoint(sentence: UInt32(max(0, start.s)), offset: UInt32(max(0, start.o)))
+        let selEnd = TextPoint(sentence: UInt32(max(0, end.s)), offset: UInt32(max(0, end.o)))
+        let match = MarkSelectionMatcher.findMatch(
+            in: marks,
+            section: section,
+            start: selStart,
+            end: selEnd,
+            selectedText: text
+        )
+        let cgRect = CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
+        if let matched = match.exactOrContained {
+            selection = nil
+            overlappingSelectionMark = nil
+            openNote = nil
+            pager.clearSelection()
+            openMark = OpenMark(mark: matched, at: CGPoint(x: cgRect.midX, y: cgRect.minY), rect: cgRect)
             return
         }
         openMark = nil
+        overlappingSelectionMark = match.overlapping
         #if os(iOS)
         // 正文模式 on the phone: words chosen inside a quote offer 谁说的 on the card.
         locateLine(section: section, sentence: start.s, offset: start.o, at: CGPoint(x: r.x + r.width / 2, y: r.y + r.height))
         #endif
-        selection = TextSelection(section: section, start: start, end: end, text: text,
-                                  rect: CGRect(x: r.x, y: r.y, width: r.width, height: r.height))
+        selection = TextSelection(section: section, start: start, end: end, text: text, rect: cgRect)
     }
 
     func pager(_ pager: ReaderPager, markDragging dragging: Bool, id: String) {
@@ -2261,4 +2283,60 @@ enum ImmersivePrefs {
     static var quiet: Bool { flag(quietKey) }
     /// 我的 › 沉浸阅读: every book opens in it.
     static var always: Bool { flag(alwaysKey, false) }
+}
+
+/// Matches newly dragged text selections against existing highlights (mirroring Windows `MarkLookup`).
+nonisolated enum MarkSelectionMatcher {
+    struct Match: Equatable, Sendable {
+        let exactOrContained: Mark?
+        let overlapping: Mark?
+    }
+
+    private static func compare(_ a: TextPoint, _ b: TextPoint) -> Int {
+        if a.sentence != b.sentence { return a.sentence < b.sentence ? -1 : 1 }
+        if a.offset != b.offset { return a.offset < b.offset ? -1 : 1 }
+        return 0
+    }
+
+    private static func normalize(_ a: TextPoint, _ b: TextPoint) -> (TextPoint, TextPoint) {
+        compare(a, b) <= 0 ? (a, b) : (b, a)
+    }
+
+    static func rangesOverlap(_ aStart: TextPoint, _ aEnd: TextPoint, _ bStart: TextPoint, _ bEnd: TextPoint) -> Bool {
+        let (a0, a1) = normalize(aStart, aEnd)
+        let (b0, b1) = normalize(bStart, bEnd)
+        let aCollapsed = compare(a0, a1) == 0
+        let bCollapsed = compare(b0, b1) == 0
+        if aCollapsed && bCollapsed { return compare(a0, b0) == 0 }
+        if aCollapsed { return compare(b0, a0) <= 0 && compare(a0, b1) <= 0 }
+        if bCollapsed { return compare(a0, b0) <= 0 && compare(b0, a1) <= 0 }
+        return compare(a0, b1) < 0 && compare(b0, a1) < 0
+    }
+
+    static func findMatch(
+        in marks: [Mark],
+        section: UInt32,
+        start: TextPoint,
+        end: TextPoint,
+        selectedText: String? = nil
+    ) -> Match {
+        guard !marks.isEmpty else { return Match(exactOrContained: nil, overlapping: nil) }
+        let (selStart, selEnd) = normalize(start, end)
+        let trimmedSel = (selectedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var overlapping: Mark?
+        for m in marks.reversed() where m.section == section {
+            let (mStart, mEnd) = normalize(m.start, m.end)
+            guard rangesOverlap(selStart, selEnd, mStart, mEnd) else { continue }
+            let exactRange = compare(mStart, selStart) == 0 && compare(mEnd, selEnd) == 0
+            let containedSameText = !trimmedSel.isEmpty
+                && compare(mStart, selStart) <= 0
+                && compare(selEnd, mEnd) <= 0
+                && m.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedSel
+            if exactRange || containedSameText {
+                return Match(exactOrContained: m, overlapping: m)
+            }
+            if overlapping == nil { overlapping = m }
+        }
+        return Match(exactOrContained: nil, overlapping: overlapping)
+    }
 }

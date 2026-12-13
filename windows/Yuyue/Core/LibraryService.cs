@@ -78,7 +78,7 @@ public sealed class DevicePrefs
     public Dictionary<string, string> BookTranslateModes { get; set; } = new(); // off | bilingual | only（对齐 macOS TranslateMode）
 
     // 自定义搜索引擎查词偏好（引擎列表存储在 Rust Core CRDT 跨端同步）
-    public string WebSearchPlacement { get; set; } = "rail"; // rail | drawer | off
+    public string WebSearchPlacement { get; set; } = "off"; // rail | drawer | off
     public string WebSearchOpenMode { get; set; } = "inApp"; // inApp | external
     public bool WebSearchSmartLang { get; set; } = true;
 

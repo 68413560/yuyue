@@ -1743,11 +1743,22 @@ private fun Cards(
     if (active != null) last = active
     val snap = active ?: last ?: return
     val current = snap.open?.mark
+    val overlapping = if (current == null && snap.sel != null) model.overlappingSelectionMark else null
+    val deleteTarget = current ?: overlapping
     val text = snap.text
     val tint = YY.tint
     fun ringed(style: MarkStyle) = (current?.style ?: model.lastStyle) == style
     fun pick(style: MarkStyle) {
-        if (current != null) { model.setStyle(style, current); model.dismissCards() } else model.mark(style)
+        if (current != null) {
+            if (current.style == style) {
+                model.deleteMark(current)
+            } else {
+                model.setStyle(style, current)
+                model.dismissCards()
+            }
+        } else {
+            model.mark(style)
+        }
     }
     val hasNote = !current?.note.isNullOrBlank()
     var expanded by remember(snap.open?.mark?.id, snap.sel?.text) { mutableStateOf(false) }
@@ -1806,9 +1817,10 @@ private fun Cards(
                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(YY.c.line))
                 }
                 Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 5.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val swatchSlotW = if (deleteTarget != null) 32.dp else 38.dp
                     for (style in markFillStyles) {
                         Box(
-                            Modifier.size(width = 38.dp, height = 42.dp).clip(CircleShape).clickable { pick(style) },
+                            Modifier.size(width = swatchSlotW, height = 42.dp).clip(CircleShape).clickable { pick(style) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
@@ -1824,9 +1836,26 @@ private fun Cards(
                         compact = false,
                         onSelect = { pick(it) },
                     )
-                    if (current != null) {
-                        Box(Modifier.size(width = 36.dp, height = 42.dp).clip(CircleShape).clickable { model.deleteMark(current) }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.delete, t("删除划线"), tint = YY.c.danger, modifier = Modifier.size(18.dp))
+                    if (deleteTarget != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            Modifier
+                                .heightIn(min = 42.dp)
+                                .clickable(onClickLabel = t("删除划线")) { model.deleteMark(deleteTarget) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                Modifier
+                                    .height(32.dp)
+                                    .clip(CircleShape)
+                                    .background(YY.c.danger.copy(alpha = if (YY.dark) 0.18f else 0.10f))
+                                    .padding(horizontal = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.delete, null, tint = YY.c.danger, modifier = Modifier.size(14.dp))
+                                Text(t("清除"), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = YY.c.danger, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -1913,7 +1942,7 @@ private fun Cards(
                         }
                     }
                 }
-                val webPlacement by rememberPref(WebSearchPrefs.PLACEMENT, "rail")
+                val webPlacement by rememberPref(WebSearchPrefs.PLACEMENT, WebSearchPrefs.DEFAULT_PLACEMENT)
                 val hasWebSearch = text.isNotBlank() && webPlacement != "off"
                 val showsExpand = allActions.size > 5 || (hasWebSearch && webPlacement == "drawer")
                 val primaryActions = if (allActions.size > 5) allActions.take(5) else allActions

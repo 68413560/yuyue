@@ -748,9 +748,12 @@ public sealed partial class SettingsView
             onClick: () => NavigateTo("tools/translate"),
             dark: dark));
 
+        bool wsOff = string.Equals(_library.Prefs.WebSearchPlacement, "off", StringComparison.OrdinalIgnoreCase);
         var wsBadge = new TextBlock
         {
-            Text = L10n.IsEnglish ? $"{wsEnabled} enabled" : L10n.IsTraditional ? $"已開啟 {wsEnabled} 個" : $"已开启 {wsEnabled} 个",
+            Text = wsOff
+                ? L10n.T("关")
+                : (L10n.IsEnglish ? $"{wsEnabled} enabled" : L10n.IsTraditional ? $"已開啟 {wsEnabled} 個" : $"已开启 {wsEnabled} 个"),
             FontSize = 12,
             Foreground = ThemeHelper.Brush(p.T3),
             VerticalAlignment = VerticalAlignment.Center,

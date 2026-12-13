@@ -1109,6 +1109,7 @@ struct PhoneTools: View {
     let library: Library
     @State private var translateCount = 0
     @State private var searchCount = 0
+    @AppStorage(WebSearchPrefs.placementKey) private var searchPlacementRaw = WebSearchPrefs.Placement.off.rawValue
 
     var body: some View {
         YYPage {
@@ -1131,10 +1132,11 @@ struct PhoneTools: View {
                 NavigationLink {
                     PhoneWebSearchSettings(core: library.core)
                 } label: {
+                    let searchOff = (WebSearchPrefs.Placement(rawValue: searchPlacementRaw) ?? .off) == .off
                     YYRow(
                         String(localized: "搜索引擎"),
                         icon: "magnifyingglass",
-                        value: String(localized: "已开启 \(searchCount) 个"),
+                        value: searchOff ? String(localized: "关") : String(localized: "已开启 \(searchCount) 个"),
                         chevron: true
                     )
                     .frame(minHeight: YYUI.s(38))

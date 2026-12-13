@@ -151,6 +151,7 @@ extension ReaderModel {
                 end: TextPoint(sentence: UInt32(selection.end.s), offset: UInt32(selection.end.o)),
                 text: selection.text.trimmingCharacters(in: .whitespacesAndNewlines), style: style, note: note)
             self.selection = nil
+            self.overlappingSelectionMark = nil
             pager.clearSelection()
             pager.keepShown(mark.id)
             reloadNotes()
@@ -252,6 +253,9 @@ extension ReaderModel {
     }
 
     func deleteMark(_ mark: Mark) {
+        if selection != nil { pager.clearSelection() }
+        selection = nil
+        overlappingSelectionMark = nil
         openMark = nil
         run { try $0.core.deleteMark(book: $0.bookID, id: mark.id) }
         show(Library.Toast(icon: "highlighter", danger: true, title: String(localized: "已删除划线"),
@@ -268,6 +272,7 @@ extension ReaderModel {
         }
         let ids = Set(targets.map(\.id))
         if let openID = openMark?.mark.id, ids.contains(openID) { openMark = nil }
+        if let overlapID = overlappingSelectionMark?.id, ids.contains(overlapID) { overlappingSelectionMark = nil }
         let refs = targets.map { MarkRef(book: bookID, id: $0.id) }
         run { _ = try $0.core.deleteMarks(refs: refs) }
         let thoughts = targets.filter { $0.note != nil }.count
@@ -337,6 +342,7 @@ extension ReaderModel {
     func dismissCards() {
         if selection != nil { pager.clearSelection() }
         selection = nil
+        overlappingSelectionMark = nil
         openMark = nil
         speakerPick = nil
     }

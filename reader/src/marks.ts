@@ -9,7 +9,7 @@
 // renders identical crisp vector geometry.
 
 import { post } from './bridge';
-import { caretAt, caretRangeAt, currentPage, fragmentsOf, isSkippedTextElement, mode, pageEntry, paging, sentenceOf, state, vertical } from './layout';
+import { caretRangeAt, currentPage, fragmentsOf, isSkippedTextElement, mode, pageEntry, paging, sentenceOf, state, vertical } from './layout';
 
 export interface Point {
   s: number;
@@ -147,7 +147,6 @@ export function pointOf(node: Node, offset: number, forward: boolean): Point | n
 }
 
 const before = (a: Point, b: Point): boolean => a.s < b.s || (a.s === b.s && a.o < b.o);
-const notAfter = (a: Point, b: Point): boolean => !before(b, a);
 const samePoint = (a: Point, b: Point): boolean => a.s === b.s && a.o === b.o;
 
 function gapBetween(prevEl: Element, nextEl: Element, block: Element): string {
@@ -800,23 +799,41 @@ export function expandMarkToSentence(id: string): boolean {
   return true;
 }
 
-/** The mark at a point of the viewport, the newest when several overlap. */
+/** The mark at a point of the viewport, the newest when several overlap.
+ *
+ *  Tests rendered mark line boxes directly instead of gating on `caretAt` + `before(p, m.end)`,
+ *  because tapping the right half of a 1-character mark (or the trailing half of the last glyph)
+ *  places the caret at `m.end`, which previously missed taps on short highlights. */
 export function markAt(x: number, y: number): string | null {
   if (!marks.length) return null;
-  const c = caretAt(x, y);
-  if (!c) return null;
-  const p = pointOf(c.node, c.offset, true);
-  if (!p) return null;
+  const vert = vertical();
+  let paddedHit: string | null = null;
   for (let i = marks.length - 1; i >= 0; i--) {
     const m = marks[i];
-    if (notAfter(m.start, p) && before(p, m.end)) {
-      // The caret lands between characters: make sure the point is really over the mark's text.
-      const range = rangeOf(m.start, m.end);
-      if (range && Array.prototype.some.call(range.getClientRects(), (b: DOMRect) => x >= b.left - 1 && x <= b.right + 1 && y >= b.top - 2 && y <= b.bottom + 2))
+    const boxes = lineBoxesForPoints(m.start, m.end);
+    if (!boxes.length) continue;
+    const isLine = FILLS.indexOf(m.style) < 0;
+    const padLeft = isLine && vert ? 7 : 3;
+    const padRight = 3;
+    const padTop = 3;
+    const padBottom = isLine && !vert ? 7 : 4;
+    for (let k = 0; k < boxes.length; k++) {
+      const b = boxes[k];
+      if (x >= b.left - 1 && x <= b.right + 1 && y >= b.top - 2 && y <= b.bottom + 2) {
         return m.id;
+      }
+      if (
+        paddedHit === null &&
+        x >= b.left - padLeft &&
+        x <= b.right + padRight &&
+        y >= b.top - padTop &&
+        y <= b.bottom + padBottom
+      ) {
+        paddedHit = m.id;
+      }
     }
   }
-  return null;
+  return paddedHit;
 }
 
 // ---------- search hits ----------

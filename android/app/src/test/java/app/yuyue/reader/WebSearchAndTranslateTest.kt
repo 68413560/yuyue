@@ -40,22 +40,29 @@ class WebSearchAndTranslateTest {
     }
 
     @Test
-    fun extractSearchHostHandlesAllPlaceholdersAndDomainBoundaries() {
+    fun webSearchDefaultPlacementAndGenericFallbackStyle() {
+        assertEquals("off", WebSearchPrefs.DEFAULT_PLACEMENT)
         assertEquals("www.bing.com", extractSearchHost("https://www.bing.com/search?q={q}"))
         assertEquals("dict.eudic.net", extractSearchHost("https://dict.eudic.net/dicts/en/%s"))
         assertEquals("www.zdic.net", extractSearchHost("https://www.zdic.net/hans/@"))
 
-        assertTrue(hostMatchesDomain("bing.com", "bing.com"))
-        assertTrue(hostMatchesDomain("cn.bing.com", "bing.com"))
-        assertFalse(hostMatchesDomain("notbing.com", "bing.com"))
-        assertFalse(hostMatchesDomain("bing.com.evil.org", "bing.com"))
+        val wiki = uniffi.yuyue_core.WebSearchEngine(
+            id = "wiki",
+            name = "维基百科",
+            urlTemplate = "https://zh.wikipedia.org/w/index.php?search={q}",
+            scope = uniffi.yuyue_core.WebSearchScope.ALL,
+            enabled = true,
+        )
+        assertEquals("维", fallbackBrandStyle(wiki).glyph)
 
-        assertTrue(hostMatchesGoogle("google.com"))
-        assertTrue(hostMatchesGoogle("www.google.com"))
-        assertTrue(hostMatchesGoogle("google.co.jp"))
-        assertTrue(hostMatchesGoogle("www.google.com.hk"))
-        assertFalse(hostMatchesGoogle("notgoogle.com"))
-        assertFalse(hostMatchesGoogle("google.evil.com"))
+        val emojiEngine = uniffi.yuyue_core.WebSearchEngine(
+            id = "custom-emoji",
+            name = "🔍百科",
+            urlTemplate = "https://example.com/?q={q}",
+            scope = uniffi.yuyue_core.WebSearchScope.ALL,
+            enabled = true,
+        )
+        assertEquals("🔍", fallbackBrandStyle(emojiEngine).glyph)
     }
 
     @Test
