@@ -45,6 +45,21 @@ public static class ThemeHelper
         Color.FromArgb((byte)Math.Clamp((int)Math.Round(a * 255), 0, 255), c.R, c.G, c.B);
 
     /// <summary>
+    /// High-contrast foreground color (white, or deep ink if a custom fill is unusually bright)
+    /// for solid Windows 11 Fluent 2 accent buttons.
+    /// </summary>
+    public static Color OnAccentFill(Color fill)
+    {
+        static double Lin(byte ch)
+        {
+            double s = ch / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        double lum = 0.2126 * Lin(fill.R) + 0.7152 * Lin(fill.G) + 0.0722 * Lin(fill.B);
+        return lum > 0.45 ? Color.FromArgb(255, 28, 27, 26) : Colors.White;
+    }
+
+    /// <summary>
     /// Exact matte palette tokens for the 「细笔清框」 button system across all 4 tints
     /// (暖纸 / 草木 / 烟雨 / 海棠).
     /// </summary>

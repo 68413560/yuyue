@@ -7933,7 +7933,8 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
             }
             else
             {
-                var sendBp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
+                var sendTc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
+                var sendOnAccent = ThemeHelper.OnAccentFill(sendTc.Fill);
                 var sendBtn = new Button
                 {
                     Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
@@ -7941,19 +7942,19 @@ public sealed class PodcastWorkspaceBuilder : IDisposable
                     Height = 26,
                     MinHeight = 26,
                     Padding = new Thickness(12, 0, 12, 0),
-                    CornerRadius = new CornerRadius(8),
+                    CornerRadius = new CornerRadius(6),
                     FontSize = 11.5,
-                    FontWeight = FontWeights.Medium,
+                    FontWeight = FontWeights.SemiBold,
                     UseSystemFocusVisuals = false,
                 };
                 void StyleSendBtn()
                 {
                     bool canSend = !string.IsNullOrWhiteSpace(qBox.Text);
                     sendBtn.IsEnabled = canSend;
-                    sendBtn.Background = ThemeHelper.Brush(canSend ? sendBp.DryFill : p.Inset);
-                    sendBtn.BorderBrush = ThemeHelper.Brush(canSend ? sendBp.Stroke : p.Line);
-                    sendBtn.BorderThickness = new Thickness(canSend ? sendBp.MainBorderWidth : 0.5);
-                    sendBtn.Foreground = ThemeHelper.Brush(canSend ? sendBp.Ink : p.T3);
+                    sendBtn.Background = ThemeHelper.Brush(canSend ? sendTc.Fill : p.Inset);
+                    sendBtn.BorderBrush = ThemeHelper.Brush(canSend ? sendTc.Fill : p.Line);
+                    sendBtn.BorderThickness = new Thickness(canSend ? 1 : 0.5);
+                    sendBtn.Foreground = ThemeHelper.Brush(canSend ? sendOnAccent : p.T3);
                 }
                 StyleSendBtn();
                 qBox.TextChanged += (_, _) =>

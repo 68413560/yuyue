@@ -561,8 +561,9 @@ public static class WebSearchUI
                 var b = new Button
                 {
                     Padding = new Thickness(8, 4, 9, 4),
-                    CornerRadius = new CornerRadius(999),
-                    BorderThickness = new Thickness(0),
+                    CornerRadius = new CornerRadius(6),
+                    BorderThickness = new Thickness(on ? 1 : 0),
+                    BorderBrush = on ? ThemeHelper.Brush(p.Line) : new SolidColorBrush(Colors.Transparent),
                     Background = on ? ThemeHelper.Brush(p.Inset) : new SolidColorBrush(Colors.Transparent),
                     Content = inner,
                 };
@@ -745,7 +746,7 @@ public static class WebSearchUI
             RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
             Background = chromeBg,
             BorderBrush = lineBrush,
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(8),
             CloseButtonText = L10n.T("关闭"),
             Content = host,
         };
@@ -754,15 +755,18 @@ public static class WebSearchUI
         {
             return new Button
             {
+                Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(12, 9, 12, 9),
-                CornerRadius = new CornerRadius(10),
+                Height = 36,
+                MinHeight = 36,
+                Padding = new Thickness(12, 0, 12, 0),
+                CornerRadius = new CornerRadius(6),
                 Background = cardBrush,
                 BorderBrush = lineBrush,
-                BorderThickness = new Thickness(0.5),
+                BorderThickness = new Thickness(1),
                 Foreground = foreground,
-                Content = new TextBlock { Text = text, FontSize = 12.5, Foreground = foreground },
+                Content = new TextBlock { Text = text, FontSize = 12.5, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center },
             };
         }
 
@@ -889,8 +893,8 @@ public static class WebSearchUI
             {
                 Background = cardBrush,
                 BorderBrush = lineBrush,
-                BorderThickness = new Thickness(0.5),
-                CornerRadius = new CornerRadius(11),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(12),
                 Child = cardInner,
             });
@@ -916,10 +920,9 @@ public static class WebSearchUI
             dlg.Title = L10n.T("添加搜索引擎");
             var searchBox = new TextBox
             {
+                Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
                 PlaceholderText = L10n.T("搜索网站或词典"),
-                Background = insetBrush,
-                BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(9),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
             };
             var groupsPanel = new StackPanel { Spacing = 12 };
 
@@ -991,10 +994,10 @@ public static class WebSearchUI
                             HorizontalContentAlignment = HorizontalAlignment.Stretch,
                             Height = 40,
                             Padding = new Thickness(10, 0, 10, 0),
-                            CornerRadius = new CornerRadius(10),
+                            CornerRadius = new CornerRadius(6),
                             Background = cardBrush,
                             BorderBrush = lineBrush,
-                            BorderThickness = new Thickness(0.5),
+                            BorderThickness = new Thickness(1),
                             IsEnabled = !added,
                             Opacity = added ? 0.56 : 1.0,
                             Content = inner,
@@ -1035,10 +1038,10 @@ public static class WebSearchUI
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(12, 9, 12, 9),
-                CornerRadius = new CornerRadius(11),
+                CornerRadius = new CornerRadius(6),
                 Background = cardBrush,
                 BorderBrush = lineBrush,
-                BorderThickness = new Thickness(0.5),
+                BorderThickness = new Thickness(1),
                 Content = footerInner,
             };
             customFooter.Click += (_, _) =>

@@ -570,10 +570,10 @@ public static class OfflineVoiceControls
             Height = IsWordView() ? 404 : 520,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(20),
+            CornerRadius = new CornerRadius(8),
             Background = ThemeHelper.Brush(pal.Surface),
             BorderBrush = ThemeHelper.Brush(pal.Hairline),
-            BorderThickness = new Thickness(0.75),
+            BorderThickness = new Thickness(1),
             Margin = new Thickness(24),
         };
         ThemeHelper.ApplyElevation(card, overlay, 24f);
@@ -645,8 +645,8 @@ public static class OfflineVoiceControls
                 pad: compact ? new Thickness(9, 0, 9, 0) : new Thickness(11, 0, 11, 0),
                 bg: highlighted ? pal.OkSoft : pal.ChipBg,
                 border: highlighted ? pal.OkEdge : pal.Hairline,
-                borderThickness: 0.65,
-                radius: 15,
+                borderThickness: 1,
+                radius: 6,
                 onClick: onClick);
         }
 
@@ -932,7 +932,7 @@ public static class OfflineVoiceControls
                     headerLeft.Children.Add(new Border
                     {
                         Background = ThemeHelper.Brush(pal.Inset),
-                        CornerRadius = new CornerRadius(10),
+                        CornerRadius = new CornerRadius(4),
                         Padding = new Thickness(7, 2, 7, 2),
                         VerticalAlignment = VerticalAlignment.Center,
                         Child = L10n.Skip(new TextBlock { Text = tag, FontSize = 10.5, FontWeight = FontWeights.Medium, Foreground = ThemeHelper.Brush(pal.Secondary) }),
@@ -1029,7 +1029,7 @@ public static class OfflineVoiceControls
                         FontWeight = !paraWhole ? FontWeights.SemiBold : FontWeights.Medium,
                         Foreground = ThemeHelper.Brush(!paraWhole ? pal.Ink : pal.Secondary),
                     }),
-                    25, new Thickness(11, 0, 11, 0), !paraWhole ? pal.Surface : Colors.Transparent, Colors.Transparent, 0, 13,
+                    25, new Thickness(11, 0, 11, 0), !paraWhole ? pal.Surface : Colors.Transparent, Colors.Transparent, 0, 4,
                     () => { if (paraWhole) { StopAllActive(); paraWhole = false; rebuild(); } }));
                 segRow.Children.Add(MakeFlatButton(
                     L10n.Skip(new TextBlock
@@ -1039,14 +1039,14 @@ public static class OfflineVoiceControls
                         FontWeight = paraWhole ? FontWeights.SemiBold : FontWeights.Medium,
                         Foreground = ThemeHelper.Brush(paraWhole ? pal.Ink : pal.Secondary),
                     }),
-                    25, new Thickness(11, 0, 11, 0), paraWhole ? pal.Surface : Colors.Transparent, Colors.Transparent, 0, 13,
+                    25, new Thickness(11, 0, 11, 0), paraWhole ? pal.Surface : Colors.Transparent, Colors.Transparent, 0, 4,
                     () => { if (!paraWhole) { StopAllActive(); paraWhole = true; rebuild(); } }));
                 paraStack.Children.Add(new Border
                 {
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Background = ThemeHelper.Brush(pal.Inset),
-                    CornerRadius = new CornerRadius(15),
-                    Padding = new Thickness(2.5),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(2),
                     Child = segRow,
                 });
 
@@ -1172,10 +1172,10 @@ public static class OfflineVoiceControls
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Margin = new Thickness(0, 4, 0, 0),
                         Padding = new Thickness(12, 6, 12, 6),
-                        CornerRadius = new CornerRadius(15),
+                        CornerRadius = new CornerRadius(6),
                         Background = ThemeHelper.Brush(isMatch ? pal.OkSoft : pal.CoralSoft),
                         BorderBrush = ThemeHelper.Brush(isMatch ? pal.OkEdge : pal.CoralEdge),
-                        BorderThickness = new Thickness(0.5),
+                        BorderThickness = new Thickness(1),
                         Child = vp,
                     });
                 }
@@ -1251,10 +1251,10 @@ public static class OfflineVoiceControls
                     {
                         MinHeight = 148,
                         Padding = new Thickness(20),
-                        CornerRadius = new CornerRadius(14),
+                        CornerRadius = new CornerRadius(8),
                         Background = ThemeHelper.Brush(pal.ChipBg),
                         BorderBrush = ThemeHelper.Brush(pal.Hairline),
-                        BorderThickness = new Thickness(0.5),
+                        BorderThickness = new Thickness(1),
                         Child = veil,
                     });
                 }
@@ -1395,22 +1395,22 @@ public static class OfflineVoiceControls
                         {
                             coachBtns.Children.Add(MakeFlatButton(
                                 L10n.Skip(new TextBlock { Text = L10n.T("切逐句练"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(pal.Coral) }),
-                                26, new Thickness(9, 0, 9, 0), pal.Surface, pal.CoralEdge, 0.75, 13,
+                                26, new Thickness(9, 0, 9, 0), pal.Surface, pal.CoralEdge, 1, 6,
                                 () => { StopAllActive(); paraWhole = false; rebuild(); }));
                         }
                         coachBtns.Children.Add(MakeFlatButton(
                             L10n.Skip(new TextBlock { Text = L10n.T("0.75× 慢听"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = ThemeHelper.Brush(pal.Coral) }),
-                            26, new Thickness(9, 0, 9, 0), pal.Surface, pal.CoralEdge, 0.75, 13,
+                            26, new Thickness(9, 0, 9, 0), pal.Surface, pal.CoralEdge, 1, 6,
                             () => { speed = 0.75; PlayOriginalAt(0.75); }));
                         Grid.SetColumn(coachBtns, 1);
                         coachGrid.Children.Add(coachBtns);
                         pStack.Children.Add(new Border
                         {
                             Padding = new Thickness(12, 9, 12, 9),
-                            CornerRadius = new CornerRadius(10),
+                            CornerRadius = new CornerRadius(8),
                             Background = ThemeHelper.Brush(pal.CoralSoft),
                             BorderBrush = ThemeHelper.Brush(pal.CoralEdge),
-                            BorderThickness = new Thickness(0.5),
+                            BorderThickness = new Thickness(1),
                             Child = coachGrid,
                         });
                     }
@@ -1643,47 +1643,30 @@ public static class OfflineVoiceControls
         Color OrbRecRing,
         Color Scrim)
     {
-        public static ShadowingPalette For(bool dark) => dark
-            ? new(
-                Surface: Color.FromArgb(255, 28, 29, 33),
-                Inset: Color.FromArgb(255, 38, 40, 47),
-                ChipBg: Color.FromArgb(255, 35, 37, 43),
-                Hairline: Color.FromArgb(26, 255, 255, 255),
-                Ink: Color.FromArgb(255, 242, 243, 245),
-                Secondary: Color.FromArgb(255, 169, 172, 184),
-                Muted: Color.FromArgb(255, 120, 123, 135),
-                Ok: Color.FromArgb(255, 78, 194, 141),
-                OkSoft: Color.FromArgb(36, 78, 194, 141),
-                OkEdge: Color.FromArgb(61, 78, 194, 141),
-                Warn: Color.FromArgb(255, 223, 173, 91),
-                Coral: Color.FromArgb(255, 239, 123, 112),
-                CoralSoft: Color.FromArgb(31, 239, 123, 112),
-                CoralEdge: Color.FromArgb(66, 239, 123, 112),
-                OrbFill: Color.FromArgb(255, 42, 44, 51),
-                OrbEdge: Color.FromArgb(31, 255, 255, 255),
-                OrbRec: Color.FromArgb(255, 214, 90, 77),
-                OrbRecRing: Color.FromArgb(64, 214, 90, 77),
-                Scrim: Color.FromArgb(133, 0, 0, 0))
-            : new(
-                Surface: Color.FromArgb(255, 255, 255, 255),
-                Inset: Color.FromArgb(255, 241, 241, 243),
-                ChipBg: Color.FromArgb(255, 245, 245, 247),
-                Hairline: Color.FromArgb(22, 18, 20, 24),
-                Ink: Color.FromArgb(255, 24, 25, 29),
-                Secondary: Color.FromArgb(255, 91, 94, 104),
-                Muted: Color.FromArgb(255, 138, 141, 152),
-                Ok: Color.FromArgb(255, 31, 122, 82),
-                OkSoft: Color.FromArgb(23, 31, 122, 82),
-                OkEdge: Color.FromArgb(56, 31, 122, 82),
-                Warn: Color.FromArgb(255, 158, 107, 30),
-                Coral: Color.FromArgb(255, 194, 65, 54),
-                CoralSoft: Color.FromArgb(17, 194, 65, 54),
-                CoralEdge: Color.FromArgb(46, 194, 65, 54),
-                OrbFill: Color.FromArgb(255, 239, 239, 242),
-                OrbEdge: Color.FromArgb(24, 18, 20, 24),
-                OrbRec: Color.FromArgb(255, 201, 75, 62),
-                OrbRecRing: Color.FromArgb(64, 201, 75, 62),
-                Scrim: Color.FromArgb(41, 18, 20, 24));
+        public static ShadowingPalette For(bool dark)
+        {
+            var p = ThemeHelper.Palette(dark);
+            return new(
+                Surface: p.Card,
+                Inset: p.Inset,
+                ChipBg: p.Inset,
+                Hairline: p.Line,
+                Ink: p.T1,
+                Secondary: p.T2,
+                Muted: p.T3,
+                Ok: p.Ok,
+                OkSoft: Color.FromArgb(dark ? (byte)36 : (byte)24, p.Ok.R, p.Ok.G, p.Ok.B),
+                OkEdge: Color.FromArgb(dark ? (byte)70 : (byte)58, p.Ok.R, p.Ok.G, p.Ok.B),
+                Warn: p.Warn,
+                Coral: p.Danger,
+                CoralSoft: Color.FromArgb(dark ? (byte)34 : (byte)20, p.Danger.R, p.Danger.G, p.Danger.B),
+                CoralEdge: Color.FromArgb(dark ? (byte)70 : (byte)52, p.Danger.R, p.Danger.G, p.Danger.B),
+                OrbFill: p.Inset,
+                OrbEdge: p.Line,
+                OrbRec: p.Danger,
+                OrbRecRing: Color.FromArgb(64, p.Danger.R, p.Danger.G, p.Danger.B),
+                Scrim: Color.FromArgb(dark ? (byte)136 : (byte)48, 0, 0, 0));
+        }
     }
 }
 

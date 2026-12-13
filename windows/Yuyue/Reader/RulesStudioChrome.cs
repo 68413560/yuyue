@@ -299,7 +299,7 @@ internal static class RulesStudioChrome
                 Height = 24,
                 MinHeight = 24,
                 Padding = new Thickness(6, 0, 6, 0),
-                CornerRadius = new CornerRadius(7),
+                CornerRadius = new CornerRadius(4),
                 BorderThickness = new Thickness(on ? 1 : 0),
                 BorderBrush = on ? ThemeHelper.Brush(activeBorderColor) : null,
                 Background = bg,
@@ -320,7 +320,7 @@ internal static class RulesStudioChrome
         return new Border
         {
             Height = 28,
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(6),
             Background = ThemeHelper.Brush(p.Inset),
             BorderBrush = ThemeHelper.Brush(p.Line),
             BorderThickness = new Thickness(1),
@@ -813,15 +813,16 @@ internal static class RulesStudioChrome
         YYTint tint)
     {
         var p = ThemeHelper.Palette(dark);
-        var bp = ThemeHelper.ButtonPalette(tint.Id, dark);
+        var tc = ThemeHelper.TintColors(tint, dark);
+        var onAccent = ThemeHelper.OnAccentFill(tc.Fill);
         int flashSeq = 0;
 
         FrameworkElement MakeIdleContent() => new TextBlock
         {
             Text = L10n.T(idleLabel),
-            FontSize = 13,
-            FontWeight = FontWeights.Medium,
-            Foreground = ThemeHelper.Brush(bp.Ink),
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ThemeHelper.Brush(onAccent),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
@@ -849,9 +850,9 @@ internal static class RulesStudioChrome
         void ResetVisual()
         {
             flashSeq++;
-            btn.Background = ThemeHelper.Brush(bp.DryFill);
-            btn.BorderBrush = ThemeHelper.Brush(bp.Stroke);
-            btn.BorderThickness = new Thickness(bp.MainBorderWidth);
+            btn.Background = ThemeHelper.Brush(tc.Fill);
+            btn.BorderBrush = ThemeHelper.Brush(tc.Fill);
+            btn.BorderThickness = new Thickness(1);
             btn.Content = MakeIdleContent();
         }
 

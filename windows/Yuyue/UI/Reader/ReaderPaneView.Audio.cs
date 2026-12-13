@@ -1326,14 +1326,14 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             Grid.SetColumn(meta, 1);
             row.Children.Add(meta);
 
-            var bp = ThemeHelper.ButtonPalette(library.Prefs.Tint.Id, dark);
+            var onAccent = ThemeHelper.OnAccentFill(tc.Fill);
             var previewInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            previewInner.Children.Add(YYIcons.Make(isPlaying ? "stop" : "play", 10, ThemeHelper.Brush(isPlaying ? bp.Ink : p.T1), filled: true));
+            previewInner.Children.Add(YYIcons.Make(isPlaying ? "stop" : "play", 10, ThemeHelper.Brush(isPlaying ? onAccent : p.T1), filled: true));
             previewInner.Children.Add(L10n.Skip(new TextBlock
             {
                 Text = L10n.T(isPlaying ? "停止" : "试听"),
                 FontSize = 11,
-                Foreground = ThemeHelper.Brush(isPlaying ? bp.Ink : p.T1),
+                Foreground = ThemeHelper.Brush(isPlaying ? onAccent : p.T1),
                 VerticalAlignment = VerticalAlignment.Center,
             }));
             var previewBtn = new Button

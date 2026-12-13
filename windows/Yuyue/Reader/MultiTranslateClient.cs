@@ -369,7 +369,7 @@ public static class TranslateUI
         var bg = Color.FromArgb(dark ? (byte)52 : (byte)28, tint.R, tint.G, tint.B);
         return new Border
         {
-            CornerRadius = new CornerRadius(999),
+            CornerRadius = new CornerRadius(4),
             Background = new SolidColorBrush(bg),
             Padding = compact ? new Thickness(6, 1.5, 6, 1.5) : new Thickness(7, 2, 7, 2),
             VerticalAlignment = VerticalAlignment.Center,
@@ -1014,7 +1014,7 @@ public static class TranslateUI
             RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
             Background = chromeBg,
             BorderBrush = lineBrush,
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(8),
             CloseButtonText = L10n.T("关闭"),
             Content = host,
         };
@@ -1062,15 +1062,18 @@ public static class TranslateUI
         {
             return new Button
             {
+                Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
-                Padding = new Thickness(12, 9, 12, 9),
-                CornerRadius = new CornerRadius(10),
+                Height = 36,
+                MinHeight = 36,
+                Padding = new Thickness(12, 0, 12, 0),
+                CornerRadius = new CornerRadius(6),
                 Background = cardBrush,
                 BorderBrush = lineBrush,
-                BorderThickness = new Thickness(0.5),
+                BorderThickness = new Thickness(1),
                 Foreground = foreground,
-                Content = new TextBlock { Text = text, FontSize = 12.5, Foreground = foreground },
+                Content = new TextBlock { Text = text, FontSize = 12.5, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center },
             };
         }
 
@@ -1339,8 +1342,8 @@ public static class TranslateUI
             {
                 Background = cardBrush,
                 BorderBrush = lineBrush,
-                BorderThickness = new Thickness(0.5),
-                CornerRadius = new CornerRadius(11),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(12),
                 Child = cardInner,
             });
@@ -1538,10 +1541,10 @@ public static class TranslateUI
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         HorizontalContentAlignment = HorizontalAlignment.Stretch,
                         Padding = new Thickness(10, 9, 10, 9),
-                        CornerRadius = new CornerRadius(10),
+                        CornerRadius = new CornerRadius(6),
                         Background = cardBrush,
                         BorderBrush = lineBrush,
-                        BorderThickness = new Thickness(0.5),
+                        BorderThickness = new Thickness(1),
                         Content = inner,
                     };
                     tile.Click += (_, _) => host.Content = BuildForm(kCap, isAdd: true);
@@ -1560,10 +1563,10 @@ public static class TranslateUI
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(12, 9, 12, 9),
-                CornerRadius = new CornerRadius(11),
+                CornerRadius = new CornerRadius(6),
                 Background = cardBrush,
                 BorderBrush = lineBrush,
-                BorderThickness = new Thickness(0.5),
+                BorderThickness = new Thickness(1),
                 Content = footerInner,
             };
             customFooter.Click += (_, _) => host.Content = BuildForm(TranslateProviderKind.CustomHttp, isAdd: true);

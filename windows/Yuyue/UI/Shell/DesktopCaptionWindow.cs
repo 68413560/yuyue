@@ -2,10 +2,12 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.UI;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -21,14 +23,11 @@ using Yuyue.Reader;
 namespace Yuyue.UI.Shell;
 
 /// <summary>
-/// Borderless topmost non-activating Desktop Book-Lyrics window for Windows 11.
-/// Renders the flippable hardcover card (<c>#FFFFFF</c> light / <c>#16171A</c> dark) with blind-deboss
-/// spine crease, recessed paper fore-edge, click-to-flip utility tray (摘录 / 穿透 / 回原书 / 样式),
-/// dedicated vertical <c>竖笺</c> (<c>margin</c>) side card, on-demand 4-column Quick Sheet,
-/// 1:1 drag + <c>caption_clamp_frame</c> magnetic snap, <c>WS_EX_TRANSPARENT</c> click-through lock,
-/// Cursor Dodge (16% fade), and Alt-key bilingual peek. Global <c>Alt+Shift+D/L/M/B</c> hotkeys are
-/// registered on <see cref="SystemIntegrationService"/>'s resident message window so they remain active
-/// even when this window is hidden.
+/// Always-on-top Windows 11 Fluent 2 Desktop Book-Lyrics window (native Acrylic backdrop + DWM rounded chrome).
+/// Renders the flippable hardcover card, dedicated vertical <c>竖笺</c> (<c>margin</c>) side card,
+/// native WinUI 3 <see cref="Flyout"/> popovers for book switching and quick style tuning (zero white bounding box),
+/// 1:1 drag + <c>caption_clamp_frame</c> magnetic snap, dynamic <c>WS_EX_TRANSPARENT</c> click-through lock,
+/// Cursor Dodge (16% fade), and Alt-key bilingual peek.
 /// </summary>
 public sealed class DesktopCaptionWindow : Window
 {
@@ -40,79 +39,12 @@ public sealed class DesktopCaptionWindow : Window
     private const nint WS_EX_NOACTIVATE = 0x08000000;
     private const uint LWA_ALPHA = 0x00000002;
     private const int VK_MENU = 0x12;
-    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-    private const int DWMWA_BORDER_COLOR = 34;
-    private const int DWMWCP_DONOTROUND = 1;
-    private const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X; public int Y; }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MARGINS { public int Left, Right, Top, Bottom; }
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref uint pvAttribute, int cbAttribute);
-
-    private sealed class TransparentSystemBackdrop : SystemBackdrop
-    {
-        private global::Windows.UI.Composition.Compositor? _compositor;
-        private global::Windows.UI.Composition.CompositionColorBrush? _brush;
-        private nint _dispatcherQueueController;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct DispatcherQueueOptions
-        {
-            internal int dwSize;
-            internal int threadType;
-            internal int apartmentType;
-        }
-
-        [DllImport("CoreMessaging.dll")]
-        private static extern int CreateDispatcherQueueController(
-            DispatcherQueueOptions options,
-            out nint dispatcherQueueController);
-
-        protected override void OnTargetConnected(
-            Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop connectedTarget,
-            XamlRoot xamlRoot)
-        {
-            base.OnTargetConnected(connectedTarget, xamlRoot);
-            if (global::Windows.System.DispatcherQueue.GetForCurrentThread() is null)
-            {
-                var opts = new DispatcherQueueOptions
-                {
-                    dwSize = Marshal.SizeOf<DispatcherQueueOptions>(),
-                    threadType = 2,
-                    apartmentType = 2,
-                };
-                CreateDispatcherQueueController(opts, out _dispatcherQueueController);
-            }
-            _compositor ??= new global::Windows.UI.Composition.Compositor();
-            _brush ??= _compositor.CreateColorBrush(Color.FromArgb(0, 0, 0, 0));
-            connectedTarget.SystemBackdrop = _brush;
-        }
-
-        protected override void OnTargetDisconnected(
-            Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop disconnectedTarget)
-        {
-            disconnectedTarget.SystemBackdrop = null;
-            _brush?.Dispose();
-            _brush = null;
-            _compositor?.Dispose();
-            _compositor = null;
-            base.OnTargetDisconnected(disconnectedTarget);
-        }
-    }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern nint GetWindowLongPtr(IntPtr hWnd, int nIndex);
@@ -138,6 +70,7 @@ public sealed class DesktopCaptionWindow : Window
     private readonly Border _cardBorder = new();
     private readonly Grid _cardBody = new();
     private readonly Border _quickSheetHost = new();
+    private Flyout? _popoverFlyout;
     private readonly Grid _webHost = new();
     private readonly WebView2 _webView = new();
     private readonly Border _dragOverlay = new();
@@ -215,17 +148,24 @@ public sealed class DesktopCaptionWindow : Window
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_closed) return;
+            ApplyRootTheme();
             RebuildCardLayout(DesktopCaptionService.GetStyleMeta(_service.Settings.Style).IsVertical);
-            if (_quickSheetOpen)
-        {
-            var sheetBg = IsDarkTheme ? Color.FromArgb(255, 22, 23, 26) : Colors.White;
-            _quickSheetHost.Background = new SolidColorBrush(sheetBg);
-            RebuildQuickSheet();
-        }
+            if (_quickSheetOpen) RebuildQuickSheet();
             else if (_bookPickerOpen) RebuildBookPicker();
             RefreshCardChrome();
             PushFullState(animateLine: false);
         });
+    }
+
+    private void ApplyRootTheme()
+    {
+        bool dark = IsDarkTheme;
+        var theme = _library.Prefs.ToElementTheme();
+        _root.RequestedTheme = theme;
+        _quickSheetHost.RequestedTheme = theme;
+        ThemeHelper.ApplyControlThemeResources(_root.Resources, dark, _library.Prefs.Tint);
+        ThemeHelper.ApplyControlThemeResources(_quickSheetHost.Resources, dark, _library.Prefs.Tint);
+        ThemeHelper.ApplyWindowIcon(this, _library.Prefs.AppIconId, dark);
     }
 
     private bool IsDarkTheme => ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
@@ -285,26 +225,34 @@ public sealed class DesktopCaptionWindow : Window
                 Pill: Color.FromArgb(34, 186, 216, 255),
                 Hairline: Color.FromArgb(40, 186, 216, 255),
                 Accent: Color.FromArgb(255, 125, 211, 252)),
-            _ => sysDark
-                ? new BackdropPalette(
-                    DarkSurface: true,
-                    Fill: Color.FromArgb(a, 26, 28, 35),
-                    Border: Color.FromArgb((byte)(hovered ? 44 : 28), 255, 255, 255),
-                    Ink: Color.FromArgb(255, 244, 244, 245),
-                    Muted: Color.FromArgb(168, 244, 244, 245),
-                    Pill: Color.FromArgb(36, 255, 255, 255),
-                    Hairline: Color.FromArgb(40, 255, 255, 255),
-                    Accent: Color.FromArgb(255, 92, 232, 167))
-                : new BackdropPalette(
-                    DarkSurface: false,
-                    Fill: Color.FromArgb(a, 246, 246, 249),
-                    Border: Color.FromArgb((byte)(hovered ? 34 : 21), 24, 24, 27),
-                    Ink: Color.FromArgb(255, 20, 23, 31),
-                    Muted: Color.FromArgb(158, 30, 31, 34),
-                    Pill: Color.FromArgb(22, 24, 24, 27),
-                    Hairline: Color.FromArgb(28, 24, 24, 27),
-                    Accent: Color.FromArgb(255, 5, 150, 105)),
+            _ => ResolveWarmFluentBackdrop(sysDark, a, hovered),
         };
+    }
+
+    private BackdropPalette ResolveWarmFluentBackdrop(bool sysDark, byte a, bool hovered)
+    {
+        var p = ThemeHelper.Palette(sysDark);
+        var tc = ThemeHelper.TintColors(_library.Prefs.Tint, sysDark);
+        byte fillAlpha = (byte)Math.Clamp((int)Math.Round(a * 0.92), 185, 246);
+        return sysDark
+            ? new BackdropPalette(
+                DarkSurface: true,
+                Fill: Color.FromArgb(fillAlpha, p.Card.R, p.Card.G, p.Card.B),
+                Border: Color.FromArgb((byte)(hovered ? 48 : 30), 255, 255, 255),
+                Ink: p.T1,
+                Muted: p.T2,
+                Pill: Color.FromArgb(30, 255, 255, 255),
+                Hairline: p.Line,
+                Accent: tc.Accent)
+            : new BackdropPalette(
+                DarkSurface: false,
+                Fill: Color.FromArgb(fillAlpha, p.Bg.R, p.Bg.G, p.Bg.B),
+                Border: p.Line,
+                Ink: p.T1,
+                Muted: p.T2,
+                Pill: p.Inset,
+                Hairline: p.Line,
+                Accent: tc.Accent);
     }
 
     private static Color SwatchColor(CaptionBackdropPreset preset) => preset switch
@@ -348,32 +296,23 @@ public sealed class DesktopCaptionWindow : Window
         _webHost.Children.Add(_webView);
         _webHost.Children.Add(_dragOverlay);
 
-        var stack = new StackPanel
-        {
-            Orientation = Orientation.Vertical,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Spacing = 0,
-            Padding = new Thickness(12, 8, 12, 14),
-        };
-
-        _quickSheetHost.Visibility = Visibility.Collapsed;
-        _quickSheetHost.Margin = new Thickness(0, 0, 0, 12);
-        _quickSheetHost.CornerRadius = new CornerRadius(18);
+        // Popover body is hosted inside a native WinUI 3 Flyout (ShouldConstrainToRootBounds = false)
+        // so it floats cleanly outside the caption window with native Win11 shadow and zero white bounding box.
         _quickSheetHost.Padding = new Thickness(14);
         _quickSheetHost.Width = 420;
-        _quickSheetHost.BorderThickness = new Thickness(1);
-        RebuildQuickSheet();
-        stack.Children.Add(_quickSheetHost);
+        _quickSheetHost.BorderThickness = new Thickness(0);
 
-        _cardBorder.CornerRadius = new CornerRadius(20);
-        _cardBorder.BorderThickness = new Thickness(1);
+        // Card fills 100% of the native Win11 DWM rounded Acrylic window (zero outer white margin).
+        _cardBorder.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _cardBorder.VerticalAlignment = VerticalAlignment.Stretch;
+        _cardBorder.CornerRadius = new CornerRadius(0);
+        _cardBorder.BorderThickness = new Thickness(0);
         _cardBorder.Child = _cardBody;
         AttachDragHandlers(_cardBorder);
-        stack.Children.Add(_cardBorder);
 
-        _root.Children.Add(stack);
+        _root.Children.Add(_cardBorder);
         Content = _root;
+        ApplyRootTheme();
         RebuildCardLayout(DesktopCaptionService.GetStyleMeta(_service.Settings.Style).IsVertical);
     }
 
@@ -400,15 +339,13 @@ public sealed class DesktopCaptionWindow : Window
         bool sysDark = IsDarkTheme;
         var pal = ResolveBackdrop(hovered: _hovered || HasOpenPopover || _coverFlipped || isIdle);
         bool dark = pal.DarkSurface;
-        var sheetBg = sysDark ? Color.FromArgb(255, 22, 23, 26) : Colors.White;
-        var sheetBorder = sysDark ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(24, 24, 24, 27);
+        var themePal = ThemeHelper.Palette(sysDark);
         var ink = pal.Ink;
         var muted = pal.Muted;
         var pill = pal.Pill;
         var hairline = pal.Hairline;
 
-        _quickSheetHost.Background = new SolidColorBrush(sheetBg);
-        _quickSheetHost.BorderBrush = new SolidColorBrush(sheetBorder);
+        _quickSheetHost.Background = ThemeHelper.Brush(themePal.Card);
 
         if (isIdle)
         {
@@ -464,7 +401,7 @@ public sealed class DesktopCaptionWindow : Window
                 Grid.SetColumn(metaCol, 1);
                 headerCover.Children.Add(metaCol);
 
-                var closeBtn = MakeFlatIconBtn("✕", muted, 24, 10.5, L10n.T("隐藏桌面书词"), Close);
+                var closeBtn = MakeFlatIconBtn(YYIcons.Make("xmark", 11, new SolidColorBrush(muted)), 26, L10n.T("隐藏桌面书词"), Close);
                 _cornerActions = closeBtn;
                 _hoverChrome.Add(closeBtn);
                 Grid.SetColumn(closeBtn, 2);
@@ -480,17 +417,17 @@ public sealed class DesktopCaptionWindow : Window
                     ToggleBookPicker);
                 Grid.SetColumn(vShelfBtn, 0);
                 headerTools.Children.Add(vShelfBtn);
-                (string Glyph, string Tip, Action Run)[] vTools =
+                (string Icon, string Tip, Action Run)[] vTools =
                 [
-                    ("☆", L10n.T("金句划线"), () => _service.TriggerMarkHeard()),
-                    ("🔒", L10n.T("锁定穿透"), () => _service.SetLocked(true)),
-                    ("≡", L10n.T("样式与调校"), ToggleQuickSheet),
-                    ("✕", L10n.T("返回封面"), ToggleCoverFlip),
+                    ("star", L10n.T("金句划线"), () => _service.TriggerMarkHeard()),
+                    ("lock", L10n.T("锁定穿透"), () => _service.SetLocked(true)),
+                    ("sliders", L10n.T("样式与调校"), ToggleQuickSheet),
+                    ("xmark", L10n.T("返回封面"), ToggleCoverFlip),
                 ];
                 for (int i = 0; i < vTools.Length; i++)
                 {
                     var tool = vTools[i];
-                    var b = MakeFlatIconBtn(tool.Glyph, ink, 28, 11.5, tool.Tip, tool.Run);
+                    var b = MakeFlatIconBtn(YYIcons.Make(tool.Icon, 12.5, new SolidColorBrush(ink)), 28, tool.Tip, tool.Run);
                     if (i == 0) _verticalMarkBtn = b;
                     Grid.SetColumn(b, i + 1);
                     headerTools.Children.Add(b);
@@ -520,8 +457,8 @@ public sealed class DesktopCaptionWindow : Window
                     L10n.T("切换书籍 / 书单"),
                     ToggleBookPicker);
                 bar.Children.Add(_shelfCornerBtn);
-                bar.Children.Add(MakeFlatIconBtn("≡", muted, 24, 11.5, L10n.T("样式与调校"), ToggleQuickSheet));
-                bar.Children.Add(MakeFlatIconBtn("✕", muted, 24, 10.5, L10n.T("隐藏桌面书词"), Close));
+                bar.Children.Add(MakeFlatIconBtn(YYIcons.Make("sliders", 12.5, new SolidColorBrush(muted)), 26, L10n.T("样式与调校"), ToggleQuickSheet));
+                bar.Children.Add(MakeFlatIconBtn(YYIcons.Make("xmark", 11, new SolidColorBrush(muted)), 26, L10n.T("隐藏桌面书词"), Close));
                 _cornerActions = bar;
                 _hoverChrome.Add(bar);
                 _cardBody.Children.Add(bar);
@@ -689,8 +626,8 @@ public sealed class DesktopCaptionWindow : Window
             L10n.T("切换书籍 / 书单"),
             ToggleBookPicker);
         cornerBar.Children.Add(_shelfCornerBtn);
-        cornerBar.Children.Add(MakeFlatIconBtn("≡", muted, 24, 11.5, L10n.T("样式与调校"), ToggleQuickSheet));
-        cornerBar.Children.Add(MakeFlatIconBtn("✕", muted, 24, 10.5, L10n.T("隐藏桌面书词"), Close));
+        cornerBar.Children.Add(MakeFlatIconBtn(YYIcons.Make("sliders", 12.5, new SolidColorBrush(muted)), 26, L10n.T("样式与调校"), ToggleQuickSheet));
+        cornerBar.Children.Add(MakeFlatIconBtn(YYIcons.Make("xmark", 11, new SolidColorBrush(muted)), 26, L10n.T("隐藏桌面书词"), Close));
         _cornerActions = cornerBar;
         Grid.SetColumn(cornerBar, 1);
         topRow.Children.Add(cornerBar);
@@ -770,8 +707,8 @@ public sealed class DesktopCaptionWindow : Window
                 Spacing = 10,
             };
             var topBar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
-            topBar.Children.Add(MakeFlatIconBtn("≡", pal.Muted, 24, 11.5, L10n.T("样式与调校"), ToggleQuickSheet));
-            topBar.Children.Add(MakeFlatIconBtn("✕", pal.Muted, 24, 10.5, L10n.T("隐藏桌面书词"), Close));
+            topBar.Children.Add(MakeFlatIconBtn(YYIcons.Make("sliders", 12.5, new SolidColorBrush(pal.Muted)), 26, L10n.T("样式与调校"), ToggleQuickSheet));
+            topBar.Children.Add(MakeFlatIconBtn(YYIcons.Make("xmark", 11, new SolidColorBrush(pal.Muted)), 26, L10n.T("隐藏桌面书词"), Close));
             col.Children.Add(topBar);
             col.Children.Add(new TextBlock
             {
@@ -784,20 +721,13 @@ public sealed class DesktopCaptionWindow : Window
             });
             var vBtn = new Button
             {
+                Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
                 Height = 30,
+                MinHeight = 30,
                 Padding = new Thickness(12, 0, 12, 0),
-                CornerRadius = new CornerRadius(15),
+                CornerRadius = new CornerRadius(6),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Background = new SolidColorBrush(pal.Pill),
-                BorderBrush = new SolidColorBrush(pal.Border),
-                BorderThickness = new Thickness(0.85),
-                Content = new TextBlock
-                {
-                    Text = hasBooks ? L10n.T("选书听书") : L10n.T("打开书架"),
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.Medium,
-                    Foreground = new SolidColorBrush(pal.Ink),
-                },
+                Content = hasBooks ? L10n.T("选书听书") : L10n.T("打开书架"),
             };
             vBtn.Click += (_, _) => { if (hasBooks) ToggleBookPicker(); else _service.TriggerJumpToSource(); };
             col.Children.Add(vBtn);
@@ -805,7 +735,7 @@ public sealed class DesktopCaptionWindow : Window
             return;
         }
 
-        _cardBorder.Padding = new Thickness(22, 12, 22, 12);
+        _cardBorder.Padding = new Thickness(18, 12, 18, 12);
         _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
         _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -820,8 +750,8 @@ public sealed class DesktopCaptionWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        actions.Children.Add(MakeFlatIconBtn("≡", pal.Muted, 24, 11.5, L10n.T("样式与调校"), ToggleQuickSheet));
-        actions.Children.Add(MakeFlatIconBtn("✕", pal.Muted, 24, 10.5, L10n.T("隐藏桌面书词"), Close));
+        actions.Children.Add(MakeFlatIconBtn(YYIcons.Make("sliders", 12.5, new SolidColorBrush(pal.Muted)), 26, L10n.T("样式与调校"), ToggleQuickSheet));
+        actions.Children.Add(MakeFlatIconBtn(YYIcons.Make("xmark", 11, new SolidColorBrush(pal.Muted)), 26, L10n.T("隐藏桌面书词"), Close));
         Grid.SetColumn(actions, 1);
         top.Children.Add(actions);
         _cardBody.Children.Add(top);
@@ -834,7 +764,7 @@ public sealed class DesktopCaptionWindow : Window
         copyCol.Children.Add(new TextBlock
         {
             Text = hasBooks ? L10n.T("暂未朗读") : L10n.T("书架还没有可朗读的书"),
-            FontSize = 15,
+            FontSize = 14.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(pal.Ink),
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -850,21 +780,26 @@ public sealed class DesktopCaptionWindow : Window
         });
         hero.Children.Add(copyCol);
 
+        var ctaTc = ThemeHelper.TintColors(_library.Prefs.Tint, IsDarkTheme);
+        var ctaOnAccent = ThemeHelper.OnAccentFill(ctaTc.Fill);
+        var ctaInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        ctaInner.Children.Add(new TextBlock
+        {
+            Text = hasBooks ? L10n.T("选书听书") : L10n.T("打开书架"),
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = ThemeHelper.Brush(ctaOnAccent),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        ctaInner.Children.Add(YYIcons.Make(hasBooks ? "chevron-down" : "arrow-up-right", 10, ThemeHelper.Brush(ctaOnAccent)));
         var ctaBtn = new Button
         {
+            Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
             Height = 32,
-            Padding = new Thickness(14, 0, 14, 0),
-            CornerRadius = new CornerRadius(16),
-            Background = new SolidColorBrush(pal.Pill),
-            BorderBrush = new SolidColorBrush(pal.Border),
-            BorderThickness = new Thickness(0.85),
-            Content = new TextBlock
-            {
-                Text = hasBooks ? $"{L10n.T("选书听书")} ▾" : $"{L10n.T("打开书架")} ↗",
-                FontSize = 12,
-                FontWeight = FontWeights.Medium,
-                Foreground = new SolidColorBrush(pal.Ink),
-            },
+            MinHeight = 32,
+            Padding = new Thickness(14, 0, 12, 0),
+            CornerRadius = new CornerRadius(6),
+            Content = ctaInner,
         };
         ctaBtn.Click += (_, _) => { if (hasBooks) ToggleBookPicker(); else _service.TriggerJumpToSource(); };
         Grid.SetColumn(ctaBtn, 1);
@@ -1063,10 +998,10 @@ public sealed class DesktopCaptionWindow : Window
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(6),
             Background = new SolidColorBrush(bg),
             BorderBrush = new SolidColorBrush(border),
-            BorderThickness = new Thickness(0.6),
+            BorderThickness = new Thickness(0.75),
             Content = content,
         };
         btn.Click += (_, _) => onClick();
@@ -1082,7 +1017,7 @@ public sealed class DesktopCaptionWindow : Window
         {
             Width = size,
             Height = size,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -1127,7 +1062,7 @@ public sealed class DesktopCaptionWindow : Window
         {
             Height = compact ? 24 : 26,
             Padding = new Thickness(compact ? 7 : 9, 0, compact ? 7 : 9, 0),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(6),
             Background = new SolidColorBrush(Colors.Transparent),
             BorderBrush = new SolidColorBrush(borderCol),
             BorderThickness = new Thickness(0.75),
@@ -1286,18 +1221,19 @@ public sealed class DesktopCaptionWindow : Window
     private void RebuildQuickSheet()
     {
         bool dark = IsDarkTheme;
+        var p = ThemeHelper.Palette(dark);
         var accent = _service.AppAccent(dark);
-        var ink = dark ? Color.FromArgb(255, 243, 244, 246) : Color.FromArgb(255, 20, 23, 31);
-        var ink2 = dark ? Color.FromArgb(255, 142, 150, 166) : Color.FromArgb(255, 100, 108, 122);
+        var ink = p.T1;
+        var ink2 = p.T2;
 
         var body = new StackPanel { Spacing = 8 };
         var curMeta = DesktopCaptionService.GetStyleMeta(_service.Settings.Style);
         body.Children.Add(new TextBlock
         {
             Text = $"{L10n.T("样式与调校")} · {L10n.T(curMeta.Name)} ({L10n.T(curMeta.Tag)})",
-            FontSize = 12,
+            FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(ink),
+            Foreground = ThemeHelper.Brush(ink),
         });
 
         // All styles in one 4-column grid (shared with the settings dialog)
@@ -1354,10 +1290,10 @@ public sealed class DesktopCaptionWindow : Window
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(0, 5, 0, 5),
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(selected ? Color.FromArgb(24, 128, 128, 128) : Colors.Transparent),
-                BorderBrush = new SolidColorBrush(selected ? accent : Color.FromArgb(30, 128, 128, 128)),
-                BorderThickness = new Thickness(selected ? 1.2 : 0.75),
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(selected ? Color.FromArgb(22, accent.R, accent.G, accent.B) : Colors.Transparent),
+                BorderBrush = new SolidColorBrush(selected ? accent : p.Line),
+                BorderThickness = new Thickness(selected ? 1.5 : 1),
                 Content = stack,
             };
             btn.Click += (_, _) =>
@@ -1429,16 +1365,17 @@ public sealed class DesktopCaptionWindow : Window
         }, opens: true));
         body.Children.Add(footer);
 
+        _quickSheetHost.Background = ThemeHelper.Brush(p.Card);
         _quickSheetHost.Child = body;
     }
 
     private void RebuildBookPicker()
     {
         bool dark = IsDarkTheme;
+        var p = ThemeHelper.Palette(dark);
         var accent = _service.AppAccent(dark);
-        var ink = dark ? Color.FromArgb(255, 243, 244, 246) : Color.FromArgb(255, 20, 23, 31);
-        var ink2 = dark ? Color.FromArgb(255, 142, 150, 166) : Color.FromArgb(255, 100, 108, 122);
-        var borderCol = dark ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(24, 24, 24, 27);
+        var ink = p.T1;
+        var ink2 = p.T2;
 
         var body = new StackPanel { Spacing = 8 };
         var header = new Grid();
@@ -1449,39 +1386,40 @@ public sealed class DesktopCaptionWindow : Window
         titleStack.Children.Add(new TextBlock
         {
             Text = _service.IsSessionActive ? L10n.T("切换伴听书籍") : L10n.T("选择朗读书籍"),
-            FontSize = 12.5,
+            FontSize = 13,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(ink),
+            Foreground = ThemeHelper.Brush(ink),
         });
         _pickerCountText = new TextBlock
         {
-            FontSize = 11,
+            FontSize = 11.5,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = new SolidColorBrush(ink2),
+            Foreground = ThemeHelper.Brush(ink2),
         };
         titleStack.Children.Add(_pickerCountText);
         header.Children.Add(titleStack);
 
-        var closeBtn = MakeFlatIconBtn("✕", ink2, 24, 10.5, L10n.T("关闭"), ClosePopovers);
+        var closeBtn = MakeFlatIconBtn(YYIcons.Make("xmark", 11, ThemeHelper.Brush(ink2)), 26, L10n.T("关闭"), ClosePopovers);
         Grid.SetColumn(closeBtn, 1);
         header.Children.Add(closeBtn);
         body.Children.Add(header);
 
         _pickerSearchBox = new TextBox
         {
+            Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
             PlaceholderText = L10n.T("搜索书名或作者…"),
             Text = _pickerQuery,
             FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         _pickerSearchBox.TextChanged += (_, _) =>
         {
             _pickerQuery = _pickerSearchBox.Text ?? "";
             PopulateBookPickerContent();
-            SyncGeometry(snap: false);
         };
         body.Children.Add(_pickerSearchBox);
 
-        // Porcelain-capsule filter chips matching 笔记 & 生词本 (`ShelfFilterChip`)
+        // Windows 11 Fluent 2 6px filter chips
         _pickerChipsHost = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         _pickerChipsScroll = new ScrollViewer
         {
@@ -1494,23 +1432,23 @@ public sealed class DesktopCaptionWindow : Window
         _pickerListHost = new StackPanel { Spacing = 4 };
         var listScroll = new ScrollViewer
         {
-            MaxHeight = 232,
+            MaxHeight = 240,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = _pickerListHost,
         };
         body.Children.Add(listScroll);
 
-        var footer = new Grid { Margin = new Thickness(0, 2, 0, 0) };
+        var footer = new Grid { Margin = new Thickness(0, 4, 0, 0) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         footer.Children.Add(new TextBlock
         {
             Text = L10n.T("点选即后台伴听，不打开阅读窗"),
-            FontSize = 10.5,
+            FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = new SolidColorBrush(ink2),
+            Foreground = ThemeHelper.Brush(ink2),
         });
-        var shelfBtn = MakeSheetChip(L10n.T("打开书架"), accent, () =>
+        var shelfBtn = MakeSheetChip(L10n.T("打开书架"), ink, () =>
         {
             ClosePopovers();
             App.CurrentApp?.ShowShelf();
@@ -1519,9 +1457,7 @@ public sealed class DesktopCaptionWindow : Window
         footer.Children.Add(shelfBtn);
         body.Children.Add(footer);
 
-        var palTheme = ThemeHelper.Palette(dark);
-        _quickSheetHost.Background = ThemeHelper.Brush(palTheme.Bg);
-        _quickSheetHost.BorderBrush = new SolidColorBrush(borderCol);
+        _quickSheetHost.Background = ThemeHelper.Brush(p.Card);
         _quickSheetHost.Child = body;
         PopulateBookPickerContent();
     }
@@ -1530,16 +1466,16 @@ public sealed class DesktopCaptionWindow : Window
     {
         if (_pickerChipsHost is null || _pickerListHost is null) return;
         bool dark = IsDarkTheme;
+        var p = ThemeHelper.Palette(dark);
         var accent = _service.AppAccent(dark);
-        var ink = dark ? Color.FromArgb(255, 243, 244, 246) : Color.FromArgb(255, 20, 23, 31);
-        var ink2 = dark ? Color.FromArgb(255, 142, 150, 166) : Color.FromArgb(255, 100, 108, 122);
+        var ink = p.T1;
+        var ink2 = p.T2;
 
         var allBooks = _service.CatalogBooks;
         var collections = _service.CatalogCollections;
         int total = allBooks.Count;
         int readingCount = allBooks.Count(b => b.Status == ReadingStatus.Reading);
         int audioCount = allBooks.Count(b => b.Format == BookFormat.Audio);
-        var p = ThemeHelper.Palette(dark);
 
         if (_pickerSearchBox is not null)
         {
@@ -1592,7 +1528,7 @@ public sealed class DesktopCaptionWindow : Window
                     MinWidth = 17,
                     MinHeight = 16,
                     Padding = new Thickness(5, 0, 5, 0),
-                    CornerRadius = new CornerRadius(8),
+                    CornerRadius = new CornerRadius(4),
                     Background = active ? new SolidColorBrush(countBadgeBg) : new SolidColorBrush(Colors.Transparent),
                     Child = countText,
                 });
@@ -1600,11 +1536,11 @@ public sealed class DesktopCaptionWindow : Window
                 {
                     Height = 27,
                     MinHeight = 27,
-                    Padding = new Thickness(12, 0, 8, 0),
-                    CornerRadius = new CornerRadius(14),
+                    Padding = new Thickness(10, 0, 8, 0),
+                    CornerRadius = new CornerRadius(6),
                     Background = active ? ThemeHelper.Brush(p.Card) : new SolidColorBrush(idleFill),
                     BorderBrush = active ? new SolidColorBrush(selectedBorder) : new SolidColorBrush(Colors.Transparent),
-                    BorderThickness = new Thickness(active ? 0.75 : 0),
+                    BorderThickness = new Thickness(active ? 1 : 0),
                     UseSystemFocusVisuals = false,
                     Content = tabRow,
                 };
@@ -1612,7 +1548,6 @@ public sealed class DesktopCaptionWindow : Window
                 {
                     _pickerFilter = active && filter != CaptionBookFilter.All ? CaptionBookFilter.All : filter;
                     PopulateBookPickerContent();
-                    SyncGeometry(snap: false);
                 };
                 _pickerChipsHost.Children.Add(btn);
             }
@@ -1716,13 +1651,7 @@ public sealed class DesktopCaptionWindow : Window
             Grid.SetColumn(textCol, 1);
             rowGrid.Children.Add(textCol);
 
-            var playGlyph = new TextBlock
-            {
-                Text = isPlaying ? "❚❚" : "▶",
-                FontSize = 11,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = new SolidColorBrush(isActive ? accent : ink2),
-            };
+            var playGlyph = YYIcons.Make(isPlaying ? "pause" : "play", 11, ThemeHelper.Brush(isActive ? accent : ink2), filled: true);
             Grid.SetColumn(playGlyph, 2);
             rowGrid.Children.Add(playGlyph);
 
@@ -1730,11 +1659,11 @@ public sealed class DesktopCaptionWindow : Window
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(7, 5, 8, 5),
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(isActive ? Color.FromArgb(24, accent.R, accent.G, accent.B) : Colors.Transparent),
+                Padding = new Thickness(8, 6, 8, 6),
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(isActive ? Color.FromArgb(22, accent.R, accent.G, accent.B) : Colors.Transparent),
                 BorderBrush = new SolidColorBrush(isActive ? Color.FromArgb(90, accent.R, accent.G, accent.B) : Colors.Transparent),
-                BorderThickness = new Thickness(isActive ? 0.8 : 0),
+                BorderThickness = new Thickness(isActive ? 1 : 0),
                 Content = rowGrid,
             };
             rowBtn.Click += (_, _) =>
@@ -1748,14 +1677,15 @@ public sealed class DesktopCaptionWindow : Window
 
     private static Button MakeSheetChip(string label, Color fg, Action onClick, bool opens = false)
     {
-        var brush = new SolidColorBrush(fg);
+        var brush = ThemeHelper.Brush(fg);
         var btn = new Button
         {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
             Height = 28,
-            Padding = new Thickness(8, 0, 8, 0),
-            CornerRadius = new CornerRadius(7),
-            Background = new SolidColorBrush(Color.FromArgb(18, 128, 128, 128)),
-            BorderThickness = new Thickness(0),
+            MinHeight = 28,
+            Padding = new Thickness(10, 0, 10, 0),
+            CornerRadius = new CornerRadius(6),
+            Foreground = brush,
             Content = opens
                 ? YYChrome.MakeOpenContent(label, brush, iconSize: 8.5, fontSize: 11.5, explicitTextBrush: true)
                 : new TextBlock { Text = label, FontSize = 11.5, Foreground = brush },
@@ -1776,7 +1706,8 @@ public sealed class DesktopCaptionWindow : Window
     {
         try
         {
-            SystemBackdrop = new TransparentSystemBackdrop();
+            if (DesktopAcrylicController.IsSupported())
+                SystemBackdrop = new DesktopAcrylicBackdrop();
 
             if (AppWindow?.Presenter is OverlappedPresenter op)
             {
@@ -1784,24 +1715,18 @@ public sealed class DesktopCaptionWindow : Window
                 op.IsResizable = false;
                 op.IsMaximizable = false;
                 op.IsMinimizable = false;
-                op.SetBorderAndTitleBar(false, false);
+                // Native Win11 rounded corners, crisp hairline border, and drop shadow — matches MiniPlayerWindow.
+                op.SetBorderAndTitleBar(true, false);
             }
 
             IntPtr hwnd = WindowNative.GetWindowHandle(this);
             if (hwnd != IntPtr.Zero)
             {
                 nint ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-                ex |= WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-                if (_service.Locked) ex |= WS_EX_TRANSPARENT;
+                ex |= WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                if (_service.Locked) ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
                 SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
-                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-
-                var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-                DwmExtendFrameIntoClientArea(hwnd, ref margins);
-                int cornerPref = DWMWCP_DONOTROUND;
-                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
-                uint borderNone = DWMWA_COLOR_NONE;
-                DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderNone, sizeof(uint));
+                if (_service.Locked) SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
             }
         }
         catch { }
@@ -1811,25 +1736,17 @@ public sealed class DesktopCaptionWindow : Window
     {
         try
         {
-            IntPtr hwnd = WindowNative.GetWindowHandle(this);
-            if (hwnd == IntPtr.Zero) return;
-            nint ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-            ex = (locked || _pauseFaded) ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
-            SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
             if (locked)
             {
-                _quickSheetOpen = false;
-                _bookPickerOpen = false;
-                _quickSheetHost.Visibility = Visibility.Collapsed;
+                ClosePopovers();
                 if (_coverFlipped) ToggleCoverFlip();
                 SetHovered(false);
-                UpdateNoActivateStyle();
-                SyncGeometry(snap: false);
             }
             else
             {
                 SetCursorDodge(false);
             }
+            ApplyWindowAlpha();
         }
         catch { }
     }
@@ -1886,32 +1803,66 @@ public sealed class DesktopCaptionWindow : Window
         catch { }
     }
 
+    private void EnsurePopoverFlyout()
+    {
+        if (_popoverFlyout is not null) return;
+        var flyout = new Flyout
+        {
+            Content = _quickSheetHost,
+            Placement = FlyoutPlacementMode.Top,
+            ShouldConstrainToRootBounds = false,
+            FlyoutPresenterStyle = (Style)Application.Current.Resources["YYFloatFlyoutPresenterStyle"],
+        };
+        flyout.Closed += (_, _) =>
+        {
+            if (!_quickSheetOpen && !_bookPickerOpen) return;
+            _quickSheetOpen = false;
+            _bookPickerOpen = false;
+            UpdateNoActivateStyle();
+            UpdateChromeVisibility();
+        };
+        _popoverFlyout = flyout;
+    }
+
+    private void ShowPopoverFlyout(double width)
+    {
+        EnsurePopoverFlyout();
+        _quickSheetHost.Width = width;
+        ApplyRootTheme();
+        UpdateNoActivateStyle();
+        UpdateChromeVisibility();
+        try
+        {
+            _popoverFlyout?.ShowAt(_cardBorder, new FlyoutShowOptions
+            {
+                Placement = FlyoutPlacementMode.Top,
+                ShowMode = PickerNeedsKeyboard ? FlyoutShowMode.Standard : FlyoutShowMode.Transient,
+            });
+        }
+        catch { }
+    }
+
     private void ClosePopovers()
     {
         if (!HasOpenPopover) return;
         _quickSheetOpen = false;
         _bookPickerOpen = false;
-        _quickSheetHost.Visibility = Visibility.Collapsed;
+        try { _popoverFlyout?.Hide(); } catch { }
         UpdateNoActivateStyle();
         UpdateChromeVisibility();
-        SyncGeometry(snap: false);
     }
 
     private void ToggleQuickSheet()
     {
-        bool open = !_quickSheetOpen;
-        _bookPickerOpen = false;
-        _quickSheetOpen = open;
         if (_quickSheetOpen)
         {
-            var sheetBg = IsDarkTheme ? Color.FromArgb(255, 22, 23, 26) : Colors.White;
-            _quickSheetHost.Background = new SolidColorBrush(sheetBg);
-            RebuildQuickSheet();
+            ClosePopovers();
+            return;
         }
-        _quickSheetHost.Visibility = HasOpenPopover ? Visibility.Visible : Visibility.Collapsed;
-        UpdateNoActivateStyle();
-        UpdateChromeVisibility();
-        SyncGeometry(snap: false);
+        _bookPickerOpen = false;
+        _quickSheetOpen = true;
+        RebuildQuickSheet();
+        ShowPopoverFlyout(420);
     }
 
     private void ToggleBookPicker() => SetBookPickerOpen(!_bookPickerOpen);
@@ -1919,22 +1870,21 @@ public sealed class DesktopCaptionWindow : Window
     private void SetBookPickerOpen(bool open)
     {
         if (_service.Locked && open) return;
-        _quickSheetOpen = false;
-        _bookPickerOpen = open;
-        if (_bookPickerOpen)
+        if (!open)
         {
-            _service.RefreshCatalogInBackground();
-            if (_pickerFilter.Kind == CaptionBookFilterKind.Collection &&
-                !_service.CatalogCollections.Any(c => string.Equals(c.Id, _pickerFilter.CollectionId, StringComparison.Ordinal)))
-            {
-                _pickerFilter = CaptionBookFilter.All;
-            }
-            RebuildBookPicker();
+            ClosePopovers();
+            return;
         }
-        _quickSheetHost.Visibility = HasOpenPopover ? Visibility.Visible : Visibility.Collapsed;
-        UpdateNoActivateStyle();
-        UpdateChromeVisibility();
-        SyncGeometry(snap: false);
+        _quickSheetOpen = false;
+        _bookPickerOpen = true;
+        _service.RefreshCatalogInBackground();
+        if (_pickerFilter.Kind == CaptionBookFilterKind.Collection &&
+            !_service.CatalogCollections.Any(c => string.Equals(c.Id, _pickerFilter.CollectionId, StringComparison.Ordinal)))
+        {
+            _pickerFilter = CaptionBookFilter.All;
+        }
+        RebuildBookPicker();
+        ShowPopoverFlyout(380);
     }
 
     private void HandleDoubleClick()
@@ -2028,34 +1978,11 @@ public sealed class DesktopCaptionWindow : Window
         if (AppWindow is null) return;
         double scale = ThemeHelper.GetWindowScale(this);
         var (cardW, cardH) = CardDimensions(_service.Settings, _service.EffectiveShowCover, !_service.IsSessionActive);
-        _cardBorder.Width = cardW;
-        _cardBorder.Height = cardH;
-        double popoverH = 0.0;
-        if (_quickSheetOpen)
-        {
-            popoverH = 410.0;
-        }
-        else if (_bookPickerOpen)
-        {
-            var all = _service.CatalogBooks;
-            if (all.Count == 0)
-            {
-                popoverH = 196.0;
-            }
-            else
-            {
-                int visibleCount = DesktopCaptionService.FilterCatalog(all, _pickerFilter, _pickerQuery).Count;
-                double rowsH = visibleCount == 0 ? 72.0 : Math.Min(232.0, Math.Min(visibleCount, 5) * 52.0);
-                popoverH = 184.0 + rowsH;
-            }
-        }
-        double wDip = (HasOpenPopover ? Math.Max(cardW, 428.0) : cardW) + 24.0;
-        double hDip = cardH + 22.0 + popoverH;
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
 
         var clamped = _service.ClampFrame(
-            width: wDip * scale,
-            height: hDip * scale,
+            width: cardW * scale,
+            height: cardH * scale,
             screenW: work.Width,
             screenH: work.Height,
             insetTop: 0,
@@ -2108,7 +2035,6 @@ public sealed class DesktopCaptionWindow : Window
             if (_closed || !_bookPickerOpen) return;
             PopulateBookPickerContent();
             UpdateNoActivateStyle();
-            SyncGeometry(snap: false);
         });
     }
 
@@ -2122,12 +2048,7 @@ public sealed class DesktopCaptionWindow : Window
             if (_builtVertical != isVert || _builtShowCover != _service.EffectiveShowCover || _builtBackdrop != _service.Backdrop || _builtIdle != isIdle)
             {
                 RebuildCardLayout(isVert);
-                if (_quickSheetOpen)
-        {
-            var sheetBg = IsDarkTheme ? Color.FromArgb(255, 22, 23, 26) : Colors.White;
-            _quickSheetHost.Background = new SolidColorBrush(sheetBg);
-            RebuildQuickSheet();
-        }
+                if (_quickSheetOpen) RebuildQuickSheet();
                 else if (_bookPickerOpen) RebuildBookPicker();
             }
             RefreshCardChrome();
@@ -2149,13 +2070,10 @@ public sealed class DesktopCaptionWindow : Window
         _pauseFaded = faded;
         if (faded)
         {
-            _quickSheetOpen = false;
-            _bookPickerOpen = false;
-            _quickSheetHost.Visibility = Visibility.Collapsed;
-            UpdateNoActivateStyle();
+            ClosePopovers();
             SetHovered(false);
         }
-        ApplyTransparentFlag();
+        ApplyWindowAlpha();
         double target = faded ? 0.0 : 1.0;
         double step = faded ? 1.0 / 18 : 1.0 / 7; // ~600ms out, ~230ms back
         _fadeTimer?.Stop();
@@ -2171,20 +2089,10 @@ public sealed class DesktopCaptionWindow : Window
         _fadeTimer.Start();
     }
 
-    private void ApplyTransparentFlag()
-    {
-        try
-        {
-            IntPtr hwnd = WindowNative.GetWindowHandle(this);
-            if (hwnd == IntPtr.Zero) return;
-            nint ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-            ex = (_service.Locked || _pauseFaded) ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
-            SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
-        }
-        catch { }
-    }
-
-    /// <summary>Window alpha = pause fade × cursor dodge (16%).</summary>
+    /// <summary>
+    /// Applies click-through and opacity via WS_EX_LAYERED only when locked or faded;
+    /// strips WS_EX_LAYERED at full interactive opacity so Win11 Acrylic stays crisp with zero white backing.
+    /// </summary>
     private void ApplyWindowAlpha()
     {
         try
@@ -2192,7 +2100,16 @@ public sealed class DesktopCaptionWindow : Window
             IntPtr hwnd = WindowNative.GetWindowHandle(this);
             if (hwnd == IntPtr.Zero) return;
             double a = _fadeAlpha * (_cursorDodging ? 41.0 / 255.0 : 1.0);
-            SetLayeredWindowAttributes(hwnd, 0, (byte)Math.Round(Math.Clamp(a, 0.0, 1.0) * 255), LWA_ALPHA);
+            byte alpha = (byte)Math.Round(Math.Clamp(a, 0.0, 1.0) * 255);
+            bool clickThrough = _service.Locked || _pauseFaded;
+            bool needLayered = clickThrough || alpha < 255;
+
+            nint ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+            nint next = ex;
+            next = clickThrough ? (next | WS_EX_TRANSPARENT) : (next & ~WS_EX_TRANSPARENT);
+            next = needLayered ? (next | WS_EX_LAYERED) : (next & ~WS_EX_LAYERED);
+            if (next != ex) SetWindowLongPtr(hwnd, GWL_EXSTYLE, next);
+            if (needLayered) SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
         }
         catch { }
     }

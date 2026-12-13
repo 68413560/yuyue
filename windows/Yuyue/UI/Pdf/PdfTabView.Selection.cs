@@ -616,6 +616,37 @@ public sealed partial class PdfTabView
         PdfSelDeleteBtn.Background = ThemeHelper.Brush(Color.FromArgb(dark ? (byte)34 : (byte)20, p.Danger.R, p.Danger.G, p.Danger.B));
     }
 
+    private static void SetPdfSelectionActionTile(Button btn, string iconName, string label, SolidColorBrush fg)
+    {
+        string text = L10n.T(label);
+        var tile = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 3,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        tile.Children.Add(new Border
+        {
+            Height = 16,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = YYIcons.Make(iconName, 14, fg),
+        });
+        tile.Children.Add(L10n.Skip(new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            Foreground = fg,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        }));
+        btn.Foreground = fg;
+        btn.Content = tile;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, text);
+    }
+
     private void ShowPdfSelectionCard(Canvas overlay, int pageIndex, PdfPageLayout layout)
     {
         int r0 = (_selEndPage > _selPage && pageIndex == _selEndPage) ? 0 : _selStart;
@@ -640,9 +671,15 @@ public sealed partial class PdfTabView
         PdfSwatchDotted.BorderBrush = activeStyle == MarkStyle.Dotted ? ringBrush : clearBrush;
 
         bool hasNote = _editingMark is not null && !string.IsNullOrWhiteSpace(_editingMark.Note);
+        var pSel = ThemeHelper.Palette(dark);
+        var pdfActionFg = ThemeHelper.Brush(pSel.T1);
         PdfSelNotePreviewBox.Visibility = hasNote ? Visibility.Visible : Visibility.Collapsed;
         PdfSelNotePreviewText.Text = hasNote ? _editingMark!.Note! : "";
-        PdfSelNoteBtn.Content = L10n.T(hasNote ? "编辑想法" : "想法");
+        SetPdfSelectionActionTile(PdfSelNoteBtn, "notes-edit", hasNote ? "编辑想法" : "想法", pdfActionFg);
+        SetPdfSelectionActionTile(PdfSelSpeakBtn, "speaker", "从此处朗读", pdfActionFg);
+        SetPdfSelectionActionTile(PdfSelLookupBtn, "char-book", "查词", pdfActionFg);
+        SetPdfSelectionActionTile(PdfSelTranslateBtn, "translate", "翻译", pdfActionFg);
+        SetPdfSelectionActionTile(PdfSelCopyBtn, "copy", "复制", pdfActionFg);
         if (_editingMark is not null)
         {
             RefreshPdfDeleteButtonVisual(dark);

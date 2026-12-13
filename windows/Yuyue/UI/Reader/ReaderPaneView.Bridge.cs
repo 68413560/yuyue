@@ -2292,6 +2292,37 @@ public sealed partial class ReaderPaneView
         SelectionExtraRow.Visibility = _selectionCardExpanded ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private static void SetSelectionActionTile(Button btn, string iconName, string label, SolidColorBrush fg)
+    {
+        string text = L10n.T(label);
+        var tile = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 3,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        tile.Children.Add(new Border
+        {
+            Height = 16,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = YYIcons.Make(iconName, 14, fg),
+        });
+        tile.Children.Add(L10n.Skip(new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            Foreground = fg,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        }));
+        btn.Foreground = fg;
+        btn.Content = tile;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, text);
+    }
+
     private void ShowSelectionCard(ReaderRect rect, Mark? existingMark, Mark? overlappingMark = null)
     {
         WordCard.Visibility = Visibility.Collapsed;
@@ -2351,8 +2382,15 @@ public sealed partial class ReaderPaneView
         {
             DeleteMarkBtn.Visibility = Visibility.Collapsed;
         }
-        SelectionThoughtBtn.Content = L10n.T(hasNote ? "编辑想法" : "想法");
-        SelectionThoughtBtn.Foreground = ThemeHelper.Brush(p.T1);
+        var actionFg = ThemeHelper.Brush(p.T1);
+        SetSelectionActionTile(SelectionThoughtBtn, "notes-edit", hasNote ? "编辑想法" : "想法", actionFg);
+        SetSelectionActionTile(SelectionSpeakBtn, "speaker", "从此处朗读", actionFg);
+        SetSelectionActionTile(SelectionAskBtn, "sparkle", "问书伴", actionFg);
+        SetSelectionActionTile(SelectionTranslateBtn, "translate", "翻译", actionFg);
+        SetSelectionActionTile(SelectionCopyBtn, "copy", "复制", actionFg);
+        SetSelectionActionTile(SelectionColorBtn, "highlighter", "着色", actionFg);
+        SetSelectionActionTile(SelectionShareBtn, "share", "分享", actionFg);
+        SetSelectionActionTile(SelectionShadowBtn, "waveform", "跟读", actionFg);
 
         if (hasNote && existingMark is not null)
         {
@@ -2394,8 +2432,8 @@ public sealed partial class ReaderPaneView
         SelectionCard.IsHitTestVisible = true;
         UiTypography.ApplyTree(SelectionCard);
         int visibleWebRows = webInRail ? Math.Min(3, webRows) : 0;
-        double baseH = (hasNote ? 140 : 96) + (visibleWebRows > 0 ? 12 + visibleWebRows * 44 : 0);
-        PositionOverlayCard(SelectionCard, rect, 336, baseH);
+        double baseH = (hasNote ? 156 : 112) + (visibleWebRows > 0 ? 12 + visibleWebRows * 44 : 0);
+        PositionOverlayCard(SelectionCard, rect, 368, baseH);
         SelectionCard.Visibility = Visibility.Visible;
     }
 

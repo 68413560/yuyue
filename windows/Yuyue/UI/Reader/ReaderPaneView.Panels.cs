@@ -1494,9 +1494,9 @@ public sealed partial class ReaderPaneView
                 Height = 26,
                 MinHeight = 26,
                 Padding = new Thickness(10, 0, 10, 0),
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(6),
                 BorderThickness = new Thickness(1),
-                Background = ThemeHelper.Brush(picked.Count > 0 ? delBp.DryFill : p.Inset),
+                Background = ThemeHelper.Brush(picked.Count > 0 ? p.Card : p.Inset),
                 BorderBrush = ThemeHelper.Brush(picked.Count > 0 ? delBp.DangerStroke : p.Line),
                 Foreground = ThemeHelper.Brush(picked.Count > 0 ? delBp.DangerInk : p.T3),
                 IsEnabled = picked.Count > 0,
@@ -4021,10 +4021,12 @@ public sealed partial class ReaderPaneView
         AutomationProperties.SetName(modelBtn, L10n.T("切换服务商与模型"));
         modelBtn.Click += (_, _) => ShowCompanionModelSwitcherFlyout(modelBtn, dark);
 
+        var sendTc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
+        var sendOnAccent = ThemeHelper.OnAccentFill(sendTc.Fill);
         var sendBp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
         var sendIcon = _companionBusy
             ? (FrameworkElement)new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = ThemeHelper.Brush(sendBp.DangerInk) }
-            : YYIcons.Make("arrow-up", 13, ThemeHelper.Brush(sendBp.Ink));
+            : YYIcons.Make("arrow-up", 13, ThemeHelper.Brush(sendOnAccent));
         sendIcon.VerticalAlignment = VerticalAlignment.Center;
         var sendBtn = new Button
         {
@@ -4034,10 +4036,10 @@ public sealed partial class ReaderPaneView
             Height = 28,
             MinHeight = 28,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(_companionBusy ? 1 : sendBp.MainBorderWidth),
-            Background = ThemeHelper.Brush(sendBp.DryFill),
-            BorderBrush = ThemeHelper.Brush(_companionBusy ? sendBp.DangerStroke : sendBp.Stroke),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Background = ThemeHelper.Brush(_companionBusy ? p.Card : sendTc.Fill),
+            BorderBrush = ThemeHelper.Brush(_companionBusy ? sendBp.DangerStroke : sendTc.Fill),
             VerticalAlignment = VerticalAlignment.Center,
             Content = sendIcon,
         };

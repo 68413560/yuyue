@@ -119,7 +119,7 @@
                     HorizontalAlignment="Left"
                     VerticalAlignment="Top"
                     Padding="10,8"
-                    CornerRadius="10"
+                    CornerRadius="8"
                     Background="{ThemeResource YYCardBrush}"
                     BorderBrush="{ThemeResource YYLineBrush}"
                     BorderThickness="1">
@@ -173,21 +173,17 @@
 
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" MinWidth="2" />
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="PdfSelNoteBtn" Grid.Column="0" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="想法" FontSize="11.5" Click="PdfSelNote_Click" />
-                            <Button Grid.Column="2" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="从此处朗读" FontSize="11.5" Click="PdfSelSpeak_Click" />
-                            <Button Grid.Column="4" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="查词" FontSize="11.5" Click="PdfSelLookup_Click" />
-                            <Button Grid.Column="6" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="翻译" FontSize="11.5" Foreground="{ThemeResource YYAccentBrush}" Click="PdfSelTranslate_Click" />
-                            <Button Grid.Column="8" Style="{StaticResource YYTextActionButtonStyle}" Padding="7,4" MinHeight="28" Content="复制" FontSize="11.5" Click="PdfSelCopy_Click" />
+                            <Button x:Name="PdfSelNoteBtn" Grid.Column="0" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="6,5" MinHeight="40" CornerRadius="6" Content="想法" FontSize="11" Click="PdfSelNote_Click" />
+                            <Button x:Name="PdfSelSpeakBtn" Grid.Column="1" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="6,5" MinHeight="40" CornerRadius="6" Content="从此处朗读" FontSize="11" Click="PdfSelSpeak_Click" />
+                            <Button x:Name="PdfSelLookupBtn" Grid.Column="2" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="6,5" MinHeight="40" CornerRadius="6" Content="查词" FontSize="11" Click="PdfSelLookup_Click" />
+                            <Button x:Name="PdfSelTranslateBtn" Grid.Column="3" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="6,5" MinHeight="40" CornerRadius="6" Content="翻译" FontSize="11" Click="PdfSelTranslate_Click" />
+                            <Button x:Name="PdfSelCopyBtn" Grid.Column="4" HorizontalAlignment="Stretch" Style="{StaticResource YYTextActionButtonStyle}" Padding="6,5" MinHeight="40" CornerRadius="6" Content="复制" FontSize="11" Click="PdfSelCopy_Click" />
                         </Grid>
                     </StackPanel>
                 </Border>

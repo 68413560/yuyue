@@ -443,15 +443,15 @@ public sealed partial class SettingsView
                 MinWidth = 240,
             };
 
-            // Live Light + Dark mini preview strip backed by Core resolve_tint
+            // Live Light + Dark mini preview strip backed by Core resolve_tint (Win11 Fluent 2 solid accent buttons)
             var lightBtnPreview = new Border
             {
-                CornerRadius = new CornerRadius(5),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(7, 2, 7, 2),
-                Background = ThemeHelper.Brush(Microsoft.UI.Colors.White),
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(8, 3, 8, 3),
+                HorizontalAlignment = HorizontalAlignment.Left,
             };
-            var lightBtnText = new TextBlock { Text = L10n.T("预览"), FontSize = 10.5, FontWeight = FontWeights.SemiBold };
+            var lightBtnText = new TextBlock { Text = L10n.T("主按钮"), FontSize = 10.5, FontWeight = FontWeights.SemiBold };
             lightBtnPreview.Child = lightBtnText;
             var lightSwitchPreview = new Border
             {
@@ -470,10 +470,10 @@ public sealed partial class SettingsView
             };
             var lightTile = new Border
             {
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(6),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 6, 8, 6),
-                Background = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 248, 245, 240)),
+                Background = ThemeHelper.Brush(ThemeHelper.Palette(false).Bg),
                 Child = new StackPanel
                 {
                     Spacing = 6,
@@ -484,7 +484,7 @@ public sealed partial class SettingsView
                             ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } },
                             Children =
                             {
-                                new TextBlock { Text = L10n.T("浅色"), FontSize = 10, Foreground = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 110, 107, 104)), VerticalAlignment = VerticalAlignment.Center },
+                                new TextBlock { Text = L10n.T("浅色"), FontSize = 10, Foreground = ThemeHelper.Brush(ThemeHelper.Palette(false).T2), VerticalAlignment = VerticalAlignment.Center },
                             },
                         },
                         lightBtnPreview,
@@ -499,12 +499,12 @@ public sealed partial class SettingsView
 
             var darkBtnPreview = new Border
             {
-                CornerRadius = new CornerRadius(5),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(7, 2, 7, 2),
-                Background = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 27, 28, 30)),
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(8, 3, 8, 3),
+                HorizontalAlignment = HorizontalAlignment.Left,
             };
-            var darkBtnText = new TextBlock { Text = L10n.T("预览"), FontSize = 10.5, FontWeight = FontWeights.SemiBold };
+            var darkBtnText = new TextBlock { Text = L10n.T("主按钮"), FontSize = 10.5, FontWeight = FontWeights.SemiBold };
             darkBtnPreview.Child = darkBtnText;
             var darkSwitchPreview = new Border
             {
@@ -523,10 +523,10 @@ public sealed partial class SettingsView
             };
             var darkTile = new Border
             {
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(6),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 6, 8, 6),
-                Background = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 26, 22, 19)),
+                Background = ThemeHelper.Brush(ThemeHelper.Palette(true).Bg),
                 Child = new StackPanel
                 {
                     Spacing = 6,
@@ -537,7 +537,7 @@ public sealed partial class SettingsView
                             ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } },
                             Children =
                             {
-                                new TextBlock { Text = L10n.T("深色"), FontSize = 10, Foreground = ThemeHelper.Brush(Windows.UI.Color.FromArgb(255, 154, 152, 149)), VerticalAlignment = VerticalAlignment.Center },
+                                new TextBlock { Text = L10n.T("深色"), FontSize = 10, Foreground = ThemeHelper.Brush(ThemeHelper.Palette(true).T2), VerticalAlignment = VerticalAlignment.Center },
                             },
                         },
                         darkBtnPreview,
@@ -554,19 +554,18 @@ public sealed partial class SettingsView
             {
                 string hex = $"#{col.R:X2}{col.G:X2}{col.B:X2}";
                 var pal = ThemeHelper.ResolveTintPalette(hex);
-                var lInk = ThemeHelper.ParseTintHex(pal.Light.ButtonInk, tc.Accent);
                 var lStroke = ThemeHelper.ParseTintHex(pal.Light.ButtonStroke, tc.Edge);
                 var lFill = ThemeHelper.ParseTintHex(pal.Light.Fill, tc.Fill);
-                lightBtnText.Foreground = ThemeHelper.Brush(lInk);
-                lightBtnPreview.BorderBrush = ThemeHelper.Brush(lStroke);
+                lightBtnPreview.Background = ThemeHelper.Brush(lFill);
+                lightBtnText.Foreground = ThemeHelper.Brush(ThemeHelper.OnAccentFill(lFill));
                 lightTile.BorderBrush = ThemeHelper.Brush(Windows.UI.Color.FromArgb(120, lStroke.R, lStroke.G, lStroke.B));
                 lightSwitchPreview.Background = ThemeHelper.Brush(lFill);
 
                 var dInk = ThemeHelper.ParseTintHex(pal.Dark.ButtonInk, tc.Accent);
                 var dStroke = Windows.UI.Color.FromArgb(112, dInk.R, dInk.G, dInk.B);
                 var dFill = ThemeHelper.ParseTintHex(pal.Dark.Fill, tc.Fill);
-                darkBtnText.Foreground = ThemeHelper.Brush(dInk);
-                darkBtnPreview.BorderBrush = ThemeHelper.Brush(dStroke);
+                darkBtnPreview.Background = ThemeHelper.Brush(dFill);
+                darkBtnText.Foreground = ThemeHelper.Brush(ThemeHelper.OnAccentFill(dFill));
                 darkTile.BorderBrush = ThemeHelper.Brush(dStroke);
                 darkSwitchPreview.Background = ThemeHelper.Brush(dFill);
             }
@@ -616,7 +615,7 @@ public sealed partial class SettingsView
         {
             var hexPill = new Border
             {
-                CornerRadius = new CornerRadius(999),
+                CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(7, 2, 7, 2),
                 Background = ThemeHelper.Brush(tc.AccentSoft),
                 BorderBrush = ThemeHelper.Brush(Windows.UI.Color.FromArgb(150, tc.Edge.R, tc.Edge.G, tc.Edge.B)),

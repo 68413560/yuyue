@@ -37,7 +37,7 @@ internal static class DesktopCaptionDialog
         bool previewReady = false;
 
         Color PreviewSceneBg(bool light) =>
-            light ? Color.FromArgb(255, 233, 238, 244) : Color.FromArgb(255, 19, 22, 29);
+            light ? ThemeHelper.Palette(false).Inset : Color.FromArgb(255, 22, 20, 18);
 
         Color PreviewCardBorder(CaptionBackdropPreset preset, bool sysDark) => preset switch
         {
@@ -45,22 +45,22 @@ internal static class DesktopCaptionDialog
             CaptionBackdropPreset.Pine => Color.FromArgb(40, 214, 236, 224),
             CaptionBackdropPreset.Indigo => Color.FromArgb(40, 186, 216, 255),
             CaptionBackdropPreset.Obsidian => Color.FromArgb(32, 255, 255, 255),
-            _ => sysDark ? Color.FromArgb(32, 255, 255, 255) : Color.FromArgb(24, 24, 24, 27),
+            _ => ThemeHelper.Palette(sysDark).Line,
         };
 
         var root = new StackPanel { Spacing = 14, Width = 580 };
 
-        // Live 样张 container showing chosen backdrop material & opacity over day/night desktop scene
+        // Live 样张 container showing chosen backdrop material & opacity over day/night warm stationery scene
         var previewCard = new Border
         {
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 6, 10, 6),
             BorderThickness = new Thickness(1),
             Child = previewWeb,
         };
         var previewFrame = new Border
         {
-            CornerRadius = new CornerRadius(16),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10),
             BorderThickness = new Thickness(1),
             BorderBrush = ThemeHelper.Brush(p.Line),
@@ -156,7 +156,13 @@ internal static class DesktopCaptionDialog
             Content = pickerChips,
         };
         var pickerList = new StackPanel { Spacing = 4 };
-        var pickerSearch = new TextBox { PlaceholderText = L10n.T("搜索书名或作者…"), FontSize = 12 };
+        var pickerSearch = new TextBox
+        {
+            Style = (Style)Application.Current.Resources["YYSingleLineTextBoxStyle"],
+            PlaceholderText = L10n.T("搜索书名或作者…"),
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
 
         void SyncActiveBookHeader()
         {
@@ -215,7 +221,7 @@ internal static class DesktopCaptionDialog
                         MinWidth = 17,
                         MinHeight = 16,
                         Padding = new Thickness(5, 0, 5, 0),
-                        CornerRadius = new CornerRadius(8),
+                        CornerRadius = new CornerRadius(4),
                         Background = active ? new SolidColorBrush(countBadgeBg) : new SolidColorBrush(Colors.Transparent),
                         Child = new TextBlock
                         {
@@ -231,11 +237,11 @@ internal static class DesktopCaptionDialog
                     {
                         Height = 27,
                         MinHeight = 27,
-                        Padding = new Thickness(12, 0, 8, 0),
-                        CornerRadius = new CornerRadius(14),
+                        Padding = new Thickness(10, 0, 8, 0),
+                        CornerRadius = new CornerRadius(6),
                         Background = active ? ThemeHelper.Brush(p.Card) : new SolidColorBrush(idleFill),
                         BorderBrush = active ? new SolidColorBrush(selectedBorder) : new SolidColorBrush(Colors.Transparent),
-                        BorderThickness = new Thickness(active ? 0.75 : 0),
+                        BorderThickness = new Thickness(active ? 1 : 0),
                         UseSystemFocusVisuals = false,
                         Content = tabRow,
                     };
@@ -304,13 +310,7 @@ internal static class DesktopCaptionDialog
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 });
                 row.Children.Add(col);
-                var glyph = new TextBlock
-                {
-                    Text = isPlaying ? "❚❚" : "▶",
-                    FontSize = 11,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = isActive ? new SolidColorBrush(accent) : ThemeHelper.Brush(p.T2),
-                };
+                var glyph = YYIcons.Make(isPlaying ? "pause" : "play", 11, isActive ? new SolidColorBrush(accent) : ThemeHelper.Brush(p.T2), filled: true);
                 Grid.SetColumn(glyph, 1);
                 row.Children.Add(glyph);
 
@@ -319,7 +319,7 @@ internal static class DesktopCaptionDialog
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Padding = new Thickness(8, 5, 8, 5),
-                    CornerRadius = new CornerRadius(8),
+                    CornerRadius = new CornerRadius(6),
                     Background = new SolidColorBrush(isActive ? Color.FromArgb(22, accent.R, accent.G, accent.B) : Colors.Transparent),
                     BorderThickness = new Thickness(0),
                     Content = row,
@@ -372,7 +372,7 @@ internal static class DesktopCaptionDialog
         {
             Width = 28,
             Height = 28,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(6),
             Background = new SolidColorBrush(Color.FromArgb(28, accent.R, accent.G, accent.B)),
             Child = YYIcons.Make("shelf", size: 14, stroke: new SolidColorBrush(accent), filled: false),
         };
@@ -392,7 +392,7 @@ internal static class DesktopCaptionDialog
 
         root.Children.Add(new Border
         {
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12),
             BorderThickness = new Thickness(1),
             BorderBrush = ThemeHelper.Brush(p.Line),
@@ -455,7 +455,7 @@ internal static class DesktopCaptionDialog
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(4, 6, 4, 6),
-                CornerRadius = new CornerRadius(9),
+                CornerRadius = new CornerRadius(6),
                 Content = stack,
             };
             btn.Click += (_, _) =>

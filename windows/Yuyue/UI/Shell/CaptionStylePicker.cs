@@ -80,7 +80,7 @@ internal static class CaptionStylePicker
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(9, 7, 9, 7),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(6),
             Background = bg,
             BorderBrush = new SolidColorBrush(selected ? accent : Color.FromArgb(0, 0, 0, 0)),
             BorderThickness = new Thickness(selected ? 1.5 : 0),

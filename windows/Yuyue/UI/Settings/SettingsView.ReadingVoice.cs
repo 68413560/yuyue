@@ -792,9 +792,11 @@ public sealed partial class SettingsView
         var capOpenBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
-            Height = 28,
-            MinHeight = 28,
-            Content = YYChrome.MakeOpenContent("调整", dark),
+            Height = 30,
+            MinHeight = 30,
+            Padding = new Thickness(12, 0, 12, 0),
+            CornerRadius = new CornerRadius(6),
+            Content = L10n.T("外观与样式"),
         };
         capOpenBtn.Click += async (_, _) =>
         {
@@ -1314,14 +1316,15 @@ public sealed partial class SettingsView
 
             var rowActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
 
-            var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
+            var voiceTc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
+            var voiceOnAccent = ThemeHelper.OnAccentFill(voiceTc.Fill);
             var prevInner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            prevInner.Children.Add(YYIcons.Make(isPrev ? "stop" : "play", 10, ThemeHelper.Brush(isPrev ? bp.Ink : pVoice.T1), filled: true));
+            prevInner.Children.Add(YYIcons.Make(isPrev ? "stop" : "play", 10, ThemeHelper.Brush(isPrev ? voiceOnAccent : pVoice.T1), filled: true));
             prevInner.Children.Add(L10n.Skip(new TextBlock
             {
                 Text = L10n.T(isPrev ? "停止" : "试听"),
                 FontSize = 11.5,
-                Foreground = ThemeHelper.Brush(isPrev ? bp.Ink : pVoice.T1),
+                Foreground = ThemeHelper.Brush(isPrev ? voiceOnAccent : pVoice.T1),
                 VerticalAlignment = VerticalAlignment.Center,
             }));
             var prevBtn = new Button

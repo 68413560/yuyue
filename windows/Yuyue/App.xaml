@@ -24,14 +24,17 @@
                     <SolidColorBrush x:Key="YYText2Brush" Color="#635F5B" />
                     <SolidColorBrush x:Key="YYText3Brush" Color="#8C8781" />
                     <SolidColorBrush x:Key="YYAccentBrush" Color="#8A653F" />
-                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#148A653F" />
-                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#388A653F" />
-                    <SolidColorBrush x:Key="YYAccentButtonBgBrush" Color="#ADFFFFFF" />
-                    <SolidColorBrush x:Key="YYAccentButtonFgBrush" Color="#7B5937" />
-                    <SolidColorBrush x:Key="YYAccentButtonBorderBrush" Color="#BFA07E" />
-                    <SolidColorBrush x:Key="YYAccentButtonHoverBgBrush" Color="#178A653F" />
-                    <SolidColorBrush x:Key="YYAccentButtonHoverBorderBrush" Color="#8A653F" />
-                    <SolidColorBrush x:Key="YYAccentButtonPressBgBrush" Color="#268A653F" />
+                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#F3ECE3" />
+                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#BFA07E" />
+                    <SolidColorBrush x:Key="YYAccentButtonBgBrush" Color="#8A653F" />
+                    <SolidColorBrush x:Key="YYAccentButtonFgBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="YYAccentButtonBorderBrush" Color="#8A653F" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBgBrush" Color="#7E5933" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBorderBrush" Color="#7E5933" />
+                    <SolidColorBrush x:Key="YYAccentButtonPressBgBrush" Color="#724D27" />
+                    <SolidColorBrush x:Key="YYSoftAccentButtonFgBrush" Color="#7B5937" />
+                    <SolidColorBrush x:Key="YYSoftAccentButtonHoverBgBrush" Color="#1F8A653F" />
+                    <SolidColorBrush x:Key="YYSoftAccentButtonPressBgBrush" Color="#2E8A653F" />
                     <SolidColorBrush x:Key="YYActiveButtonBgBrush" Color="#F0ECE4" />
                     <SolidColorBrush x:Key="YYActiveButtonFgBrush" Color="#8E6F4E" />
                     <SolidColorBrush x:Key="YYActiveButtonBorderBrush" Color="#2B504436" />
@@ -176,14 +179,17 @@
                     <SolidColorBrush x:Key="YYText2Brush" Color="#A6A099" />
                     <SolidColorBrush x:Key="YYText3Brush" Color="#88837C" />
                     <SolidColorBrush x:Key="YYAccentBrush" Color="#A0754F" />
-                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#1CDBB790" />
-                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#38DBB790" />
-                    <SolidColorBrush x:Key="YYAccentButtonBgBrush" Color="#05FFFFFF" />
-                    <SolidColorBrush x:Key="YYAccentButtonFgBrush" Color="#DBB790" />
-                    <SolidColorBrush x:Key="YYAccentButtonBorderBrush" Color="#70DBB790" />
-                    <SolidColorBrush x:Key="YYAccentButtonHoverBgBrush" Color="#1DDBB790" />
-                    <SolidColorBrush x:Key="YYAccentButtonHoverBorderBrush" Color="#C7DBB790" />
-                    <SolidColorBrush x:Key="YYAccentButtonPressBgBrush" Color="#2EDBB790" />
+                    <SolidColorBrush x:Key="YYAccentSoftBrush" Color="#2D2722" />
+                    <SolidColorBrush x:Key="YYAccentEdgeBrush" Color="#6B5B4A" />
+                    <SolidColorBrush x:Key="YYAccentButtonBgBrush" Color="#A0754F" />
+                    <SolidColorBrush x:Key="YYAccentButtonFgBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="YYAccentButtonBorderBrush" Color="#A0754F" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBgBrush" Color="#AE835D" />
+                    <SolidColorBrush x:Key="YYAccentButtonHoverBorderBrush" Color="#AE835D" />
+                    <SolidColorBrush x:Key="YYAccentButtonPressBgBrush" Color="#966B45" />
+                    <SolidColorBrush x:Key="YYSoftAccentButtonFgBrush" Color="#DBB790" />
+                    <SolidColorBrush x:Key="YYSoftAccentButtonHoverBgBrush" Color="#24DBB790" />
+                    <SolidColorBrush x:Key="YYSoftAccentButtonPressBgBrush" Color="#34DBB790" />
                     <SolidColorBrush x:Key="YYActiveButtonBgBrush" Color="#0FFFFFFF" />
                     <SolidColorBrush x:Key="YYActiveButtonFgBrush" Color="#BEA07E" />
                     <SolidColorBrush x:Key="YYActiveButtonBorderBrush" Color="#24FFFFFF" />
@@ -1035,13 +1041,13 @@
                 </Setter>
             </Style>
 
-            <!-- Fluent 2 标准次要按钮（32px 高、9px 圆角、柔和边线 + 悬停微加深边线） -->
+            <!-- Fluent 2 标准次要按钮（32px 高、6px 圆角、柔和边线 + 悬停微加深边线） -->
             <Style x:Key="YYFluentButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource YYCardBrush}" />
                 <Setter Property="Foreground" Value="{ThemeResource YYText1Brush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource YYLineBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="9" />
+                <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="Height" Value="32" />
@@ -1116,13 +1122,13 @@
                 </Setter>
             </Style>
 
-            <!-- 柔和标签/状态次级按钮（细笔清框 .soft：极浅主题雾 + 淡主题边） -->
+            <!-- Fluent 2 柔和主题次级按钮（6px 圆角、浅主题底 + 淡主题边） -->
             <Style x:Key="YYFluentSoftAccentButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource YYAccentSoftBrush}" />
-                <Setter Property="Foreground" Value="{ThemeResource YYAccentButtonFgBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource YYSoftAccentButtonFgBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource YYAccentEdgeBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="9" />
+                <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="FontWeight" Value="Medium" />
@@ -1164,19 +1170,19 @@
                                     CornerRadius="{TemplateBinding CornerRadius}" />
                                 <Border
                                     x:Name="HoverOverlay"
-                                    Background="{ThemeResource YYAccentButtonHoverBgBrush}"
+                                    Background="{ThemeResource YYSoftAccentButtonHoverBgBrush}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />
                                 <Border
                                     x:Name="PressOverlay"
-                                    Background="{ThemeResource YYAccentButtonPressBgBrush}"
+                                    Background="{ThemeResource YYSoftAccentButtonPressBgBrush}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
                                     IsHitTestVisible="False" />
                                 <Border
                                     x:Name="HoverBorder"
-                                    BorderBrush="{ThemeResource YYAccentButtonBorderBrush}"
+                                    BorderBrush="{ThemeResource YYAccentEdgeBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="{TemplateBinding CornerRadius}"
                                     Opacity="0"
@@ -1198,13 +1204,13 @@
                 </Setter>
             </Style>
 
-            <!-- 已展开/停驻入口按钮（哑光暖石纸垫 + 轻暖灰边，如展开状态的「常用规则」） -->
+            <!-- 已展开/停驻入口按钮（Fluent 2 6px 圆角暖石纸垫 + 轻暖灰边） -->
             <Style x:Key="YYFluentActiveButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource YYActiveButtonBgBrush}" />
                 <Setter Property="Foreground" Value="{ThemeResource YYActiveButtonFgBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource YYActiveButtonBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="9" />
+                <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="FontSize" Value="12.5" />
                 <Setter Property="FontWeight" Value="Medium" />
@@ -1279,16 +1285,16 @@
                 </Setter>
             </Style>
 
-            <!-- 主操作按钮（细笔清框：干爽纸心 + 细主题边框 + 悬停微染） -->
+            <!-- Fluent 2 实心主题主操作按钮（6px 圆角、实心主题填充 + 高对比白字） -->
             <Style x:Key="YYFluentAccentButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource YYAccentButtonBgBrush}" />
                 <Setter Property="Foreground" Value="{ThemeResource YYAccentButtonFgBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource YYAccentButtonBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="9" />
+                <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="14,0" />
                 <Setter Property="FontSize" Value="12.5" />
-                <Setter Property="FontWeight" Value="Medium" />
+                <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Height" Value="32" />
                 <Setter Property="MinHeight" Value="32" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1361,13 +1367,13 @@
                 </Setter>
             </Style>
 
-            <!-- 细笔清框容器内嵌分段按钮（如 Split 导入主按钮与下拉箭头，透明常态 + 主题微染悬停层） -->
+            <!-- Fluent 2 实心主题容器内嵌分段按钮（如 Split 导入主按钮与下拉箭头，5px 内圆角 + 悬停加深层） -->
             <Style x:Key="YYAccentOverlayButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="Foreground" Value="{ThemeResource YYAccentButtonFgBrush}" />
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="CornerRadius" Value="5" />
                 <Setter Property="Height" Value="30" />
                 <Setter Property="MinHeight" Value="30" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />

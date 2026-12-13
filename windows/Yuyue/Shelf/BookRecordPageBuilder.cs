@@ -1721,12 +1721,12 @@ public sealed class BookRecordPageBuilder
                 Height = 28,
                 MinHeight = 28,
                 Padding = new Thickness(10, 0, 10, 0),
-                CornerRadius = new CornerRadius(14),
+                CornerRadius = new CornerRadius(6),
                 FontSize = 12,
                 Foreground = ThemeHelper.Brush(p.T2),
                 Background = ThemeHelper.Brush(p.Inset),
                 BorderBrush = ThemeHelper.Brush(p.Line),
-                BorderThickness = new Thickness(0.5),
+                BorderThickness = new Thickness(1),
                 VerticalAlignment = VerticalAlignment.Center,
                 UseSystemFocusVisuals = false,
             });
@@ -1781,8 +1781,7 @@ public sealed class BookRecordPageBuilder
 
     private Button MakeRecordButton(string label, bool main, YYPalette p, YYTintColors tint)
     {
-        bool dark = p.Card.R < 128;
-        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
+        var onAccent = ThemeHelper.OnAccentFill(tint.Fill);
         return new Button
         {
             Style = (Style)Application.Current.Resources[main ? "YYFluentAccentButtonStyle" : "YYFluentButtonStyle"],
@@ -1790,21 +1789,20 @@ public sealed class BookRecordPageBuilder
             Height = 32,
             MinHeight = 32,
             Padding = new Thickness(14, 0, 14, 0),
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(6),
             FontSize = 12.5,
-            FontWeight = main ? Microsoft.UI.Text.FontWeights.Medium : Microsoft.UI.Text.FontWeights.Normal,
-            Foreground = ThemeHelper.Brush(main ? bp.Ink : p.T1),
-            Background = ThemeHelper.Brush(bp.DryFill),
-            BorderBrush = ThemeHelper.Brush(main ? bp.Stroke : bp.NeutralStroke),
-            BorderThickness = new Thickness(main ? bp.MainBorderWidth : 1),
+            FontWeight = main ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            Foreground = ThemeHelper.Brush(main ? onAccent : p.T1),
+            Background = ThemeHelper.Brush(main ? tint.Fill : p.Card),
+            BorderBrush = ThemeHelper.Brush(main ? tint.Fill : p.Line),
+            BorderThickness = new Thickness(1),
             UseSystemFocusVisuals = false,
         };
     }
 
     private Button MakeCompactCardButton(string label, bool main, YYPalette p, YYTintColors tint)
     {
-        bool dark = p.Card.R < 128;
-        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
+        var onAccent = ThemeHelper.OnAccentFill(tint.Fill);
         return new Button
         {
             Style = (Style)Application.Current.Resources[main ? "YYFluentAccentButtonStyle" : "YYFluentButtonStyle"],
@@ -1812,13 +1810,13 @@ public sealed class BookRecordPageBuilder
             Height = 26,
             MinHeight = 26,
             Padding = new Thickness(10, 0, 10, 0),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(6),
             FontSize = 11.5,
-            FontWeight = Microsoft.UI.Text.FontWeights.Medium,
-            Foreground = ThemeHelper.Brush(main ? bp.Ink : p.T2),
-            Background = ThemeHelper.Brush(Color.FromArgb(0, 0, 0, 0)),
-            BorderBrush = ThemeHelper.Brush(main ? bp.Stroke : bp.NeutralStrokeSoft),
-            BorderThickness = new Thickness(main ? bp.MainBorderWidth : 1),
+            FontWeight = main ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Medium,
+            Foreground = ThemeHelper.Brush(main ? onAccent : p.T2),
+            Background = ThemeHelper.Brush(main ? tint.Fill : p.Card),
+            BorderBrush = ThemeHelper.Brush(main ? tint.Fill : p.Line),
+            BorderThickness = new Thickness(1),
             UseSystemFocusVisuals = false,
         };
     }

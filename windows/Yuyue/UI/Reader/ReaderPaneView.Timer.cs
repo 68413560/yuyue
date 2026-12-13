@@ -203,9 +203,9 @@ public sealed partial class ReaderPaneView
         {
             Width = 30,
             Height = 30,
-            CornerRadius = new CornerRadius(15),
+            CornerRadius = new CornerRadius(6),
             Background = accentSoft,
-            Child = YYIcons.Make("cup.and.saucer", 14, accent),
+            Child = YYIcons.Make("coffee", 14, accent),
         };
         topRow.Children.Add(iconCircle);
 
@@ -236,31 +236,30 @@ public sealed partial class ReaderPaneView
         };
         var snoozeBtn = new Button
         {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
             Content = L10n.Tr("再读 10 分", "+10 min"),
             FontSize = 12,
             Height = 28,
             MinHeight = 28,
             Padding = new Thickness(12, 0, 12, 0),
-            CornerRadius = new CornerRadius(14),
-            Background = ThemeHelper.Brush(p.Inset),
-            Foreground = ThemeHelper.Brush(p.T1),
-            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
         };
         snoozeBtn.Click += (_, _) => RestReminderService.Shared.Snooze();
         actions.Children.Add(snoozeBtn);
 
         var okBtn = new Button
         {
+            Style = (Style)Application.Current.Resources["YYFluentAccentButtonStyle"],
             Content = L10n.Tr("知道了", "Got it"),
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
             Height = 28,
             MinHeight = 28,
             Padding = new Thickness(14, 0, 14, 0),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(6),
             Background = accent,
-            Foreground = eink ? ThemeHelper.Brush(p.Bg) : ThemeHelper.Brush(Colors.White),
-            BorderThickness = new Thickness(0),
+            BorderBrush = accent,
+            Foreground = eink ? ThemeHelper.Brush(p.Bg) : ThemeHelper.Brush(ThemeHelper.OnAccentFill(tc.Fill)),
         };
         okBtn.Click += (_, _) => RestReminderService.Shared.Acknowledge();
         actions.Children.Add(okBtn);
@@ -270,7 +269,7 @@ public sealed partial class ReaderPaneView
         {
             Width = 388,
             Padding = new Thickness(14, 11, 14, 11),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(8),
             Background = ThemeHelper.Brush(p.Card),
             BorderBrush = ThemeHelper.Brush(p.Line),
             BorderThickness = new Thickness(1),
@@ -660,7 +659,7 @@ public sealed partial class ReaderPaneView
 
             root.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = new CornerRadius(8),
                 Background = ThemeHelper.Brush(p.Inset),
                 BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(1),
@@ -734,7 +733,7 @@ public sealed partial class ReaderPaneView
                     MinWidth = 20,
                     MinHeight = 20,
                     Padding = new Thickness(0),
-                    CornerRadius = new CornerRadius(10),
+                    CornerRadius = new CornerRadius(6),
                     Background = ThemeHelper.Brush(p.Card),
                     BorderBrush = ThemeHelper.Brush(p.Line),
                     BorderThickness = new Thickness(1),
@@ -777,7 +776,7 @@ public sealed partial class ReaderPaneView
 
             root.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = new CornerRadius(8),
                 Background = ThemeHelper.Brush(p.Inset),
                 BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(1),
@@ -836,7 +835,7 @@ public sealed partial class ReaderPaneView
                     MinHeight = 28,
                     MinWidth = 0,
                     Padding = new Thickness(0),
-                    CornerRadius = new CornerRadius(7),
+                    CornerRadius = new CornerRadius(4),
                     Background = sel ? presetPillBg : new SolidColorBrush(Colors.Transparent),
                     BorderBrush = sel ? presetPillRing : new SolidColorBrush(Colors.Transparent),
                     BorderThickness = new Thickness(sel ? 1 : 0),
@@ -859,8 +858,8 @@ public sealed partial class ReaderPaneView
             }
             intervalCard.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(9.5),
-                Padding = new Thickness(3),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(2),
                 Background = presetTrackBg,
                 Child = presetGrid,
             });
@@ -888,7 +887,7 @@ public sealed partial class ReaderPaneView
 
             bodyStack.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = new CornerRadius(8),
                 Background = ThemeHelper.Brush(p.Inset),
                 BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(1),
@@ -922,7 +921,7 @@ public sealed partial class ReaderPaneView
 
             bodyStack.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = new CornerRadius(8),
                 Background = ThemeHelper.Brush(p.Inset),
                 BorderBrush = ThemeHelper.Brush(p.Line),
                 BorderThickness = new Thickness(1),

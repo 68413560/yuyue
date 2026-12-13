@@ -141,7 +141,7 @@ public static class YYChrome
                 MinHeight = innerH,
                 HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                 Padding = new Thickness(stretch ? 8 : 12, 0, stretch ? 8 : 12, 0),
-                CornerRadius = new CornerRadius(7),
+                CornerRadius = new CornerRadius(4),
                 BorderThickness = new Thickness(active ? 1 : 0),
                 BorderBrush = active ? ThemeHelper.Brush(activeBorderColor) : null,
                 Background = bgBrush,
@@ -186,7 +186,7 @@ public static class YYChrome
         {
             Height = height,
             HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(6),
             Background = ThemeHelper.Brush(palette.Inset),
             BorderBrush = ThemeHelper.Brush(palette.Line),
             BorderThickness = new Thickness(1),
@@ -1107,8 +1107,8 @@ public static class YYChrome
     }
 
     /// <summary>
-    /// Native Windows 11 Fluent 2 9px-rounded 「细笔清框」 dialog button
-    /// (<c>"primary"</c>/<c>"dark"</c> dry paper fill + fine tint border, <c>"warm"</c> soft tint wash, <c>"active"</c> matte warm stone, <c>"secondary"</c> crisp surface card).
+    /// Native Windows 11 Fluent 2 6px-rounded dialog button
+    /// (<c>"primary"</c>/<c>"dark"</c> solid accent fill + white text, <c>"warm"</c> soft tint wash, <c>"active"</c> matte warm stone, <c>"secondary"</c> crisp surface card).
     /// </summary>
     public static Button MakeDialogButton(
         object content,
@@ -1122,6 +1122,7 @@ public static class YYChrome
         bool opens = false)
     {
         var p = ThemeHelper.Palette(dark);
+        var tc = ThemeHelper.TintColors(tint, dark);
         var bp = ThemeHelper.ButtonPalette(tint.Id, dark);
         double clampedH = Math.Min(height, 34);
         Color bg, fg, edge;
@@ -1137,29 +1138,29 @@ public static class YYChrome
                 fw = FontWeights.Medium;
                 break;
             case "warm":
-                bg = bp.WashSoft;
+                bg = tc.Soft;
                 fg = bp.Ink;
-                edge = bp.StrokeFaint;
+                edge = tc.Edge;
                 borderW = 1;
                 fw = FontWeights.Medium;
                 break;
             case "primary":
             case "dark":
-                bg = bp.DryFill;
-                fg = bp.Ink;
-                edge = bp.Stroke;
-                borderW = bp.MainBorderWidth;
-                fw = FontWeights.Medium;
+                bg = tc.Fill;
+                fg = ThemeHelper.OnAccentFill(tc.Fill);
+                edge = tc.Fill;
+                borderW = 1;
+                fw = FontWeights.SemiBold;
                 break;
             case "card":
                 bg = Colors.Transparent;
                 fg = p.T2;
-                edge = bp.NeutralStrokeSoft;
+                edge = p.Line;
                 borderW = 1;
                 fw = FontWeights.Medium;
                 break;
             case "danger":
-                bg = bp.DryFill;
+                bg = p.Card;
                 fg = bp.DangerInk;
                 edge = bp.DangerStroke;
                 borderW = 1;
@@ -1173,9 +1174,9 @@ public static class YYChrome
                 fw = FontWeights.Normal;
                 break;
             default:
-                bg = bp.DryFill;
+                bg = p.Card;
                 fg = p.T1;
-                edge = bp.NeutralStroke;
+                edge = p.Line;
                 borderW = 1;
                 fw = FontWeights.Normal;
                 break;
@@ -1194,7 +1195,7 @@ public static class YYChrome
             "warm" => "YYFluentSoftAccentButtonStyle",
             _ => "YYFluentButtonStyle",
         };
-        double radius = clampedH <= 26 ? 8 : 9;
+        const double radius = 6;
         var btn = new Button
         {
             Style = (Style)Application.Current.Resources[styleKey],

@@ -689,7 +689,7 @@ public sealed partial class LibraryView
                 Height = 28,
                 MinHeight = 28,
                 Padding = new Thickness(11, 0, 11, 0),
-                CornerRadius = new CornerRadius(14),
+                CornerRadius = new CornerRadius(6),
                 Background = ThemeHelper.Brush(active ? p.Card : p.Inset),
                 BorderBrush = active ? ThemeHelper.Brush(activeBorder) : new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(active ? 1 : 0),

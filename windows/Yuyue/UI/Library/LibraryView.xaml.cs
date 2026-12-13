@@ -347,13 +347,13 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         SidebarAddCollectionBtn.Content = YYIcons.Make("plus", 11.5, ThemeHelper.Brush(p.T3));
         IconFeedback.Content = YYIcons.Make("feedback", 14, ThemeHelper.Brush(p.T2));
         IconSettings.Content = YYIcons.Make("gear", 14, ThemeHelper.Brush(p.T2));
-        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
-        ImportBtnIcon.Content = YYIcons.Make("plus", 12.5, ThemeHelper.Brush(bp.Ink));
-        ImportBtnText.Foreground = ThemeHelper.Brush(bp.Ink);
-        ImportDropdownIcon.Content = YYIcons.Make("chevron-down", 10, ThemeHelper.Brush(bp.Ink));
-        ImportSplitBorder.Background = ThemeHelper.Brush(bp.DryFill);
-        ImportSplitBorder.BorderBrush = ThemeHelper.Brush(bp.Stroke);
-        ImportSplitDivider.Background = ThemeHelper.Brush(bp.StrokeFaint);
+        var onAccent = ThemeHelper.OnAccentFill(tc.Fill);
+        ImportBtnIcon.Content = YYIcons.Make("plus", 12.5, ThemeHelper.Brush(onAccent));
+        ImportBtnText.Foreground = ThemeHelper.Brush(onAccent);
+        ImportDropdownIcon.Content = YYIcons.Make("chevron-down", 10, ThemeHelper.Brush(onAccent));
+        ImportSplitBorder.Background = ThemeHelper.Brush(tc.Fill);
+        ImportSplitBorder.BorderBrush = ThemeHelper.Brush(tc.Fill);
+        ImportSplitDivider.Background = ThemeHelper.Brush(Color.FromArgb(64, onAccent.R, onAccent.G, onAccent.B));
         GridViewBtn.Content = YYIcons.Make("grid-view", 13.5, ThemeHelper.Brush(p.T2));
         ListViewBtn.Content = YYIcons.Make("list-view", 13.5, ThemeHelper.Brush(p.T2));
         SortBtnIcon.Content = YYIcons.Make(_sortAsc ? "sort-asc" : "sort-desc", 13, ThemeHelper.Brush(p.T2));
@@ -1187,7 +1187,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
 
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(btns, 1);
-        var bp = ThemeHelper.ButtonPalette(_library.Prefs.Tint.Id, dark);
+        var onAccent = ThemeHelper.OnAccentFill(tc.Fill);
         var listenBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
@@ -1197,7 +1197,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
             MinWidth = 28,
             MinHeight = 26,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(6),
             Background = ThemeHelper.Brush(Colors.Transparent),
             BorderBrush = ThemeHelper.Brush(Colors.Transparent),
             BorderThickness = new Thickness(1),
@@ -1215,12 +1215,13 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
             Height = 26,
             MinHeight = 26,
             Padding = new Thickness(10, 0, 10, 0),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(6),
             FontSize = 11.5,
-            Background = ThemeHelper.Brush(Colors.Transparent),
-            Foreground = ThemeHelper.Brush(bp.Ink),
-            BorderBrush = ThemeHelper.Brush(bp.Stroke),
-            BorderThickness = new Thickness(bp.MainBorderWidth),
+            FontWeight = FontWeights.SemiBold,
+            Background = ThemeHelper.Brush(tc.Fill),
+            Foreground = ThemeHelper.Brush(onAccent),
+            BorderBrush = ThemeHelper.Brush(tc.Fill),
+            BorderThickness = new Thickness(1),
         };
         readBtn.Click += (_, _) => TryOpenBook(book);
         readBtn.Tapped += (_, e) => e.Handled = true;
