@@ -198,6 +198,10 @@ Windows 单元测试：`dotnet test windows/Yuyue.Tests/Yuyue.Tests.csproj -c Re
 
 </details>
 
+## 致谢
+
+- 桌面书词样式部分参考了 [folia-major](https://github.com/chthollyphile/folia-major)。
+
 ## 许可
 
 语阅以 [GPL-3.0](LICENSE) 发布，第三方组件和模型的许可见 [NOTICE](NOTICE)。

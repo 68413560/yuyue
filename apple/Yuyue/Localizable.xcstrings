@@ -122598,6 +122598,146 @@
           }
         }
       }
+    },
+    "Google Drive 云端空间不足" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not enough Google Drive storage"
+          }
+        }
+      }
+    },
+    "Google Drive 服务尚未启用，请稍后重试或改用 WebDAV / S3" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google Drive service is not enabled yet. Try again later or use WebDAV / S3."
+          }
+        }
+      }
+    },
+    "Google Drive 请求过于频繁，请稍后重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many Google Drive requests. Please try again later."
+          }
+        }
+      }
+    },
+    "已叠加自定义图片，可调节铺满方式、浓度与文字明暗" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom image active. Adjust fit mode, opacity, and text tone."
+          }
+        }
+      }
+    },
+    "支持本地 PNG / JPG / WebP / GIF 作为书词卡片背景" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports local PNG / JPG / WebP / GIF as caption card background"
+          }
+        }
+      }
+    },
+    "文字明暗" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text tone"
+          }
+        }
+      }
+    },
+    "浅色字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light text"
+          }
+        }
+      }
+    },
+    "深色字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark text"
+          }
+        }
+      }
+    },
+    "移除背景图片" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove background image"
+          }
+        }
+      }
+    },
+    "自动按底色亮度判断；叠加亮图或暗图时可手动指定" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-detected from background luminance; override manually for bright or dark images"
+          }
+        }
+      }
+    },
+    "自选色" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom color"
+          }
+        }
+      }
+    },
+    "重新登录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again"
+          }
+        }
+      }
+    },
+    "重新登录 Google 账号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to Google again"
+          }
+        }
+      }
+    },
+    "降低浓度可与底色自然融合，提高读词对比度" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lower opacity blends with the backdrop and improves text contrast"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
