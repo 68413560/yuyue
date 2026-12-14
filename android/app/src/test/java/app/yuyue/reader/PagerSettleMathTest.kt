@@ -153,4 +153,84 @@ class PagerSettleMathTest {
         assertEquals(4f, PagerTouchPolicy.resolveCancelPosition(startPosition = Float.POSITIVE_INFINITY, currentPage = 9, pageCount = 5))
         assertEquals(0f, PagerTouchPolicy.resolveCancelPosition(startPosition = -2f, currentPage = 1, pageCount = 5))
     }
+
+    @Test
+    fun instantTurnHoldsForRasterOnlyInPaginatedInstantModeWithLiveViewport() {
+        assertTrue(
+            InstantTurnPolicy.shouldHoldForRaster(
+                mode = LayoutMode.PAGINATED,
+                instantTurn = true,
+                width = 1264,
+                height = 1680,
+                curtainVisible = false,
+                overlayActive = false,
+            ),
+        )
+        assertFalse(
+            InstantTurnPolicy.shouldHoldForRaster(
+                mode = LayoutMode.PAGINATED,
+                instantTurn = false,
+                width = 1264,
+                height = 1680,
+                curtainVisible = false,
+                overlayActive = false,
+            ),
+        )
+        assertFalse(
+            InstantTurnPolicy.shouldHoldForRaster(
+                mode = LayoutMode.SCROLLED,
+                instantTurn = true,
+                width = 1264,
+                height = 1680,
+                curtainVisible = false,
+                overlayActive = false,
+            ),
+        )
+        assertFalse(
+            InstantTurnPolicy.shouldHoldForRaster(
+                mode = LayoutMode.PAGINATED,
+                instantTurn = true,
+                width = 0,
+                height = 1680,
+                curtainVisible = false,
+                overlayActive = false,
+            ),
+        )
+        assertFalse(
+            InstantTurnPolicy.shouldHoldForRaster(
+                mode = LayoutMode.PAGINATED,
+                instantTurn = true,
+                width = 1264,
+                height = 1680,
+                curtainVisible = true,
+                overlayActive = false,
+            ),
+        )
+        assertFalse(
+            InstantTurnPolicy.shouldHoldForRaster(
+                mode = LayoutMode.PAGINATED,
+                instantTurn = true,
+                width = 1264,
+                height = 1680,
+                curtainVisible = false,
+                overlayActive = true,
+            ),
+        )
+    }
+
+    @Test
+    fun instantSwipeResolvesHorizontalLtrAndVerticalRtlDirectionsWithoutSliding() {
+        // Horizontal LTR: swipe left (dx < 0) goes forward (+1), swipe right (dx > 0) goes back (-1).
+        assertEquals(1, InstantTurnPolicy.resolveInstantSwipeStep(dx = -200f, velocityX = 0f, width = 1000, minFlingVelocity = 150, isVertical = false))
+        assertEquals(-1, InstantTurnPolicy.resolveInstantSwipeStep(dx = 200f, velocityX = 0f, width = 1000, minFlingVelocity = 150, isVertical = false))
+        // Vertical RTL: swipe right (dx > 0) goes forward (+1), swipe left (dx < 0) goes back (-1).
+        assertEquals(1, InstantTurnPolicy.resolveInstantSwipeStep(dx = 200f, velocityX = 0f, width = 1000, minFlingVelocity = 150, isVertical = true))
+        assertEquals(-1, InstantTurnPolicy.resolveInstantSwipeStep(dx = -200f, velocityX = 0f, width = 1000, minFlingVelocity = 150, isVertical = true))
+        // Fast fling commits even on short drag distance.
+        assertEquals(1, InstantTurnPolicy.resolveInstantSwipeStep(dx = -30f, velocityX = -500f, width = 1000, minFlingVelocity = 150, isVertical = false))
+        assertEquals(-1, InstantTurnPolicy.resolveInstantSwipeStep(dx = 30f, velocityX = 500f, width = 1000, minFlingVelocity = 150, isVertical = false))
+        // Small accidental nudge below both drag and fling thresholds does not turn.
+        assertEquals(0, InstantTurnPolicy.resolveInstantSwipeStep(dx = -80f, velocityX = -100f, width = 1000, minFlingVelocity = 150, isVertical = false))
+        assertEquals(0, InstantTurnPolicy.resolveInstantSwipeStep(dx = -200f, velocityX = -500f, width = 0, minFlingVelocity = 150, isVertical = false))
+    }
 }

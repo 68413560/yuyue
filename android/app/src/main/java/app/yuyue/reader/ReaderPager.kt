@@ -88,6 +88,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         set(v) {
             if (field == v) return
             field = v
+            cancelInstantHold()
             cancelCover()
             cancelCurl()
             invalidateCurlCache()
@@ -128,6 +129,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         set(v) {
             if (field != v) {
                 field = v
+                cancelInstantHold()
                 if (v) {
                     cancelCover()
                     cancelCurl()
@@ -139,6 +141,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         set(v) {
             if (field != v) {
                 field = v
+                cancelInstantHold()
                 cancelCover()
                 cancelCurl()
             }
@@ -156,6 +159,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         set(v) {
             if (field == v) return
             field = v
+            cancelInstantHold()
             setBackgroundColor(v)
             loadingCurtain.setBackgroundColor(v)
             (slots + spare).forEach { it.setBackground(v) }
@@ -216,6 +220,13 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     private var coverTargetPos = 0f
     private var coverProgress = 0f
     private var coverTargetWebView: View? = null
+    // Atomic instant-turn hold: keeps the outgoing page on `coverOverlay` until Chromium finishes
+    // rasterizing the destination viewport tiles after an instant scrollTo(), preventing half-page
+    // checkerboarding on e-ink displays.
+    private var instantHoldActive = false
+    private var instantHoldToken = 0L
+    private var instantHoldPendingMoved = false
+    private var instantHoldWatchdog: Runnable? = null
     private val coverOverlay = android.widget.ImageView(context).apply {
         scaleType = android.widget.ImageView.ScaleType.FIT_XY
         visibility = View.GONE
@@ -446,21 +457,44 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             val existing = slots.firstOrNull { it.section == section && it.isReady }
             if (existing != null) {
                 hideLoadingCurtain()
-                if (existing !== current) {
+                val prevSection = current?.section
+                val prevPage = current?.page
+                val switchedSection = existing !== current
+                val canHold = InstantTurnPolicy.shouldHoldForRaster(
+                    mode = mode,
+                    instantTurn = instantTurn,
+                    width = width,
+                    height = height,
+                    curtainVisible = loadingCurtain.visibility == View.VISIBLE,
+                    overlayActive = coverActive || curlActive,
+                )
+                val holding = if (switchedSection && canHold) beginInstantHoldSnapshot() else false
+                if (switchedSection) {
                     current = existing
                     loadNeighbours()
+                    if (holding) bringInstantHoldToFront()
                 }
                 scope.launch {
                     existing.go(target)
                     if (!closed && current === existing) {
+                        val movedPage = switchedSection || existing.section != prevSection || existing.page != prevPage
+                        val holdNow = holding || (movedPage && canHold && beginInstantHoldSnapshot())
                         position = existing.page.toFloat()
                         render()
-                        listener?.moved(this@ReaderPager)
+                        if (holdNow && movedPage) {
+                            armInstantHoldReveal(existing.webView, switchedSection = switchedSection, deferMoved = true)
+                        } else {
+                            if (holdNow || instantHoldActive) cancelInstantHold(flushMoved = false)
+                            listener?.moved(this@ReaderPager)
+                        }
+                    } else if (holding) {
+                        cancelInstantHold(flushMoved = false)
                     }
                 }
                 return
             }
         }
+        cancelInstantHold(flushMoved = false)
         // Reuse one active page directly (stopLoading + loadUrl) instead of recycling it through
         // `about:blank` and popping the same WebView back synchronously, which can race in Chromium.
         val page = current ?: slots.firstOrNull() ?: makePage()
@@ -953,7 +987,23 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         val prevSection = cur.section
         val prevPage = cur.page
         val n = maxOf(1, cur.layout?.pageCount ?: 1)
-        when (val landing = PagerSettleMath.resolveLanding(position, n, hasPrev = previousSlot != null, hasNext = nextSlot != null)) {
+        val landing = PagerSettleMath.resolveLanding(position, n, hasPrev = previousSlot != null, hasNext = nextSlot != null)
+        val willMove = when (landing) {
+            PagerSettleMath.Landing.NextSection -> nextSlot != null
+            PagerSettleMath.Landing.PreviousSection -> previousSlot != null
+            is PagerSettleMath.Landing.Page -> landing.page != prevPage
+        }
+        val holding = willMove &&
+            InstantTurnPolicy.shouldHoldForRaster(
+                mode = mode,
+                instantTurn = instantTurn,
+                width = width,
+                height = height,
+                curtainVisible = loadingCurtain.visibility == View.VISIBLE,
+                overlayActive = coverActive || curlActive,
+            ) &&
+            beginInstantHoldSnapshot()
+        when (landing) {
             PagerSettleMath.Landing.NextSection -> nextSlot?.let { nx ->
                 current = nx
                 nx.page = 0
@@ -975,6 +1025,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             }
         }
         val movedPage = current?.section != prevSection || current?.page != prevPage
+        val switchedSection = current?.section != prevSection
         if (movedPage) pinnedPosition = null
         val manualTurn = pendingManualSound && movedPage
         pendingManualSound = false
@@ -983,7 +1034,102 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
             if (hapticEnabled) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             if (soundEnabled && !isReadingAloud) PageTurnSound.play(context)
         }
-        listener?.moved(this)
+        if (holding && movedPage) {
+            armInstantHoldReveal(current?.webView, switchedSection = switchedSection, deferMoved = true)
+        } else {
+            if (holding) cancelInstantHold(flushMoved = false)
+            listener?.moved(this)
+        }
+    }
+
+    // MARK: Atomic instant-turn hold (prevents Chromium tile checkerboarding on e-ink / instant flips)
+
+    private fun bringInstantHoldToFront() {
+        if (!instantHoldActive) return
+        bringChildToFront(coverOverlay)
+        if (loadingCurtain.visibility == View.VISIBLE) bringChildToFront(loadingCurtain)
+        bringChildToFront(pullCue)
+    }
+
+    private fun beginInstantHoldSnapshot(): Boolean {
+        if (instantHoldActive) {
+            instantHoldWatchdog?.let { removeCallbacks(it) }
+            instantHoldWatchdog = null
+            return true
+        }
+        val bmp = captureCurrentPage() ?: return false
+        coverShadow.visibility = View.GONE
+        coverOverlay.setImageBitmap(bmp)
+        coverOverlay.translationX = 0f
+        coverOverlay.translationY = 0f
+        coverOverlay.alpha = 1f
+        coverOverlay.visibility = View.VISIBLE
+        instantHoldActive = true
+        bringInstantHoldToFront()
+        return true
+    }
+
+    private fun armInstantHoldReveal(destView: ReaderWebView?, switchedSection: Boolean, deferMoved: Boolean) {
+        if (closed || destView == null) {
+            cancelInstantHold(flushMoved = deferMoved && !closed)
+            return
+        }
+        val token = ++instantHoldToken
+        if (deferMoved) instantHoldPendingMoved = true
+        instantHoldWatchdog?.let { removeCallbacks(it) }
+        val watchdog = Runnable { completeInstantHold(token) }
+        instantHoldWatchdog = watchdog
+        postDelayed(watchdog, InstantTurnPolicy.TIMEOUT_MS)
+        bringInstantHoldToFront()
+        destView.invalidate()
+        val postCallback = {
+            if (!closed && instantHoldActive && token == instantHoldToken) {
+                runCatching {
+                    destView.postVisualStateCallback(token, object : android.webkit.WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) {
+                            if (closed || !instantHoldActive || requestId != instantHoldToken) return
+                            destView.invalidate()
+                            postOnAnimation { completeInstantHold(requestId) }
+                        }
+                    })
+                }.onFailure {
+                    completeInstantHold(token)
+                }
+            }
+        }
+        if (switchedSection) {
+            // A newly foregrounded neighbour WebView just moved from offscreen translationX = ±w
+            // to 0; give Android one frame to update its onscreen viewport before querying Chromium.
+            postOnAnimation {
+                destView.invalidate()
+                postCallback()
+            }
+        } else {
+            postCallback()
+        }
+    }
+
+    private fun completeInstantHold(token: Long) {
+        if (!instantHoldActive || token != instantHoldToken) return
+        instantHoldWatchdog?.let { removeCallbacks(it) }
+        instantHoldWatchdog = null
+        instantHoldActive = false
+        if (!coverActive) coverOverlay.visibility = View.GONE
+        val notifyMoved = instantHoldPendingMoved
+        instantHoldPendingMoved = false
+        if (notifyMoved && !closed) listener?.moved(this)
+    }
+
+    private fun cancelInstantHold(flushMoved: Boolean = true) {
+        instantHoldToken++
+        instantHoldWatchdog?.let { removeCallbacks(it) }
+        instantHoldWatchdog = null
+        val wasActive = instantHoldActive
+        instantHoldActive = false
+        if (wasActive && !coverActive) coverOverlay.visibility = View.GONE
+        val notifyMoved = instantHoldPendingMoved
+        instantHoldPendingMoved = false
+        if (flushMoved && notifyMoved && !closed) listener?.moved(this)
     }
 
     // MARK: Cover transition (top page glides with edge shadow over stationary lower page)
@@ -1013,6 +1159,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     }
 
     private fun beginCover(forward: Boolean): Boolean {
+        cancelInstantHold()
         if (coverActive) cancelCover()
         val cur = current ?: return false
         val n = cur.layout?.pageCount ?: 1
@@ -1222,6 +1369,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     }
 
     private fun beginCurl(forward: Boolean, corner: PageCurlCorner, isTap: Boolean): Boolean {
+        cancelInstantHold()
         if (curlActive) cancelCurl()
         val cur = current ?: return false
         val fromSection = cur.section ?: return false
@@ -1715,7 +1863,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                             return true
                         }
                     }
-                    if (isVertical && instantTurn) {
+                    if (instantTurn) {
                         return true
                     }
                     if (useCurl) {
@@ -1803,25 +1951,38 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                         settleCover(commit = commit, initialVelocity = v0)
                         return true
                     }
-                    if (isVertical) {
+                    if (instantTurn) {
                         val cur = current
                         val n = cur?.layout?.pageCount ?: 1
                         val dx = upX - downX
-                        if (cur != null && abs(cur.webView.translationX) > 0.5f) {
+                        if (isVertical && cur != null && abs(cur.webView.translationX) > 0.5f) {
                             cur.webView.animate().translationX(0f).setDuration(180).start()
-                        } else if (instantTurn && width > 0) {
-                            val swipeCommit = abs(v) > minFling * 2.5f || abs(dx) > width * 0.12f
-                            if (swipeCommit) {
-                                val delta = if (abs(v) > minFling * 2.5f) v else dx
-                                val forward = delta > 0f
-                                val target = (cur?.page ?: 0) + if (forward) 1 else -1
+                        } else {
+                            val step = InstantTurnPolicy.resolveInstantSwipeStep(
+                                dx = dx,
+                                velocityX = v,
+                                width = width,
+                                minFlingVelocity = minFling,
+                                isVertical = isVertical,
+                            )
+                            if (step != 0) {
+                                val target = (cur?.page ?: 0) + step
                                 val low = if (previousSlot?.isReady == true) -1 else 0
                                 val high = if (nextSlot?.isReady == true) n else (n - 1)
                                 if (target in low..high) {
                                     pendingManualSound = true
                                     settle(target.toFloat(), animated = false)
+                                } else if (target >= n || target < 0) {
+                                    nudgeUnreadyNeighbour(forward = step > 0)
                                 }
                             }
+                        }
+                        return true
+                    }
+                    if (isVertical) {
+                        val cur = current
+                        if (cur != null && abs(cur.webView.translationX) > 0.5f) {
+                            cur.webView.animate().translationX(0f).setDuration(180).start()
                         }
                         return true
                     }
@@ -2116,6 +2277,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
                             firstPageReady = true
                             rendererCrashRetries = 0
                             hideLoadingCurtain()
+                            if (shown || m.type == "layout") cancelInstantHold(flushMoved = false)
                             position = page.page.toFloat()
                             if (shown || m.type == "layout") listener?.moved(this@ReaderPager)
                             if (slots.size == 1) loadNeighbours()
@@ -2611,6 +2773,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
 
     /** Reader settings changed: every loaded section lays out again. */
     fun apply(settings: org.json.JSONObject) {
+        cancelInstantHold()
         invalidateCurlCache()
         callAll("yy.applySettings(${settings})")
         if (mode == LayoutMode.SCROLLED) slots.forEach(::syncContinuousNeighbors)
@@ -2624,6 +2787,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         endTouchTracking()
         pendingManualSound = false
         pendingTurn = 0
+        cancelInstantHold()
         if (coverActive) cancelCover()
         if (curlActive) cancelCurl()
         if (hadActiveDrag) {
@@ -2725,6 +2889,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (closed || w <= 0 || h <= 0) return
+        cancelInstantHold()
         cancelCover()
         cancelCurl()
         invalidateCurlCache()
@@ -2753,6 +2918,7 @@ class ReaderPager(context: Context, private val core: YuyueCore, private val boo
         current = null
         pendingTurn = 0
         hideLoadingCurtain()
+        cancelInstantHold(flushMoved = false)
         cancelAnimator()
         scrollAnimator?.cancel()
         verticalAnimator?.cancel()
@@ -2917,5 +3083,39 @@ internal object PagerTouchPolicy {
         val maxPage = maxOf(0, pageCount - 1)
         val raw = if (startPosition.isFinite()) startPosition.roundToInt() else currentPage
         return raw.coerceIn(0, maxPage).toFloat()
+    }
+}
+
+/** Pure policy for atomic instant page turns and non-sliding instant swipes (unit-tested on JVM). */
+internal object InstantTurnPolicy {
+    const val TIMEOUT_MS = 320L
+
+    /** True when an instant paginated jump should keep the outgoing page frozen on `coverOverlay`
+     *  until Chromium finishes rasterizing the destination viewport tiles. */
+    fun shouldHoldForRaster(
+        mode: LayoutMode,
+        instantTurn: Boolean,
+        width: Int,
+        height: Int,
+        curtainVisible: Boolean,
+        overlayActive: Boolean,
+    ): Boolean = mode == LayoutMode.PAGINATED && instantTurn && width > 0 && height > 0 && !curtainVisible && !overlayActive
+
+    /** Resolves a non-sliding swipe gesture in instant-turn mode into `+1` (next page), `-1` (prev page), or `0`. */
+    fun resolveInstantSwipeStep(
+        dx: Float,
+        velocityX: Float,
+        width: Int,
+        minFlingVelocity: Int,
+        isVertical: Boolean,
+    ): Int {
+        if (width <= 0) return 0
+        val flingThreshold = minFlingVelocity * 2.5f
+        val isFling = abs(velocityX) > flingThreshold
+        val isDrag = abs(dx) > width * 0.12f
+        if (!isFling && !isDrag) return 0
+        val delta = if (isFling) velocityX else dx
+        val forward = if (isVertical) delta > 0f else delta < 0f
+        return if (forward) 1 else -1
     }
 }
