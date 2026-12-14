@@ -294,10 +294,15 @@ nonisolated enum CohereListener {
 
     static func runtimeAvailable() -> Bool {
         guard !deviceUnsupported else { return false }
+        #if os(iOS)
+        // The core caches the ABI binding and can also report a later backend failure.
+        return cohereAsrRuntimeAvailable(hintDir: hintDir)
+        #else
         if let cached = runtimeCached.withLock({ $0 }) { return cached }
         let ok = cohereAsrRuntimeAvailable(hintDir: hintDir)
         runtimeCached.withLock { $0 = ok }
         return ok
+        #endif
     }
 
     static let supportedLanguages: Set<String> = Set(cohereAsrSupportedLanguages())
@@ -322,7 +327,7 @@ nonisolated enum CohereListener {
 
     /// True when the local Cohere runtime + model should handle this transcription request.
     static func shouldUse(dataDir: URL, lang: String) -> Bool {
-        enginePref != .system && runtimeAvailable() && installed(dataDir) && supportsLanguage(lang)
+        enginePref != .system && supportsLanguage(lang) && installed(dataDir) && runtimeAvailable()
     }
 
     private static let loaded = Mutex<(url: URL, session: CohereTranscriber)?>(nil)
@@ -340,18 +345,25 @@ nonisolated enum CohereListener {
     }
 
     static func unload() {
-        let transcriber = loaded.withLock { held -> CohereTranscriber? in
+        releaseIdleSessions(cancel: true)
+    }
+
+    static func releaseIdleSessions(cancel: Bool = false) {
+        // Another job may be opening its model under the lock. Never wait for it on the UI thread.
+        let transcriber = loaded.withLockIfAvailable { held -> CohereTranscriber? in
             let old = held?.session
             held = nil
             return old
-        }
-        transcriber?.cancel()
-        let diarizer = loadedDiarizer.withLock { held -> CohereDiarizer? in
+        } ?? nil
+        if cancel { transcriber?.cancel() }
+        let diarizer = loadedDiarizer.withLockIfAvailable { held -> CohereDiarizer? in
             let old = held?.session
             held = nil
             return old
-        }
-        diarizer?.cancel()
+        } ?? nil
+        if cancel { diarizer?.cancel() }
+        // The last reference can free hundreds of MB of native resources.
+        Task.detached(priority: .utility) { withExtendedLifetime((transcriber, diarizer)) {} }
     }
 
     static func cancelDownload(tier: AsrModelTier? = nil) {
@@ -398,11 +410,11 @@ nonisolated enum CohereListener {
 
     static func deleteDiarize(_ dataDir: URL) {
         cancelDiarizeDownload()
-        let diarizer = loadedDiarizer.withLock { held -> CohereDiarizer? in
+        let diarizer = loadedDiarizer.withLockIfAvailable { held -> CohereDiarizer? in
             let old = held?.session
             held = nil
             return old
-        }
+        } ?? nil
         diarizer?.cancel()
         try? FileManager.default.removeItem(at: diarizeModelURL(dataDir))
         try? FileManager.default.removeItem(at: Aligner.folder(dataDir).appending(path: ".\(diarizeFile).part"))
@@ -517,6 +529,7 @@ nonisolated enum CohereListener {
             throw AsrError.Failed(kind: .modelMissing, detail: "Cohere model not installed")
         }
         let session = try loaded.withLock { held -> CohereTranscriber in
+            try Task.checkCancellation()
             if let held, held.url == model {
                 return held.session
             }
@@ -526,6 +539,7 @@ nonisolated enum CohereListener {
                 threads: 0,
                 hintDir: hintDir
             )
+            try Task.checkCancellation()
             held = (model, opened)
             return opened
         }
@@ -551,6 +565,7 @@ nonisolated enum CohereListener {
     private static func openDiarizer(_ dataDir: URL) throws -> CohereDiarizer {
         let model = diarizeModelURL(dataDir)
         return try loadedDiarizer.withLock { held -> CohereDiarizer in
+            try Task.checkCancellation()
             if let held, held.url == model {
                 return held.session
             }
@@ -560,6 +575,7 @@ nonisolated enum CohereListener {
                 threads: 0,
                 hintDir: hintDir
             )
+            try Task.checkCancellation()
             held = (model, opened)
             return opened
         }
@@ -587,7 +603,8 @@ nonisolated enum CohereListener {
             return trimmed
         }()
         return try await withTaskCancellationHandler {
-            try session.transcribeSamplesDetailed(
+            try Task.checkCancellation()
+            return try session.transcribeSamplesDetailed(
                 samples: samples,
                 sampleRate: sampleRate,
                 language: langArg,
@@ -636,7 +653,8 @@ nonisolated enum CohereListener {
         }
         guard fullPcm.count >= 1600 else { return [] }
         return try await withTaskCancellationHandler {
-            try diarizer.diarizeSamples(samples: fullPcm, sampleRate: UInt32(Aligner.rate), offsetSec: baseOffset)
+            try Task.checkCancellation()
+            return try diarizer.diarizeSamples(samples: fullPcm, sampleRate: UInt32(Aligner.rate), offsetSec: baseOffset)
         } onCancel: {
             diarizer.cancel()
         }
@@ -688,7 +706,8 @@ nonisolated enum CohereListener {
                 let sliceOffset = offset + Double(cursor) / Aligner.rate
 
                 let detailed: AsrTranscriptResult = try await withTaskCancellationHandler {
-                    try session.transcribeSamplesDetailed(
+                    try Task.checkCancellation()
+                    return try session.transcribeSamplesDetailed(
                         samples: pcm,
                         sampleRate: UInt32(Aligner.rate),
                         language: langArg,

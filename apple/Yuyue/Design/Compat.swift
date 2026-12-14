@@ -10,6 +10,10 @@ nonisolated struct Mutex<Value>: @unchecked Sendable {
         lock = OSAllocatedUnfairLock(uncheckedState: initialValue)
     }
 
+    func withLockIfAvailable<Result>(_ body: (inout Value) -> Result) -> Result? {
+        lock.withLockIfAvailableUnchecked(body)
+    }
+
     func withLock<Result, E: Error>(_ body: (inout Value) throws(E) -> Result) throws(E) -> Result {
         do {
             return try lock.withLockUnchecked { state in

@@ -59,6 +59,7 @@ struct PodcastReaderView: View {
 
     @State private var listenOnly = false
     @State private var importingSubtitle = false
+    @State private var subtitleRequest: Task<Void, Never>?
     @State private var readHighlightStyle: ReadHighlightStyle = .text
     @State private var readHighlightColor: String?
     @AppStorage("podcast.stepGuideSeen") private var stepGuideSeen = false
@@ -328,7 +329,11 @@ struct PodcastReaderView: View {
                         showToast(Library.message(for: error))
                     }
                 )
+                .onChange(of: issueID) { previous, _ in
+                    stopSubtitleWork(for: previous)
+                }
                 .onDisappear {
+                    stopSubtitleWork(for: issueID)
                     stopPodcastShadowingPlayback()
                     hub.stopVoiceInterrupt(cancel: true)
                     hub.stopSpeakingInterruptAnswer()
@@ -758,6 +763,22 @@ struct PodcastReaderView: View {
         }
     }
 
+    private func stopSubtitleWork(for id: String) {
+        subtitleRequest?.cancel()
+        subtitleRequest = nil
+        hub.cancelTranscription(for: id)
+    }
+
+    private func generateSubtitles(for id: String) {
+        guard let job = hub.startTranscription(issueID: id) else { return }
+        subtitleRequest?.cancel()
+        subtitleRequest = Task {
+            await job.value
+            guard !Task.isCancelled, !job.isCancelled else { return }
+            if let note = hub.lastNotice { showToast(note) }
+        }
+    }
+
     private func subtitleMenuPill(_ issue: PodcastIssue) -> some View {
         let isBusy = hub.isTranscribingIssueID == issue.id || hub.fetchingTranscriptIssueID == issue.id
         let hasAudio = (issue.localAudioPath?.isEmpty == false) || (issue.audioUrl?.isEmpty == false)
@@ -773,10 +794,7 @@ struct PodcastReaderView: View {
                     }
                 } else {
                     Button {
-                        Task {
-                            await hub.transcribeOnDevice(issueID: issue.id)
-                            if let note = hub.lastNotice { showToast(note) }
-                        }
+                        generateSubtitles(for: issue.id)
                     } label: {
                         Label(
                             shownSentences.isEmpty
@@ -790,12 +808,14 @@ struct PodcastReaderView: View {
 
             if let remoteURL = issue.transcriptUrl, !remoteURL.isEmpty {
                 Button {
-                    Task {
+                    subtitleRequest?.cancel()
+                    subtitleRequest = Task {
                         await hub.fetchRemoteTranscript(
                             for: issue.id,
                             urlString: remoteURL,
                             mime: issue.transcriptMime ?? remoteURL
                         )
+                        guard !Task.isCancelled else { return }
                         if let note = hub.lastNotice { showToast(note) }
                     }
                 } label: {
@@ -2096,10 +2116,7 @@ struct PodcastReaderView: View {
                                 height: 26,
                                 horizontalPadding: 11
                             ) {
-                                Task {
-                                    await hub.transcribeOnDevice(issueID: issue.id)
-                                    if let note = hub.lastNotice { showToast(note) }
-                                }
+                                generateSubtitles(for: issue.id)
                             }
                         }
                     }

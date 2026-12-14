@@ -574,7 +574,7 @@ fn try_bind_api(handle: usize) -> std::result::Result<TranscribeApi, String> {
     }
 }
 
-fn ensure_api(hint_dir: Option<&str>) -> Result<&'static TranscribeApi, AsrError> {
+fn bind_api(hint_dir: Option<&str>) -> Result<&'static TranscribeApi, AsrError> {
     let api: &'static TranscribeApi = if let Some(cached) = API_CACHE.get() {
         *cached
     } else {
@@ -606,6 +606,11 @@ fn ensure_api(hint_dir: Option<&str>) -> Result<&'static TranscribeApi, AsrError
             loaded.ok_or_else(|| AsrError::new(AsrErrorKind::RuntimeUnavailable, last_err))?
         }
     };
+    Ok(api)
+}
+
+fn ensure_api(hint_dir: Option<&str>) -> Result<&'static TranscribeApi, AsrError> {
+    let api = bind_api(hint_dir)?;
     let ok = *BACKENDS_OK.get_or_init(|| unsafe {
         if let Some(dir) = hint_dir.map(str::trim).filter(|s| !s.is_empty())
             && let Ok(cdir) = CString::new(dir)
@@ -1215,10 +1220,21 @@ fn open_native(
     }
 }
 
+fn ios_runtime_available(hint_dir: Option<&str>) -> bool {
+    bind_api(hint_dir).is_ok() && BACKENDS_OK.get() != Some(&false)
+}
+
 /// Checks whether the `transcribe.cpp` native shared library is available on this device and ABI-compatible.
 #[uniffi::export]
 pub fn cohere_asr_runtime_available(hint_dir: Option<String>) -> bool {
-    ensure_api(hint_dir.as_deref()).is_ok()
+    // iOS asks this synchronously while rendering. Device enumeration in the bundled
+    // backend compiles Metal libraries and waits for every compiler job. Leave it to
+    // the transcriber/diarizer constructors, which run off the UI thread.
+    if cfg!(target_os = "ios") {
+        ios_runtime_available(hint_dir.as_deref())
+    } else {
+        ensure_api(hint_dir.as_deref()).is_ok()
+    }
 }
 
 /// Returns the 14 ISO language codes supported by Cohere Transcribe 2.0 / 2.0 Nano.
@@ -2565,6 +2581,18 @@ mod tests {
                 0.25 * env * (2.0 * std::f32::consts::PI * 220.0 * t).sin()
             })
             .collect()
+    }
+
+    #[test]
+    #[ignore = "requires YUYUE_TRANSCRIBE_LIB pointing to the bundled native library"]
+    fn binding_for_ios_availability_defers_compute_until_session_setup() {
+        assert!(ios_runtime_available(None));
+        assert!(ios_runtime_available(None));
+        let first = *API_CACHE.get().expect("cached binding");
+        assert!(BACKENDS_OK.get().is_none());
+        let ready = ensure_api(None).expect("initialize compute devices");
+        assert!(std::ptr::eq(first, ready));
+        assert_eq!(BACKENDS_OK.get(), Some(&true));
     }
 
     #[test]

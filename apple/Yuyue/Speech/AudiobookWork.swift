@@ -249,6 +249,50 @@ final class AudiobookWork {
     }
 }
 
+/// Speech may call back synchronously, after cancellation, or never. Only the first
+/// terminal event owns the continuation. Never call Speech while holding the lock.
+nonisolated final class SpeechRecognitionWait<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Error>?
+    private var stop: (() -> Void)?
+    private var cancelled = false
+
+    static func run(_ start: (@escaping @Sendable (Result<Value, Error>) -> Void) -> () -> Void) async throws -> Value {
+        let wait = SpeechRecognitionWait()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let ready = wait.lock.withLock {
+                    guard !wait.cancelled else { return false }
+                    wait.continuation = continuation
+                    return true
+                }
+                guard ready else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                let stop = start { wait.finish($0) }
+                let cancelNow = wait.lock.withLock {
+                    if wait.continuation != nil { wait.stop = stop }
+                    return wait.cancelled
+                }
+                if cancelNow { stop() }
+            }
+        } onCancel: {
+            wait.finish(.failure(CancellationError()), cancelling: true)
+        }
+    }
+
+    private func finish(_ result: Result<Value, Error>, cancelling: Bool = false) {
+        let (pending, stop) = lock.withLock {
+            if cancelling { cancelled = true }
+            defer { continuation = nil; self.stop = nil }
+            return (continuation, self.stop)
+        }
+        if cancelling { stop?() }
+        pending?.resume(with: result)
+    }
+}
+
 /// 听写 with Cohere Transcribe 2.0 when available and appropriate, or the system's own
 /// transcriber (`SpeechTranscriber` on macOS 26 / iOS 26+, falling back to `SFSpeechRecognizer`).
 nonisolated enum Transcriber {
@@ -286,6 +330,7 @@ nonisolated enum Transcriber {
         forceVerbatim: Bool = false,
         allowCohere: Bool = true
     ) async -> AudiobookResult {
+        guard !Task.isCancelled else { return .returned }
         if allowCohere,
            let dir = dataDir ?? LiveVoiceModel.context?.dataDir,
            CohereListener.shouldUse(dataDir: dir, lang: lang) {
@@ -300,6 +345,7 @@ nonisolated enum Transcriber {
                     vadSplit: vadSplit,
                     styleOverride: forceVerbatim ? .verbatim : nil
                 )
+                try Task.checkCancellation()
                 return .transcribe(words: words)
             } catch is CancellationError {
                 return .returned
@@ -317,13 +363,19 @@ nonisolated enum Transcriber {
             }
         }
         do {
+            try Task.checkCancellation()
+            let words: [HeardWord]
             if #available(macOS 26, iOS 26, *), SpeechTranscriber.isAvailable {
-                return .transcribe(words: try await run(url: url, spans: spans, lang: lang, offset: offset, punctuated: punctuated))
+                words = try await run(url: url, spans: spans, lang: lang, offset: offset, punctuated: punctuated, allowPrompt: allowPrompt)
+            } else {
+                words = try await runLegacy(url: url, spans: spans, lang: lang, offset: offset, punctuated: punctuated, allowPrompt: allowPrompt)
             }
-            return .transcribe(words: try await runLegacy(url: url, spans: spans, lang: lang, offset: offset, punctuated: punctuated, allowPrompt: allowPrompt))
+            try Task.checkCancellation()
+            return .transcribe(words: words)
         } catch is CancellationError {
             return .returned
         } catch {
+            if Task.isCancelled { return .returned }
             return .failed(reason: Library.backgroundErrorMessage(for: error, fallback: String(localized: "语音转写未完成，请稍后重试")))
         }
     }
@@ -360,11 +412,13 @@ nonisolated enum Transcriber {
         let status = SFSpeechRecognizer.authorizationStatus()
         if status != .authorized {
             guard allowPrompt, status == .notDetermined else { throw AudiobookError.model }
-            let granted = await withCheckedContinuation { cont in
-                SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0) }
+            let granted = try await SpeechRecognitionWait<SFSpeechRecognizerAuthorizationStatus>.run { finish in
+                SFSpeechRecognizer.requestAuthorization { finish(.success($0)) }
+                return {} // The system permission prompt itself cannot be dismissed.
             }
             guard granted == .authorized else { throw AudiobookError.model }
         }
+        try Task.checkCancellation()
         let want = candidateLocaleIdentifiers(for: lang)
         guard let recognizer = want.lazy.compactMap({ SFSpeechRecognizer(locale: Locale(identifier: $0)) }).first(where: \.isAvailable) else {
             throw AudiobookError.model
@@ -393,6 +447,7 @@ nonisolated enum Transcriber {
                     let stopFrame = min(file.length, AVAudioFramePosition(chunkEnd * srcRate))
                     converter.reset()
                     while file.framePosition < stopFrame {
+                        try Task.checkCancellation()
                         let wantFrames = AVAudioFrameCount(min(32_768, stopFrame - file.framePosition))
                         guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: wantFrames) else { break }
                         try file.read(into: buf, frameCount: wantFrames)
@@ -410,34 +465,28 @@ nonisolated enum Transcriber {
                         if dst.frameLength > 0 { try writer.write(from: dst) }
                     }
                 }
-                let segments: [(String, Double, Double)] = try await withCheckedThrowingContinuation { cont in
+                let segments = try await SpeechRecognitionWait<[(String, Double, Double)]>.run { finish in
                     let req = SFSpeechURLRecognitionRequest(url: tmp)
                     req.shouldReportPartialResults = false
                     req.addsPunctuation = punctuated
                     if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-                    final class Once: @unchecked Sendable {
-                        var done = false
-                        var task: SFSpeechRecognitionTask?
-                    }
-                    let once = Once()
-                    once.task = recognizer.recognitionTask(with: req) { result, error in
-                        guard !once.done else { return }
+                    let task = recognizer.recognitionTask(with: req) { result, error in
                         if let result, result.isFinal {
-                            once.done = true
                             let segs = result.bestTranscription.segments.map { ($0.substring, $0.timestamp, max(0.05, $0.duration)) }
-                            cont.resume(returning: segs)
+                            finish(.success(segs))
                         } else if let error {
-                            once.done = true
                             // Silence in a chunk often yields "No speech detected"; treat as empty rather than failing the file.
                             let ns = error as NSError
                             if ns.domain == "kAFAssistantErrorDomain" && (ns.code == 1110 || ns.code == 203) {
-                                cont.resume(returning: [])
+                                finish(.success([]))
                             } else {
-                                cont.resume(throwing: error)
+                                finish(.failure(error))
                             }
                         }
                     }
+                    return { task.cancel() }
                 }
+                try Task.checkCancellation()
                 let base = offset + chunkStart
                 for (rawSub, ts, dur) in segments {
                     let raw = rawSub.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -466,25 +515,31 @@ nonisolated enum Transcriber {
     @available(macOS 26, iOS 26, *)
     private static func locale(_ lang: String) async throws -> Locale {
         for w in candidateLocaleIdentifiers(for: lang) {
+            try Task.checkCancellation()
             if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: w)) { return l }
         }
         throw AudiobookError.model
     }
 
     @available(macOS 26, iOS 26, *)
-    @concurrent private static func run(url: URL, spans: [TimeSpan], lang: String, offset: Double, punctuated: Bool) async throws -> [HeardWord] {
+    @concurrent private static func run(url: URL, spans: [TimeSpan], lang: String, offset: Double, punctuated: Bool, allowPrompt: Bool) async throws -> [HeardWord] {
         let transcriber = SpeechTranscriber(locale: try await locale(lang), transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+        try Task.checkCancellation()
         // The language's pack, fetched by the system the first time.
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try Task.checkCancellation()
+            guard allowPrompt else { throw AudiobookError.model }
             try await request.downloadAndInstall()
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw AudiobookError.model }
+        try Task.checkCancellation()
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         let splitByChar = isCharacterSplitLanguage(lang)
         let reader = Task {
             var words: [HeardWord] = []
             for try await r in transcriber.results {
+                try Task.checkCancellation()
                 for run in r.text.runs {
                     let raw = String(r.text[run.range].characters).trimmingCharacters(in: .whitespacesAndNewlines)
                     let text = raw.trimmingCharacters(in: .punctuationCharacters)
@@ -506,7 +561,31 @@ nonisolated enum Transcriber {
             }
             return words
         }
-        try await analyzer.start(inputSequence: stream)
+        return try await withTaskCancellationHandler {
+            do {
+                try Task.checkCancellation()
+                try await analyzer.start(inputSequence: stream)
+                try Task.checkCancellation()
+                try feed(input, format: format, url: url, spans: spans, offset: offset)
+                input.finish()
+                try Task.checkCancellation()
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                return try await reader.value
+            } catch {
+                input.finish()
+                reader.cancel()
+                if !Task.isCancelled { await analyzer.cancelAndFinishNow() }
+                throw error
+            }
+        } onCancel: {
+            input.finish()
+            reader.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
+    }
+
+    @available(macOS 26, iOS 26, *)
+    private static func feed(_ input: AsyncStream<AnalyzerInput>.Continuation, format: AVAudioFormat, url: URL, spans: [TimeSpan], offset: Double) throws {
         let file = try AVAudioFile(forReading: url)
         guard let converter = AVAudioConverter(from: file.processingFormat, to: format) else { throw AudiobookError.unreadable(url.lastPathComponent) }
         let rate = file.processingFormat.sampleRate
@@ -520,6 +599,7 @@ nonisolated enum Transcriber {
             var at = max(next, Int64((start + offset) * format.sampleRate))
             converter.reset()
             while file.framePosition < min(file.length, AVAudioFramePosition(end * rate)) {
+                try Task.checkCancellation()
                 let want = AVAudioFrameCount(min(32_768, AVAudioFramePosition(end * rate) - file.framePosition))
                 guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: want) else { break }
                 try file.read(into: buffer, frameCount: want)
@@ -540,8 +620,5 @@ nonisolated enum Transcriber {
             }
             next = at
         }
-        input.finish()
-        try await analyzer.finalizeAndFinishThroughEndOfInput()
-        return try await reader.value
     }
 }

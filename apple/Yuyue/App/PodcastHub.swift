@@ -951,16 +951,16 @@ final class PodcastHub {
     /// Ensures an opened episode gets subtitles automatically: official RSS transcript first when linked,
     /// then immediate focus-first on-device generation if ready and not already attempted/cancelled.
     func ensureTranscriptIfNeeded(for issue: PodcastIssue) async {
-        guard sentences(for: issue.id).isEmpty, issue.studioKind == nil else { return }
+        guard !Task.isCancelled, isTranscribingIssueID != issue.id, sentences(for: issue.id).isEmpty, issue.studioKind == nil else { return }
         await fetchRemoteTranscriptIfNeeded(for: issue)
-        guard sentences(for: issue.id).isEmpty,
+        guard !Task.isCancelled, sentences(for: issue.id).isEmpty,
               let latest = self.issue(issue.id),
               canAutoTranscribe(latest),
               !autoTranscribeSkippedIDs.contains(latest.id),
               isTranscribingIssueID == nil
         else { return }
         autoTranscribeSkippedIDs.insert(latest.id)
-        await transcribeOnDevice(issueID: latest.id, automatic: true)
+        await startTranscription(issueID: latest.id, automatic: true)?.value
     }
 
     func fetchRemoteTranscriptIfNeeded(for issue: PodcastIssue) async {
@@ -973,7 +973,7 @@ final class PodcastHub {
     }
 
     func fetchRemoteTranscript(for issueID: String, urlString: String, mime: String) async {
-        guard let url = URL(string: urlString) else { return }
+        guard !Task.isCancelled, let url = URL(string: urlString) else { return }
         fetchingTranscriptIssueID = issueID
         defer {
             if fetchingTranscriptIssueID == issueID {
@@ -984,25 +984,30 @@ final class PodcastHub {
             var req = URLRequest(url: url)
             req.timeoutInterval = 20
             req.setValue("YuyuePodcast/1.0", forHTTPHeaderField: "User-Agent")
-            let (data, _) = try await URLSession.shared.data(for: req)
-            guard !data.isEmpty else { return }
-            autoTranscribeSkippedIDs.insert(issueID)
-            if isTranscribingIssueID == issueID {
-                cancelTranscription()
-            }
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard !Task.isCancelled, !data.isEmpty else { return }
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return }
             let count = try core.podcastImportSubtitleBytes(
                 issueId: issueID,
                 bytes: data,
                 fileNameOrMime: mime.isEmpty ? url.lastPathComponent : mime
             )
             guard count > 0 else { return }
+            autoTranscribeSkippedIDs.insert(issueID)
+            cancelTranscription(for: issueID)
             transcripts[issueID] = core.podcastTranscript(issueId: issueID)
             highlightIDs.removeValue(forKey: issueID)
             reload()
             lastNotice = String(localized: "已载入节目字幕（共 \(count) 句）")
         } catch {
+            guard !Task.isCancelled else { return }
             Self.logger.error("fetchRemoteTranscript failed: \(error.localizedDescription)")
         }
+    }
+
+    func cancelTranscription(for issueID: String) {
+        guard isTranscribingIssueID == issueID else { return }
+        cancelTranscription()
     }
 
     func cancelTranscription() {
@@ -1040,6 +1045,7 @@ final class PodcastHub {
         req.timeoutInterval = 180
         req.setValue("YuyuePodcast/1.0", forHTTPHeaderField: "User-Agent")
         let (tmpURL, resp) = try await URLSession.shared.download(for: req)
+        try Task.checkCancellation()
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw NSError(
                 domain: "YuyuePodcast",
@@ -1055,29 +1061,38 @@ final class PodcastHub {
     /// On-device word-timestamped subtitle generation using Yuyue's `Transcriber`
     /// (`SpeechTranscriber` on macOS 26/iOS 26+, or 50s-chunked `SFSpeechRecognizer` on macOS 15/iOS 18).
     /// Supports both local audio files and remote RSS/single-import episodes (auto-cached first).
-    func transcribeOnDevice(issueID: String, automatic: Bool = false) async {
-        guard let iss = issue(issueID) else { return }
+    func startTranscription(
+        issueID: String,
+        automatic: Bool = false,
+        systemSpeech: @escaping @Sendable (URL, TimeSpan, String, Bool) async -> AudiobookResult = { url, span, lang, allowPrompt in
+            await Transcriber.words(url: url, spans: [span], lang: lang, offset: 0,
+                                    punctuated: true, allowPrompt: allowPrompt, allowCohere: false)
+        }
+    ) -> Task<Void, Never>? {
+        guard !Task.isCancelled, let iss = issue(issueID) else { return nil }
         if !automatic {
             autoTranscribeSkippedIDs.remove(issueID)
             if let otherID = isTranscribingIssueID, otherID != issueID {
                 cancelTranscription()
             }
         }
-        guard isTranscribingIssueID == nil else { return }
+        guard isTranscribingIssueID == nil else { return nil }
         isTranscribingIssueID = issueID
         transcribeStatus = automatic
             ? String(localized: "正在自动准备字幕…")
             : String(localized: "正在准备音频…")
 
         let task = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
+            var usedOfflineModel = false
             defer {
-                if self.isTranscribingIssueID == issueID {
+                // A cancelled task may finish after a retry for the very same episode.
+                if !Task.isCancelled, self.isTranscribingIssueID == issueID {
                     self.isTranscribingIssueID = nil
                     self.transcribeStatus = nil
                     self.transcribeTask = nil
-                    CohereListener.unload()
                 }
+                if usedOfflineModel, self.transcribeTask == nil { CohereListener.releaseIdleSessions() }
             }
             do {
                 let audioURL = try await self.ensureLocalAudioURL(for: iss)
@@ -1085,10 +1100,11 @@ final class PodcastHub {
 
                 let asset = AVURLAsset(url: audioURL)
                 let assetDur = (try? await asset.load(.duration))?.seconds ?? Double(iss.durationSec)
+                try Task.checkCancellation()
                 let totalSec = max(1.0, assetDur.isFinite ? assetDur : Double(max(1, iss.durationSec)))
                 let lang = CohereListener.normalizeRequestLanguage(iss.language)
 
-                if CohereListener.enginePref == .cohere,
+                if !automatic, CohereListener.enginePref == .cohere,
                    CohereListener.runtimeAvailable(),
                    CohereListener.supportsLanguage(lang),
                    !CohereListener.installed(self.dataDir) {
@@ -1133,6 +1149,7 @@ final class PodcastHub {
 
                 let useCohereDetailed = CohereListener.shouldUse(dataDir: self.dataDir, lang: lang)
                 let runDiarize = CohereListener.diarizeEnabled && CohereListener.diarizeInstalled(self.dataDir) && CohereListener.runtimeAvailable()
+                usedOfflineModel = useCohereDetailed || runDiarize
                 let hadExistingTranscript = !self.core.podcastTranscript(issueId: issueID).isEmpty
                 let speakerFallback = iss.showTitle.isEmpty ? nil : iss.showTitle
                 let speakerPrefix = String(localized: "说话人")
@@ -1147,7 +1164,7 @@ final class PodcastHub {
                         self.transcribeStatus = String(localized: "边听边转 · \(pct)%…")
                     }
 
-                    var chunkWords: [HeardWord] = []
+                    var recognized: [HeardWord]?
                     if useCohereDetailed {
                         do {
                             let detailed = try await CohereListener.transcribeFileDetailed(
@@ -1159,70 +1176,34 @@ final class PodcastHub {
                                 offset: 0,
                                 vadSplit: true
                             )
-                            chunkWords = detailed.words
+                            recognized = detailed.words
                             if detectedLang == nil, let det = detailed.detectedLanguage, !det.isEmpty {
                                 detectedLang = det
                             }
                         } catch is CancellationError {
                             return
-                        } catch let asrError as AsrError {
-                            if case .Failed(kind: .aborted, _) = asrError { return }
-                            let fallback = await Transcriber.words(
-                                url: audioURL,
-                                spans: [TimeSpan(t0: sliceStart, t1: sliceEnd)],
-                                lang: lang,
-                                offset: 0,
-                                punctuated: true,
-                                allowPrompt: true,
-                                dataDir: self.dataDir,
-                                vadSplit: true,
-                                allowCohere: false
-                            )
-                            if case .transcribe(let w) = fallback { chunkWords = w }
-                            else if case .returned = fallback { return }
+                        } catch let AsrError.Failed(kind, _) where kind == .aborted {
+                            return
                         } catch {
-                            let fallback = await Transcriber.words(
-                                url: audioURL,
-                                spans: [TimeSpan(t0: sliceStart, t1: sliceEnd)],
-                                lang: lang,
-                                offset: 0,
-                                punctuated: true,
-                                allowPrompt: true,
-                                dataDir: self.dataDir,
-                                vadSplit: true,
-                                allowCohere: false
-                            )
-                            if case .transcribe(let w) = fallback { chunkWords = w }
-                            else if case .returned = fallback { return }
+                            // A backend can fail when first opened. Fall back once to Apple Speech.
                         }
+                    }
+                    let chunkWords: [HeardWord]
+                    if let recognized {
+                        chunkWords = recognized
                     } else {
-                        let res = await Transcriber.words(
-                            url: audioURL,
-                            spans: [TimeSpan(t0: sliceStart, t1: sliceEnd)],
-                            lang: lang,
-                            offset: 0,
-                            punctuated: true,
-                            allowPrompt: true,
-                            dataDir: self.dataDir,
-                            vadSplit: true
-                        )
+                        try Task.checkCancellation()
+                        let res = await systemSpeech(audioURL, TimeSpan(t0: sliceStart, t1: sliceEnd), lang, !automatic)
                         switch res {
                         case .transcribe(let w): chunkWords = w
                         case .failed(let reason):
-                            if totalSentences == 0 {
-                                throw NSError(
-                                    domain: "YuyuePodcast",
-                                    code: 2,
-                                    userInfo: [NSLocalizedDescriptionKey: reason]
-                                )
-                            }
-                        case .returned:
-                            return
-                        default:
-                            break
+                            // Never overwrite existing subtitles with a failed recognition.
+                            throw NSError(domain: "YuyuePodcast", code: 2, userInfo: [NSLocalizedDescriptionKey: reason])
+                        default: return
                         }
                     }
 
+                    try Task.checkCancellation()
                     doneSeconds += max(0.0, sliceEnd - sliceStart)
                     let effectiveLang = detectedLang ?? (lang == "auto" ? iss.language : lang)
                     let chunkSentences: [MagazineSentence] = chunkWords.isEmpty
@@ -1296,10 +1277,11 @@ final class PodcastHub {
                     self.lastNotice = String(localized: "已生成逐字字幕（共 \(totalSentences) 句）")
                 }
             } catch is CancellationError {
-                if self.isTranscribingIssueID == issueID {
+                if !Task.isCancelled, self.isTranscribingIssueID == issueID {
                     self.lastNotice = String(localized: "已取消生成字幕")
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 Self.logger.error("transcribeOnDevice failed: \(error.localizedDescription)")
                 if self.isTranscribingIssueID == issueID {
                     self.lastNotice = Library.userMessage(for: error, fallback: String(localized: "本机生成字幕失败，请稍后重试"))
@@ -1307,7 +1289,7 @@ final class PodcastHub {
             }
         }
         transcribeTask = task
-        await task.value
+        return task
     }
 
     // MARK: Private Studio ("书房电台") Generation
