@@ -77,6 +77,7 @@ import app.yuyue.library.RemoteClient
 import app.yuyue.library.RemoteEntry
 import app.yuyue.library.RemoteError
 import app.yuyue.library.RemoteFeed
+import app.yuyue.library.RemoteImport
 import app.yuyue.library.RemoteSource
 import app.yuyue.library.RemoteTlsError
 import app.yuyue.me.Secret
@@ -118,6 +119,11 @@ fun SourcesHome(library: Library, back: () -> Unit) {
 fun SourcesList(library: Library, open: (RemoteSource) -> Unit) {
     var editing by remember { mutableStateOf<RemoteSource?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    var configuring by remember { mutableStateOf(false) }
+    var busyPreset by remember { mutableStateOf<String?>(null) }
+    var presetProblem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     var menuFor by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<app.yuyue.me.Confirm?>(null) }
     app.yuyue.me.ConfirmHost(asking) { asking = null }
@@ -150,10 +156,169 @@ fun SourcesList(library: Library, open: (RemoteSource) -> Unit) {
             }
             Spacer(Modifier.height(YY.s(10)))
         }
-        YYGroup { row { YYRow(t("添加书库"), Icons.add, chevron = true) { adding = true } } }
+        YYGroup {
+            row { YYRow(t("添加书库"), Icons.add, chevron = true) { adding = true } }
+            row { YYRow(t("粘贴地址导入"), Icons.clipboard, chevron = true) { importing = true } }
+            row { YYRow(t("书源配置导入 / 导出"), Icons.share, chevron = true) { configuring = true } }
+        }
         YYNote(t("Calibre、Kavita、Komga 用 OPDS；坚果云、群晖、NAS 用 WebDAV。一次填好，以后在导入里直接翻。"))
+        Spacer(Modifier.height(YY.s(10)))
+        YYGroup {
+            for (p in RemoteImport.presets) row {
+                val already = RemoteImport.alreadyIn(library.sources.all, RemoteSource.Kind.OPDS, p.url)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = YY.s(44))
+                        .clickable(enabled = !already && busyPreset == null) {
+                            busyPreset = p.url
+                            presetProblem = null
+                            val made = RemoteImport.presetSource(p)
+                            scope.launch {
+                                try {
+                                    RemoteClient(made).feed()
+                                    library.sources.save(made, "")
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    presetProblem = t("连不上「%@」：%@", p.name, remoteFailureMessage(e))
+                                } finally {
+                                    busyPreset = null
+                                }
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(YY.s(10)),
+                ) {
+                    Icon(Icons.server, null, tint = YY.c.t2, modifier = Modifier.size(YY.s(15)))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, style = YY.font(11.5f, FontWeight.SemiBold), color = YY.c.t1, maxLines = 1)
+                        Text(p.note, style = YY.font(10f), color = YY.c.t3, maxLines = 1)
+                    }
+                    when {
+                        busyPreset == p.url -> CircularProgressIndicator(Modifier.size(YY.s(16)), strokeWidth = 2.dp, color = YY.c.t3)
+                        already -> Text(t("已添加"), style = YY.font(10f), color = YY.c.t3)
+                        else -> Icon(Icons.add, t("添加"), tint = YY.c.t3, modifier = Modifier.size(YY.s(13)))
+                    }
+                }
+            }
+        }
+        YYNote(presetProblem ?: t("预置的公版书库，点一下就加进来，不用填地址。"), if (presetProblem != null) YY.c.danger else YY.c.t3)
     }
     if (adding || editing != null) SourceForm(library, editing) { adding = false; editing = null }
+    if (importing) PasteImportSheet(library) { importing = false }
+    if (configuring) ConfigSheet(library) { configuring = false }
+}
+
+/** 粘贴地址导入: an OPDS or WebDAV address as copied, kind read off the address,
+ *  name taken from the host; 连接并保存 checks it first, like the form. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PasteImportSheet(library: Library, dismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = YY.c.bg, dragHandle = { YYSheetDragHandle() }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
+            Text(t("粘贴地址导入"), style = YY.font(14f, FontWeight.Bold), color = YY.c.t1, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+            YYGroup {
+                row { YYField(t("地址"), 50f) { Field(text, "https://…/opds") { text = it; problem = null } } }
+            }
+            YYNote(problem ?: t("把 OPDS 或 WebDAV 地址粘进来就行，类型和名称自动识别。需要登录的书库请用添加书库填用户名密码。"), if (problem != null) YY.c.danger else YY.c.t3)
+            Spacer(Modifier.height(18.dp))
+            YYButton(if (checking) "…" else t("连接并保存"), ButtonKind.Main, ButtonSize.Large, wide = true, enabled = !checking && text.isNotBlank()) {
+                val made = RemoteImport.pasted(text)
+                if (made == null) {
+                    problem = t("这不像一个书库地址，检查一下再粘。")
+                    return@YYButton
+                }
+                if (RemoteImport.alreadyIn(library.sources.all, made.kind, made.url)) {
+                    problem = t("这个书库已经添加过了。")
+                    return@YYButton
+                }
+                checking = true
+                problem = null
+                scope.launch {
+                    try {
+                        RemoteClient(made).feed()
+                        library.sources.save(made, "")
+                        dismiss()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        problem = t("连不上这个地址：%@", remoteFailureMessage(e))
+                    } finally {
+                        checking = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 书源配置导入 / 导出: the whole list as JSON text (no passwords) — copy or
+ *  share it out, paste it back in on another phone. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConfigSheet(library: Library, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf<String?>(null) }
+    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = YY.c.bg, dragHandle = { YYSheetDragHandle() }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
+            Text(t("书源配置导入 / 导出"), style = YY.font(14f, FontWeight.Bold), color = YY.c.t1, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+            YYGroup {
+                row {
+                    BasicTextField(
+                        text, { text = it; problem = null; done = null },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = YY.s(110)).padding(vertical = YY.s(8)),
+                        textStyle = YY.font(10.5f).copy(color = YY.c.t1, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        cursorBrush = SolidColor(YY.tint.accent),
+                        decorationBox = { inner ->
+                            if (text.isEmpty()) Text(t("导出的配置会显示在这里；导入时把配置粘进来。"), style = YY.font(10.5f), color = YY.c.t3)
+                            inner()
+                        },
+                    )
+                }
+            }
+            YYNote(problem ?: done ?: t("配置里不含密码，换手机导入后需要登录的书库要重新填密码。"), if (problem != null) YY.c.danger else YY.c.t3)
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                YYButton(t("导出"), ButtonKind.Plain, ButtonSize.Large, modifier = Modifier.weight(1f), enabled = library.sources.all.isNotEmpty()) {
+                    text = RemoteImport.exportJson(library.sources.all)
+                    problem = null
+                    done = t("已导出 %lld 个书库，复制或分享出去。", library.sources.all.size.toLong())
+                }
+                YYButton(t("复制"), ButtonKind.Plain, ButtonSize.Large, modifier = Modifier.weight(1f), enabled = text.isNotBlank()) {
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("", text))
+                    done = t("已复制。")
+                }
+                YYButton(t("分享"), ButtonKind.Plain, ButtonSize.Large, modifier = Modifier.weight(1f), enabled = text.isNotBlank()) {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    context.startActivity(android.content.Intent.createChooser(send, null))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            YYButton(t("导入配置"), ButtonKind.Main, ButtonSize.Large, wide = true, enabled = text.isNotBlank()) {
+                val parsed = RemoteImport.parseConfig(text)
+                if (parsed.isEmpty()) {
+                    problem = t("这段文字里没有认出书源配置。")
+                    return@YYButton
+                }
+                var added = 0
+                for (s in parsed) {
+                    if (!RemoteImport.alreadyIn(library.sources.all, s.kind, s.url)) {
+                        library.sources.save(s, "")
+                        added++
+                    }
+                }
+                problem = null
+                done = if (added > 0) t("已导入 %lld 个书库。", added.toLong()) else t("这些书库都已经添加过了。")
+            }
+        }
+    }
 }
 
 /** 添加书库: the kind, a name, the address and a login; 连接并保存 checks it first. */
