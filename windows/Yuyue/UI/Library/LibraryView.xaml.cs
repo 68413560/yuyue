@@ -132,6 +132,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         InitializeComponent();
         InitializeMarqueeSelection();
         YYChrome.WireClearButton(InlineFilterBox);
+        ThemeHelper.ApplyElevation(ImportProgressCard, CoverShadowReceiver, z: 24f);
 
         _recordBuilder = new BookRecordPageBuilder(this, library);
         _podcastBuilder = new PodcastWorkspaceBuilder(this, library);
@@ -457,20 +458,56 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
             {
                 string colId = key["col:".Length..];
                 string colLabel = label;
+                string iconCap = icon;
                 var tcDrop = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
+                btn.BorderThickness = new Thickness(1);
+                btn.BorderBrush = new SolidColorBrush(Colors.Transparent);
+                btn.Padding = _navCompact ? new Thickness(8, 0, 0, 0) : new Thickness(9, 0, 9, 0);
                 btn.AllowDrop = true;
+                bool isDragHovered = false;
                 btn.DragOver += (_, e) =>
                 {
-                    if (e.DataView.Contains(StandardDataFormats.StorageItems) || e.DataView.Contains(StandardDataFormats.Text))
+                    bool isFiles = e.DataView.Contains(StandardDataFormats.StorageItems);
+                    bool isBooks = !isFiles && e.DataView.Contains(StandardDataFormats.Text);
+                    if (isFiles || isBooks)
                     {
                         e.AcceptedOperation = DataPackageOperation.Copy;
                         e.Handled = true;
-                        btn.Background = ThemeHelper.Brush(tcDrop.Soft);
+                        if (isFiles)
+                            _ownerWindow.HideFileDropHint();
+                        try
+                        {
+                            if (e.DragUIOverride is { } ui)
+                            {
+                                ui.Caption = L10n.T($"放进「{colLabel}」");
+                                ui.IsCaptionVisible = true;
+                                ui.IsGlyphVisible = true;
+                                ui.IsContentVisible = true;
+                            }
+                        }
+                        catch { }
+                        if (!isDragHovered)
+                        {
+                            isDragHovered = true;
+                            btn.Background = ThemeHelper.Brush(tcDrop.Soft);
+                            btn.BorderBrush = ThemeHelper.Brush(tcDrop.Accent);
+                            indicator.Background = ThemeHelper.Brush(tcDrop.Accent);
+                            indicator.Opacity = 1.0;
+                            labelTb.Foreground = ThemeHelper.Brush(tcDrop.Accent);
+                            labelTb.FontWeight = FontWeights.SemiBold;
+                            iconHost.Content = YYIcons.Make(iconCap, 15, ThemeHelper.Brush(tcDrop.Accent));
+                        }
                     }
                 };
-                btn.DragLeave += (_, _) => UpdateNavSelectionVisuals();
+                btn.DragLeave += (_, _) =>
+                {
+                    isDragHovered = false;
+                    UpdateNavSelectionVisuals();
+                };
                 btn.Drop += async (_, e) =>
                 {
+                    isDragHovered = false;
+                    _ownerWindow.HideFileDropHint(immediate: true);
                     UpdateNavSelectionVisuals();
                     if (e.DataView.Contains(StandardDataFormats.StorageItems))
                     {
@@ -555,6 +592,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         {
             bool active = string.Equals(key, _activeSection, StringComparison.OrdinalIgnoreCase);
             ctrl.RowBtn.Background = active ? ThemeHelper.Brush(selectedBg) : new SolidColorBrush(Colors.Transparent);
+            ctrl.RowBtn.BorderBrush = new SolidColorBrush(Colors.Transparent);
             ctrl.Indicator.Background = ThemeHelper.Brush(tc.Accent);
             ctrl.Indicator.Opacity = active ? 1.0 : 0.0;
             ctrl.Label.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
@@ -565,6 +603,7 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
     }
 
     public bool IsNavCompact => _navCompact;
+    internal double DropOverlayLeftInset => NavColumn.ActualWidth > 0 ? NavColumn.ActualWidth : (_navCompact ? 54.0 : 214.0);
     public void ToggleNavCompactFromShell() => ToggleNavCompact();
 
     private void ToggleNavCompact()

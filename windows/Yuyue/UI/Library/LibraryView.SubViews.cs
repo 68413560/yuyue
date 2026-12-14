@@ -2689,22 +2689,44 @@ public sealed partial class LibraryView
         string colNameCap = col.Name;
         card.DragOver += (_, e) =>
         {
-            if (e.DataView.Contains(StandardDataFormats.StorageItems) || e.DataView.Contains(StandardDataFormats.Text))
+            bool isFiles = e.DataView.Contains(StandardDataFormats.StorageItems);
+            bool isBooks = !isFiles && e.DataView.Contains(StandardDataFormats.Text);
+            if (isFiles || isBooks)
             {
                 e.AcceptedOperation = DataPackageOperation.Copy;
                 e.Handled = true;
+                if (isFiles)
+                    _ownerWindow.HideFileDropHint();
+                try
+                {
+                    if (e.DragUIOverride is { } ui)
+                    {
+                        ui.Caption = L10n.T($"放进「{colNameCap}」");
+                        ui.IsCaptionVisible = true;
+                        ui.IsGlyphVisible = true;
+                        ui.IsContentVisible = true;
+                    }
+                }
+                catch { }
                 card.BorderBrush = dropBorder;
+                card.BorderThickness = new Thickness(1.5);
+                card.Padding = new Thickness(13.5);
                 card.Background = dropBg;
             }
         };
         card.DragLeave += (_, _) =>
         {
             card.BorderBrush = restBorder;
+            card.BorderThickness = new Thickness(1);
+            card.Padding = new Thickness(14);
             card.Background = restBg;
         };
         card.Drop += async (_, e) =>
         {
+            _ownerWindow.HideFileDropHint(immediate: true);
             card.BorderBrush = restBorder;
+            card.BorderThickness = new Thickness(1);
+            card.Padding = new Thickness(14);
             card.Background = restBg;
             if (e.DataView.Contains(StandardDataFormats.StorageItems))
             {

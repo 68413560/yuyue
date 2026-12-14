@@ -10,6 +10,7 @@
         x:Name="RootGrid"
         Background="{ThemeResource YYMicaTintBrush}"
         AllowDrop="True"
+        DragEnter="RootGrid_DragOver"
         DragOver="RootGrid_DragOver"
         DragLeave="RootGrid_DragLeave"
         Drop="RootGrid_Drop"
@@ -143,39 +144,182 @@
             </StackPanel>
         </Border>
 
-        <!-- 全局文件拖放导入提示浮层 -->
-        <Grid
+        <!-- 全局文件拖放导入提示浮层（Windows 11 Fluent 2 全画布虚线投放区，保留顶部 40px 原生标题栏与书架左侧导航） -->
+        <Border
             x:Name="DropOverlay"
-            Grid.RowSpan="2"
+            Grid.Row="1"
             Canvas.ZIndex="20"
             Visibility="Collapsed"
             IsHitTestVisible="False"
-            Background="#88181614">
-            <Border
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                Padding="28,20"
-                CornerRadius="10"
-                Background="{ThemeResource YYCardBrush}"
-                BorderBrush="{ThemeResource YYAccentBrush}"
-                BorderThickness="1.5">
-                <StackPanel Spacing="8" HorizontalAlignment="Center">
-                    <ContentPresenter x:Name="DropOverlayIcon" HorizontalAlignment="Center" />
+            Opacity="0">
+            <Grid x:Name="DropZoneFrame" Margin="18">
+                <!-- 柔和暖色主题微浸底板 -->
+                <Border
+                    x:Name="DropZoneSurface"
+                    CornerRadius="10" />
+
+                <!-- Fluent 2 10px 圆角主题虚线边框 -->
+                <Rectangle
+                    x:Name="DropZoneDashedBorder"
+                    RadiusX="10"
+                    RadiusY="10"
+                    StrokeThickness="1.5"
+                    StrokeDashCap="Round"
+                    StrokeLineJoin="Round"
+                    Fill="Transparent" />
+
+                <!-- 居中引导舞台 -->
+                <StackPanel
+                    x:Name="DropOverlayHero"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MaxWidth="500"
+                    Padding="20,16"
+                    Spacing="0">
+                    <StackPanel.RenderTransform>
+                        <TranslateTransform x:Name="DropOverlayHeroTranslate" Y="8" />
+                    </StackPanel.RenderTransform>
+
+                    <!-- Fluent 2 圆角方徽章图标 -->
+                    <Border
+                        x:Name="DropOverlayIconBadge"
+                        Width="58"
+                        Height="58"
+                        CornerRadius="14"
+                        BorderThickness="1"
+                        HorizontalAlignment="Center"
+                        Margin="0,0,0,16">
+                        <ContentPresenter
+                            x:Name="DropOverlayIcon"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Border>
+
+                    <!-- 主标题 -->
                     <TextBlock
                         x:Name="DropOverlayText"
                         Text="松开即可导入书库"
-                        FontSize="15"
+                        FontSize="20"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource YYText1Brush}"
-                        HorizontalAlignment="Center" />
+                        HorizontalAlignment="Center"
+                        TextAlignment="Center"
+                        TextWrapping="Wrap" />
+
+                    <!-- 归属地与元数据自动识别说明 -->
                     <TextBlock
-                        Text="支持 EPUB、PDF、TXT、MD、MOBI、AZW3 与 M4B、MP3 有声书"
-                        FontSize="12"
+                        x:Name="DropOverlaySubtitle"
+                        Text="放进「书架」· 书名、作者和封面从文件里读出来，之后都能改"
+                        FontSize="12.5"
                         Foreground="{ThemeResource YYText2Brush}"
-                        HorizontalAlignment="Center" />
+                        HorizontalAlignment="Center"
+                        TextAlignment="Center"
+                        TextWrapping="Wrap"
+                        Margin="0,6,0,20" />
+
+                    <!-- Fluent 2 悬浮格式矩阵卡（ThemeShadow 立体层次 + 1px 细线分隔） -->
+                    <Border
+                        x:Name="DropOverlayFormatsCard"
+                        HorizontalAlignment="Center"
+                        CornerRadius="8"
+                        Padding="16,12,18,12"
+                        Background="{ThemeResource YYCardBrush}"
+                        BorderBrush="{ThemeResource YYLineBrush}"
+                        BorderThickness="1">
+                        <StackPanel Spacing="0">
+                            <!-- 电子书格式行 -->
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="66" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel
+                                    Grid.Column="0"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center">
+                                    <ContentPresenter x:Name="DropFormatBookIcon" VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="DropFormatBookLabel"
+                                        Text="书"
+                                        FontSize="11.5"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource YYText2Brush}"
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel
+                                    x:Name="DropFormatBookChips"
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="5"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Border
+                                x:Name="DropFormatDivider"
+                                Height="1"
+                                Margin="0,9,0,9"
+                                Background="{ThemeResource YYLineBrush}"
+                                Opacity="0.7" />
+
+                            <!-- 有声书与压缩包/文件夹格式行 -->
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="66" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel
+                                    Grid.Column="0"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center">
+                                    <ContentPresenter x:Name="DropFormatAudioIcon" VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="DropFormatAudioLabel"
+                                        Text="有声书"
+                                        FontSize="11.5"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource YYText2Brush}"
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="8"
+                                    VerticalAlignment="Center">
+                                    <StackPanel
+                                        x:Name="DropFormatAudioChips"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
+                                        VerticalAlignment="Center" />
+                                    <TextBlock
+                                        x:Name="DropFormatExtraHint"
+                                        Text="· 支持文件夹与 ZIP"
+                                        FontSize="11"
+                                        Foreground="{ThemeResource YYText3Brush}"
+                                        VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 内容去重安心提示 -->
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        HorizontalAlignment="Center"
+                        Margin="0,16,0,0">
+                        <ContentPresenter x:Name="DropOverlayCheckIcon" VerticalAlignment="Center" />
+                        <TextBlock
+                            x:Name="DropOverlayDedupText"
+                            Text="按文件内容自动去重，重命名后也不会重复导入"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource YYText2Brush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
                 </StackPanel>
-            </Border>
-        </Grid>
+            </Grid>
+        </Border>
 
         <!-- 底部居中高对比度提示胶囊（Toast） -->
         <Border

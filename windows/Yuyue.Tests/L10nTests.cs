@@ -100,6 +100,8 @@ public sealed class L10nTests : IDisposable
     [InlineData("保留回顾 8 条", "Kept 8")]
     [InlineData("正在导入 2 / 5…", "Importing 2 / 5…")]
     [InlineData("松开即可导入这 4 个文件", "Drop to import 4 files")]
+    [InlineData("松开即可导入「哲学」", "Drop to import into \"哲学\"")]
+    [InlineData("放进「哲学」· 书名、作者和封面从文件里读出来，之后都能改", "Into \"哲学\" · Title, author, and cover are read from the file and can be edited later")]
     [InlineData("读了 12 天", "Read 12 days")]
     [InlineData("听了 3 小时 5 分", "Listened 3h 5m")]
     [InlineData("第 7 / 120 章", "Chapter 7 / 120")]

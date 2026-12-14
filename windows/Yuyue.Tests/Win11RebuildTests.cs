@@ -765,4 +765,58 @@ public sealed class Win11RebuildTests : IDisposable
         Assert.Equal((1u, 10), restored.Pop());
         Assert.Empty(restored);
     }
+
+    [Fact]
+    public void FileDropOverlayCopyAndBounds_AdaptToCollectionsLanguageAndSidebar()
+    {
+        bool prevEn = L10n.IsEnglish;
+        bool prevHant = L10n.IsTraditional;
+        try
+        {
+            L10n.IsEnglish = false;
+            L10n.IsTraditional = false;
+
+            var libDefault = global::Yuyue.UI.Shell.MainWindow.FormatFileDropHintCopy(collection: null);
+            Assert.Equal("松开即可导入书库", libDefault.Headline);
+            Assert.Equal("放进「书架」· 书名、作者和封面从文件里读出来，之后都能改", libDefault.Subtitle);
+            Assert.Equal("导入到语阅书库", libDefault.DragCaption);
+
+            var colCopy = global::Yuyue.UI.Shell.MainWindow.FormatFileDropHintCopy(collection: "随笔");
+            Assert.Equal("松开即可导入「随笔」", colCopy.Headline);
+            Assert.Equal("放进「随笔」· 书名、作者和封面从文件里读出来，之后都能改", colCopy.Subtitle);
+            Assert.Equal("放进「随笔」", colCopy.DragCaption);
+
+            var multiCopy = global::Yuyue.UI.Shell.MainWindow.FormatFileDropHintCopy(collection: "随笔", fileCount: 3);
+            Assert.Equal("松开即可导入这 3 个文件", multiCopy.Headline);
+            Assert.Equal("放进「随笔」· 书名、作者和封面从文件里读出来，之后都能改", multiCopy.Subtitle);
+
+            L10n.IsEnglish = true;
+            var enCol = global::Yuyue.UI.Shell.MainWindow.FormatFileDropHintCopy(collection: "Essays");
+            Assert.Equal("Drop to import into \"Essays\"", enCol.Headline);
+            Assert.Equal("Into \"Essays\" · Title, author, and cover are read from the file and can be edited later", enCol.Subtitle);
+            Assert.Equal("Add to \"Essays\"", enCol.DragCaption);
+
+            var enLib = global::Yuyue.UI.Shell.MainWindow.FormatFileDropHintCopy(collection: null);
+            Assert.Equal("Release to import to Library", enLib.Headline);
+            Assert.Equal("Into Library · Title, author, and cover are read from the file and can be edited later", enLib.Subtitle);
+            Assert.Equal("Import to Yuyue Library", enLib.DragCaption);
+
+            L10n.IsEnglish = false;
+            L10n.IsTraditional = true;
+            var hantCol = global::Yuyue.UI.Shell.MainWindow.FormatFileDropHintCopy(collection: "随笔");
+            Assert.Equal("放開即可匯入「随笔」", hantCol.Headline);
+            Assert.Equal("放進「随笔」· 書名、作者和封面從檔案裡讀出來，之後都能改", hantCol.Subtitle);
+            Assert.Equal("放進「随笔」", hantCol.DragCaption);
+
+            // Bounds stay clear of the expanded/compact Library sidebar while filling non-Library tabs edge-to-edge.
+            Assert.Equal((215.0, 1.0, 9.0), global::Yuyue.UI.Shell.MainWindow.ComputeDropOverlayBounds(leftInset: 214, hasCanvasTopLeftRadius: true));
+            Assert.Equal((55.0, 1.0, 0.0), global::Yuyue.UI.Shell.MainWindow.ComputeDropOverlayBounds(leftInset: 54, hasCanvasTopLeftRadius: false));
+            Assert.Equal((0.0, 0.0, 0.0), global::Yuyue.UI.Shell.MainWindow.ComputeDropOverlayBounds(leftInset: 0, hasCanvasTopLeftRadius: false));
+        }
+        finally
+        {
+            L10n.IsEnglish = prevEn;
+            L10n.IsTraditional = prevHant;
+        }
+    }
 }

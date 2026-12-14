@@ -426,24 +426,44 @@ public sealed partial class LibraryView
         bool dark = ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
         var p = ThemeHelper.Palette(dark);
         var tc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
+        bool wasCollapsed = ImportProgressCard.Visibility != Visibility.Visible;
 
         ImportProgressContent.Children.Clear();
 
-        // Header row: status indicator + summary title + close button
-        var head = new Grid { ColumnSpacing = 8 };
+        // Header row: Fluent 2 icon squircle badge + summary title + close button
+        var head = new Grid { ColumnSpacing = 10 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        if (!finished)
+        var badgeFill = !finished
+            ? p.Inset
+            : (newlyImported > 0 || alreadyExisted > 0)
+                ? Color.FromArgb(dark ? (byte)38 : (byte)26, p.Ok.R, p.Ok.G, p.Ok.B)
+                : Color.FromArgb(dark ? (byte)40 : (byte)26, p.Danger.R, p.Danger.G, p.Danger.B);
+        var headerBadge = new Border
         {
-            head.Children.Add(new ProgressRing { Width = 15, Height = 15, IsActive = true, VerticalAlignment = VerticalAlignment.Center });
-        }
-        else
-        {
-            var iconColor = (newlyImported > 0 || alreadyExisted > 0) ? p.Ok : p.Danger;
-            head.Children.Add(YYIcons.Make((newlyImported > 0 || alreadyExisted > 0) ? "check-circle" : "info-circle", 15, ThemeHelper.Brush(iconColor)));
-        }
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(7),
+            Background = ThemeHelper.Brush(badgeFill),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = !finished
+                ? new ProgressRing
+                {
+                    Width = 14,
+                    Height = 14,
+                    IsActive = true,
+                    Foreground = ThemeHelper.Brush(tc.Accent),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                }
+                : YYIcons.Make(
+                    (newlyImported > 0 || alreadyExisted > 0) ? "check-circle" : "info-circle",
+                    14,
+                    ThemeHelper.Brush((newlyImported > 0 || alreadyExisted > 0) ? p.Ok : p.Danger)),
+        };
+        head.Children.Add(headerBadge);
 
         string titleText;
         if (!finished)
@@ -478,11 +498,12 @@ public sealed partial class LibraryView
         var closeBtn = new Button
         {
             Style = (Style)Application.Current.Resources["YYToolbarIconButtonStyle"],
-            Width = 22,
-            Height = 22,
-            MinWidth = 22,
-            MinHeight = 22,
+            Width = 24,
+            Height = 24,
+            MinWidth = 24,
+            MinHeight = 24,
             Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
             Content = YYIcons.Make("xmark", 10.5, ThemeHelper.Brush(p.T3)),
         };
         closeBtn.Click += (_, _) =>
@@ -502,29 +523,93 @@ public sealed partial class LibraryView
                 Maximum = Math.Max(1, total),
                 Value = Math.Clamp(done, 0, Math.Max(1, total)),
                 Height = 3,
+                Foreground = ThemeHelper.Brush(tc.Accent),
+                Background = ThemeHelper.Brush(p.Inset),
             });
         }
 
-        // Per-file rows
-        var listStack = new StackPanel { Spacing = 4 };
-        foreach (var r in rows)
+        // Per-file rows with format badge, subtitle detail, and hairline dividers
+        var listStack = new StackPanel { Spacing = 0 };
+        for (int idx = 0; idx < rows.Count; idx++)
         {
-            var rg = new Grid { ColumnSpacing = 8 };
+            var r = rows[idx];
+            if (idx > 0)
+            {
+                listStack.Children.Add(new Border
+                {
+                    Height = 1,
+                    Background = ThemeHelper.Brush(p.Line),
+                    Opacity = 0.65,
+                });
+            }
+
+            string extTag = Path.GetExtension(r.FileName).TrimStart('.').ToUpperInvariant();
+            if (string.IsNullOrEmpty(extTag)) extTag = "FILE";
+            else if (extTag.Length > 4) extTag = extTag[..4];
+
+            var rg = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 7, 0, 7) };
+            rg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             rg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            var extBadge = new Border
+            {
+                Width = 38,
+                Height = 22,
+                CornerRadius = new CornerRadius(4),
+                Background = ThemeHelper.Brush(p.Inset),
+                BorderBrush = ThemeHelper.Brush(p.Line),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Opacity = r.Status == "pending" ? 0.5 : 1.0,
+                Child = L10n.Skip(new TextBlock
+                {
+                    Text = extTag,
+                    FontSize = 9,
+                    FontWeight = FontWeights.SemiBold,
+                    CharacterSpacing = 15,
+                    Foreground = ThemeHelper.Brush(p.T3),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                }),
+            };
+            rg.Children.Add(extBadge);
+
+            string? subDetail = r.Status switch
+            {
+                "pending" => L10n.T("排队中"),
+                "importing" => L10n.T("正在读目录和封面"),
+                _ => !string.IsNullOrWhiteSpace(r.Detail) ? r.Detail : null,
+            };
+
+            var infoStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
             var fnTb = L10n.Skip(new TextBlock
             {
                 Text = r.FileName,
-                FontSize = 11.5,
+                FontSize = 12,
+                FontWeight = FontWeights.Medium,
                 Foreground = ThemeHelper.Brush(r.Status == "failed" ? p.Danger : p.T1),
                 MaxLines = 1,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
             });
             if (!string.IsNullOrWhiteSpace(r.Detail))
                 ToolTipService.SetToolTip(fnTb, r.Detail);
-            rg.Children.Add(fnTb);
+            infoStack.Children.Add(fnTb);
+
+            if (!string.IsNullOrWhiteSpace(subDetail))
+            {
+                infoStack.Children.Add(L10n.Skip(new TextBlock
+                {
+                    Text = subDetail,
+                    FontSize = 10.5,
+                    Foreground = ThemeHelper.Brush(r.Status == "failed" ? p.Danger : p.T3),
+                    MaxLines = r.Status == "failed" ? 2 : 1,
+                    TextWrapping = r.Status == "failed" ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                }));
+            }
+            Grid.SetColumn(infoStack, 1);
+            rg.Children.Add(infoStack);
 
             var (stLabel, stColor) = r.Status switch
             {
@@ -534,36 +619,33 @@ public sealed partial class LibraryView
                 "failed" => (L10n.T("失败"), p.Danger),
                 _ => (L10n.T("等待中"), p.T3),
             };
+            var statusRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            if (r.Status == "imported")
+                statusRow.Children.Add(YYIcons.Make("checkmark", 11, ThemeHelper.Brush(p.Ok)));
             var stTb = L10n.Skip(new TextBlock
             {
                 Text = stLabel,
                 FontSize = 11,
-                FontWeight = r.Status is "importing" or "imported" ? FontWeights.SemiBold : FontWeights.Normal,
+                FontWeight = r.Status is "importing" or "imported" or "failed" ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = ThemeHelper.Brush(stColor),
                 VerticalAlignment = VerticalAlignment.Center,
             });
+            statusRow.Children.Add(stTb);
             if (!string.IsNullOrWhiteSpace(r.Detail))
-                ToolTipService.SetToolTip(stTb, r.Detail);
-            Grid.SetColumn(stTb, 1);
-            rg.Children.Add(stTb);
-            listStack.Children.Add(rg);
+                ToolTipService.SetToolTip(statusRow, r.Detail);
+            Grid.SetColumn(statusRow, 2);
+            rg.Children.Add(statusRow);
 
-            if (r.Status == "failed" && !string.IsNullOrWhiteSpace(r.Detail))
-            {
-                listStack.Children.Add(L10n.Skip(new TextBlock
-                {
-                    Text = r.Detail,
-                    FontSize = 10.5,
-                    Foreground = ThemeHelper.Brush(p.T3),
-                    MaxLines = 2,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, -2, 0, 2),
-                }));
-            }
+            listStack.Children.Add(rg);
         }
         ImportProgressContent.Children.Add(new ScrollViewer
         {
-            MaxHeight = 148,
+            MaxHeight = 188,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = listStack,
         });
@@ -611,21 +693,24 @@ public sealed partial class LibraryView
         }
 
         ImportProgressCard.Visibility = Visibility.Visible;
+        if (wasCollapsed)
+            YYChrome.AnimateEntrance(ImportProgressCard, fromY: 8f, durationMs: 160);
     }
 
     private void LibraryFileDrag_Over(object sender, DragEventArgs e)
     {
         if (e.Handled || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        _ownerWindow.ShowFileDropHint(ActiveCollectionName);
         e.AcceptedOperation = DataPackageOperation.Copy;
+        _ownerWindow.ConfigureFileDragUI(e, ActiveCollectionName);
+        _ownerWindow.ShowFileDropHint(ActiveCollectionName);
         e.Handled = true;
     }
 
-    private void LibraryFileDrag_Leave(object sender, DragEventArgs e) => _ownerWindow.HideFileDropHint();
+    private void LibraryFileDrag_Leave(object sender, DragEventArgs e) => _ownerWindow.ScheduleHideFileDropHint();
 
     private async void LibraryFileDrag_Drop(object sender, DragEventArgs e)
     {
-        _ownerWindow.HideFileDropHint();
+        _ownerWindow.HideFileDropHint(immediate: true);
         if (e.Handled || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.Handled = true;

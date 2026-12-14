@@ -396,21 +396,21 @@
                     </Canvas>
                 </Grid>
 
-                <!-- 悬浮导入进度卡（右下角，逐文件进度、重复书统计与「在书架里显示」） -->
+                <!-- 悬浮导入进度卡（右下角，Fluent 2 立体卡片、格式角标、逐文件进度与「在书架里显示」） -->
                 <Border
                     x:Name="ImportProgressCard"
                     Grid.Row="2"
                     Visibility="Collapsed"
-                    Width="344"
+                    Width="372"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Bottom"
                     Margin="0,0,20,16"
-                    Padding="14,12,14,12"
+                    Padding="16,13,16,13"
                     CornerRadius="10"
                     Background="{ThemeResource YYCardBrush}"
                     BorderBrush="{ThemeResource YYLineBrush}"
                     BorderThickness="1">
-                    <StackPanel x:Name="ImportProgressContent" Spacing="8" />
+                    <StackPanel x:Name="ImportProgressContent" Spacing="10" />
                 </Border>
 
                 <!-- 笔记多选底部悬浮操作栏（仅在笔记页选择模式下显示） -->

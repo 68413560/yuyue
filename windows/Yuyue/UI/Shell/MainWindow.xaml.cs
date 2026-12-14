@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
@@ -104,6 +105,12 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
     private DispatcherTimer? _toastTimer;
     private Action? _toastAction;
+    private bool _dropOverlayVisible;
+    private Storyboard? _dropOverlayAnim;
+    private DispatcherTimer? _dropOverlayHideTimer;
+    private (bool Dark, string TintId)? _dropOverlayThemeSig;
+    private (string? Collection, int? FileCount)? _lastDropOverlayCopySig;
+    private (double Left, double Top, double TopLeftRadius)? _lastDropOverlayBounds;
     private TaskbarThumbToolbar? _thumbToolbar;
     private IntPtr _hwnd;
     private bool _subclassAttached;
@@ -189,6 +196,11 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         // IMPORTANT: Use ONLY Window.ExtendsContentIntoTitleBar + Window.SetTitleBar(TabDragRegion).
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TabDragRegion);
+
+        L10n.Skip(DropOverlayText);
+        L10n.Skip(DropOverlaySubtitle);
+        DropZoneDashedBorder.StrokeDashArray = new DoubleCollection { 5, 4 };
+        ThemeHelper.ApplyElevation(DropOverlayFormatsCard, DropZoneSurface, z: 24f);
 
         RestoreInitialWindowPlacement(cascadeAnchor);
 
@@ -1017,7 +1029,9 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         UiTypography.ApplyThemeFontResource(RootGrid.Resources);
         ThemeHelper.ConfigureTitleBar(this, dark);
 
-        DropOverlayIcon.Content = YYIcons.Make("book-open", 30, ThemeHelper.Brush(ThemeHelper.TintColors(Library.Prefs.Tint, dark).Accent));
+        _dropOverlayThemeSig = null;
+        _lastDropOverlayCopySig = null;
+        ApplyDropOverlayTheme(_activeTab?.ActivePaperChrome?.IsDark ?? dark);
 
         foreach (var tab in _tabs)
             tab.OnAppearanceChanged();
@@ -1365,30 +1379,279 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         }
     }
 
+    private static readonly string[] DropBookFormats = ["EPUB", "PDF", "TXT", "MD", "MOBI", "AZW3"];
+    private static readonly string[] DropAudioFormats = ["M4B", "MP3", "M4A"];
+
+    private static Color WithAlpha(Color c, double opacity) =>
+        Color.FromArgb((byte)Math.Clamp((int)Math.Round(opacity * 255), 0, 255), c.R, c.G, c.B);
+
+    private static bool IsDropReducedMotion()
+    {
+        try { return !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled; }
+        catch { return false; }
+    }
+
+    internal static (string Headline, string Subtitle, string DragCaption) FormatFileDropHintCopy(
+        string? collection,
+        int? fileCount = null)
+    {
+        string? col = string.IsNullOrWhiteSpace(collection) ? null : collection.Trim();
+        string headline = fileCount is int n && n > 1
+            ? L10n.T($"松开即可导入这 {n} 个文件")
+            : col is not null
+                ? L10n.T($"松开即可导入「{col}」")
+                : L10n.T("松开即可导入书库");
+        string subtitle = col is not null
+            ? L10n.T($"放进「{col}」· 书名、作者和封面从文件里读出来，之后都能改")
+            : L10n.T("放进「书架」· 书名、作者和封面从文件里读出来，之后都能改");
+        string dragCaption = col is not null
+            ? L10n.T($"放进「{col}」")
+            : L10n.T("导入到语阅书库");
+        return (headline, subtitle, dragCaption);
+    }
+
+    internal static (double Left, double Top, double TopLeftRadius) ComputeDropOverlayBounds(
+        double leftInset,
+        bool hasCanvasTopLeftRadius)
+    {
+        if (double.IsFinite(leftInset) && leftInset > 0)
+            return (leftInset + 1.0, 1.0, hasCanvasTopLeftRadius ? 9.0 : 0.0);
+        return (0.0, 0.0, 0.0);
+    }
+
+    private static Border MakeDropFormatChip(string label, YYPalette p) => new()
+    {
+        CornerRadius = new CornerRadius(4),
+        Background = ThemeHelper.Brush(p.Inset),
+        BorderBrush = ThemeHelper.Brush(p.Line),
+        BorderThickness = new Thickness(1),
+        Padding = new Thickness(7, 2.5, 7, 2.5),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = L10n.Skip(new TextBlock
+        {
+            Text = label,
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            CharacterSpacing = 20,
+            Foreground = ThemeHelper.Brush(p.T2),
+            VerticalAlignment = VerticalAlignment.Center,
+        }),
+    };
+
+    private void ApplyDropOverlayTheme(bool dark)
+    {
+        var sig = (dark, Library.Prefs.TintId);
+        if (_dropOverlayThemeSig == sig) return;
+        _dropOverlayThemeSig = sig;
+
+        var p = ThemeHelper.Palette(dark);
+        var tc = ThemeHelper.TintColors(Library.Prefs.Tint, dark);
+
+        DropOverlay.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        DropOverlay.Background = ThemeHelper.Brush(dark
+            ? Color.FromArgb(234, 26, 24, 22)
+            : Color.FromArgb(234, 249, 247, 243));
+        DropZoneSurface.Background = ThemeHelper.Brush(WithAlpha(tc.Accent, dark ? 0.065 : 0.035));
+        DropZoneDashedBorder.Stroke = ThemeHelper.Brush(WithAlpha(tc.Accent, dark ? 0.72 : 0.66));
+
+        DropOverlayIconBadge.Background = ThemeHelper.Brush(tc.AccentSoft);
+        DropOverlayIconBadge.BorderBrush = ThemeHelper.Brush(WithAlpha(tc.Edge, dark ? 0.55 : 0.72));
+        DropOverlayIcon.Content = YYIcons.Make("drop-import", 26, ThemeHelper.Brush(tc.Accent));
+
+        DropOverlayText.Foreground = ThemeHelper.Brush(p.T1);
+        DropOverlaySubtitle.Foreground = ThemeHelper.Brush(p.T2);
+        DropOverlayFormatsCard.Background = ThemeHelper.Brush(p.Card);
+        DropOverlayFormatsCard.BorderBrush = ThemeHelper.Brush(p.Line);
+        DropFormatBookIcon.Content = YYIcons.Make("book-open", 12.5, ThemeHelper.Brush(p.T3));
+        DropFormatAudioIcon.Content = YYIcons.Make("headphones", 12.5, ThemeHelper.Brush(p.T3));
+        DropFormatBookLabel.Foreground = ThemeHelper.Brush(p.T2);
+        DropFormatAudioLabel.Foreground = ThemeHelper.Brush(p.T2);
+        DropFormatDivider.Background = ThemeHelper.Brush(p.Line);
+        DropFormatExtraHint.Foreground = ThemeHelper.Brush(p.T3);
+        DropOverlayCheckIcon.Content = YYIcons.Make("check-circle", 13.5, ThemeHelper.Brush(p.Ok));
+        DropOverlayDedupText.Foreground = ThemeHelper.Brush(p.T2);
+
+        DropFormatBookChips.Children.Clear();
+        foreach (string fmt in DropBookFormats)
+            DropFormatBookChips.Children.Add(MakeDropFormatChip(fmt, p));
+
+        DropFormatAudioChips.Children.Clear();
+        foreach (string fmt in DropAudioFormats)
+            DropFormatAudioChips.Children.Add(MakeDropFormatChip(fmt, p));
+    }
+
+    internal void ConfigureFileDragUI(DragEventArgs e, string? collection, int? fileCount = null)
+    {
+        try
+        {
+            if (e.DragUIOverride is { } ui)
+            {
+                ui.Caption = FormatFileDropHintCopy(collection, fileCount).DragCaption;
+                ui.IsCaptionVisible = true;
+                ui.IsGlyphVisible = true;
+                ui.IsContentVisible = true;
+            }
+        }
+        catch { }
+    }
+
     private void RootGrid_DragOver(object sender, DragEventArgs e)
     {
         if (!e.Handled && e.DataView.Contains(StandardDataFormats.StorageItems))
         {
+            string? col = _activeTab is Yuyue.UI.Library.LibraryView lv ? lv.ActiveCollectionName : null;
             e.AcceptedOperation = DataPackageOperation.Copy;
-            ShowFileDropHint(_activeTab is Yuyue.UI.Library.LibraryView lv ? lv.ActiveCollectionName : null);
+            ConfigureFileDragUI(e, col);
+            ShowFileDropHint(col);
         }
     }
 
-    internal void ShowFileDropHint(string? collection)
+    internal void ShowFileDropHint(string? collection, int? fileCount = null)
     {
-        DropOverlayText.Text = !string.IsNullOrWhiteSpace(collection)
-            ? L10n.T($"松开即可导入「{collection}」")
-            : L10n.T("松开即可导入书库");
+        _dropOverlayHideTimer?.Stop();
+
+        bool dark = _activeTab?.ActivePaperChrome?.IsDark ?? ThemeHelper.IsDark(Library.Prefs.ToElementTheme());
+        ApplyDropOverlayTheme(dark);
+
+        double leftInset = 0;
+        bool hasTopLeftRadius = false;
+        if (_activeTab is Yuyue.UI.Library.LibraryView lv)
+        {
+            leftInset = lv.DropOverlayLeftInset;
+            hasTopLeftRadius = !lv.IsNavCompact;
+        }
+        var bounds = ComputeDropOverlayBounds(leftInset, hasTopLeftRadius);
+        if (_lastDropOverlayBounds != bounds)
+        {
+            _lastDropOverlayBounds = bounds;
+            DropOverlay.Margin = new Thickness(bounds.Left, bounds.Top, 0, 0);
+            DropOverlay.CornerRadius = new CornerRadius(bounds.TopLeftRadius, 0, 0, 0);
+        }
+
+        var copySig = (collection, fileCount);
+        if (!_dropOverlayVisible || _lastDropOverlayCopySig != copySig)
+        {
+            _lastDropOverlayCopySig = copySig;
+            var (headline, subtitle, _) = FormatFileDropHintCopy(collection, fileCount);
+            DropOverlayText.Text = headline;
+            DropOverlaySubtitle.Text = subtitle;
+        }
+
+        if (_dropOverlayVisible) return;
+        _dropOverlayVisible = true;
+        _dropOverlayAnim?.Stop();
+        _dropOverlayAnim = null;
         DropOverlay.Visibility = Visibility.Visible;
+
+        if (IsDropReducedMotion())
+        {
+            DropOverlay.Opacity = 1.0;
+            DropOverlayHeroTranslate.Y = 0.0;
+            return;
+        }
+
+        DropOverlayHeroTranslate.Y = 8.0;
+        var sb = new Storyboard();
+
+        var opAnim = new DoubleAnimation
+        {
+            To = 1.0,
+            Duration = new Duration(System.TimeSpan.FromMilliseconds(150)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(opAnim, DropOverlay);
+        Storyboard.SetTargetProperty(opAnim, "Opacity");
+        sb.Children.Add(opAnim);
+
+        var yAnim = new DoubleAnimation
+        {
+            To = 0.0,
+            Duration = new Duration(System.TimeSpan.FromMilliseconds(170)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(yAnim, DropOverlayHeroTranslate);
+        Storyboard.SetTargetProperty(yAnim, "Y");
+        sb.Children.Add(yAnim);
+
+        _dropOverlayAnim = sb;
+        sb.Begin();
     }
 
-    internal void HideFileDropHint() => DropOverlay.Visibility = Visibility.Collapsed;
+    internal void ScheduleHideFileDropHint()
+    {
+        if (!_dropOverlayVisible && DropOverlay.Visibility == Visibility.Collapsed) return;
+        _dropOverlayHideTimer?.Stop();
+        _dropOverlayHideTimer ??= CreateDropOverlayHideTimer();
+        _dropOverlayHideTimer.Start();
+    }
 
-    private void RootGrid_DragLeave(object sender, DragEventArgs e) => HideFileDropHint();
+    private DispatcherTimer CreateDropOverlayHideTimer()
+    {
+        var timer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(75) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            HideFileDropHint(immediate: false);
+        };
+        return timer;
+    }
+
+    internal void HideFileDropHint(bool immediate = false)
+    {
+        _dropOverlayHideTimer?.Stop();
+        if (!_dropOverlayVisible && DropOverlay.Visibility == Visibility.Collapsed) return;
+
+        _dropOverlayVisible = false;
+        _dropOverlayAnim?.Stop();
+        _dropOverlayAnim = null;
+
+        if (immediate || IsDropReducedMotion())
+        {
+            DropOverlay.Opacity = 0.0;
+            DropOverlayHeroTranslate.Y = 8.0;
+            DropOverlay.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var sb = new Storyboard();
+
+        var opAnim = new DoubleAnimation
+        {
+            To = 0.0,
+            Duration = new Duration(System.TimeSpan.FromMilliseconds(110)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
+        };
+        Storyboard.SetTarget(opAnim, DropOverlay);
+        Storyboard.SetTargetProperty(opAnim, "Opacity");
+        sb.Children.Add(opAnim);
+
+        var yAnim = new DoubleAnimation
+        {
+            To = 4.0,
+            Duration = new Duration(System.TimeSpan.FromMilliseconds(110)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
+        };
+        Storyboard.SetTarget(yAnim, DropOverlayHeroTranslate);
+        Storyboard.SetTargetProperty(yAnim, "Y");
+        sb.Children.Add(yAnim);
+
+        sb.Completed += (_, _) =>
+        {
+            if (!_dropOverlayVisible)
+            {
+                DropOverlay.Visibility = Visibility.Collapsed;
+                DropOverlayHeroTranslate.Y = 8.0;
+            }
+        };
+        _dropOverlayAnim = sb;
+        sb.Begin();
+    }
+
+    private void RootGrid_DragLeave(object sender, DragEventArgs e) => ScheduleHideFileDropHint();
 
     private async void RootGrid_Drop(object sender, DragEventArgs e)
     {
-        DropOverlay.Visibility = Visibility.Collapsed;
+        HideFileDropHint(immediate: true);
         if (e.Handled || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.Handled = true;
@@ -1540,6 +1803,9 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
             try { Library.FlushPendingPrefs(); } catch { }
         Library.SystemIntegration.PlaybackStateChanged -= OnPlaybackStateChanged;
         _toastTimer?.Stop();
+        _dropOverlayHideTimer?.Stop();
+        _dropOverlayAnim?.Stop();
+        _dropOverlayAnim = null;
         _thumbToolbar?.Dispose();
         if (_subclassAttached && _hwnd != IntPtr.Zero)
         {

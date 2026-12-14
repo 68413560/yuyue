@@ -401,6 +401,12 @@ public static partial class L10n
         m = RxDropToImportFiles().Match(s);
         if (m.Success) return m.Groups[1].Value == "1" ? "Drop to import 1 file" : $"Drop to import {m.Groups[1].Value} files";
 
+        m = RxDropToImportCollection().Match(s);
+        if (m.Success) return $"Drop to import into \"{m.Groups[1].Value}\"";
+
+        m = RxDropIntoCollectionSubtitle().Match(s);
+        if (m.Success) return $"Into \"{m.Groups[1].Value}\" · Title, author, and cover are read from the file and can be edited later";
+
         // Progress & Reading
         m = RxReadDays().Match(s);
         if (m.Success) return m.Groups[1].Value == "1" ? "Read 1 day" : $"Read {m.Groups[1].Value} days";
@@ -1145,6 +1151,12 @@ public static partial class L10n
         m = RxDropToImportFiles().Match(s);
         if (m.Success) return $"鬆開即可匯入這 {m.Groups[1].Value} 個檔案";
 
+        m = RxDropToImportCollection().Match(s);
+        if (m.Success) return $"放開即可匯入「{m.Groups[1].Value}」";
+
+        m = RxDropIntoCollectionSubtitle().Match(s);
+        if (m.Success) return $"放進「{m.Groups[1].Value}」· 書名、作者和封面從檔案裡讀出來，之後都能改";
+
         m = RxReadDays().Match(s);
         if (m.Success) return $"讀了 {m.Groups[1].Value} 天";
 
@@ -1572,6 +1584,12 @@ public static partial class L10n
 
     [GeneratedRegex(@"^松开即可导入这\s*(\d+)\s*个文件$")]
     private static partial Regex RxDropToImportFiles();
+
+    [GeneratedRegex(@"^松开即可导入[「“""](.+?)[」”""]$")]
+    private static partial Regex RxDropToImportCollection();
+
+    [GeneratedRegex(@"^放进[「“""](.+?)[」”""]\s*·\s*书名、作者和封面从文件里读出来，之后都能改$")]
+    private static partial Regex RxDropIntoCollectionSubtitle();
 
     [GeneratedRegex(@"^读了\s*(\d+)\s*天$")]
     private static partial Regex RxReadDays();
