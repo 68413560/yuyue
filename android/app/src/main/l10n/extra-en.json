@@ -1333,5 +1333,21 @@
   "；OpenList / AList 填到具体网盘路径，如 http://地址:5244/dav/百度网盘/。": "; for OpenList / AList, point to a mounted drive subfolder such as http://host:5244/dav/BaiduNetdisk/.",
   "；OpenList / AList 需在后台给该账号勾选「WebDAV 读取」和「WebDAV 管理」。": "; for OpenList / AList, enable both WebDAV Read and WebDAV Management for this account.",
   "；局域网服务支持 http://（如 OpenList 填 http://地址:5244/dav/网盘名/），出门在外要用外网能到的地址。": "; local servers support http:// (e.g. OpenList: http://host:5244/dav/mount-name/). For remote access, use an externally reachable address.",
-  "；局域网服务支持 http://（如 OpenList 填 http://地址:5244/dav/网盘名/），外网访问请填写公网可达的地址。": "; LAN services support http:// (e.g., for OpenList, enter http://host:5244/dav/drive/); for external access, enter a publicly reachable address."
+  "；局域网服务支持 http://（如 OpenList 填 http://地址:5244/dav/网盘名/），外网访问请填写公网可达的地址。": "; LAN services support http:// (e.g., for OpenList, enter http://host:5244/dav/drive/); for external access, enter a publicly reachable address.",
+  "书源配置导入 / 导出": "Import / export source config",
+  "导入配置": "Import config",
+  "导出的配置会显示在这里；导入时把配置粘进来。": "Exported config shows here; paste config here to import.",
+  "已复制。": "Copied.",
+  "已导入 %lld 个书库。": "Imported %lld libraries.",
+  "已导出 %lld 个书库，复制或分享出去。": "Exported %lld libraries. Copy or share it out.",
+  "把 OPDS 或 WebDAV 地址粘进来就行，类型和名称自动识别。需要登录的书库请用添加书库填用户名密码。": "Paste an OPDS or WebDAV address; kind and name are read off it. Libraries that need a login go through Add library.",
+  "粘贴地址导入": "Import by pasting an address",
+  "这不像一个书库地址，检查一下再粘。": "That does not look like a library address. Check it and paste again.",
+  "这个书库已经添加过了。": "This library is already added.",
+  "这些书库都已经添加过了。": "All of these libraries are already added.",
+  "这段文字里没有认出书源配置。": "No source config recognized in that text.",
+  "连不上「%@」：%@": "Could not reach “%@”: %@",
+  "连不上这个地址：%@": "Could not reach that address: %@",
+  "配置里不含密码，换手机导入后需要登录的书库要重新填密码。": "The config carries no passwords; libraries that need a login ask for it again after import.",
+  "预置的公版书库，点一下就加进来，不用填地址。": "Ready-made public-domain catalogues. One tap adds one, no address to fill in."
 }

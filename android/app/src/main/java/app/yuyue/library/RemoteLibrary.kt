@@ -195,6 +195,83 @@ class RemoteSources {
     }
 }
 
+/** Bringing a library in without filling the form by hand: the public catalogues
+ *  offered ready-made, an address pasted as-is, and the whole list as JSON to
+ *  carry to another phone. Passwords never travel in the JSON. */
+object RemoteImport {
+    class Preset(val name: String, val url: String, val note: String)
+
+    /** Public-domain OPDS catalogues, checked reachable 2026-12-14. */
+    val presets = listOf(
+        Preset("古腾堡中文", "https://www.gutenberg.org/ebooks/search.opds/?query=l.zh", "中文公版书"),
+        Preset("古腾堡全量", "https://www.gutenberg.org/ebooks/search.opds/", "Project Gutenberg"),
+        Preset("Standard Ebooks 新书", "https://standardebooks.org/feeds/atom/new-releases", "英文公版新书"),
+    )
+
+    fun presetSource(p: Preset) = RemoteSource(name = p.name, kind = RemoteSource.Kind.OPDS, url = p.url)
+
+    /** Same library already filled in: same kind and address, trailing slash aside. */
+    fun alreadyIn(all: List<RemoteSource>, kind: RemoteSource.Kind, url: String): Boolean {
+        fun norm(u: String) = u.trim().trimEnd('/').lowercase()
+        return all.any { it.kind == kind && norm(it.url) == norm(url) }
+    }
+
+    /** A pasted address as a source, or null when it is not an address at all.
+     *  The kind is read off the address itself: a /dav/ path or a dav host is a
+     *  share, anything else is tried as a catalogue. Connecting still decides. */
+    fun pasted(text: String): RemoteSource? {
+        var url = text.trim().trim('"', '\'', '<', '>')
+        if (url.isEmpty() || url.any { it.isWhitespace() }) return null
+        if ("://" !in url) url = "https://$url"
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val host = uri.host ?: return null
+        if (uri.scheme !in listOf("http", "https")) return null
+        val path = (uri.path ?: "").lowercase()
+        val webdav = "/dav" in path || host.startsWith("dav.") || "webdav" in path
+        if (webdav && !url.endsWith("/")) url += "/"
+        return RemoteSource(
+            name = host,
+            kind = if (webdav) RemoteSource.Kind.WEBDAV else RemoteSource.Kind.OPDS,
+            url = url,
+        )
+    }
+
+    /** The filled-in libraries as JSON, for backup or another phone. No passwords. */
+    fun exportJson(all: List<RemoteSource>): String = JSONObject()
+        .put("app", "yuyue")
+        .put("type", "remote-sources")
+        .put("version", 1)
+        .put("sources", JSONArray(all.map { s ->
+            JSONObject().put("name", s.name).put("kind", s.kind.name).put("url", s.url).put("user", s.user)
+        }))
+        .toString(2)
+
+    /** Sources read back from exported JSON (or a bare array of them), each with a
+     *  fresh id; entries that are not usable addresses are skipped. */
+    fun parseConfig(text: String): List<RemoteSource> {
+        val trimmed = text.trim()
+        val array = when {
+            trimmed.startsWith("[") -> runCatching { JSONArray(trimmed) }.getOrNull()
+            trimmed.startsWith("{") -> runCatching { JSONObject(trimmed).optJSONArray("sources") }.getOrNull()
+            else -> null
+        } ?: return emptyList()
+        val out = mutableListOf<RemoteSource>()
+        for (i in 0 until array.length()) {
+            val j = array.optJSONObject(i) ?: continue
+            val url = j.optString("url").trim()
+            val kind = runCatching { RemoteSource.Kind.valueOf(j.optString("kind")) }.getOrNull() ?: continue
+            val host = runCatching { URI(url).host }.getOrNull() ?: continue
+            out += RemoteSource(
+                name = j.optString("name").trim().ifEmpty { host },
+                kind = kind,
+                url = url,
+                user = j.optString("user").trim(),
+            )
+        }
+        return out
+    }
+}
+
 /** The kinds of file the shelf takes, and what servers call them. */
 object RemoteFormats {
     val extensions = WatchedFolder.EXTENSIONS
