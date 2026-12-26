@@ -892,7 +892,7 @@ internal static class TopCapsuleScreenState
         var classBuf = new StringBuilder(64);
         try
         {
-            EnumWindows((hwnd, _) =>
+            EnumWindows((hwnd, lParam) =>
             {
                 if (hwnd == selfHwnd) return true;
                 if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
@@ -917,7 +917,7 @@ internal static class TopCapsuleScreenState
                 bool isTopmost = (ex & WS_EX_TOPMOST) != 0;
                 bool isZoomed = !isDesktop && IsZoomed(hwnd);
                 bool isSnapped = !isDesktop && SafeIsWindowArranged(hwnd);
-                _ = GetWindowThreadProcessId(hwnd, out uint pid);
+                GetWindowThreadProcessId(hwnd, out uint pid);
                 bool isOwnProcess = !isDesktop && pid == selfPid;
 
                 list.Add(new TopCapsuleWindowSnapshot(
