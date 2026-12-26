@@ -4,23 +4,29 @@ import YuyueCore
 import AppKit
 #endif
 
-// MARK: - Shared Media Accent Palette (Crisp Pine-Mint matching 分角色 / 清透访谈录 / 纸边声丝)
+// MARK: - Shared Media Accent Palette (Follows user appearance tint, matching Ebook Reader)
 
 enum ReaderMediaPalette {
-    static func accent(for paper: YYPaper) -> Color {
-        paper.isEink ? paper.ink : (paper.isDark ? Color(hex: "#7FD0B5") : Color(hex: "#246858"))
+    static var currentTint: YYTint {
+        YYTint.resolve(UserDefaults.standard.string(forKey: "appearance.tint") ?? YYTint.byDefault.id)
     }
 
-    static func accentWash(for paper: YYPaper) -> Color {
-        paper.isEink
-            ? paper.ink.opacity(0.12)
-            : (paper.isDark ? Color(hex: "#7FD0B5").opacity(0.18) : Color(hex: "#EAF4F0"))
+    static func accent(for paper: YYPaper, tint: YYTint? = nil) -> Color {
+        if paper.isEink { return paper.ink }
+        let t = tint ?? currentTint
+        return paper.isDark ? t.paperAccentDark : t.paperAccentLight
     }
 
-    static func accentBorder(for paper: YYPaper) -> Color {
+    static func accentWash(for paper: YYPaper, tint: YYTint? = nil) -> Color {
+        if paper.isEink { return paper.ink.opacity(0.12) }
+        let a = accent(for: paper, tint: tint)
+        return a.opacity(paper.isDark ? 0.18 : 0.12)
+    }
+
+    static func accentBorder(for paper: YYPaper, tint: YYTint? = nil) -> Color {
         paper.isEink
             ? paper.ink
-            : accent(for: paper).opacity(paper.isDark ? 0.36 : 0.30)
+            : accent(for: paper, tint: tint).opacity(paper.isDark ? 0.36 : 0.30)
     }
 }
 
@@ -555,7 +561,9 @@ struct ReaderMediaMorePopover<ExtraRows: View>: View {
     @AppStorage(MacReaderBrightness.eyeCareKey) private var eyeCare = false
     @AppStorage(MacReaderCapsulePrefs.pinnedKey) private var capsulePinned = false
     @AppStorage(EInk.key) private var einkOn = false
+    @AppStorage("appearance.tint") private var tintID = YYTint.byDefault.id
 
+    private var tint: YYTint { YYTint.resolve(tintID) }
     private var dark: Bool { scheme == .dark }
     private var resolvedPaper: PaperAppearance.Resolved { appearance.resolvedPaper }
     private var cardBg: Color { einkOn ? YYColor.bg : (dark ? Color(hex: "#212327") : Color(hex: "#FFFFFF")) }
@@ -565,7 +573,7 @@ struct ReaderMediaMorePopover<ExtraRows: View>: View {
     private var ink2: Color { einkOn ? YYColor.t2 : (dark ? Color(hex: "#A0A4AB") : Color(hex: "#6E6B68")) }
     private var ink3: Color { einkOn ? YYColor.t3 : (dark ? Color(hex: "#747880") : Color(hex: "#8A8682")) }
     private var rowHover: Color { einkOn ? YYColor.inset : (dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)) }
-    private var switchOnTrack: Color { einkOn ? YYColor.t1 : (dark ? Color(hex: "#7FD0B5") : Color(hex: "#246858")) }
+    private var switchOnTrack: Color { einkOn ? YYColor.t1 : tint.fill }
     private var switchOnKnob: Color { einkOn ? YYColor.bg : (dark ? Color(hex: "#151618") : Color(hex: "#FFFFFF")) }
     private var switchOffTrack: Color { einkOn ? YYColor.line : (dark ? Color(hex: "#3A3C44") : Color(hex: "#DFDDD8")) }
 
@@ -805,9 +813,9 @@ struct ReaderMediaBottomCapsule<TocPopoverContent: View, PopoverContent: View>: 
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
-        let pine = ReaderMediaPalette.accent(for: paper)
+        let accent = ReaderMediaPalette.accent(for: paper, tint: tint)
         let tocFill: Color = if tocPopoverShown {
-            ReaderMediaPalette.accentWash(for: paper)
+            paper.isEink ? paper.ink.opacity(0.12) : tint.accentSoft
         } else if hoverToc {
             paper.ink.opacity(paper.isDark ? 0.12 : 0.07)
         } else {
@@ -828,7 +836,7 @@ struct ReaderMediaBottomCapsule<TocPopoverContent: View, PopoverContent: View>: 
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.yy(size: 13, weight: .medium))
-                    .foregroundStyle(tocPopoverShown ? pine : (hoverToc ? paper.ink : paper.ink2))
+                    .foregroundStyle(tocPopoverShown ? accent : (hoverToc ? paper.ink : paper.ink2))
                     .frame(width: 28, height: 28)
                     .background(tocFill, in: .circle)
                     .frame(width: 32, height: 36)
@@ -851,7 +859,7 @@ struct ReaderMediaBottomCapsule<TocPopoverContent: View, PopoverContent: View>: 
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
                             if isPlaying {
-                                SpeakingBars(color: pine, paused: false)
+                                SpeakingBars(color: accent, paused: false)
                                     .frame(width: 11, height: 10)
                             } else {
                                 Image(systemName: "headphones")
@@ -904,22 +912,15 @@ struct ReaderMediaBottomCapsule<TocPopoverContent: View, PopoverContent: View>: 
             .help(prevHelp)
 
             Button(action: onTogglePlay) {
-                let pine = paper.isDark ? Color(hex: "#7FD0B5") : Color(hex: "#246858")
-                let playBg: Color = paper.isEink
-                    ? .clear
-                    : (paper.isDark ? pine.opacity(0.18) : Color(hex: "#EAF4F0"))
-                let playEdge: Color = paper.isEink
-                    ? paper.ink
-                    : pine.opacity(paper.isDark ? 0.36 : 0.30)
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .contentTransition(.symbolEffect(.replace))
                     .animation(YYMotion.quick, value: isPlaying)
-                    .font(.yy(size: 13.5, weight: .semibold))
-                    .foregroundStyle(paper.isEink ? paper.ink : pine)
+                    .font(.yy(size: 14, weight: .semibold))
+                    .foregroundStyle(paper.onMain)
                     .offset(x: isPlaying ? 0 : 1)
                     .frame(width: 36, height: 36)
-                    .background(playBg, in: .circle)
-                    .overlay(Circle().strokeBorder(playEdge, lineWidth: 0.65))
+                    // Matches Ebook MacReaderView play button: theme colour on every paper except e-ink.
+                    .background(tint.play(on: paper), in: .circle)
             }
             .help(isPlaying ? String(localized: "暂停 空格") : String(localized: "播放 空格"))
 
@@ -931,9 +932,8 @@ struct ReaderMediaBottomCapsule<TocPopoverContent: View, PopoverContent: View>: 
             .help(nextHelp)
 
             Button { capsulePinned.toggle() } label: {
-                let pine = paper.isEink ? paper.ink : (paper.isDark ? Color(hex: "#7FD0B5") : Color(hex: "#246858"))
                 let pinFill: Color = if capsulePinned {
-                    paper.isEink ? paper.ink.opacity(0.12) : pine.opacity(paper.isDark ? 0.18 : 0.12)
+                    paper.isEink ? paper.ink.opacity(0.12) : tint.accentSoft
                 } else if hoverPin {
                     paper.ink.opacity(paper.isDark ? 0.12 : 0.07)
                 } else {
@@ -941,7 +941,7 @@ struct ReaderMediaBottomCapsule<TocPopoverContent: View, PopoverContent: View>: 
                 }
                 Image(systemName: capsulePinned ? "pin.fill" : "pin")
                     .font(.yy(size: 11.5, weight: .semibold))
-                    .foregroundStyle(capsulePinned ? pine : (hoverPin ? paper.ink : paper.ink2))
+                    .foregroundStyle(capsulePinned ? accent : (hoverPin ? paper.ink : paper.ink2))
                     .rotationEffect(.degrees(capsulePinned ? 0 : 35))
                     .frame(width: 28, height: 28)
                     .background(pinFill, in: .circle)
@@ -961,11 +961,10 @@ struct ReaderMediaBottomCapsule<TocPopoverContent: View, PopoverContent: View>: 
         .clipShape(shape)
         .yyGlass(shape, fill: paper.glass, shadow: paper.isDark ? 0.42 : 0.09, liquid: !paper.isEink)
         .overlay(alignment: .bottom) {
-            let pine = paper.isEink ? paper.ink : (paper.isDark ? Color(hex: "#7FD0B5") : Color(hex: "#246858"))
             GeometryReader { g in
                 Capsule().fill(paper.line)
                 Capsule()
-                    .fill(pine.opacity(paper.isEink ? 1 : 0.78))
+                    .fill(accent.opacity(paper.isEink ? 1 : 0.78))
                     .frame(width: g.size.width * min(1, max(0, progress)))
                     .animation(YYMotion.standard, value: progress)
             }

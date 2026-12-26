@@ -8,6 +8,7 @@ import app.yuyue.speech.CardVoice
 import app.yuyue.speech.ClonedVoice
 import app.yuyue.speech.CloudVoice
 import app.yuyue.speech.KokoroVoice
+import app.yuyue.speech.NeuTtsVoice
 import app.yuyue.speech.SystemVoice
 import app.yuyue.speech.TunedVoice
 import com.posthog.PersonProfiles
@@ -276,6 +277,7 @@ object AirTraffic {
     fun normalizeTtsEngine(raw: String?): String {
         val key = raw?.trim()?.lowercase()?.replace('-', '_')?.replace(' ', '_') ?: return "other"
         return when (key) {
+            "local_neutts", "neutts" -> "local_neutts"
             "local_kokoro", "kokoro" -> "local_kokoro"
             "system", "android", "android_tts", "platform" -> "system"
             "elevenlabs", "eleven_labs" -> "elevenlabs"
@@ -312,6 +314,7 @@ object AirTraffic {
     fun ttsEngineForVoice(voice: BookVoice?): String {
         val raw = (voice as? TunedVoice)?.base ?: voice
         return when (raw) {
+            is NeuTtsVoice -> "local_neutts"
             is KokoroVoice -> "local_kokoro"
             is SystemVoice -> "system"
             is CloudVoice -> normalizeTtsEngine(raw.provider.key)
@@ -324,6 +327,7 @@ object AirTraffic {
         val id = voiceId?.trim()?.lowercase() ?: return "other"
         if (id.isEmpty()) return "other"
         return when {
+            id.startsWith("neutts.") -> "local_neutts"
             id.startsWith("kokoro.") -> "local_kokoro"
             id.startsWith("system.") -> "system"
             id.startsWith("cloud.") -> normalizeTtsEngine(id.removePrefix("cloud.").substringBefore('.'))

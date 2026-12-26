@@ -225,7 +225,8 @@ jobs:
             apple/YuyueCore/Sources/YuyueCore/yuyue_core.swift
             apple/OnnxRuntime/onnxruntime.xcframework
             apple/TranscribeCpp/TranscribeCpp.xcframework
-          key: apple-core-v2-${{ runner.arch }}-${{ steps.core-inputs.outputs.digest }}
+            apple/NeuTTS/NeuTTS.xcframework
+          key: apple-core-v3-${{ runner.arch }}-${{ steps.core-inputs.outputs.digest }}
       - uses: Swatinem/rust-cache@v2
         if: steps.apple-core.outputs.cache-hit != 'true'
         with:

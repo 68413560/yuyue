@@ -40,7 +40,9 @@ public sealed partial class ReaderPaneView
     private DispatcherTimer? _floatingEnterTimer;
     private DispatcherTimer? _floatingLeaveTimer;
     private DispatcherTimer? _floatingPeekTimer;
-    private Storyboard? _floatingAnimStoryboard;
+    private DispatcherTimer? _floatingHideCollapseTimer;
+
+    private float FloatingCapsuleElevationZ => _floatingElevationApplied ? 24f : 0f;
 
     private bool IsFloatingBottomBar =>
         !string.Equals(_library.Prefs.ReaderBottomBarMode, "docked", StringComparison.OrdinalIgnoreCase);
@@ -94,6 +96,14 @@ public sealed partial class ReaderPaneView
             if (_disposed || !IsFloatingBottomBar) return;
             OnFloatingPointerSignalChanged();
         };
+
+        _floatingHideCollapseTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(YYDuration.ExitMs + 30) };
+        _floatingHideCollapseTimer.Tick += (_, _) =>
+        {
+            _floatingHideCollapseTimer?.Stop();
+            if (_disposed || _floatingBarVisible) return;
+            FloatingCapsuleBorder.Visibility = Visibility.Collapsed;
+        };
     }
 
     private void DisposeFloatingBar()
@@ -101,8 +111,7 @@ public sealed partial class ReaderPaneView
         _floatingEnterTimer?.Stop();
         _floatingLeaveTimer?.Stop();
         _floatingPeekTimer?.Stop();
-        _floatingAnimStoryboard?.Stop();
-        _floatingAnimStoryboard = null;
+        _floatingHideCollapseTimer?.Stop();
     }
 
     private void SyncBottomChromeMode()
@@ -118,7 +127,6 @@ public sealed partial class ReaderPaneView
             StatusBarHost.Visibility = Visibility.Collapsed;
             TtsBarHost.Visibility = Visibility.Collapsed;
             FloatingEdgeStrip.Visibility = Visibility.Visible;
-            FloatingCapsuleBorder.Visibility = Visibility.Visible;
             FloatingIdleBadge.Visibility = _library.Prefs.HideReaderFooter ? Visibility.Collapsed : Visibility.Visible;
 
             UpdateFloatingBarResponsiveLayout();
@@ -144,7 +152,7 @@ public sealed partial class ReaderPaneView
             _floatingEnterTimer?.Stop();
             _floatingLeaveTimer?.Stop();
             _floatingPeekTimer?.Stop();
-            _floatingAnimStoryboard?.Stop();
+            _floatingHideCollapseTimer?.Stop();
             _floatingBarVisible = false;
             _floatingWebEdgeHot = false;
             _floatingEdgeStripHot = false;
@@ -153,10 +161,13 @@ public sealed partial class ReaderPaneView
             _floatingListenCoverHot = false;
 
             FloatingEdgeStrip.Visibility = Visibility.Collapsed;
+            FloatingCapsuleBorder.TranslationTransition = null;
+            FloatingCapsuleBorder.OpacityTransition = null;
             FloatingCapsuleBorder.Visibility = Visibility.Collapsed;
             FloatingCapsuleBorder.Opacity = 0;
             FloatingCapsuleBorder.IsHitTestVisible = false;
-            FloatingCapsuleTranslate.Y = 10;
+            FloatingCapsuleBorder.Translation = new Vector3(0f, 10f, FloatingCapsuleElevationZ);
+            FloatingIdleBadge.OpacityTransition = null;
             FloatingIdleBadge.Visibility = Visibility.Collapsed;
 
             bool hideDockedFooter = _library.Prefs.HideReaderFooter;
@@ -255,6 +266,7 @@ public sealed partial class ReaderPaneView
         _floatingBarVisible = show;
 
         bool hideFooter = _library.Prefs.HideReaderFooter;
+        _floatingHideCollapseTimer?.Stop();
         FloatingCapsuleBorder.IsHitTestVisible = show;
         FloatingIdleBadge.Visibility = hideFooter ? Visibility.Collapsed : Visibility.Visible;
         FloatingIdleBadge.IsHitTestVisible = !show && !hideFooter;
@@ -262,29 +274,62 @@ public sealed partial class ReaderPaneView
         UpdateBottomOverlayLift();
 
         bool reduceMotion = immediate || IsPageTurnReducedMotion || YYMotion.IsReducedMotion(_library.Prefs.GlobalEinkMode);
-        _floatingAnimStoryboard?.Stop();
-        _floatingAnimStoryboard = null;
 
-        float targetCapsuleOpacity = show ? 1.0f : 0.0f;
+        // Use native UIElement implicit Composition transitions (TranslationTransition / OpacityTransition)
+        // instead of ElementCompositionPreview.SetIsTranslationEnabled so ThemeShadow's Z=24 elevation
+        // never conflicts with XAML hit-testing or leaves a visible non-hittable ghost capsule.
+        double targetCapsuleOpacity = show ? 1.0 : 0.0;
         float targetCapsuleY = show ? 0.0f : 10.0f;
-        float targetBadgeOpacity = (show || hideFooter) ? 0.0f : 0.72f;
+        float elevationZ = FloatingCapsuleElevationZ;
+        double targetBadgeOpacity = (show || hideFooter) ? 0.0 : 0.72;
 
-        FloatingCapsuleTranslate.Y = 0.0;
-        FloatingCapsuleBorder.Opacity = 1.0;
-        FloatingIdleBadge.Opacity = 1.0;
+        if (reduceMotion)
+        {
+            FloatingCapsuleBorder.TranslationTransition = null;
+            FloatingCapsuleBorder.OpacityTransition = null;
+            FloatingCapsuleBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            FloatingCapsuleBorder.Translation = new Vector3(0f, targetCapsuleY, elevationZ);
+            FloatingCapsuleBorder.Opacity = targetCapsuleOpacity;
 
-        YYMotion.AnimateSlideYAndOpacity(
-            FloatingCapsuleBorder,
-            toOpacity: targetCapsuleOpacity,
-            toY: targetCapsuleY,
-            durationMs: show ? YYDuration.StandardMs : YYDuration.ExitMs,
-            reduced: reduceMotion);
+            FloatingIdleBadge.OpacityTransition = null;
+            FloatingIdleBadge.Opacity = targetBadgeOpacity;
+            return;
+        }
 
-        YYMotion.AnimateOpacity(
-            FloatingIdleBadge,
-            toOpacity: targetBadgeOpacity,
-            durationMs: show ? YYDuration.ExitMs : YYDuration.PopoverMs,
-            reduced: reduceMotion);
+        int capsuleDurationMs = show ? YYDuration.StandardMs : YYDuration.ExitMs;
+        int badgeDurationMs = show ? YYDuration.ExitMs : YYDuration.PopoverMs;
+
+        if (show)
+        {
+            if (FloatingCapsuleBorder.Visibility != Visibility.Visible)
+            {
+                FloatingCapsuleBorder.TranslationTransition = null;
+                FloatingCapsuleBorder.OpacityTransition = null;
+                FloatingCapsuleBorder.Translation = new Vector3(0f, 10f, elevationZ);
+                FloatingCapsuleBorder.Opacity = 0.0;
+                FloatingCapsuleBorder.Visibility = Visibility.Visible;
+            }
+        }
+
+        FloatingCapsuleBorder.TranslationTransition = new Vector3Transition
+        {
+            Duration = System.TimeSpan.FromMilliseconds(capsuleDurationMs),
+        };
+        FloatingCapsuleBorder.OpacityTransition = new ScalarTransition
+        {
+            Duration = System.TimeSpan.FromMilliseconds(capsuleDurationMs),
+        };
+        FloatingCapsuleBorder.Translation = new Vector3(0f, targetCapsuleY, elevationZ);
+        FloatingCapsuleBorder.Opacity = targetCapsuleOpacity;
+
+        if (!show)
+            _floatingHideCollapseTimer?.Start();
+
+        FloatingIdleBadge.OpacityTransition = new ScalarTransition
+        {
+            Duration = System.TimeSpan.FromMilliseconds(badgeDurationMs),
+        };
+        FloatingIdleBadge.Opacity = targetBadgeOpacity;
     }
 
     private void ApplyFloatingBarTheme(Color bg, Color sidePaneBg, Color ink1, Color ink2, Color line, bool pDark, bool eink)
@@ -300,8 +345,8 @@ public sealed partial class ReaderPaneView
             FloatingCapsuleBorder.BorderBrush = ThemeHelper.Brush(line);
             FloatingCapsuleTopHighlight.Visibility = Visibility.Collapsed;
             FloatingCapsuleBorder.Shadow = null;
-            FloatingCapsuleBorder.Translation = Vector3.Zero;
             _floatingElevationApplied = false;
+            FloatingCapsuleBorder.Translation = new Vector3(0f, _floatingBarVisible ? 0f : 10f, 0f);
         }
         else
         {
@@ -328,8 +373,8 @@ public sealed partial class ReaderPaneView
                     shadow.Receivers.Add(WebViewSlotHost);
                     shadow.Receivers.Add(ListenOnlyCover);
                     FloatingCapsuleBorder.Shadow = shadow;
-                    FloatingCapsuleBorder.Translation = new Vector3(0, 0, 24f);
                     _floatingElevationApplied = true;
+                    FloatingCapsuleBorder.Translation = new Vector3(0f, _floatingBarVisible ? 0f : 10f, 24f);
                 }
                 catch { }
             }

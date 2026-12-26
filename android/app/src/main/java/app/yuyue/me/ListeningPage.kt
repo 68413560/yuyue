@@ -117,13 +117,15 @@ import kotlin.math.sin
 // and each cloud; one opened, its voices as voice messages that each say the line you sent. Tapping
 // one plays it; 选择 beside it makes it read that kind of book. The one reading is pinned on top.
 
-/** Neural local Kokoro/Cloned voices, system voices, or one of the clouds. */
+/** Neural local NeuTTS/Kokoro/Cloned voices, system voices, or one of the clouds. */
+private const val NEUTTS = "neutts"
 private const val NEURAL = "neural"
 private const val SYSTEM = "system"
 
 private fun cloud(id: String) = CloudVoice.Provider.entries.firstOrNull { it.key == id }
 
 internal fun voiceSourceTitle(id: String) = when (id) {
+    NEUTTS -> t("NeuTTS 离线语音")
     NEURAL -> t("语阅离线语音（Kokoro）")
     SYSTEM -> t("本机 · 系统语音")
     else -> cloud(id)?.title ?: t("本机 · 系统语音")
@@ -201,6 +203,7 @@ private val CloudVoice.Provider.keyPage: String
     }
 
 private fun sourceOf(v: BookVoice): String = when (v) {
+    is app.yuyue.speech.NeuTtsVoice -> NEUTTS
     is CloudVoice -> v.provider.key
     is SystemVoice -> SYSTEM
     else -> NEURAL
@@ -345,6 +348,15 @@ private object ListeningFocus {
 @Composable
 private fun SourceTile(id: String, size: Float = 26f) {
     ServiceTile(size) {
+        if (id == NEUTTS) {
+            Box(
+                Modifier.size(YY.s(size * 0.64f)).background(Color(0xFF1D4ED8), RoundedCornerShape(YY.s(size * 0.16f))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.waveform, null, tint = Color.White, modifier = Modifier.size(YY.s(size * 0.42f)))
+            }
+            return@ServiceTile
+        }
         if (id == NEURAL) {
             Box(
                 Modifier.size(YY.s(size * 0.64f)).background(Color(0xFF0F766E), RoundedCornerShape(YY.s(size * 0.16f))),
@@ -409,12 +421,14 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
     val context = LocalContext.current
     val lib = app.yuyue.YuyueApp.instance.library
     val kokoroState = app.yuyue.speech.KokoroModel.state
+    val neuTtsState = app.yuyue.speech.NeuTtsModel.state
     var rate by rememberPref(Player.RATE_KEY, 1f)
     val zh by rememberPref(VoiceBook.ZH.key, "")
     val en by rememberPref(VoiceBook.EN.key, "")
     var adding by remember { mutableStateOf(false) }
     var highlightOpen by remember { mutableStateOf(false) }
     var highlightTick by remember { mutableIntStateOf(0) }
+    var neuTtsCount by remember { mutableIntStateOf(0) }
     var neuralCount by remember { mutableIntStateOf(0) }
     var systemCount by remember { mutableIntStateOf(0) }
     var reading by remember { mutableStateOf<Map<VoiceBook, BookVoice>>(emptyMap()) }
@@ -430,13 +444,15 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(zh, en, resumeTick, kokoroState::class) {
+    LaunchedEffect(zh, en, resumeTick, kokoroState::class, neuTtsState::class) {
         val loaded = withContext(Dispatchers.IO) {
             if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
             val system = SystemVoice.Engine.voices()
+            val neutts = app.yuyue.speech.NeuTtsModel.voices(lib.dataDir)
             val kokoro = app.yuyue.speech.KokoroModel.voices(lib.core, lib.dataDir)
             val cloned = runCatching { lib.core.cardsCloned() }.getOrDefault(emptyList())
             val names = buildMap {
+                neutts.forEach { put(it.id, it.name) }
                 kokoro.forEach { put(it.id, it.name) }
                 system.forEach { put(it.id, it.name) }
                 cloned.forEach { put(it.id, it.name) }
@@ -446,6 +462,7 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                 val v = (if (id.isNotEmpty()) Voices.find(id)?.takeIf { it.speaks(b.tag) } else null) ?: Voices.best(b.tag)
                 v?.let { b to it }
             }.toMap()
+            neuTtsCount = neutts.size
             Triple(kokoro.size + cloned.size to system.size, names, readingMap)
         }
         neuralCount = loaded.first.first
@@ -453,8 +470,9 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
         SettingsLog.voiceNames += loaded.second
         reading = loaded.third
     }
-    val activeIds = remember(resumeTick, zh, en) {
-        listOf(NEURAL) + CloudVoice.Provider.entries.filter { it.isSetUp }.map { it.key } + listOf(SYSTEM)
+    val activeIds = remember(resumeTick, zh, en, neuTtsState::class) {
+        val offline = if (app.yuyue.speech.NeuTtsModel.deviceUnsupported) listOf(NEURAL) else listOf(NEUTTS, NEURAL)
+        offline + CloudVoice.Provider.entries.filter { it.isSetUp }.map { it.key } + listOf(SYSTEM)
     }
     val cloudCountsByProvider = remember(activeIds, resumeTick) {
         CloudVoice.all().groupingBy { it.provider }.eachCount()
@@ -476,6 +494,7 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                         ) {
                             Text(voiceSourceTitle(id), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             when {
+                                id == NEUTTS -> SourceBadgePill(t("9 语离线"), 0)
                                 id == NEURAL -> SourceBadgePill(t("本机离线"), 2)
                                 id == SYSTEM -> SourceBadgePill(t("本机离线"), 2)
                                 p?.badge != null -> SourceBadgePill(p.badge!!, if (p.isFreeOnline || p == CloudVoice.Provider.Xiaomi) 0 else 2)
@@ -483,6 +502,13 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                         }
                         Text(
                             when {
+                                id == NEUTTS -> when {
+                                    !app.yuyue.speech.NeuTtsModel.runtimeAvailable -> t("当前构建暂未内置 NeuTTS 原生推理库")
+                                    app.yuyue.speech.NeuTtsModel.installed(lib.dataDir) -> t("%lld 个音色 · 9 语离线，断网可用", neuTtsCount)
+                                    neuTtsState is app.yuyue.speech.NeuTtsModel.State.Downloading ->
+                                        t("正在下载 NeuTTS 离线语音 %lld%%", (neuTtsState.progress * 100).roundToInt().coerceIn(0, 99).toLong())
+                                    else -> t("下载离线模型（67 MB）· 9 语 22 音色")
+                                }
                                 id == NEURAL -> if (app.yuyue.speech.KokoroModel.installed(lib.dataDir)) {
                                     t("%lld 个音色 · 跨端轻量离线，断网可用", neuralCount)
                                 } else {
@@ -656,6 +682,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
     val context = LocalContext.current
     val lib = app.yuyue.YuyueApp.instance.library
     val kokoroState = app.yuyue.speech.KokoroModel.state
+    val neuTtsState = app.yuyue.speech.NeuTtsModel.state
     val p = cloud(id)
     var version by remember { mutableIntStateOf(0) }
     val setUp = remember(version) { p == null || p.isSetUp }
@@ -760,7 +787,7 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(book, chosenID, version, resumeTick, kokoroState::class) {
+    LaunchedEffect(book, chosenID, version, resumeTick, kokoroState::class, neuTtsState::class) {
         val loaded = withContext(Dispatchers.IO) {
             if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
             val all = Voices.all(book.tag)
@@ -820,7 +847,15 @@ fun VoiceSourcePage(id: String, openSettings: () -> Unit) {
                     Text(t("点击试听，满意后点击「选择」"), style = YY.font(10f), color = YY.c.t3, maxLines = 1)
                 }
             }
-            if (id == NEURAL) {
+            if (id == NEUTTS) {
+                NeuTtsVoiceSourceBanner(
+                    dataDir = lib.dataDir,
+                    book = book,
+                    current = current,
+                    voices = voices,
+                    onSwitched = { version++ },
+                )
+            } else if (id == NEURAL) {
                 if (app.yuyue.speech.KokoroModel.deviceUnsupported) {
                     Text(t("当前设备内存不足，可使用「百度在线语音（免密钥）」"), style = YY.font(10.5f), color = YY.c.t3, modifier = Modifier.padding(bottom = YY.s(6)))
                 } else if (!app.yuyue.speech.KokoroModel.installed(lib.dataDir)) {
@@ -1623,6 +1658,7 @@ fun VoiceSourceSettings(id: String, back: () -> Unit) {
     val book = ListeningFocus.book
     val chosenID by rememberPref(book.key, "")
     val kokoroState = app.yuyue.speech.KokoroModel.state
+    val neuTtsState = app.yuyue.speech.NeuTtsModel.state
     var count by remember { mutableIntStateOf(0) }
     var version by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf<BookVoice?>(null) }
@@ -1640,7 +1676,7 @@ fun VoiceSourceSettings(id: String, back: () -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(id, book, chosenID, version, resumeTick, kokoroState::class) {
+    LaunchedEffect(id, book, chosenID, version, resumeTick, kokoroState::class, neuTtsState::class) {
         if (id == SYSTEM) {
             val (c, label) = withContext(Dispatchers.IO) {
                 if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
@@ -1648,6 +1684,17 @@ fun VoiceSourceSettings(id: String, back: () -> Unit) {
             }
             count = c
             engineLabel = label
+        } else if (id == NEUTTS) {
+            val loaded = withContext(Dispatchers.IO) {
+                SystemVoice.Engine.init(context)
+                val neutts = app.yuyue.speech.NeuTtsModel.voices(lib.dataDir)
+                val cur = (if (chosenID.isNotEmpty()) Voices.find(chosenID)?.takeIf { it.speaks(book.tag) } else null) ?: Voices.best(book.tag)
+                val def = app.yuyue.speech.NeuTtsModel.defaultNarrator(lib.dataDir, book.tag) ?: neutts.firstOrNull { it.speaks(book.tag) } ?: neutts.firstOrNull()
+                Triple(neutts.size, cur, def)
+            }
+            count = loaded.first
+            current = loaded.second
+            defaultOffline = loaded.third
         } else if (id == NEURAL) {
             val loaded = withContext(Dispatchers.IO) {
                 SystemVoice.Engine.init(context)
@@ -1662,7 +1709,15 @@ fun VoiceSourceSettings(id: String, back: () -> Unit) {
         }
     }
     YYPage {
-        if (id == NEURAL) {
+        if (id == NEUTTS) {
+            NeuTtsSourceSettingsBody(
+                dataDir = lib.dataDir,
+                voiceCount = count,
+                current = current,
+                defaultOffline = defaultOffline,
+                onChanged = { version++ },
+            )
+        } else if (id == NEURAL) {
             val kokoroReady = app.yuyue.speech.KokoroModel.installed(lib.dataDir)
             val cur = current
             val usingOffline = cur != null && sourceOf(cur) == NEURAL
@@ -2439,6 +2494,182 @@ private fun AsrSettingsSection(library: Library, onChanged: () -> Unit) {
             t("移除"),
             {
                 app.yuyue.speech.CohereListener.deleteModel(library.dataDir, modelTier)
+                onChanged()
+            },
+        ) { confirmingRemove = false }
+    }
+}
+
+@Composable
+private fun NeuTtsVoiceSourceBanner(
+    dataDir: java.io.File,
+    book: VoiceBook,
+    current: BookVoice?,
+    voices: List<BookVoice>?,
+    onSwitched: () -> Unit,
+) {
+    if (app.yuyue.speech.NeuTtsModel.deviceUnsupported) {
+        Text(
+            t("当前设备内存不足，可使用「百度在线语音（免密钥）」"),
+            style = YY.font(10.5f),
+            color = YY.c.t3,
+            modifier = Modifier.padding(bottom = YY.s(6)),
+        )
+    } else if (!app.yuyue.speech.NeuTtsModel.installed(dataDir) || !app.yuyue.speech.NeuTtsModel.runtimeAvailable) {
+        Box(Modifier.padding(bottom = YY.s(8))) {
+            app.yuyue.reader.PrepareNeuTtsRow(dataDir, book.tag)
+        }
+    } else {
+        val defaultOffline = remember(voices, book) {
+            app.yuyue.speech.NeuTtsModel.defaultNarrator(dataDir, book.tag) ?: voices?.firstOrNull()
+        }
+        if (current != null && sourceOf(current) != NEUTTS && defaultOffline != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = YY.s(8))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(YY.c.card)
+                    .border(0.5.dp, YY.c.line, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    t("NeuTTS 离线语音已就绪，当前仍在使用「%@」", voiceSourceTitle(sourceOf(current))),
+                    style = YY.font(11f),
+                    color = YY.c.t2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    t("立即切换"),
+                    style = YY.font(11.5f, FontWeight.SemiBold),
+                    color = YY.tint.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            ListeningFocus.pick(defaultOffline)
+                            onSwitched()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeuTtsSourceSettingsBody(
+    dataDir: java.io.File,
+    voiceCount: Int,
+    current: BookVoice?,
+    defaultOffline: BookVoice?,
+    onChanged: () -> Unit,
+) {
+    val neuReady = app.yuyue.speech.NeuTtsModel.canRun(dataDir)
+    val jaState = app.yuyue.speech.NeuTtsModel.jaState
+    val jaReady = app.yuyue.speech.NeuTtsModel.japaneseInstalled(dataDir)
+    val usingNeu = current != null && sourceOf(current) == NEUTTS
+    var confirmingRemove by remember { mutableStateOf(false) }
+
+    PanelHeader(voiceSourceTitle(NEUTTS), t("9 语超轻量离线神经旁白"), YY.c.ok) { SourceTile(NEUTTS, 34f) }
+    YYGroup {
+        row {
+            YYRow(
+                t("基础模型"),
+                value = when {
+                    !app.yuyue.speech.NeuTtsModel.runtimeAvailable -> t("当前构建不支持")
+                    neuReady -> t("已就绪 · %lld 音色", voiceCount.coerceAtLeast(22).toLong())
+                    else -> t("待下载 · 67 MB")
+                },
+            )
+        }
+        if (neuReady) {
+            val statusVal = when {
+                usingNeu -> t("已启用 · %@", current!!.name)
+                current != null -> t("仍在使用「%@」", voiceSourceTitle(sourceOf(current)))
+                else -> t("未选用")
+            }
+            row { YYRow(t("当前朗读"), value = statusVal) }
+            row {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = YY.s(7)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(YY.s(8)),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YY.s(1))) {
+                        Text(t("日文词典（23 MB）"), style = YY.font(11.5f, FontWeight.Medium), color = YY.c.t1)
+                        Text(t("朗读日文书籍时需要"), style = YY.font(10f), color = YY.c.t3)
+                    }
+                    when {
+                        jaReady -> Text(t("已就绪"), style = YY.font(11f, FontWeight.Medium), color = YY.c.ok)
+                        jaState is app.yuyue.speech.NeuTtsModel.State.Downloading -> {
+                            Text(t("下载中 %lld%%", (jaState.progress * 100).roundToInt().toLong()), style = YY.font(11f), color = YY.c.t2)
+                            YYButton(t("取消"), ButtonKind.Raised, ButtonSize.Small) {
+                                app.yuyue.speech.NeuTtsModel.cancelJapaneseDownload()
+                            }
+                        }
+                        else -> YYButton(t("下载"), ButtonKind.Raised, ButtonSize.Small) {
+                            app.yuyue.speech.NeuTtsModel.startJapaneseDownload(dataDir)
+                        }
+                    }
+                }
+            }
+        }
+        row { YYRow(t("费用"), value = t("免费 · 不联网")) }
+    }
+    if (neuReady && current != null && !usingNeu && defaultOffline != null) {
+        Spacer(Modifier.height(YY.s(10)))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(YY.c.card)
+                .border(0.5.dp, YY.c.line, RoundedCornerShape(10.dp))
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                t("NeuTTS 离线语音已就绪，当前仍在使用「%@」", voiceSourceTitle(sourceOf(current))),
+                style = YY.font(11f),
+                color = YY.c.t2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                t("立即切换"),
+                style = YY.font(11.5f, FontWeight.SemiBold),
+                color = YY.tint.accent,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        ListeningFocus.pick(defaultOffline)
+                        onChanged()
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+    if (!neuReady) {
+        Spacer(Modifier.height(YY.s(10)))
+        app.yuyue.reader.PrepareNeuTtsRow(dataDir, "zh")
+    } else {
+        Spacer(Modifier.height(YY.s(10)))
+        DestructiveCard(t("移除 NeuTTS 离线语音")) { confirmingRemove = true }
+    }
+    YYNote(t("支持中、英、日、韩、法、德、西、意、葡 9 种语言离线朗读，无需联网即可自然朗读。"))
+
+    if (confirmingRemove) {
+        ConfirmDialog(
+            t("移除 NeuTTS 离线语音？"),
+            t("移除后将改用其他离线或系统声音朗读，随时可重新下载。"),
+            t("移除"),
+            {
+                app.yuyue.speech.NeuTtsModel.deleteInstalledModel(dataDir)
                 onChanged()
             },
         ) { confirmingRemove = false }

@@ -184,10 +184,11 @@ private fun VoiceRow(
 ) {
     val language = player.language
     val kokoroState = app.yuyue.speech.KokoroModel.state
+    val neuTtsState = app.yuyue.speech.NeuTtsModel.state
     var previewing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { SystemVoice.Engine.stopPreview() } }
-    LaunchedEffect(language, kokoroState, player.spot?.section, player.voiceVersion, current?.id) {
+    LaunchedEffect(language, kokoroState, neuTtsState, player.spot?.section, player.voiceVersion, current?.id) {
         onCurrentChanged(player.currentVoice(language))
     }
     Row(

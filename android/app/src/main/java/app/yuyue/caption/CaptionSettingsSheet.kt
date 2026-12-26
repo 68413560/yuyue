@@ -1,8 +1,10 @@
 package app.yuyue.caption
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,6 +52,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -137,7 +140,7 @@ fun CaptionSettingsRow(
     val info = CaptionManager.styleInfo(s.style)
     val isIsland = CaptionManager.presentationMode == CaptionPresentationMode.ISLAND
     val statusLabel = if (s.enabled) {
-        if (isIsland) t("灵动岛") else t(info.name)
+        if (isIsland) t("顶部胶囊") else t(info.name)
     } else null
 
     YYRow(
@@ -342,20 +345,28 @@ private fun CaptionSettingsBody(
                         )
                     }
                     Box(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        key(info.isVertical) {
-                            CaptionPreviewWebView(
-                                json = remember(rev, lightPreview, backdrop, customHex, bgTextTheme, demoPlaying) {
-                                    CaptionManager.buildBridgeJson(
-                                        lightBg = !backdropDark,
-                                        lit = false,
-                                        previewMode = true,
-                                        compact = true,
-                                        overridePlaying = demoPlaying,
-                                    )
-                                },
-                                demoPlaying = demoPlaying,
-                                modifier = Modifier.fillMaxSize(),
+                        if (isIsland) {
+                            AndroidTopCapsulePreview(
+                                darkSurface = backdropDark,
+                                compact = islCompact,
+                                line = CaptionManager.previewLine(s.style),
                             )
+                        } else {
+                            key(info.isVertical) {
+                                CaptionPreviewWebView(
+                                    json = remember(rev, lightPreview, backdrop, customHex, bgTextTheme, demoPlaying) {
+                                        CaptionManager.buildBridgeJson(
+                                            lightBg = !backdropDark,
+                                            lit = false,
+                                            previewMode = true,
+                                            compact = true,
+                                            overridePlaying = demoPlaying,
+                                        )
+                                    },
+                                    demoPlaying = demoPlaying,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
                 }
@@ -691,7 +702,7 @@ private fun CaptionSettingsBody(
             }
 
             // Two-tier navigation (mirrors macOS VoiceSource-aligned header):
-            // Tier 1: Primary icon-tile presentation mode switcher (自由浮卡 | 挖孔灵动岛)
+            // Tier 1: Primary icon-tile presentation mode switcher (自由浮卡 | 顶部胶囊)
             // Tier 2: Unified 3-tab sub-navigation (外观 / 文字 / 行为)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CaptionPresentationModeBar(
@@ -1509,7 +1520,7 @@ fun CaptionStylePicker(columns: Int = 4) {
 }
 
 /**
- * Primary two-option presentation switcher (自由浮卡 | 挖孔灵动岛) with 18dp micro-icon tiles,
+ * Primary two-option presentation switcher (自由浮卡 | 顶部胶囊) with 18dp micro-icon tiles,
  * aligned with macOS `CaptionPresentationTabs` so Tier 1 mode choice reads clearly distinct
  * from the compact text-only Tier 2 sub-tabs below.
  */
@@ -1534,7 +1545,7 @@ private fun CaptionPresentationModeBar(
     ) {
         val options = listOf(
             CaptionPresentationMode.CARD to t("自由浮卡"),
-            CaptionPresentationMode.ISLAND to t("挖孔灵动岛"),
+            CaptionPresentationMode.ISLAND to t("顶部胶囊"),
         )
         for ((mode, label) in options) {
             val selected = selection == mode
@@ -1639,6 +1650,93 @@ private fun CaptionStyleCard(st: CaptionStyleInfo, selected: Boolean, modifier: 
     }
 }
 
+internal object CaptionWebBundle {
+    @Volatile
+    private var cachedHtml: String? = null
+
+    fun inlineHtml(context: Context): String? {
+        cachedHtml?.let { return it }
+        return runCatching {
+            val css = context.assets.open("caption.css").bufferedReader().use { it.readText() }
+            val js = context.assets.open("caption.js").bufferedReader().use { it.readText() }
+                .replace("</script", "<\\/script", ignoreCase = true)
+            """
+            <!DOCTYPE html>
+            <html lang="zh-CN">
+            <head>
+              <meta charset="UTF-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+              <style>$css</style>
+            </head>
+            <body>
+              <div id="caption-root" data-lit="false"><div id="caption-host" data-vertical="false"></div></div>
+              <script>$js</script>
+            </body>
+            </html>
+            """.trimIndent().also { cachedHtml = it }
+        }.getOrNull()
+    }
+}
+
+@Composable
+private fun AndroidTopCapsulePreview(
+    darkSurface: Boolean,
+    compact: CaptionIslandCompactMode,
+    line: CaptionLiveLine,
+) {
+    val pillBg = if (darkSurface) Color(0xF0121514) else Color(0xF5FFFFFF)
+    val pillBorder = if (darkSurface) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+    val ink = if (darkSurface) Color(0xFFF2F1EA) else Color(0xFF1F2124)
+    val muted = if (darkSurface) Color(0xFFA8B3AA) else Color(0xFF6B7075)
+    val accent = if (darkSurface) Color(0xFF8CD1A4) else Color(0xFF2B7A54)
+    val showLyrics = compact == CaptionIslandCompactMode.LYRICS
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(pillBg)
+                .border(0.75.dp, pillBorder, RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = if (showLyrics) 9.dp else 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.size(12.dp, 16.dp).clip(RoundedCornerShape(3.dp)).background(accent.copy(alpha = 0.78f)))
+                Text(
+                    text = line.bookTitle.ifBlank { t("语阅") },
+                    style = YY.font(11f, FontWeight.SemiBold),
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "1.0×",
+                    style = YY.font(10f),
+                    color = muted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(2.dp, 7.dp).clip(CircleShape).background(accent))
+                    Box(Modifier.size(2.dp, 11.dp).clip(CircleShape).background(accent))
+                    Box(Modifier.size(2.dp, 8.dp).clip(CircleShape).background(accent))
+                }
+            }
+            if (showLyrics) {
+                Text(
+                    text = line.text,
+                    style = YY.font(11.5f, FontWeight.Medium),
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun CaptionPreviewWebView(
@@ -1648,6 +1746,8 @@ private fun CaptionPreviewWebView(
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loaded by remember { mutableStateOf(false) }
+    val latestJson by rememberUpdatedState(json)
+    val latestDemo by rememberUpdatedState(demoPlaying)
 
     LaunchedEffect(json, demoPlaying, loaded) {
         if (loaded) {
@@ -1672,17 +1772,28 @@ private fun CaptionPreviewWebView(
         modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
                 setBackgroundColor(AndroidColor.TRANSPARENT)
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = true
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         loaded = true
-                        val demo = if (demoPlaying) "true" else "false"
-                        view?.evaluateJavascript("window.yyCaption&&window.yyCaption.updateState($json);window.yyCaption&&window.yyCaption.setDemo($demo);", null)
+                        val demo = if (latestDemo) "true" else "false"
+                        view?.evaluateJavascript("window.yyCaption&&window.yyCaption.updateState($latestJson);window.yyCaption&&window.yyCaption.setDemo($demo);", null)
                     }
                 }
-                loadUrl("file:///android_asset/caption.html")
+                val inlineHtml = CaptionWebBundle.inlineHtml(ctx)
+                if (inlineHtml != null) {
+                    loadDataWithBaseURL("https://appassets.androidplatform.net/", inlineHtml, "text/html", "utf-8", null)
+                } else {
+                    loadUrl("file:///android_asset/caption.html")
+                }
                 webViewRef = this
             }
         },

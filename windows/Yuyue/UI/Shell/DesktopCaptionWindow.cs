@@ -19,6 +19,7 @@ using WinRT.Interop;
 using Yuyue.Core;
 using Yuyue.Design;
 using Yuyue.Reader;
+using XamlPath = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Yuyue.UI.Shell;
 
@@ -39,6 +40,20 @@ public sealed partial class DesktopCaptionWindow : Window
     private const nint WS_EX_NOACTIVATE = 0x08000000;
     private const uint LWA_ALPHA = 0x00000002;
     private const int VK_MENU = 0x12;
+    private const int SW_HIDE = 0;
+    private const int SW_SHOWNOACTIVATE = 4;
+    private const uint WM_MOUSEACTIVATE = 0x0021;
+    private const uint WM_NCDESTROY = 0x0082;
+    private static readonly IntPtr MA_NOACTIVATE = (IntPtr)3;
+    private const nuint NoActivateSubclassId = 0x5959_4E41;
+
+    private delegate IntPtr SubclassProc(
+        IntPtr hWnd,
+        uint uMsg,
+        IntPtr wParam,
+        IntPtr lParam,
+        nuint uIdSubclass,
+        nuint dwRefData);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X; public int Y; }
@@ -56,6 +71,10 @@ public sealed partial class DesktopCaptionWindow : Window
     private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
@@ -64,9 +83,61 @@ public sealed partial class DesktopCaptionWindow : Window
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
+    [DllImport("comctl32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, nuint uIdSubclass, nuint dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, nuint uIdSubclass);
+
+    [DllImport("comctl32.dll")]
+    private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
+
+    private static readonly SubclassProc s_noActivateDelegate = NoActivateSubclassWndProc;
+    private static readonly Dictionary<IntPtr, DesktopCaptionWindow> s_noActivateWindows = new();
+
+    private static IntPtr NoActivateSubclassWndProc(
+        IntPtr hWnd,
+        uint uMsg,
+        IntPtr wParam,
+        IntPtr lParam,
+        nuint uIdSubclass,
+        nuint dwRefData)
+    {
+        if (uMsg == WM_MOUSEACTIVATE)
+        {
+            DesktopCaptionWindow? win;
+            lock (s_noActivateWindows) s_noActivateWindows.TryGetValue(hWnd, out win);
+            if (win is not null && !win.PickerNeedsKeyboard)
+                return MA_NOACTIVATE;
+        }
+        else if (uMsg == WM_NCDESTROY)
+        {
+            lock (s_noActivateWindows) s_noActivateWindows.Remove(hWnd);
+            RemoveWindowSubclass(hWnd, s_noActivateDelegate, uIdSubclass);
+        }
+        return DefSubclassProc(hWnd, uMsg, wParam, lParam);
+    }
+
     private readonly LibraryService _library;
     private readonly DesktopCaptionService _service = DesktopCaptionService.Shared;
     private readonly Grid _root = new();
+    private readonly Grid _islandStage = new();
+    private readonly XamlPath _islandOutlinePath = new()
+    {
+        Visibility = Visibility.Collapsed,
+        IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Top,
+    };
+    private readonly XamlPath _islandRimPath = new()
+    {
+        Visibility = Visibility.Collapsed,
+        IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Top,
+    };
     private readonly Border _cardBorder = new();
     private readonly Grid _cardLayers = new();
     private readonly Grid _cardBgImageHost = new() { IsHitTestVisible = false };
@@ -105,6 +176,13 @@ public sealed partial class DesktopCaptionWindow : Window
     private string? _lastWebBgHex;
     private IntPtr _hwnd;
     private bool _closed;
+    private bool? _windowChromeIsIsland;
+    private TransparentWindowBackdrop? _transparentBackdrop;
+    private bool _noActivateSubclassAttached;
+    private bool _islandWindowHidden;
+    private bool _capturedCardFrameStyles;
+    private uint _savedCardStyleBits;
+    private uint _savedCardExStyleBits;
     private bool? _builtVertical;
     private bool? _builtShowCover;
     private bool? _builtIdle;
@@ -171,6 +249,7 @@ public sealed partial class DesktopCaptionWindow : Window
         _quickSheetHost.RequestedTheme = theme;
         ThemeHelper.ApplyControlThemeResources(_root.Resources, dark, _library.Prefs.Tint);
         ThemeHelper.ApplyControlThemeResources(_quickSheetHost.Resources, dark, _library.Prefs.Tint);
+        _root.Resources["ApplicationPageBackgroundThemeBrush"] = new SolidColorBrush(Colors.Transparent);
         ThemeHelper.ApplyWindowIcon(this, _library.Prefs.AppIconId, dark);
     }
 
@@ -385,7 +464,10 @@ public sealed partial class DesktopCaptionWindow : Window
         _cardBorder.Child = _cardLayers;
         AttachDragHandlers(_cardBorder);
 
-        _root.Children.Add(_cardBorder);
+        _islandStage.Children.Add(_islandOutlinePath);
+        _islandStage.Children.Add(_islandRimPath);
+        _islandStage.Children.Add(_cardBorder);
+        _root.Children.Add(_islandStage);
         Content = _root;
         ApplyRootTheme();
         RebuildCardLayout(DesktopCaptionService.GetStyleMeta(_service.Settings.Style).IsVertical);
@@ -405,11 +487,14 @@ public sealed partial class DesktopCaptionWindow : Window
         _builtShowCover = showCover;
         _builtBackdropSignature = CurrentBackdropSignature();
         _builtPresentationMode = _service.PresentationMode;
+        _builtIslandShape = _service.IslandShape;
         _builtIslandExpanded = _islandExpanded;
         _builtIslandSpeedStripOpen = _islandSpeedStripOpen;
         _builtIslandSettingsOpen = _islandSettingsOpen;
         _builtIslandCompact = _service.IslandCompact;
         _builtIslandDodged = _islandMaxDodged;
+        if (_hwnd != IntPtr.Zero)
+            SyncPresentationWindowChrome();
         _coverFlipped = false;
         _markTileBtn = null;
         _jumpTileBtn = null;
@@ -436,6 +521,22 @@ public sealed partial class DesktopCaptionWindow : Window
             UpdateChromeVisibility();
             return;
         }
+        _islandStage.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _islandStage.VerticalAlignment = VerticalAlignment.Stretch;
+        _islandStage.Width = double.NaN;
+        _islandStage.Height = double.NaN;
+        _islandStage.Margin = new Thickness(0);
+        _islandOutlinePath.Visibility = Visibility.Collapsed;
+        _islandRimPath.Visibility = Visibility.Collapsed;
+        _cardBorder.Margin = new Thickness(0);
+        _cardBorder.CornerRadius = new CornerRadius(0);
+        _cardBorder.BorderThickness = new Thickness(0);
+        _islandFullscreenHidden = false;
+        _islandMaxDodged = false;
+        _islandEnvelopeRect = null;
+        _islandLastLayout = null;
+        _islandHoverDwell.Reset();
+        _islandLeaveStartedMs = null;
 
         if (isIdle)
         {
@@ -761,6 +862,45 @@ public sealed partial class DesktopCaptionWindow : Window
 
     private void SyncSurfaceBackground(BackdropPalette pal, bool forceWebScript = false)
     {
+        if (IsIslandMode)
+        {
+            if (_loadedBgImageKey is not null)
+            {
+                _loadedBgImageKey = null;
+                _cardBgImageHost.Children.Clear();
+            }
+            _cardBgImageHost.Visibility = Visibility.Collapsed;
+            _cardBgVeil.Visibility = Visibility.Collapsed;
+
+            bool useOutlinePath = _service.IslandShape == CaptionIslandShape.Notch;
+            if (useOutlinePath)
+            {
+                _islandOutlinePath.Fill = new SolidColorBrush(pal.Fill);
+                _islandOutlinePath.Stroke = null;
+                if (!pal.DarkSurface)
+                {
+                    _islandRimPath.Fill = null;
+                    _islandRimPath.Stroke = new SolidColorBrush(pal.Border);
+                    _islandRimPath.StrokeThickness = 0.75;
+                    _islandRimPath.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    _islandRimPath.Visibility = Visibility.Collapsed;
+                }
+                _cardBorder.Background = new SolidColorBrush(Colors.Transparent);
+                _cardBorder.BorderBrush = new SolidColorBrush(Colors.Transparent);
+            }
+            else
+            {
+                _islandOutlinePath.Visibility = Visibility.Collapsed;
+                _islandRimPath.Visibility = Visibility.Collapsed;
+                _cardBorder.Background = new SolidColorBrush(pal.Fill);
+                _cardBorder.BorderBrush = new SolidColorBrush(pal.Border);
+            }
+            return;
+        }
+
         var solidSurface = SolidSurface(pal);
         var brush = new SolidColorBrush(solidSurface);
         _cardBorder.Background = brush;
@@ -1583,7 +1723,7 @@ public sealed partial class DesktopCaptionWindow : Window
             _service.SetShowCover(!_service.ShowCover);
             RebuildQuickSheet();
         }));
-        footerRow1.Children.Add(MakeSheetChip(L10n.T("切灵动岛"), ink, () =>
+        footerRow1.Children.Add(MakeSheetChip(L10n.T("切顶部胶囊"), ink, () =>
         {
             ClosePopovers();
             _service.SetPresentationMode(CaptionPresentationMode.Island);
@@ -1942,8 +2082,12 @@ public sealed partial class DesktopCaptionWindow : Window
     {
         try
         {
-            if (DesktopAcrylicController.IsSupported())
-                SystemBackdrop = new DesktopAcrylicBackdrop();
+            IntPtr hwnd = WindowNative.GetWindowHandle(this);
+            if (hwnd != IntPtr.Zero)
+                _hwnd = hwnd;
+
+            if (AppWindow is not null)
+                AppWindow.IsShownInSwitchers = false;
 
             if (AppWindow?.Presenter is OverlappedPresenter op)
             {
@@ -1951,21 +2095,80 @@ public sealed partial class DesktopCaptionWindow : Window
                 op.IsResizable = false;
                 op.IsMaximizable = false;
                 op.IsMinimizable = false;
-                // Native Win11 rounded corners, crisp hairline border, and drop shadow — matches MiniPlayerWindow.
-                op.SetBorderAndTitleBar(true, false);
             }
 
-            IntPtr hwnd = WindowNative.GetWindowHandle(this);
-            if (hwnd != IntPtr.Zero)
+            SyncPresentationWindowChrome();
+
+            if (_hwnd != IntPtr.Zero)
             {
-                _hwnd = hwnd;
-                nint ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+                nint ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
                 ex |= WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-                if (_service.Locked) ex |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
-                SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex);
-                if (_service.Locked) SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-                WebView2VirtualDesktopGuard.RegisterHostWindow(hwnd, null);
+                SetWindowLongPtr(_hwnd, GWL_EXSTYLE, ex);
+
+                lock (s_noActivateWindows) s_noActivateWindows[_hwnd] = this;
+                if (!_noActivateSubclassAttached)
+                    _noActivateSubclassAttached = SetWindowSubclass(_hwnd, s_noActivateDelegate, NoActivateSubclassId, 0);
+
+                ApplyWindowAlpha();
+                WebView2VirtualDesktopGuard.RegisterHostWindow(_hwnd, null);
             }
+        }
+        catch { }
+    }
+
+    private void SyncPresentationWindowChrome()
+    {
+        bool island = IsIslandMode;
+        if (_windowChromeIsIsland == island) return;
+        _windowChromeIsIsland = island;
+        try
+        {
+            if (_hwnd != IntPtr.Zero && !_capturedCardFrameStyles)
+            {
+                (_savedCardStyleBits, _savedCardExStyleBits) = TransparentWindowBackdrop.CaptureFrameStyleBits(_hwnd);
+                _capturedCardFrameStyles = true;
+            }
+
+            if (island)
+            {
+                _islandEnvelopeRect = null;
+                if (AppWindow?.Presenter is OverlappedPresenter op)
+                    op.SetBorderAndTitleBar(false, false);
+
+                if (_hwnd != IntPtr.Zero)
+                {
+                    // Strip card-mode WS_EX_LAYERED alpha redirection and all Win32 non-client frame styles
+                    // before enabling DWM per-pixel alpha so no 3px white border ever wraps the capsule.
+                    nint ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
+                    if (!_service.Locked && (ex & WS_EX_LAYERED) != 0)
+                        SetWindowLongPtr(_hwnd, GWL_EXSTYLE, ex & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+
+                    TransparentWindowBackdrop.ApplyFramelessStyles(_hwnd);
+                    _transparentBackdrop = new TransparentWindowBackdrop(_hwnd);
+                    SystemBackdrop = _transparentBackdrop;
+                    TransparentWindowBackdrop.ClearClientDc(_hwnd);
+                }
+            }
+            else
+            {
+                _islandEnvelopeRect = null;
+                _islandLastLayout = null;
+                if (_hwnd != IntPtr.Zero)
+                    TopCapsuleShapeGeometry.ClearWindowRegion(_hwnd);
+
+                _transparentBackdrop = null;
+                SystemBackdrop = DesktopAcrylicController.IsSupported() ? new DesktopAcrylicBackdrop() : null;
+
+                if (_hwnd != IntPtr.Zero && _capturedCardFrameStyles)
+                    TransparentWindowBackdrop.RestoreFramedStyles(_hwnd, _savedCardStyleBits, _savedCardExStyleBits);
+
+                if (AppWindow?.Presenter is OverlappedPresenter op)
+                    op.SetBorderAndTitleBar(true, false);
+
+                if (_hwnd != IntPtr.Zero)
+                    TransparentWindowBackdrop.RestoreDefaultDwmChrome(_hwnd);
+            }
+            ApplyWindowAlpha();
         }
         catch { }
     }
@@ -2000,18 +2203,27 @@ public sealed partial class DesktopCaptionWindow : Window
     {
         bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
         _service.SetAltPeek(altDown);
-        PollIslandMaximizeDodge();
+        PollIslandPresenceAndScreenState();
 
         if (!_service.Locked || !_service.Settings.CursorDodge)
         {
             SetCursorDodge(false);
             return;
         }
-        IntPtr hwnd = WindowNative.GetWindowHandle(this);
-        if (hwnd != IntPtr.Zero && GetCursorPos(out var pt) && GetWindowRect(hwnd, out var rc))
+        IntPtr hwnd = _hwnd != IntPtr.Zero ? _hwnd : WindowNative.GetWindowHandle(this);
+        if (hwnd != IntPtr.Zero && GetCursorPos(out var pt))
         {
-            bool inside = pt.X >= rc.Left - 8 && pt.X <= rc.Right + 8 && pt.Y >= rc.Top - 8 && pt.Y <= rc.Bottom + 8;
-            SetCursorDodge(inside);
+            if (IsIslandMode && _islandLastLayout is TopCapsuleEnvelopeLayout lay)
+            {
+                bool inside = pt.X >= lay.ScreenLeft - 8 && pt.X <= lay.ScreenRight + 8
+                    && pt.Y >= lay.ScreenTop - 8 && pt.Y <= lay.ScreenBottom + 8;
+                SetCursorDodge(inside);
+            }
+            else if (GetWindowRect(hwnd, out var rc))
+            {
+                bool inside = pt.X >= rc.Left - 8 && pt.X <= rc.Right + 8 && pt.Y >= rc.Top - 8 && pt.Y <= rc.Bottom + 8;
+                SetCursorDodge(inside);
+            }
         }
     }
 
@@ -2300,7 +2512,8 @@ public sealed partial class DesktopCaptionWindow : Window
                 || _builtIdle != isIdle
                 || _builtPresentationMode != _service.PresentationMode
                 || (IsIslandMode && (
-                    _builtIslandExpanded != _islandExpanded
+                    _builtIslandShape != _service.IslandShape
+                    || _builtIslandExpanded != _islandExpanded
                     || _builtIslandSpeedStripOpen != _islandSpeedStripOpen
                     || _builtIslandSettingsOpen != _islandSettingsOpen
                     || _builtIslandCompact != _service.IslandCompact
@@ -2367,24 +2580,63 @@ public sealed partial class DesktopCaptionWindow : Window
     }
 
     /// <summary>
-    /// Applies click-through and opacity via WS_EX_LAYERED only when locked or faded;
-    /// strips WS_EX_LAYERED at full interactive opacity so Win11 Acrylic stays crisp with zero white backing.
+    /// Applies click-through and opacity. In top-capsule mode, opacity stays inside the XAML
+    /// composition tree (never invoking <c>SetLayeredWindowAttributes</c> which would break
+    /// DWM per-pixel transparency), fullscreen/pause hiding uses <c>SW_HIDE</c>, and locked
+    /// click-through toggles <c>WS_EX_LAYERED | WS_EX_TRANSPARENT</c> cleanly.
+    /// In free-card mode, strips <c>WS_EX_LAYERED</c> at full interactive opacity so Acrylic stays crisp.
     /// </summary>
     private void ApplyWindowAlpha()
     {
         try
         {
-            IntPtr hwnd = WindowNative.GetWindowHandle(this);
+            IntPtr hwnd = _hwnd != IntPtr.Zero ? _hwnd : WindowNative.GetWindowHandle(this);
             if (hwnd == IntPtr.Zero) return;
+
+            if (IsIslandMode)
+            {
+                bool shouldHide = _islandFullscreenHidden || _pauseFaded;
+                if (_islandWindowHidden != shouldHide)
+                {
+                    _islandWindowHidden = shouldHide;
+                    ShowWindow(hwnd, shouldHide ? SW_HIDE : SW_SHOWNOACTIVATE);
+                }
+
+                double targetOpacity = shouldHide
+                    ? 0.0
+                    : Math.Clamp(_fadeAlpha * (_cursorDodging ? 0.16 : 1.0), 0.0, 1.0);
+                _root.Opacity = targetOpacity;
+
+                bool clickThrough = _service.Locked || shouldHide;
+                nint exIsland = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+                nint nextIsland = clickThrough
+                    ? (exIsland | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                    : (exIsland & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT));
+                if (nextIsland != exIsland)
+                {
+                    SetWindowLongPtr(hwnd, GWL_EXSTYLE, nextIsland);
+                    WebView2VirtualDesktopGuard.SyncBrowserProcessShields();
+                }
+                return;
+            }
+
+            if (_islandWindowHidden)
+            {
+                _islandWindowHidden = false;
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            if (Math.Abs(_root.Opacity - 1.0) > 0.001)
+                _root.Opacity = 1.0;
+
             double baseOp = Math.Clamp(_service.BackdropOpacity, 0.45, 0.96);
             double a = _fadeAlpha * (_cursorDodging ? 41.0 / 255.0 : baseOp);
             byte alpha = (byte)Math.Round(Math.Clamp(a, 0.0, 1.0) * 255);
-            bool clickThrough = _service.Locked || _pauseFaded;
-            bool needLayered = clickThrough || alpha < 255;
+            bool cardClickThrough = _service.Locked || _pauseFaded;
+            bool needLayered = cardClickThrough || alpha < 255;
 
             nint ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
             nint next = ex;
-            next = clickThrough ? (next | WS_EX_TRANSPARENT) : (next & ~WS_EX_TRANSPARENT);
+            next = cardClickThrough ? (next | WS_EX_TRANSPARENT) : (next & ~WS_EX_TRANSPARENT);
             next = needLayered ? (next | WS_EX_LAYERED) : (next & ~WS_EX_LAYERED);
             if (next != ex)
             {
@@ -2475,9 +2727,18 @@ public sealed partial class DesktopCaptionWindow : Window
         _webReady = false;
         if (_hwnd != IntPtr.Zero)
         {
+            lock (s_noActivateWindows) s_noActivateWindows.Remove(_hwnd);
+            if (_noActivateSubclassAttached)
+            {
+                RemoveWindowSubclass(_hwnd, s_noActivateDelegate, NoActivateSubclassId);
+                _noActivateSubclassAttached = false;
+            }
+            TopCapsuleShapeGeometry.ClearWindowRegion(_hwnd);
             WebView2VirtualDesktopGuard.UnregisterHostWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }
+        try { SystemBackdrop = null; } catch { }
+        _transparentBackdrop = null;
         _service.OnRequestBookPicker = null;
         _service.SetOverlayOpen(false);
         _cursorTimer.Stop();

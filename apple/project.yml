@@ -43,7 +43,9 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
-    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # Disabled so the Embed NeuTTS.framework post-build script can recursively copy the matching
+    # architecture slice out of NeuTTS.xcframework (macOS arm64 / iOS / iOS Simulator).
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
     DEAD_CODE_STRIPPING: YES
 
 targets:
@@ -85,6 +87,39 @@ targets:
       - target: YuyueLiveActivity
         destinationFilters: [iOS]
         embed: true
+    postBuildScripts:
+      - name: Embed NeuTTS.framework
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          XC="${SRCROOT}/NeuTTS/NeuTTS.xcframework"
+          DEST="${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/NeuTTS.framework"
+          if [ ! -d "$XC" ]; then
+            echo "note: NeuTTS.xcframework not present; skipping embed"
+            exit 0
+          fi
+          SLICE=""
+          case "${PLATFORM_NAME:-}" in
+            macosx)
+              case " ${ARCHS:-} " in
+                *" arm64 "*) SLICE="$XC/macos-arm64/NeuTTS.framework" ;;
+              esac
+              ;;
+            iphoneos)
+              SLICE="$XC/ios-arm64/NeuTTS.framework"
+              ;;
+            iphonesimulator)
+              SLICE="$XC/ios-arm64-simulator/NeuTTS.framework"
+              ;;
+          esac
+          rm -rf "$DEST"
+          if [ -n "$SLICE" ] && [ -d "$SLICE" ]; then
+            mkdir -p "${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}"
+            cp -R "$SLICE" "$DEST"
+            if [ "${CODE_SIGNING_ALLOWED:-NO}" = "YES" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+              /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" --timestamp=none "$DEST"
+            fi
+          fi
     scheme: {}
     info:
       path: Yuyue/Info.plist

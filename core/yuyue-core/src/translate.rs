@@ -41,6 +41,10 @@ const DEFAULT_SILICONFLOW_URL: &str = "https://api.siliconflow.cn/v1/chat/comple
 const DEFAULT_SILICONFLOW_MODEL: &str = "Qwen/Qwen2.5-7B-Instruct";
 const DEFAULT_XIAOMI_MIMO_URL: &str = "https://api.xiaomimimo.com/v1/chat/completions";
 const DEFAULT_XIAOMI_MIMO_MODEL: &str = "mimo-v2-flash";
+const DEFAULT_HUNYUAN_URL: &str = "https://api.hunyuan.cloud.tencent.com/v1/chat/completions";
+const DEFAULT_HUNYUAN_MODEL: &str = "hunyuan-lite";
+const DEFAULT_OPENAI_COMPAT_MODEL: &str = "gpt-4o-mini";
+const DEFAULT_DEEPLX_URL: &str = "http://127.0.0.1:1188/translate";
 const DEFAULT_TENCENT_REGION: &str = "ap-guangzhou";
 const TENCENT_TMT_HOST: &str = "tmt.tencentcloudapi.com";
 const TENCENT_TMT_VERSION: &str = "2018-03-21";
@@ -48,7 +52,12 @@ const VOLC_MT_HOST: &str = "translate.volcengineapi.com";
 const VOLC_MT_REGION: &str = "cn-north-1";
 const VOLC_MT_SERVICE: &str = "translate";
 const VOLC_MT_VERSION: &str = "2020-06-01";
+const ALIYUN_MT_HOST: &str = "mt.cn-hangzhou.aliyuncs.com";
+const ALIYUN_MT_VERSION: &str = "2018-10-12";
 const BAIDU_FANYI_URL: &str = "https://fanyi-api.baidu.com/api/trans/vip/translate";
+const CAIYUN_FANYI_URL: &str = "https://api.interpreter.caiyunai.com/v1/translator";
+const NIUTRANS_URL: &str = "https://api.niutrans.com/NiuTransServer/translation";
+const YOUDAO_FANYI_URL: &str = "https://openapi.youdao.com/api";
 
 /// Built-in and extensible HTTP translation backends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
@@ -70,15 +79,29 @@ pub enum TranslateProviderKind {
     SiliconFlowFree,
     /// Xiaomi MiMo open platform limited-time free model (`mimo-v2-flash`).
     XiaomiMimo,
+    /// Official Tencent Hunyuan OpenAI-compatible LLM (`hunyuan-lite` permanently free, `hunyuan-translation` supported).
+    TencentHunyuan,
     /// Official Tencent Cloud TMT v3 API (`TC3-HMAC-SHA256`, 5M chars/month free tier).
     TencentTmt,
     /// Official Volcengine TranslateText API (`HMAC-SHA256`, 2M chars/month free tier).
     VolcengineMt,
+    /// Official Alibaba Cloud Machine Translation API (`ACS3-HMAC-SHA256`, 1M chars/month free tier).
+    AliyunMt,
     /// Official Baidu Fanyi API (`MD5`, monthly free tier).
     BaiduFanyi,
+    /// Official Caiyun Xiaoyi API (`x-authorization: token`, supports batch zh/en/ja).
+    CaiyunFanyi,
+    /// Official NiuTrans API (200k chars/day free tier, broad minority & world language coverage).
+    NiuTrans,
+    /// Official Youdao Zhiyun API (`signType=v3` SHA-256, dictionary & phonetics support).
+    YoudaoFanyi,
     /// Official DeepL API (auto-selects `api-free.deepl.com` for `:fx` keys, 500k chars/month free).
     DeepLFree,
-    /// User-defined HTTP/JSON translation rule (DeepLX, LibreTranslate, proxies, etc.).
+    /// Self-hosted or proxy DeepLX endpoint (`POST /translate`, optional Bearer token).
+    DeepLx,
+    /// User-supplied OpenAI-compatible Chat Completions endpoint (OpenAI, DeepSeek, relays, local Ollama, etc.).
+    OpenAiCompatible,
+    /// User-defined HTTP/JSON translation rule (LibreTranslate, custom webhooks, etc.).
     CustomHttp,
 }
 
@@ -375,6 +398,19 @@ pub fn translate_provider_pricing(kind: TranslateProviderKind) -> TranslatePrici
             needs_secret: false,
             default_model: DEFAULT_XIAOMI_MIMO_MODEL.to_string(),
         },
+        TranslateProviderKind::TencentHunyuan => TranslatePricingInfo {
+            tier: TranslatePricingTier::OfficialFree,
+            badge: crate::i18n::tr("官方免费", "Official Free"),
+            short_badge: crate::i18n::tr("官方免费", "Free"),
+            detail: crate::i18n::tr(
+                "腾讯混元官方模型（hunyuan-lite 免费，也可填 hunyuan-translation）",
+                "Tencent Hunyuan LLM (hunyuan-lite free; hunyuan-translation supported)",
+            ),
+            key_url: "https://console.cloud.tencent.com/hunyuan/api-key".to_string(),
+            needs_key: true,
+            needs_secret: false,
+            default_model: DEFAULT_HUNYUAN_MODEL.to_string(),
+        },
         TranslateProviderKind::TencentTmt => TranslatePricingInfo {
             tier: TranslatePricingTier::FreeQuota,
             badge: crate::i18n::tr("500 万字/月免费", "5M chars/mo Free"),
@@ -401,6 +437,19 @@ pub fn translate_provider_pricing(kind: TranslateProviderKind) -> TranslatePrici
             needs_secret: true,
             default_model: String::new(),
         },
+        TranslateProviderKind::AliyunMt => TranslatePricingInfo {
+            tier: TranslatePricingTier::FreeQuota,
+            badge: crate::i18n::tr("100 万字/月免费", "1M chars/mo Free"),
+            short_badge: crate::i18n::tr("免费额度", "Free Quota"),
+            detail: crate::i18n::tr(
+                "阿里云机器翻译每月 100 万字符免费额度",
+                "Alibaba Cloud Machine Translation: 1M free chars/month",
+            ),
+            key_url: "https://ram.console.aliyun.com/manage/ak".to_string(),
+            needs_key: true,
+            needs_secret: true,
+            default_model: String::new(),
+        },
         TranslateProviderKind::BaiduFanyi => TranslatePricingInfo {
             tier: TranslatePricingTier::FreeQuota,
             badge: crate::i18n::tr("免费额度", "Free Quota"),
@@ -410,6 +459,45 @@ pub fn translate_provider_pricing(kind: TranslateProviderKind) -> TranslatePrici
                 "Baidu Fanyi Open Platform monthly free allowance",
             ),
             key_url: "https://fanyi-api.baidu.com/manage/developer".to_string(),
+            needs_key: true,
+            needs_secret: true,
+            default_model: String::new(),
+        },
+        TranslateProviderKind::CaiyunFanyi => TranslatePricingInfo {
+            tier: TranslatePricingTier::FreeQuota,
+            badge: crate::i18n::tr("100 万字/月免费", "1M chars/mo Free"),
+            short_badge: crate::i18n::tr("免费额度", "Free Quota"),
+            detail: crate::i18n::tr(
+                "彩云小译开发平台 · 中英日双语自然流畅，支持批量",
+                "Caiyun Xiaoyi API · natural ZH/EN/JA translation with batch support",
+            ),
+            key_url: "https://dashboard.caiyunapp.com/".to_string(),
+            needs_key: true,
+            needs_secret: false,
+            default_model: String::new(),
+        },
+        TranslateProviderKind::NiuTrans => TranslatePricingInfo {
+            tier: TranslatePricingTier::FreeQuota,
+            badge: crate::i18n::tr("20 万字/日免费", "200k chars/day Free"),
+            short_badge: crate::i18n::tr("免费额度", "Free Quota"),
+            detail: crate::i18n::tr(
+                "小牛翻译开放平台每日 20 万字符免费 · 覆盖多语种",
+                "NiuTrans API: 200k free chars/day with wide language coverage",
+            ),
+            key_url: "https://niutrans.com/cloud/account_info/info".to_string(),
+            needs_key: true,
+            needs_secret: false,
+            default_model: String::new(),
+        },
+        TranslateProviderKind::YoudaoFanyi => TranslatePricingInfo {
+            tier: TranslatePricingTier::FreeQuota,
+            badge: crate::i18n::tr("官方额度", "Official API"),
+            short_badge: crate::i18n::tr("官方额度", "API"),
+            detail: crate::i18n::tr(
+                "有道智云翻译 · 支持词典释义与音标，新注册赠体验额度",
+                "Youdao Zhiyun Translate · supports dictionary & phonetics",
+            ),
+            key_url: "https://ai.youdao.com/console/".to_string(),
             needs_key: true,
             needs_secret: true,
             default_model: String::new(),
@@ -427,13 +515,39 @@ pub fn translate_provider_pricing(kind: TranslateProviderKind) -> TranslatePrici
             needs_secret: false,
             default_model: String::new(),
         },
+        TranslateProviderKind::DeepLx => TranslatePricingInfo {
+            tier: TranslatePricingTier::Custom,
+            badge: crate::i18n::tr("自建 / 代理", "Self-Hosted"),
+            short_badge: crate::i18n::tr("自建", "Self-Hosted"),
+            detail: crate::i18n::tr(
+                "填入 DeepLX 服务地址即可使用，开启鉴权时再填访问密钥",
+                "Connect a self-hosted or proxy DeepLX endpoint (optional token)",
+            ),
+            key_url: String::new(),
+            needs_key: false,
+            needs_secret: false,
+            default_model: String::new(),
+        },
+        TranslateProviderKind::OpenAiCompatible => TranslatePricingInfo {
+            tier: TranslatePricingTier::Custom,
+            badge: crate::i18n::tr("自定义大模型", "Custom LLM"),
+            short_badge: crate::i18n::tr("大模型", "LLM"),
+            detail: crate::i18n::tr(
+                "兼容 OpenAI、DeepSeek、通义千问、豆包、中转站与本地 Ollama",
+                "Works with OpenAI, DeepSeek, Qwen, relays, and local Ollama",
+            ),
+            key_url: String::new(),
+            needs_key: false,
+            needs_secret: false,
+            default_model: DEFAULT_OPENAI_COMPAT_MODEL.to_string(),
+        },
         TranslateProviderKind::CustomHttp => TranslatePricingInfo {
             tier: TranslatePricingTier::Custom,
             badge: crate::i18n::tr("自定义", "Custom"),
             short_badge: crate::i18n::tr("自定义", "Custom"),
             detail: crate::i18n::tr(
-                "兼容 DeepLX、LibreTranslate 等自定义翻译接口",
-                "Compatible with DeepLX, LibreTranslate, and custom JSON APIs",
+                "兼容 LibreTranslate 或其他自定义 HTTP 翻译接口",
+                "Compatible with LibreTranslate and custom HTTP JSON endpoints",
             ),
             key_url: String::new(),
             needs_key: false,
@@ -837,6 +951,76 @@ fn baidu_lang(canonical: &str) -> &str {
     }
 }
 
+fn aliyun_lang(canonical: &str) -> &str {
+    match canonical {
+        "auto" => "auto",
+        "zh-Hans" | "lzh" => "zh",
+        "zh-Hant" => "zh-tw",
+        other => other,
+    }
+}
+
+fn caiyun_lang(canonical: &str) -> &str {
+    match canonical {
+        "auto" => "auto",
+        "zh-Hans" | "zh-Hant" | "lzh" => "zh",
+        other => other,
+    }
+}
+
+fn niutrans_lang(canonical: &str) -> &str {
+    match canonical {
+        "auto" => "auto",
+        "zh-Hans" | "lzh" => "zh",
+        "zh-Hant" => "cht",
+        other => other,
+    }
+}
+
+fn youdao_lang(canonical: &str) -> &str {
+    match canonical {
+        "auto" => "auto",
+        "zh-Hans" | "lzh" => "zh-CHS",
+        "zh-Hant" => "zh-CHT",
+        other => other,
+    }
+}
+
+fn youdao_truncate(q: &str) -> String {
+    let chars: Vec<char> = q.chars().collect();
+    let len = chars.len();
+    if len <= 20 {
+        q.to_string()
+    } else {
+        let head: String = chars[..10].iter().collect();
+        let tail: String = chars[len - 10..].iter().collect();
+        format!("{head}{len}{tail}")
+    }
+}
+
+fn parse_url_host_and_path(url: &str, default_host: &str) -> (String, String) {
+    let without_scheme = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    match without_scheme.find('/') {
+        Some(idx) => {
+            let host = &without_scheme[..idx];
+            let rest = &without_scheme[idx..];
+            let path = rest.split('?').next().unwrap_or("/");
+            let clean_path = if path.is_empty() { "/" } else { path };
+            (
+                if host.is_empty() { default_host.to_string() } else { host.to_string() },
+                clean_path.to_string(),
+            )
+        }
+        None => (
+            if without_scheme.is_empty() { default_host.to_string() } else { without_scheme.to_string() },
+            "/".to_string(),
+        ),
+    }
+}
+
 fn llm_lang_label(canonical: &str) -> &str {
     match canonical {
         "zh-Hans" => "Simplified Chinese (简体中文)",
@@ -975,8 +1159,35 @@ fn build_openai_translate_request(
     label_zh: &str,
     label_en: &str,
 ) -> Result<TranslateHttpRequest> {
+    build_openai_translate_request_inner(
+        provider,
+        credentials,
+        texts,
+        from,
+        to,
+        default_url,
+        default_model,
+        label_zh,
+        label_en,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_openai_translate_request_inner(
+    provider: &TranslateProviderConfig,
+    credentials: &TranslateCredentials,
+    texts: &[String],
+    from: &str,
+    to: &str,
+    default_url: &str,
+    default_model: &str,
+    label_zh: &str,
+    label_en: &str,
+    require_key: bool,
+) -> Result<TranslateHttpRequest> {
     let api_key = credentials.api_key.trim();
-    if api_key.is_empty() {
+    if require_key && api_key.is_empty() {
         return Err(CoreError::Invalid {
             detail: crate::i18n::tr(
                 &format!("请先填写 {label_zh} 的密钥"),
@@ -985,6 +1196,14 @@ fn build_openai_translate_request(
         });
     }
     let url = if provider.endpoint.trim().is_empty() {
+        if default_url.is_empty() {
+            return Err(CoreError::Invalid {
+                detail: crate::i18n::tr(
+                    &format!("请先填写 {label_zh} 地址"),
+                    &format!("{label_en} endpoint is required"),
+                ),
+            });
+        }
         default_url.to_string()
     } else {
         let u = validate_http_url(
@@ -1028,19 +1247,21 @@ fn build_openai_translate_request(
             {"role": "user", "content": joined}
         ]
     }))?;
+    let mut headers = Vec::with_capacity(2);
+    if !api_key.is_empty() {
+        headers.push(TranslateHeader {
+            name: "Authorization".to_string(),
+            value: format!("Bearer {api_key}"),
+        });
+    }
+    headers.push(TranslateHeader {
+        name: "Content-Type".to_string(),
+        value: "application/json; charset=utf-8".to_string(),
+    });
     Ok(TranslateHttpRequest {
         method: "POST".to_string(),
         url,
-        headers: vec![
-            TranslateHeader {
-                name: "Authorization".to_string(),
-                value: format!("Bearer {api_key}"),
-            },
-            TranslateHeader {
-                name: "Content-Type".to_string(),
-                value: "application/json; charset=utf-8".to_string(),
-            },
-        ],
+        headers,
         body,
     })
 }
@@ -1158,14 +1379,24 @@ fn provider_supports_target_lang(kind: TranslateProviderKind, canonical_to: &str
         | TranslateProviderKind::GoogleFree
         | TranslateProviderKind::MyMemory
         | TranslateProviderKind::Lingva
-        | TranslateProviderKind::VolcengineMt => canonical_to != "lzh",
-        TranslateProviderKind::DeepLFree => !matches!(canonical_to, "lzh" | "th" | "vi"),
+        | TranslateProviderKind::VolcengineMt
+        | TranslateProviderKind::AliyunMt
+        | TranslateProviderKind::NiuTrans
+        | TranslateProviderKind::YoudaoFanyi => canonical_to != "lzh",
+        TranslateProviderKind::CaiyunFanyi => {
+            matches!(canonical_to, "zh-Hans" | "zh-Hant" | "en" | "ja")
+        }
+        TranslateProviderKind::DeepLFree | TranslateProviderKind::DeepLx => {
+            !matches!(canonical_to, "lzh" | "th" | "vi")
+        }
         TranslateProviderKind::TencentTmt => !matches!(canonical_to, "lzh" | "nl" | "pl"),
         TranslateProviderKind::BilibiliTranslate
         | TranslateProviderKind::BaiduFanyi
         | TranslateProviderKind::ZhipuFree
         | TranslateProviderKind::SiliconFlowFree
         | TranslateProviderKind::XiaomiMimo
+        | TranslateProviderKind::TencentHunyuan
+        | TranslateProviderKind::OpenAiCompatible
         | TranslateProviderKind::CustomHttp => true,
     }
 }
@@ -1442,6 +1673,276 @@ pub fn translate_build_request(
             "小米 MiMo",
             "Xiaomi MiMo",
         ),
+
+        TranslateProviderKind::TencentHunyuan => build_openai_translate_request(
+            &provider,
+            &credentials,
+            &texts,
+            &from,
+            &to,
+            DEFAULT_HUNYUAN_URL,
+            DEFAULT_HUNYUAN_MODEL,
+            "腾讯混元",
+            "Tencent Hunyuan",
+        ),
+
+        TranslateProviderKind::OpenAiCompatible => build_openai_translate_request_inner(
+            &provider,
+            &credentials,
+            &texts,
+            &from,
+            &to,
+            "",
+            DEFAULT_OPENAI_COMPAT_MODEL,
+            "OpenAI 兼容接口",
+            "OpenAI-compatible API",
+            false,
+        ),
+
+        TranslateProviderKind::DeepLx => {
+            let url = if provider.endpoint.trim().is_empty() {
+                DEFAULT_DEEPLX_URL.to_string()
+            } else {
+                validate_http_url(&provider.endpoint, "DeepLX 接口地址", "DeepLX endpoint")?
+            };
+            let joined = texts.join("\n");
+            let src = deepl_source_lang(&from).unwrap_or_else(|| "auto".to_string());
+            let dst = deepl_target_lang(&to);
+            let body = serde_json::to_string(&json!({
+                "text": joined,
+                "source_lang": src,
+                "target_lang": dst,
+            }))?;
+            let mut headers = Vec::with_capacity(2);
+            let token = credentials.api_key.trim();
+            if !token.is_empty() {
+                headers.push(TranslateHeader {
+                    name: "Authorization".to_string(),
+                    value: format!("Bearer {token}"),
+                });
+            }
+            headers.push(TranslateHeader {
+                name: "Content-Type".to_string(),
+                value: "application/json; charset=utf-8".to_string(),
+            });
+            Ok(TranslateHttpRequest {
+                method: "POST".to_string(),
+                url,
+                headers,
+                body,
+            })
+        }
+
+        TranslateProviderKind::AliyunMt => {
+            let access_key = credentials.api_key.trim();
+            let secret_key = credentials.api_secret.trim();
+            if access_key.is_empty() || secret_key.is_empty() {
+                return Err(CoreError::Invalid {
+                    detail: crate::i18n::tr(
+                        "请先填写阿里云 AccessKeyId 与 AccessKeySecret",
+                        "Alibaba Cloud AccessKeyId and AccessKeySecret are required",
+                    ),
+                });
+            }
+            let ts = resolve_timestamp(timestamp_secs)?;
+            let (_, amz_date) = format_amz_timestamps(ts);
+            let acs_date = format!(
+                "{}-{}-{}T{}:{}:{}Z",
+                &amz_date[0..4],
+                &amz_date[4..6],
+                &amz_date[6..8],
+                &amz_date[9..11],
+                &amz_date[11..13],
+                &amz_date[13..15],
+            );
+            let url = if provider.endpoint.trim().is_empty() {
+                format!("https://{ALIYUN_MT_HOST}/")
+            } else {
+                validate_http_url(&provider.endpoint, "阿里翻译接口地址", "Alibaba Cloud MT endpoint")?
+            };
+            let (host, canonical_uri) = parse_url_host_and_path(&url, ALIYUN_MT_HOST);
+            let joined = texts.join("\n");
+            let body = serde_json::to_string(&json!({
+                "FormatType": "text",
+                "SourceLanguage": aliyun_lang(&from),
+                "TargetLanguage": aliyun_lang(&to),
+                "SourceText": joined,
+                "Scene": "general",
+            }))?;
+            let payload_hash = sha256_hex_slice(body.as_bytes());
+            let nonce = sha256_hex_slice(format!("{ts}:{payload_hash}:{access_key}").as_bytes());
+            let nonce = &nonce[..32];
+            let content_type = "application/json; charset=utf-8";
+            let signed_headers = "content-type;host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version";
+            let canonical_headers = format!(
+                "content-type:{content_type}\nhost:{host}\nx-acs-action:TranslateGeneral\nx-acs-content-sha256:{payload_hash}\nx-acs-date:{acs_date}\nx-acs-signature-nonce:{nonce}\nx-acs-version:{ALIYUN_MT_VERSION}\n"
+            );
+            let canonical_request = format!(
+                "POST\n{canonical_uri}\n\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+            );
+            let hashed_canonical = sha256_hex_slice(canonical_request.as_bytes());
+            let string_to_sign = format!("ACS3-HMAC-SHA256\n{hashed_canonical}");
+            let signature = hex_lower(&hmac_sha256(secret_key.as_bytes(), string_to_sign.as_bytes()));
+            let auth = format!(
+                "ACS3-HMAC-SHA256 Credential={access_key},SignedHeaders={signed_headers},Signature={signature}"
+            );
+            Ok(TranslateHttpRequest {
+                method: "POST".to_string(),
+                url,
+                headers: vec![
+                    TranslateHeader {
+                        name: "Authorization".to_string(),
+                        value: auth,
+                    },
+                    TranslateHeader {
+                        name: "Content-Type".to_string(),
+                        value: content_type.to_string(),
+                    },
+                    TranslateHeader {
+                        name: "Host".to_string(),
+                        value: host,
+                    },
+                    TranslateHeader {
+                        name: "x-acs-action".to_string(),
+                        value: "TranslateGeneral".to_string(),
+                    },
+                    TranslateHeader {
+                        name: "x-acs-version".to_string(),
+                        value: ALIYUN_MT_VERSION.to_string(),
+                    },
+                    TranslateHeader {
+                        name: "x-acs-date".to_string(),
+                        value: acs_date,
+                    },
+                    TranslateHeader {
+                        name: "x-acs-signature-nonce".to_string(),
+                        value: nonce.to_string(),
+                    },
+                    TranslateHeader {
+                        name: "x-acs-content-sha256".to_string(),
+                        value: payload_hash,
+                    },
+                ],
+                body,
+            })
+        }
+
+        TranslateProviderKind::CaiyunFanyi => {
+            let token = credentials.api_key.trim();
+            if token.is_empty() {
+                return Err(CoreError::Invalid {
+                    detail: crate::i18n::tr(
+                        "请先填写彩云小译的密钥",
+                        "Caiyun Fanyi token is required",
+                    ),
+                });
+            }
+            let url = if provider.endpoint.trim().is_empty() {
+                CAIYUN_FANYI_URL.to_string()
+            } else {
+                validate_http_url(&provider.endpoint, "彩云小译接口地址", "Caiyun Fanyi endpoint")?
+            };
+            let from_code = caiyun_lang(&from);
+            let to_code = caiyun_lang(&to);
+            let trans_type = format!("{from_code}2{to_code}");
+            let body = serde_json::to_string(&json!({
+                "source": texts,
+                "trans_type": trans_type,
+                "request_id": "yuyue",
+                "detect": from == "auto",
+            }))?;
+            Ok(TranslateHttpRequest {
+                method: "POST".to_string(),
+                url,
+                headers: vec![
+                    TranslateHeader {
+                        name: "Content-Type".to_string(),
+                        value: "application/json; charset=utf-8".to_string(),
+                    },
+                    TranslateHeader {
+                        name: "x-authorization".to_string(),
+                        value: format!("token {token}"),
+                    },
+                ],
+                body,
+            })
+        }
+
+        TranslateProviderKind::NiuTrans => {
+            let api_key = credentials.api_key.trim();
+            if api_key.is_empty() {
+                return Err(CoreError::Invalid {
+                    detail: crate::i18n::tr(
+                        "请先填写小牛翻译的密钥",
+                        "NiuTrans API key is required",
+                    ),
+                });
+            }
+            let url = if provider.endpoint.trim().is_empty() {
+                NIUTRANS_URL.to_string()
+            } else {
+                validate_http_url(&provider.endpoint, "小牛翻译接口地址", "NiuTrans endpoint")?
+            };
+            let joined = texts.join("\n");
+            let body = serde_json::to_string(&json!({
+                "from": niutrans_lang(&from),
+                "to": niutrans_lang(&to),
+                "apikey": api_key,
+                "src_text": joined,
+            }))?;
+            Ok(TranslateHttpRequest {
+                method: "POST".to_string(),
+                url,
+                headers: vec![TranslateHeader {
+                    name: "Content-Type".to_string(),
+                    value: "application/json; charset=utf-8".to_string(),
+                }],
+                body,
+            })
+        }
+
+        TranslateProviderKind::YoudaoFanyi => {
+            let app_key = credentials.api_key.trim();
+            let app_secret = credentials.api_secret.trim();
+            if app_key.is_empty() || app_secret.is_empty() {
+                return Err(CoreError::Invalid {
+                    detail: crate::i18n::tr(
+                        "请先填写有道翻译的 APP ID 与应用密钥",
+                        "Youdao APP ID and app secret are required",
+                    ),
+                });
+            }
+            let url = if provider.endpoint.trim().is_empty() {
+                YOUDAO_FANYI_URL.to_string()
+            } else {
+                validate_http_url(&provider.endpoint, "有道翻译接口地址", "Youdao endpoint")?
+            };
+            let ts = resolve_timestamp(timestamp_secs)?;
+            let curtime = ts.to_string();
+            let joined = texts.join("\n");
+            let salt = format!("yy{ts}");
+            let input = youdao_truncate(&joined);
+            let sign = sha256_hex_slice(format!("{app_key}{input}{salt}{curtime}{app_secret}").as_bytes());
+            let body = format!(
+                "q={}&from={}&to={}&appKey={}&salt={}&sign={}&signType=v3&curtime={}",
+                uri_encode(&joined, true),
+                uri_encode(youdao_lang(&from), true),
+                uri_encode(youdao_lang(&to), true),
+                uri_encode(app_key, true),
+                uri_encode(&salt, true),
+                sign,
+                curtime,
+            );
+            Ok(TranslateHttpRequest {
+                method: "POST".to_string(),
+                url,
+                headers: vec![TranslateHeader {
+                    name: "Content-Type".to_string(),
+                    value: "application/x-www-form-urlencoded; charset=utf-8".to_string(),
+                }],
+                body,
+            })
+        }
 
         TranslateProviderKind::VolcengineMt => {
             let access_key = credentials.api_key.trim();
@@ -2008,6 +2509,44 @@ fn classify_volc_code(code: &str, status: u16) -> TranslateErrorKind {
     }
 }
 
+fn classify_aliyun_code(code: &str, status: u16) -> TranslateErrorKind {
+    match code {
+        "10008" | "10010" | "10011" | "InvalidAccessKeyId.NotFound" | "SignatureDoesNotMatch"
+        | "Forbidden.RAM" | "Unauthorized" => TranslateErrorKind::AuthFailed,
+        "10007" | "10009" | "10012" | "10013" | "QuotaExhausted" | "InsufficientBalance" => {
+            TranslateErrorKind::QuotaExceeded
+        }
+        "10006" | "Throttling" | "Throttling.User" | "Throttling.Api" => {
+            TranslateErrorKind::RateLimited
+        }
+        "10002" | "10003" | "10004" | "10005" => TranslateErrorKind::UnsupportedLanguage,
+        "10001" | "InvalidParameter" => TranslateErrorKind::BadRequest,
+        _ => classify_http_status(status),
+    }
+}
+
+fn classify_niutrans_code(code: &str) -> TranslateErrorKind {
+    match code {
+        "13002" | "13003" | "14001" => TranslateErrorKind::AuthFailed,
+        "13001" | "13004" | "13005" => TranslateErrorKind::QuotaExceeded,
+        "13007" => TranslateErrorKind::RateLimited,
+        "13008" | "10001" | "10003" => TranslateErrorKind::UnsupportedLanguage,
+        "10000" => TranslateErrorKind::BadRequest,
+        _ => TranslateErrorKind::HttpStatus,
+    }
+}
+
+fn classify_youdao_code(code: &str) -> TranslateErrorKind {
+    match code {
+        "108" | "110" | "111" | "202" | "206" | "207" => TranslateErrorKind::AuthFailed,
+        "401" | "402" => TranslateErrorKind::QuotaExceeded,
+        "411" | "412" => TranslateErrorKind::RateLimited,
+        "102" | "104" => TranslateErrorKind::UnsupportedLanguage,
+        "101" | "103" => TranslateErrorKind::BadRequest,
+        _ => TranslateErrorKind::HttpStatus,
+    }
+}
+
 #[derive(Debug)]
 enum PathStep<'a> {
     Field(&'a str),
@@ -2146,9 +2685,21 @@ pub fn translate_parse_response(
                 .as_deref()
                 .map(|c| classify_volc_code(c, status_code))
                 .unwrap_or_else(|| classify_http_status(status_code)),
+            TranslateProviderKind::AliyunMt => code
+                .as_deref()
+                .map(|c| classify_aliyun_code(c, status_code))
+                .unwrap_or_else(|| classify_http_status(status_code)),
             TranslateProviderKind::BaiduFanyi => code
                 .as_deref()
                 .map(classify_baidu_code)
+                .unwrap_or_else(|| classify_http_status(status_code)),
+            TranslateProviderKind::NiuTrans => code
+                .as_deref()
+                .map(classify_niutrans_code)
+                .unwrap_or_else(|| classify_http_status(status_code)),
+            TranslateProviderKind::YoudaoFanyi => code
+                .as_deref()
+                .map(classify_youdao_code)
                 .unwrap_or_else(|| classify_http_status(status_code)),
             TranslateProviderKind::BilibiliTranslate if status_code == 412 => {
                 TranslateErrorKind::RateLimited
@@ -2302,7 +2853,9 @@ pub fn translate_parse_response(
         TranslateProviderKind::BilibiliTranslate
         | TranslateProviderKind::ZhipuFree
         | TranslateProviderKind::SiliconFlowFree
-        | TranslateProviderKind::XiaomiMimo => {
+        | TranslateProviderKind::XiaomiMimo
+        | TranslateProviderKind::TencentHunyuan
+        | TranslateProviderKind::OpenAiCompatible => {
             let Ok(v) = serde_json::from_str::<Value>(&body) else {
                 return error_result(TranslateErrorKind::InvalidResponse, None, None);
             };
@@ -2673,6 +3226,241 @@ pub fn translate_parse_response(
             }
         }
 
+        TranslateProviderKind::DeepLx => {
+            let Ok(v) = serde_json::from_str::<Value>(&body) else {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            };
+            if let Some(code_num) = v.get("code").and_then(Value::as_i64)
+                && !(200..300).contains(&code_num)
+            {
+                let msg = v
+                    .get("message")
+                    .or_else(|| v.get("msg"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                return error_result(
+                    classify_http_status(code_num.clamp(0, 65535) as u16),
+                    Some(code_num.to_string()),
+                    msg,
+                );
+            }
+            let Some(raw) = v
+                .get("data")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                let (code, msg) = extract_raw_error_message(&body);
+                return error_result(TranslateErrorKind::InvalidResponse, code, msg);
+            };
+            let detected_lang = v
+                .get("source_lang")
+                .and_then(Value::as_str)
+                .map(|s| s.to_ascii_lowercase());
+            let translations = split_if_needed(raw.to_string(), expected_count);
+            if translations.len() < expected {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            }
+            TranslateParseResult {
+                ok: true,
+                translations,
+                detected_lang,
+                phonetic: None,
+                dict: Vec::new(),
+                error_kind: None,
+                error_code: None,
+                error_message: None,
+            }
+        }
+
+        TranslateProviderKind::AliyunMt => {
+            let Ok(v) = serde_json::from_str::<Value>(&body) else {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            };
+            if let Some(code_val) = v.get("Code") {
+                let code = match code_val {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                if code != "200" && !code.is_empty() {
+                    let msg = v.get("Message").and_then(Value::as_str).map(str::to_string);
+                    return error_result(classify_aliyun_code(&code, status_code), Some(code), msg);
+                }
+            }
+            let Some(translated) = v
+                .get("Data")
+                .and_then(|d| d.get("Translated"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                let (code, msg) = extract_raw_error_message(&body);
+                return error_result(TranslateErrorKind::InvalidResponse, code, msg);
+            };
+            let detected_lang = v
+                .get("Data")
+                .and_then(|d| d.get("DetectedLanguage"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let translations = split_if_needed(translated.to_string(), expected_count);
+            if translations.len() < expected {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            }
+            TranslateParseResult {
+                ok: true,
+                translations,
+                detected_lang,
+                phonetic: None,
+                dict: Vec::new(),
+                error_kind: None,
+                error_code: None,
+                error_message: None,
+            }
+        }
+
+        TranslateProviderKind::CaiyunFanyi => {
+            let Ok(v) = serde_json::from_str::<Value>(&body) else {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            };
+            let translations: Vec<String> = match v.get("target") {
+                Some(Value::Array(arr)) => arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
+                Some(Value::String(s)) if !s.trim().is_empty() => {
+                    split_if_needed(s.clone(), expected_count)
+                }
+                _ => {
+                    let (code, msg) = extract_raw_error_message(&body);
+                    return error_result(TranslateErrorKind::InvalidResponse, code, msg);
+                }
+            };
+            if translations.len() < expected {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            }
+            TranslateParseResult {
+                ok: true,
+                translations,
+                detected_lang: None,
+                phonetic: None,
+                dict: Vec::new(),
+                error_kind: None,
+                error_code: None,
+                error_message: None,
+            }
+        }
+
+        TranslateProviderKind::NiuTrans => {
+            let Ok(v) = serde_json::from_str::<Value>(&body) else {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            };
+            if let Some(code_val) = v.get("error_code") {
+                let code = match code_val {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                if !code.is_empty() && code != "0" {
+                    let msg = v.get("error_msg").and_then(Value::as_str).map(str::to_string);
+                    return error_result(classify_niutrans_code(&code), Some(code), msg);
+                }
+            }
+            let Some(tgt) = v
+                .get("tgt_text")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                let (code, msg) = extract_raw_error_message(&body);
+                return error_result(TranslateErrorKind::InvalidResponse, code, msg);
+            };
+            let detected_lang = v
+                .get("from")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let translations = split_if_needed(tgt.to_string(), expected_count);
+            if translations.len() < expected {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            }
+            TranslateParseResult {
+                ok: true,
+                translations,
+                detected_lang,
+                phonetic: None,
+                dict: Vec::new(),
+                error_kind: None,
+                error_code: None,
+                error_message: None,
+            }
+        }
+
+        TranslateProviderKind::YoudaoFanyi => {
+            let Ok(v) = serde_json::from_str::<Value>(&body) else {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            };
+            if let Some(code_val) = v.get("errorCode") {
+                let code = match code_val {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                if !code.is_empty() && code != "0" {
+                    return error_result(classify_youdao_code(&code), Some(code), None);
+                }
+            }
+            let Some(arr) = v.get("translation").and_then(Value::as_array) else {
+                let (code, msg) = extract_raw_error_message(&body);
+                return error_result(TranslateErrorKind::InvalidResponse, code, msg);
+            };
+            let joined: Vec<String> = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            let translations = if joined.len() == 1 && expected > 1 {
+                split_if_needed(joined[0].clone(), expected_count)
+            } else {
+                joined
+            };
+            if translations.len() < expected {
+                return error_result(TranslateErrorKind::InvalidResponse, None, None);
+            }
+            let phonetic = v
+                .get("basic")
+                .and_then(|b| b.get("us-phonetic").or_else(|| b.get("phonetic")))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string);
+            let dict = v
+                .get("basic")
+                .and_then(|b| b.get("explains"))
+                .and_then(Value::as_array)
+                .map(|explains| {
+                    let terms: Vec<String> = explains
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect();
+                    if terms.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![TranslateDictSense {
+                            pos: String::new(),
+                            terms,
+                        }]
+                    }
+                })
+                .unwrap_or_default();
+            TranslateParseResult {
+                ok: true,
+                translations,
+                detected_lang: None,
+                phonetic,
+                dict,
+                error_kind: None,
+                error_code: None,
+                error_message: None,
+            }
+        }
+
         TranslateProviderKind::CustomHttp => {
             let path = result_json_path.trim();
             if path.is_empty() {
@@ -2970,6 +3758,8 @@ impl YuyueCore {
                     }
                 })?;
             }
+        } else if provider.kind == TranslateProviderKind::OpenAiCompatible {
+            validate_http_url(&endpoint, "OpenAI 兼容接口地址", "OpenAI-compatible endpoint")?;
         } else if !endpoint.is_empty() {
             if provider.kind == TranslateProviderKind::TencentTmt {
                 if !endpoint.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) {
@@ -3657,5 +4447,160 @@ mod tests {
         assert!(!html_429.ok);
         assert_eq!(html_429.error_kind, Some(TranslateErrorKind::RateLimited));
         assert_eq!(html_429.error_message, None);
+    }
+
+    #[test]
+    fn hunyuan_openai_compat_deeplx_and_bob_engines_work() {
+        // 1. Tencent Hunyuan (OpenAI-compatible)
+        let hy_req = translate_build_request(
+            empty_provider(TranslateProviderKind::TencentHunyuan),
+            TranslateCredentials { api_key: "sk-hy".into(), ..Default::default() },
+            vec!["Good evening".into()],
+            "en".into(),
+            "zh-Hans".into(),
+            0,
+        )
+        .unwrap();
+        assert_eq!(hy_req.url, DEFAULT_HUNYUAN_URL);
+        assert!(hy_req.body.contains("\"model\":\"hunyuan-lite\""));
+        let hy_ok = translate_parse_response(
+            TranslateProviderKind::TencentHunyuan,
+            String::new(),
+            200,
+            r#"{"choices":[{"message":{"content":"晚上好"}}]}"#.into(),
+            1,
+        );
+        assert!(hy_ok.ok);
+        assert_eq!(hy_ok.translations, vec!["晚上好"]);
+
+        // 2. OpenAI-compatible custom LLM (supports keyless localhost Ollama + auto /chat/completions)
+        let mut oa = empty_provider(TranslateProviderKind::OpenAiCompatible);
+        oa.endpoint = "http://127.0.0.1:11434/v1".into();
+        oa.body_template = "qwen2.5:7b".into();
+        let oa_req = translate_build_request(
+            oa,
+            TranslateCredentials::default(),
+            vec!["Hello".into()],
+            "en".into(),
+            "zh-Hans".into(),
+            0,
+        )
+        .unwrap();
+        assert_eq!(oa_req.url, "http://127.0.0.1:11434/v1/chat/completions");
+        assert!(oa_req.body.contains("\"model\":\"qwen2.5:7b\""));
+        assert!(!oa_req.headers.iter().any(|h| h.name.eq_ignore_ascii_case("authorization")));
+
+        // 3. Dedicated DeepLX provider
+        let mut dx = empty_provider(TranslateProviderKind::DeepLx);
+        dx.endpoint = "https://deeplx.example/translate".into();
+        let dx_req = translate_build_request(
+            dx,
+            TranslateCredentials { api_key: "tok-123".into(), ..Default::default() },
+            vec!["Hello".into()],
+            "en".into(),
+            "zh-Hans".into(),
+            0,
+        )
+        .unwrap();
+        assert_eq!(dx_req.url, "https://deeplx.example/translate");
+        assert!(dx_req.headers.iter().any(|h| h.value == "Bearer tok-123"));
+        let dx_ok = translate_parse_response(
+            TranslateProviderKind::DeepLx,
+            String::new(),
+            200,
+            r#"{"code":200,"data":"你好","source_lang":"EN"}"#.into(),
+            1,
+        );
+        assert!(dx_ok.ok);
+        assert_eq!(dx_ok.translations, vec!["你好"]);
+
+        // 4. Alibaba Cloud MT (ACS3-HMAC-SHA256)
+        let ali_req = translate_build_request(
+            empty_provider(TranslateProviderKind::AliyunMt),
+            TranslateCredentials { api_key: "LTAI_test".into(), api_secret: "secret_test".into(), ..Default::default() },
+            vec!["Hello".into()],
+            "en".into(),
+            "zh-Hans".into(),
+            1_700_000_000,
+        )
+        .unwrap();
+        assert_eq!(ali_req.url, "https://mt.cn-hangzhou.aliyuncs.com/");
+        assert!(ali_req.headers.iter().any(|h| h.name == "x-acs-action" && h.value == "TranslateGeneral"));
+        assert!(ali_req.headers.iter().any(|h| h.name == "Authorization" && h.value.starts_with("ACS3-HMAC-SHA256 Credential=LTAI_test,")));
+        let ali_ok = translate_parse_response(
+            TranslateProviderKind::AliyunMt,
+            String::new(),
+            200,
+            r#"{"Code":"200","Data":{"Translated":"你好","DetectedLanguage":"en"}}"#.into(),
+            1,
+        );
+        assert!(ali_ok.ok);
+        assert_eq!(ali_ok.translations, vec!["你好"]);
+
+        // 5. Caiyun Xiaoyi (batch array)
+        let cy_req = translate_build_request(
+            empty_provider(TranslateProviderKind::CaiyunFanyi),
+            TranslateCredentials { api_key: "cy-tok".into(), ..Default::default() },
+            vec!["Hello".into(), "World".into()],
+            "en".into(),
+            "zh-Hans".into(),
+            0,
+        )
+        .unwrap();
+        assert!(cy_req.headers.iter().any(|h| h.name == "x-authorization" && h.value == "token cy-tok"));
+        assert!(cy_req.body.contains("\"trans_type\":\"en2zh\""));
+        let cy_ok = translate_parse_response(
+            TranslateProviderKind::CaiyunFanyi,
+            String::new(),
+            200,
+            r#"{"target":["你好","世界"]}"#.into(),
+            2,
+        );
+        assert!(cy_ok.ok);
+        assert_eq!(cy_ok.translations, vec!["你好", "世界"]);
+
+        // 6. NiuTrans
+        let niu_req = translate_build_request(
+            empty_provider(TranslateProviderKind::NiuTrans),
+            TranslateCredentials { api_key: "niu-key".into(), ..Default::default() },
+            vec!["Hello".into()],
+            "en".into(),
+            "zh-Hans".into(),
+            0,
+        )
+        .unwrap();
+        assert!(niu_req.body.contains("\"apikey\":\"niu-key\""));
+        let niu_err = translate_parse_response(
+            TranslateProviderKind::NiuTrans,
+            String::new(),
+            200,
+            r#"{"error_code":"13002","error_msg":"apikey is empty"}"#.into(),
+            1,
+        );
+        assert!(!niu_err.ok);
+        assert_eq!(niu_err.error_kind, Some(TranslateErrorKind::AuthFailed));
+
+        // 7. Youdao Fanyi (v3 SHA-256 + dictionary)
+        let yd_req = translate_build_request(
+            empty_provider(TranslateProviderKind::YoudaoFanyi),
+            TranslateCredentials { api_key: "app123".into(), api_secret: "sec456".into(), ..Default::default() },
+            vec!["serendipity".into()],
+            "en".into(),
+            "zh-Hans".into(),
+            1_700_000_000,
+        )
+        .unwrap();
+        assert!(yd_req.body.contains("signType=v3"));
+        assert!(yd_req.body.contains("appKey=app123"));
+        let yd_ok = translate_parse_response(
+            TranslateProviderKind::YoudaoFanyi,
+            String::new(),
+            200,
+            r#"{"errorCode":"0","translation":["意外发现珍奇事物的本领"],"basic":{"us-phonetic":"ˌserənˈdɪpəti","explains":["n. 意外发现"]}}"#.into(),
+            1,
+        );
+        assert!(yd_ok.ok);
+        assert_eq!(yd_ok.phonetic.as_deref(), Some("ˌserənˈdɪpəti"));
+        assert_eq!(yd_ok.dict.len(), 1);
     }
 }

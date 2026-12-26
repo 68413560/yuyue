@@ -82,6 +82,46 @@ if printf '%s\n' "${ABIS[@]}" | grep -qx "arm64-v8a"; then
     echo "note: transcribe-native-0.6.0-android-arm64.tar.gz not found; Cohere runtime disabled on Android (run scripts/build-transcribe-android.sh to build it)" >&2
   fi
   [ -z "$TC_TMP" ] || rm -rf "$TC_TMP"
+
+  # Bundle NeuTTS Mini 1 v2.0.0 arm64-v8a runtime library + neutts-data if staged locally or downloadable from build-deps.
+  NT_SHA="d375eb040104ebb6e23213b2bcc645fbfafe30f4c60743f5f83439bf63b3441f"
+  NT_TAR="${YUYUE_NEUTTS_ANDROID_TAR:-$ROOT/dist/neutts-native-2.0.0-android-arm64.tar.gz}"
+  NT_TMP=""
+  if [ ! -f "$NT_TAR" ]; then
+    NT_TMP="$(mktemp -d)"
+    NT_DL="$NT_TMP/neutts-android.tar.gz"
+    NT_URL="https://github.com/inokoru/yuyue/releases/download/build-deps/neutts-native-2.0.0-android-arm64.tar.gz"
+    if curl -fsSL --connect-timeout 15 --retry 2 -o "$NT_DL" "$NT_URL" 2>/dev/null; then
+      GOT_NT_SHA=""
+      if command -v shasum >/dev/null 2>&1; then
+        GOT_NT_SHA="$(shasum -a 256 "$NT_DL" | awk '{print $1}')"
+      elif command -v sha256sum >/dev/null 2>&1; then
+        GOT_NT_SHA="$(sha256sum "$NT_DL" | awk '{print $1}')"
+      fi
+      if [ "$GOT_NT_SHA" = "$NT_SHA" ]; then
+        NT_TAR="$NT_DL"
+      else
+        echo "warning: checksum mismatch for $NT_URL (got $GOT_NT_SHA); ignoring corrupted download" >&2
+      fi
+    fi
+  fi
+  if [ -f "$NT_TAR" ]; then
+    echo "▸ NeuTTS 2.0.0 arm64-v8a lib & data"
+    mkdir -p "$APP/jniLibs/arm64-v8a"
+    NT_EXTRACT="$(mktemp -d)"
+    tar -xzf "$NT_TAR" -C "$NT_EXTRACT"
+    find "$NT_EXTRACT" -name 'libneutts.so' -exec cp -f {} "$APP/jniLibs/arm64-v8a/" \;
+    NT_DATA_SRC="$(find "$NT_EXTRACT" -type d -name 'neutts-data' | head -n 1 || true)"
+    if [ -n "$NT_DATA_SRC" ] && [ -d "$NT_DATA_SRC" ]; then
+      rm -rf "$APP/assets/neutts-data"
+      mkdir -p "$APP/assets"
+      cp -R "$NT_DATA_SRC" "$APP/assets/neutts-data"
+    fi
+    rm -rf "$NT_EXTRACT"
+  else
+    echo "note: neutts-native-2.0.0-android-arm64.tar.gz not found; NeuTTS runtime disabled on Android (run scripts/build-neutts-android.sh to build it)" >&2
+  fi
+  [ -z "$NT_TMP" ] || rm -rf "$NT_TMP"
 fi
 
 echo "▸ Kotlin bindings"

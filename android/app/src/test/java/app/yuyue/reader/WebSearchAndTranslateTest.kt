@@ -19,11 +19,28 @@ class WebSearchAndTranslateTest {
         assertEquals(TranslateOrbSource.ZHIPU_FREE, TranslateOrbSource.of(TranslateProviderKind.ZHIPU_FREE))
         assertEquals(TranslateOrbSource.SILICON_FLOW_FREE, TranslateOrbSource.of(TranslateProviderKind.SILICON_FLOW_FREE))
         assertEquals(TranslateOrbSource.XIAOMI_MIMO, TranslateOrbSource.of(TranslateProviderKind.XIAOMI_MIMO))
+        assertEquals(TranslateOrbSource.TENCENT_HUNYUAN, TranslateOrbSource.of(TranslateProviderKind.TENCENT_HUNYUAN))
         assertEquals(TranslateOrbSource.TENCENT_TMT, TranslateOrbSource.of(TranslateProviderKind.TENCENT_TMT))
         assertEquals(TranslateOrbSource.VOLCENGINE_MT, TranslateOrbSource.of(TranslateProviderKind.VOLCENGINE_MT))
+        assertEquals(TranslateOrbSource.ALIYUN_MT, TranslateOrbSource.of(TranslateProviderKind.ALIYUN_MT))
+        assertEquals(TranslateOrbSource.CAIYUN_FANYI, TranslateOrbSource.of(TranslateProviderKind.CAIYUN_FANYI))
+        assertEquals(TranslateOrbSource.NIU_TRANS, TranslateOrbSource.of(TranslateProviderKind.NIU_TRANS))
+        assertEquals(TranslateOrbSource.YOUDAO_FANYI, TranslateOrbSource.of(TranslateProviderKind.YOUDAO_FANYI))
         assertEquals(TranslateOrbSource.BAIDU_FANYI, TranslateOrbSource.of(TranslateProviderKind.BAIDU_FANYI))
         assertEquals(TranslateOrbSource.DEEPL_FREE, TranslateOrbSource.of(TranslateProviderKind.DEEP_L_FREE))
+        assertEquals(TranslateOrbSource.DEEP_LX, TranslateOrbSource.of(TranslateProviderKind.DEEP_LX))
+        assertEquals(TranslateOrbSource.OPEN_AI_COMPATIBLE, TranslateOrbSource.of(TranslateProviderKind.OPEN_AI_COMPATIBLE))
         assertEquals(TranslateOrbSource.CUSTOM_HTTP, TranslateOrbSource.of(TranslateProviderKind.CUSTOM_HTTP))
+    }
+
+    @Test
+    fun neuTtsModelMetadataAndAirTrafficEngineClassificationWork() {
+        assertTrue(app.yuyue.speech.NeuTtsModel.supportsLanguage("zh-Hans"))
+        assertTrue(app.yuyue.speech.NeuTtsModel.supportsLanguage("en-GB"))
+        assertTrue(app.yuyue.speech.NeuTtsModel.supportsLanguage("ja"))
+        assertFalse(app.yuyue.speech.NeuTtsModel.supportsLanguage("th"))
+        assertEquals("local_neutts", app.yuyue.analytics.AirTraffic.ttsEngineForVoiceId("neutts.mei"))
+        assertEquals("local_neutts", app.yuyue.analytics.AirTraffic.normalizeTtsEngine("neutts"))
     }
 
     @Test

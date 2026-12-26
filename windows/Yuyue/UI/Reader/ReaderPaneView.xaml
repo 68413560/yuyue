@@ -5,62 +5,22 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Yuyue.UI.Controls">
 
-    <!-- Windows 11 原生阅读工作区：与书架统一的外层两栏骨架（左目录/书签/搜索贯通到底 + 右单角 10px 纸面画布：40px 极轻顶栏 + 书页 + 原位听书条 + 28px 底栏） -->
+    <!-- Windows 11 原生阅读工作区（对齐 prototype-win11）：全宽 40px 纸色顶栏无缝承接激活标签 + 下方左目录停靠栏 / 书页画布 / 右侧停靠栏 + 原位听书条 + 28px 水印底栏 -->
     <Grid x:Name="RootGrid" Background="{ThemeResource YYBgBrush}" SizeChanged="RootGrid_SizeChanged">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="LeftPaneCol" Width="0" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-
-        <!-- 左侧统一停靠栏（与书架侧栏同起点 y=40 贯通到底部）：目录 / 书签 / 书内搜索 -->
-        <Grid
-            x:Name="LeftPaneHost"
-            Grid.Column="0"
-            Visibility="Collapsed"
-            Background="Transparent">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="44" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <Grid Grid.Row="0" Padding="10,0,8,0" ColumnSpacing="4" VerticalAlignment="Stretch">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel x:Name="LeftPaneTabsBar" Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" />
-                <Button
-                    x:Name="LeftPaneCloseBtn"
-                    Grid.Column="1"
-                    Visibility="Collapsed"
-                    Style="{StaticResource YYToolbarIconButtonStyle}"
-                    Width="26"
-                    Height="26"
-                    MinWidth="26"
-                    MinHeight="26"
-                    Padding="0"
-                    VerticalAlignment="Center"
-                    Click="CloseLeftPane_Click" />
-            </Grid>
-
-            <Grid x:Name="LeftPaneBody" Grid.Row="1" />
-        </Grid>
-
-        <!-- 右侧主工作区画布（侧栏展开时呈左上 10px 单角卡片，与书架画布严格统一；收起或全屏时恢复全宽纸面） -->
+        <!-- 主阅读工作区（全宽纸面，与顶部激活纸色标签无缝衔接） -->
         <Border
             x:Name="MainWorkspaceBorder"
-            Grid.Column="1"
             BorderThickness="0,1,0,0"
             CornerRadius="0">
             <Grid x:Name="MainWorkspaceGrid">
                 <Grid.RowDefinitions>
-                    <RowDefinition x:Name="TopBarRow" Height="44" />
+                    <RowDefinition x:Name="TopBarRow" Height="40" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition x:Name="StatusBarRow" Height="28" />
                 </Grid.RowDefinitions>
 
-                <!-- Row 0: 纸色联动 44px 极轻常驻顶栏（与书架/PDF/有声书统一高度；F11 全屏时平滑隐藏） -->
+                <!-- Row 0: 纸色联动 40px 极轻全宽顶栏（对齐 prototype-win11 .reader-topbar；F11 全屏时隐藏） -->
                 <Grid
                     x:Name="TopBar"
                     Grid.Row="0"
@@ -289,16 +249,58 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Row 1: 书页 WebView2 + 右侧笔记/书伴/演播停靠栏 -->
+                <!-- Row 1: 左侧目录/摘要/书签/搜索停靠栏 + 中央书页 WebView2 + 右侧笔记/书伴停靠栏 -->
                 <Grid x:Name="WorkspaceGrid" Grid.Row="1">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="LeftPaneCol" Width="0" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition x:Name="RightSplitterCol" Width="0" />
                         <ColumnDefinition x:Name="RightPaneCol" Width="0" />
                     </Grid.ColumnDefinitions>
 
+                    <!-- 左侧停靠栏（对齐 prototype-win11 .r-dock.left：位于全宽顶栏下方，纸色微调底板 + 右 1px 细线） -->
+                    <Grid
+                        x:Name="LeftPaneHost"
+                        Grid.Column="0"
+                        Visibility="Collapsed"
+                        BorderThickness="0,0,1,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="38" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid
+                            x:Name="LeftPaneHeader"
+                            Grid.Row="0"
+                            Padding="12,0,10,0"
+                            BorderThickness="0,0,0,1"
+                            ColumnSpacing="4"
+                            VerticalAlignment="Stretch">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="LeftPaneTabsBar" Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" />
+                            <Button
+                                x:Name="LeftPaneCloseBtn"
+                                Grid.Column="1"
+                                Style="{StaticResource YYToolbarIconButtonStyle}"
+                                Width="24"
+                                Height="24"
+                                MinWidth="24"
+                                MinHeight="24"
+                                Padding="0"
+                                CornerRadius="6"
+                                VerticalAlignment="Center"
+                                ToolTipService.ToolTip="关闭面板"
+                                Click="CloseLeftPane_Click" />
+                        </Grid>
+
+                        <Grid x:Name="LeftPaneBody" Grid.Row="1" />
+                    </Grid>
+
                     <!-- 中央书页舞台 -->
-                    <Grid x:Name="BookStage" Grid.Column="0" SizeChanged="BookStage_SizeChanged">
+                    <Grid x:Name="BookStage" Grid.Column="1" SizeChanged="BookStage_SizeChanged">
                 <!-- 3 槽预加载 WebView2 宿主 -->
                 <Grid x:Name="WebViewSlotHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
 
@@ -880,6 +882,7 @@
                 <Border
                     x:Name="FloatingCapsuleBorder"
                     Visibility="Collapsed"
+                    Canvas.ZIndex="40"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
                     Margin="0,0,0,16"
@@ -890,9 +893,6 @@
                     IsHitTestVisible="False"
                     PointerEntered="FloatingCapsule_PointerEntered"
                     PointerExited="FloatingCapsule_PointerExited">
-                    <Border.RenderTransform>
-                        <TranslateTransform x:Name="FloatingCapsuleTranslate" Y="10" />
-                    </Border.RenderTransform>
                     <Grid>
                         <!-- 顶部细微高光边线（Windows 11 浮层立体感，墨水屏自动隐藏） -->
                         <Border
@@ -1063,13 +1063,23 @@
                     Margin="0,12,0,0" />
             </Grid>
 
+            <!-- 左侧栏拖拽分割线（叠放在左栏右缘，平时隐藏自带线避免双线，悬停/拖动高亮） -->
+            <controls:PaneSplitter
+                x:Name="LeftSplitter"
+                Grid.Column="1"
+                HorizontalAlignment="Left"
+                Margin="-3,0,0,0"
+                Canvas.ZIndex="45"
+                HideIdleHairline="True"
+                Visibility="Collapsed" />
+
             <!-- 右侧栏拖拽分割线 -->
-            <controls:PaneSplitter x:Name="RightSplitter" Grid.Column="1" Visibility="Collapsed" />
+            <controls:PaneSplitter x:Name="RightSplitter" Grid.Column="2" Visibility="Collapsed" />
 
             <!-- 右侧停靠栏：本书笔记 / AI 书伴 -->
             <Grid
                 x:Name="RightPaneHost"
-                Grid.Column="2"
+                Grid.Column="3"
                 Visibility="Collapsed"
                 BorderThickness="1,0,0,0">
                 <Grid x:Name="RightPaneBody" />
@@ -1079,7 +1089,7 @@
             <Border
                 x:Name="CompanionDockGhost"
                 Grid.Column="0"
-                Grid.ColumnSpan="3"
+                Grid.ColumnSpan="4"
                 Visibility="Collapsed"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Stretch"
@@ -1107,7 +1117,7 @@
             <Grid
                 x:Name="CompanionFloatHost"
                 Grid.Column="0"
-                Grid.ColumnSpan="3"
+                Grid.ColumnSpan="4"
                 Visibility="Collapsed"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
@@ -1297,41 +1307,24 @@
             </Grid>
         </Border>
 
-        <!-- 左侧栏拖拽分割线（叠放在画布圆角接缝上，平时隐藏自带线避免双线，悬停/拖动高亮） -->
-        <controls:PaneSplitter
-            x:Name="LeftSplitter"
-            Grid.Column="1"
-            HorizontalAlignment="Left"
-            Margin="-3,10,0,0"
-            HideIdleHairline="True"
-            Visibility="Collapsed" />
-
         <!-- 统一专注跟读练习浮层 -->
         <Grid
             x:Name="ShadowingOverlayHost"
-            Grid.Column="0"
-            Grid.ColumnSpan="2"
             Visibility="Collapsed" />
 
         <!-- 图片放大悬浮预览层 (#192) -->
         <Grid
             x:Name="ImageLightboxHost"
-            Grid.Column="0"
-            Grid.ColumnSpan="2"
             Visibility="Collapsed" />
 
         <!-- 阅读窗口护眼柔光与亮度遮罩（覆盖整页含左侧栏，不拦截鼠标） -->
         <Border
             x:Name="EyeCareOverlay"
-            Grid.Column="0"
-            Grid.ColumnSpan="2"
             Background="#F5A63B"
             Opacity="0"
             IsHitTestVisible="False" />
         <Border
             x:Name="DimOverlay"
-            Grid.Column="0"
-            Grid.ColumnSpan="2"
             Background="Black"
             Opacity="0"
             IsHitTestVisible="False" />

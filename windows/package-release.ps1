@@ -151,7 +151,9 @@ if ($Arch -eq "x64") {
     $requiredFiles += @(
         "transcribe.dll",
         "ggml.dll",
-        "ggml-base.dll"
+        "ggml-base.dll",
+        "neutts.dll",
+        "neutts-data"
     )
 }
 $missing = @()

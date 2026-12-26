@@ -681,7 +681,7 @@ enum CaptionPresentationMode: String, CaseIterable, Identifiable, Sendable {
     var displayName: String {
         switch self {
         case .card: String(localized: "浮卡")
-        case .island: String(localized: "灵动岛")
+        case .island: String(localized: "顶部胶囊")
         }
     }
 }
@@ -694,8 +694,8 @@ enum CaptionIslandShape: String, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .notch: String(localized: "贴合刘海")
-        case .floating: String(localized: "悬浮胶囊")
+        case .notch: String(localized: "紧贴顶部")
+        case .floating: String(localized: "悬浮留白")
         }
     }
 }

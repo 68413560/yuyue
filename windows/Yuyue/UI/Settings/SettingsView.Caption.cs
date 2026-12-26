@@ -11,6 +11,7 @@ using Yuyue.Design;
 using Yuyue.Reader;
 using Yuyue.UI.Controls;
 using Yuyue.UI.Shell;
+using XamlPath = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Yuyue.UI.Settings;
 
@@ -85,10 +86,10 @@ public sealed partial class SettingsView
         bool lightPreview = _captionLightPreview ?? !dark;
 
         string ToggleCaptionLabel() => L10n.T(isIsland
-            ? (App.CurrentApp.IsDesktopCaptionOpen ? "隐藏灵动岛" : "显示灵动岛")
+            ? (App.CurrentApp.IsDesktopCaptionOpen ? "隐藏顶部胶囊" : "显示顶部胶囊")
             : (App.CurrentApp.IsDesktopCaptionOpen ? "隐藏桌面浮窗" : "在桌面显示浮窗"));
 
-        // Top navigation bar (VoiceSource-aligned): back + [自由浮卡 | 顶部灵动岛] + quick overlay toggle & master switch
+        // Top navigation bar (VoiceSource-aligned): back + [自由浮卡 | 顶部胶囊] + quick overlay toggle & master switch
         var topBar = new Grid { Margin = new Thickness(0, 0, 0, 2) };
         topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -148,26 +149,59 @@ public sealed partial class SettingsView
         PageBodyStack.Children.Add(topBar);
 
         // Live 样张 Preview Card
-        var previewWeb = new WebView2
+        WebView2? previewWeb = null;
+        if (!isIsland)
         {
-            Height = DesktopCaptionService.GetStyleMeta(service.Settings.Style).IsVertical ? 210 : 142,
-            DefaultBackgroundColor = Colors.Transparent,
-        };
-        _captionPreviewWeb = previewWeb;
-        _captionPreviewReady = false;
-        UpdateCaptionPreviewVisibility();
+            previewWeb = new WebView2
+            {
+                Height = DesktopCaptionService.GetStyleMeta(service.Settings.Style).IsVertical ? 210 : 142,
+                DefaultBackgroundColor = Colors.Transparent,
+            };
+            _captionPreviewWeb = previewWeb;
+            _captionPreviewReady = false;
+            UpdateCaptionPreviewVisibility();
+        }
 
         var previewBgImageHost = new Grid { IsHitTestVisible = false };
         var previewBgVeil = new Border { IsHitTestVisible = false };
         var previewLayers = new Grid();
         previewLayers.Children.Add(previewBgImageHost);
         previewLayers.Children.Add(previewBgVeil);
-        var previewWebWrap = new Border
+
+        // Native fallback shown while WebView2 cold-boots so the preview card never flashes blank grey.
+        var previewFallbackText = new TextBlock
         {
-            Padding = new Thickness(12, 8, 12, 8),
-            Child = previewWeb,
+            Text = L10n.T("字句随声轻盈流淌，在案头留下一段安静的陪伴。"),
+            FontSize = 18,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(18, 12, 18, 12),
+            Visibility = isIsland ? Visibility.Collapsed : Visibility.Visible,
         };
-        previewLayers.Children.Add(previewWebWrap);
+        var islandPreviewHost = new Grid
+        {
+            MinHeight = 148,
+            Padding = new Thickness(0),
+            Visibility = isIsland ? Visibility.Visible : Visibility.Collapsed,
+        };
+
+        if (previewWeb is not null)
+        {
+            var previewWebWrap = new Border
+            {
+                Padding = new Thickness(12, 8, 12, 8),
+                Child = previewWeb,
+            };
+            previewLayers.Children.Add(previewWebWrap);
+            previewLayers.Children.Add(previewFallbackText);
+        }
+        else
+        {
+            previewLayers.Children.Add(islandPreviewHost);
+        }
 
         var previewCard = new Border
         {
@@ -239,20 +273,181 @@ public sealed partial class SettingsView
                     ? Color.FromArgb(68, 12, 14, 18)
                     : Color.FromArgb(68, 252, 250, 246));
                 previewBgVeil.Visibility = Visibility.Visible;
-                if (previewWeb.DefaultBackgroundColor != Colors.Transparent)
-                    previewWeb.DefaultBackgroundColor = Colors.Transparent;
             }
             else
             {
-                if (_captionLastPreviewImgKey is not null)
-                {
-                    _captionLastPreviewImgKey = null;
-                    previewBgImageHost.Children.Clear();
-                }
                 previewBgImageHost.Visibility = Visibility.Collapsed;
                 previewBgVeil.Visibility = Visibility.Collapsed;
-                if (previewWeb.DefaultBackgroundColor != surface)
-                    previewWeb.DefaultBackgroundColor = surface;
+            }
+            if (previewWeb is not null)
+            {
+                if (hasImg)
+                {
+                    if (previewWeb.DefaultBackgroundColor != Colors.Transparent)
+                        previewWeb.DefaultBackgroundColor = Colors.Transparent;
+                }
+                else
+                {
+                    if (previewWeb.DefaultBackgroundColor != surface)
+                        previewWeb.DefaultBackgroundColor = surface;
+                }
+            }
+            previewFallbackText.Foreground = new SolidColorBrush(backdropDark
+                ? Color.FromArgb(228, 241, 240, 232)
+                : Color.FromArgb(228, 34, 37, 42));
+
+            if (isIsland)
+            {
+                islandPreviewHost.Children.Clear();
+                bool topFlush = service.IslandShape == CaptionIslandShape.Notch;
+                bool showLyrics = service.IslandCompact == CaptionIslandCompactMode.Lyrics;
+                var pillFill = backdropDark ? Color.FromArgb(244, 16, 19, 17) : Color.FromArgb(248, 255, 255, 255);
+                var pillBorder = backdropDark ? Color.FromArgb(42, 255, 255, 255) : Color.FromArgb(30, 24, 24, 27);
+                var pillInk = backdropDark ? Color.FromArgb(255, 241, 240, 232) : Color.FromArgb(255, 30, 32, 36);
+                var pillMuted = backdropDark ? Color.FromArgb(170, 226, 232, 224) : Color.FromArgb(160, 92, 95, 102);
+                var pillAccent = backdropDark ? Color.FromArgb(255, 159, 211, 174) : accent;
+
+                // Show desktop canvas tone inside the simulated monitor frame so the capsule silhouette reads clearly.
+                previewCard.Background = new SolidColorBrush(lightPreview
+                    ? Color.FromArgb(255, 236, 233, 227)
+                    : Color.FromArgb(255, 34, 36, 40));
+
+                var previewFrame = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                };
+                previewFrame.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                previewFrame.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                previewFrame.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                var topBezel = new Border
+                {
+                    Height = 6,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    CornerRadius = new CornerRadius(11, 11, 0, 0),
+                    Background = new SolidColorBrush(backdropDark
+                        ? Color.FromArgb(255, 16, 19, 17)
+                        : Color.FromArgb(46, 24, 24, 27)),
+                };
+                previewFrame.Children.Add(topBezel);
+
+                var compactBody = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var compactTop = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                compactTop.Children.Add(new Border
+                {
+                    Width = 10,
+                    Height = 14,
+                    CornerRadius = new CornerRadius(2.5),
+                    Background = new SolidColorBrush(pillAccent),
+                });
+                compactTop.Children.Add(new TextBlock
+                {
+                    Text = L10n.T("语阅样张"),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(pillInk),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                compactTop.Children.Add(new TextBlock
+                {
+                    Text = "1.0×",
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(pillMuted),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                var eqRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+                foreach (double barH in new[] { 6.0, 10.0, 7.0 })
+                    eqRow.Children.Add(new Border { Width = 2, Height = barH, CornerRadius = new CornerRadius(1), Background = new SolidColorBrush(pillAccent), VerticalAlignment = VerticalAlignment.Center });
+                compactTop.Children.Add(eqRow);
+                compactBody.Children.Add(compactTop);
+
+                if (showLyrics)
+                {
+                    compactBody.Children.Add(new TextBlock
+                    {
+                        Text = L10n.T("字句随声轻盈流淌，在案头留下一段安静的陪伴。"),
+                        FontSize = 11.5,
+                        Foreground = new SolidColorBrush(pillInk),
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        MaxWidth = 280,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                    });
+                }
+
+                FrameworkElement capsuleVisual;
+                if (topFlush)
+                {
+                    double shoulderDip = 10.0;
+                    double bodyW = showLyrics ? 308.0 : 172.0;
+                    double bodyH = showLyrics ? 54.0 : 30.0;
+                    double totalW = bodyW + shoulderDip * 2.0;
+
+                    var notchHost = new Grid
+                    {
+                        Width = totalW,
+                        Height = bodyH,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Top,
+                    };
+                    notchHost.Children.Add(new XamlPath
+                    {
+                        Width = totalW,
+                        Height = bodyH,
+                        Data = TopCapsuleShapeGeometry.BuildNotchOutlineGeometry(totalW, bodyH, shoulderDip, bottomRadius: 13.0),
+                        Fill = new SolidColorBrush(pillFill),
+                    });
+                    if (!backdropDark)
+                    {
+                        notchHost.Children.Add(new XamlPath
+                        {
+                            Width = totalW,
+                            Height = bodyH,
+                            Data = TopCapsuleShapeGeometry.BuildNotchOpenRimGeometry(totalW, bodyH, shoulderDip, bottomRadius: 13.0),
+                            Stroke = new SolidColorBrush(pillBorder),
+                            StrokeThickness = 0.75,
+                        });
+                    }
+                    notchHost.Children.Add(new Border
+                    {
+                        Margin = new Thickness(shoulderDip, 0, shoulderDip, 0),
+                        Padding = new Thickness(12, showLyrics ? 5 : 4, 12, showLyrics ? 6 : 4),
+                        Child = compactBody,
+                    });
+                    capsuleVisual = notchHost;
+                }
+                else
+                {
+                    capsuleVisual = new Border
+                    {
+                        Margin = new Thickness(0, 12, 0, 0),
+                        CornerRadius = new CornerRadius(15),
+                        BorderThickness = new Thickness(1),
+                        BorderBrush = new SolidColorBrush(pillBorder),
+                        Background = new SolidColorBrush(pillFill),
+                        Padding = new Thickness(14, showLyrics ? 7 : 6, 14, showLyrics ? 8 : 6),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Child = compactBody,
+                    };
+                }
+                Grid.SetRow(capsuleVisual, 1);
+                previewFrame.Children.Add(capsuleVisual);
+
+                var hintText = new TextBlock
+                {
+                    Text = L10n.T(topFlush ? "紧贴屏幕上缘，悬停或点击展开控制与倍速条" : "顶部留白悬浮，悬停或点击展开控制与倍速条"),
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(lightPreview
+                        ? Color.FromArgb(185, 86, 90, 98)
+                        : Color.FromArgb(185, 210, 214, 220)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(12, 0, 12, 12),
+                };
+                Grid.SetRow(hintText, 2);
+                previewFrame.Children.Add(hintText);
+
+                islandPreviewHost.Children.Add(previewFrame);
             }
 
             var styleMeta = DesktopCaptionService.GetStyleMeta(service.Settings.Style);
@@ -260,17 +455,18 @@ public sealed partial class SettingsView
                 ? $"{DesktopCaptionService.BackdropName(service.Backdrop)} + {L10n.T("图片")}"
                 : DesktopCaptionService.BackdropName(service.Backdrop);
             previewMetaText.Text = isIsland
-                ? $"{L10n.T("顶部灵动岛")} · {bgName}"
+                ? $"{L10n.T("顶部胶囊")} · {bgName}"
                 : $"{L10n.T(styleMeta.Name)} · {bgName} · {service.Settings.FontSize}px";
-            previewWeb.Height = styleMeta.IsVertical ? 210 : 142;
+            if (previewWeb is not null)
+                previewWeb.Height = styleMeta.IsVertical ? 210 : 142;
             return surface;
         }
 
         async Task RefreshPreviewAsync()
         {
-            if (_disposed || !ReferenceEquals(_captionPreviewWeb, previewWeb)) return;
+            if (_disposed) return;
             var surface = SyncPreviewSurface();
-            if (!_captionPreviewReady) return;
+            if (previewWeb is null || !ReferenceEquals(_captionPreviewWeb, previewWeb) || !_captionPreviewReady) return;
             bool backdropDark = service.IsEffectiveBackdropDark(systemDark: !lightPreview);
             string json = service.BuildBridgeJson(
                 lightBg: !backdropDark,
@@ -284,6 +480,7 @@ public sealed partial class SettingsView
             {
                 await previewWeb.CoreWebView2.ExecuteScriptAsync(
                     $"document.documentElement.style.backgroundColor='{bgCss}';if(document.body)document.body.style.backgroundColor='{bgCss}';window.yyCaption&&window.yyCaption.updateState({json});window.yyCaption&&window.yyCaption.setDemo(true);");
+                previewFallbackText.Visibility = Visibility.Collapsed;
             }
             catch { }
         }
@@ -351,8 +548,9 @@ public sealed partial class SettingsView
             Child = previewOuterStack,
         });
 
-        // Init preview WebView2 asynchronously
-        _ = InitCaptionPreviewWebViewAsync(previewWeb, () => RefreshPreviewAsync());
+        // Init preview WebView2 asynchronously (only needed in card mode)
+        if (previewWeb is not null)
+            _ = InitCaptionPreviewWebViewAsync(previewWeb, () => RefreshPreviewAsync());
 
         // Companion active book bar + expandable booklist picker
         PageBodyStack.Children.Add(BuildCaptionBookPickerCard(service, dark, accent, () => _ = RefreshPreviewAsync()));
@@ -526,7 +724,7 @@ public sealed partial class SettingsView
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         row.Children.Add(MakeModeButton(CaptionPresentationMode.Card, "自由浮卡", !isIsland));
-        row.Children.Add(MakeModeButton(CaptionPresentationMode.Island, "顶部灵动岛", isIsland));
+        row.Children.Add(MakeModeButton(CaptionPresentationMode.Island, "顶部胶囊", isIsland));
 
         return new Border
         {
@@ -540,24 +738,62 @@ public sealed partial class SettingsView
         };
     }
 
+    private static string? _cachedCaptionInlineHtml;
+
+    private static string? LoadCaptionInlineHtml()
+    {
+        if (_cachedCaptionInlineHtml is not null) return _cachedCaptionInlineHtml;
+        try
+        {
+            string readerDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Reader");
+            string cssPath = Path.Combine(readerDir, "caption.css");
+            string jsPath = Path.Combine(readerDir, "caption.js");
+            if (!File.Exists(cssPath) || !File.Exists(jsPath)) return null;
+            string css = File.ReadAllText(cssPath);
+            string js = File.ReadAllText(jsPath).Replace("</script", "<\\/script", StringComparison.OrdinalIgnoreCase);
+            _cachedCaptionInlineHtml =
+                $"<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\" /><style>{css}</style></head>" +
+                $"<body><div id=\"caption-root\" data-lit=\"false\"><div id=\"caption-host\" data-vertical=\"false\"></div></div><script>{js}</script></body></html>";
+            return _cachedCaptionInlineHtml;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private async Task InitCaptionPreviewWebViewAsync(WebView2 previewWeb, Func<Task> refresh)
     {
         try
         {
             var core = await ReaderWebViewHost.EnsureInitializedCoreWebView2Async(previewWeb, _library.DataDir);
             if (_disposed || !ReferenceEquals(_captionPreviewWeb, previewWeb)) return;
-            string readerDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Reader");
-            core.SetVirtualHostNameToFolderMapping(
-                "yuyue-caption-preview.local",
-                readerDir,
-                CoreWebView2HostResourceAccessKind.Allow);
+            core.DOMContentLoaded += (_, _) =>
+            {
+                if (_disposed || !ReferenceEquals(_captionPreviewWeb, previewWeb)) return;
+                _captionPreviewReady = true;
+                _ = refresh();
+            };
             core.NavigationCompleted += (_, _) =>
             {
                 if (_disposed || !ReferenceEquals(_captionPreviewWeb, previewWeb)) return;
                 _captionPreviewReady = true;
                 _ = refresh();
             };
-            core.Navigate("https://yuyue-caption-preview.local/caption.html");
+            string? inlineHtml = LoadCaptionInlineHtml();
+            if (inlineHtml is not null)
+            {
+                core.NavigateToString(inlineHtml);
+            }
+            else
+            {
+                string readerDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Reader");
+                core.SetVirtualHostNameToFolderMapping(
+                    "yuyue-caption-preview.local",
+                    readerDir,
+                    CoreWebView2HostResourceAccessKind.Allow);
+                core.Navigate("https://yuyue-caption-preview.local/caption.html");
+            }
         }
         catch { }
     }
@@ -816,18 +1052,26 @@ public sealed partial class SettingsView
             host.Children.Add(MakeSectionHeader("形态与展开", dark, first: true));
 
             var shapeSeg = YYChrome.MakeSegmentedBar(
-                [("notch", L10n.T("贴合刘海")), ("floating", L10n.T("悬浮胶囊"))],
+                [("notch", L10n.T("紧贴顶部")), ("floating", L10n.T("悬浮留白"))],
                 service.IslandShape == CaptionIslandShape.Floating ? "floating" : "notch",
-                val => service.SetIslandShape(val == "floating" ? CaptionIslandShape.Floating : CaptionIslandShape.Notch),
+                val =>
+                {
+                    service.SetIslandShape(val == "floating" ? CaptionIslandShape.Floating : CaptionIslandShape.Notch);
+                    refreshPreview();
+                },
                 dark,
                 fontSize: 12,
                 height: 30);
-            host.Children.Add(new FluentSettingsCard("顶部样式", "贴合刘海紧贴屏幕上缘，悬浮胶囊保留轻微留白", "sliders", shapeSeg, dark: dark));
+            host.Children.Add(new FluentSettingsCard("顶部样式", "紧贴顶部直接贴合屏幕上缘，悬浮留白会在顶缘保留轻微间距", "sliders", shapeSeg, dark: dark));
 
             var compactSeg = YYChrome.MakeSegmentedBar(
                 [("lyrics", L10n.T("单行书词")), ("minimal", L10n.T("仅封面与声波"))],
                 service.IslandCompact == CaptionIslandCompactMode.Minimal ? "minimal" : "lyrics",
-                val => service.SetIslandCompact(val == "minimal" ? CaptionIslandCompactMode.Minimal : CaptionIslandCompactMode.Lyrics),
+                val =>
+                {
+                    service.SetIslandCompact(val == "minimal" ? CaptionIslandCompactMode.Minimal : CaptionIslandCompactMode.Lyrics);
+                    refreshPreview();
+                },
                 dark,
                 fontSize: 12,
                 height: 30);

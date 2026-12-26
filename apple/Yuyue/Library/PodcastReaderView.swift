@@ -151,7 +151,7 @@ struct PodcastReaderView: View {
     private var hub: PodcastHub { library.podcastHub }
     private var currentPaper: YYPaper { appearance.paper }
     private var paperAccent: Color {
-        ReaderMediaPalette.accent(for: currentPaper)
+        ReaderMediaPalette.accent(for: currentPaper, tint: tint)
     }
     private var issue: PodcastIssue? { hub.issue(issueID) }
     private var isActive: Bool { hub.activeIssueID == issueID }
@@ -1475,7 +1475,7 @@ struct PodcastReaderView: View {
         let activeLine = activeSentence.map { turnDisplay(for: $0, issue: issue).main }
         let activeSpeaker = activeSentence.map { speakerMeta(for: $0, issue: issue).name }
         let activeClock = activeSentence.map { PodcastFormat.clock($0.t0) }
-        let haloColor = currentPaper.isDark ? Color(hex: "#7FD0B5") : Color(hex: "#246858")
+        let haloColor = ReaderMediaPalette.accent(for: currentPaper, tint: tint)
         let cardFill = currentPaper.isDark ? Color.white.opacity(0.05) : Color.white.opacity(0.86)
         let washFill = haloColor.opacity(currentPaper.isDark ? 0.16 : 0.11)
         let washEdge = haloColor.opacity(currentPaper.isDark ? 0.32 : 0.26)
@@ -1621,7 +1621,7 @@ struct PodcastReaderView: View {
 
     #if os(macOS)
     private func podcastTool(_ title: String, _ symbol: String?, asset: String? = nil, help: String, on: Bool, loading: Bool = false, loadingText: String? = nil, action: @escaping () -> Void) -> some View {
-        let accent = ReaderMediaPalette.accent(for: currentPaper)
+        let accent = ReaderMediaPalette.accent(for: currentPaper, tint: tint)
         return GlassTool(
             title: title,
             symbol: symbol,
@@ -1631,7 +1631,7 @@ struct PodcastReaderView: View {
             loading: loading,
             loadingText: loadingText,
             accent: accent,
-            soft: ReaderMediaPalette.accentWash(for: currentPaper),
+            soft: ReaderMediaPalette.accentWash(for: currentPaper, tint: tint),
             ink: currentPaper.ink,
             action: action
         )

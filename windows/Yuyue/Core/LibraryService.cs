@@ -627,6 +627,7 @@ public sealed class LibraryService : IDisposable
     public CompanionUsageLedger Usage { get; }
     public CompanionClient Companion { get; }
     public BuiltInEcdict Ecdict { get; }
+    public NeuTtsVoiceModel NeuTts { get; }
     public KokoroVoiceModel Kokoro { get; }
     public LiveVoiceModel LiveVoice { get; }
     public AudiobookWork AudiobookWork { get; }
@@ -685,6 +686,11 @@ public sealed class LibraryService : IDisposable
         Analytics = new AirTrafficClient(Prefs, SavePrefs);
         Usage = new CompanionUsageLedger(DataDir, () => Prefs.AiDailyLlmTokenCap, () => Prefs.AiDailyTtsCharCap);
         Ecdict = new BuiltInEcdict();
+        NeuTts = new NeuTtsVoiceModel(DataDir, (langKey, vid) =>
+        {
+            Prefs.SetVoiceForLanguage(langKey, vid);
+            SavePrefs();
+        });
         Kokoro = new KokoroVoiceModel(Core, DataDir, (langKey, vid) =>
         {
             Prefs.SetVoiceForLanguage(langKey, vid);
@@ -1222,6 +1228,8 @@ public sealed class LibraryService : IDisposable
             _prefsDebounceTimer = null;
         }
         try { Analytics.Dispose(); } catch { }
+        NeuTts.CancelDownload();
+        NeuTtsEngineHost.Instance.CloseSession();
         Kokoro.CancelDownload();
         KokoroEngine.Instance.CloseSession();
         AudiobookWork.Dispose();

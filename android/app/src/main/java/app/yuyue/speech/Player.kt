@@ -2087,6 +2087,11 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
             }
         }
         scope.launch {
+            NeuTtsModel.readyEvents.collect {
+                onOfflineVoiceReady()
+            }
+        }
+        scope.launch {
             CastScriptWorker.updated.collect { book ->
                 if (book == detail.summary.id) rolesChanged()
             }
@@ -2105,7 +2110,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
         val lang = language
         val cacheKey = canonicalLanguage(lang).ifEmpty { lang }
         val cur = voices[cacheKey] ?: voices[lang]
-        if (cur is KokoroVoice || cur is CardVoice) return
+        if (cur is NeuTtsVoice || cur is KokoroVoice || cur is CardVoice) return
         val candidate = Voices.defaultNarrator(lang) ?: return
         readyOfflineVoice = candidate
     }

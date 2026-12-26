@@ -121,6 +121,48 @@ if ($Arch -eq "x64") {
             Remove-Item -Recurse -Force $TcTmp -ErrorAction SilentlyContinue
         }
     }
+
+    $NtSentinel = Join-Path $NativeDir "neutts.dll"
+    $NtDataSentinel = Join-Path $NativeDir "neutts-data"
+    if (-not (Test-Path $NtSentinel) -or -not (Test-Path $NtDataSentinel)) {
+        Write-Host "▸ NeuTTS 2.0.0 Windows x64 runtime"
+        $NtSha = "E792EAE3B2A55FD1F3E69E9920AE7E8D14EFE90D987DEB67EC080D0F7CACE56E"
+        $NtUrl = "https://github.com/inokoru/yuyue/releases/download/build-deps/neutts-native-2.0.0-windows-x64.tar.gz"
+        $NtTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("yy-nt-" + [System.Guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $NtTmp | Out-Null
+        try {
+            $NtTar = Join-Path $NtTmp "neutts.tar.gz"
+            $NtOk = $false
+            try {
+                Invoke-WebRequest -Uri $NtUrl -OutFile $NtTar -UseBasicParsing
+                if ((Get-FileHash -Path $NtTar -Algorithm SHA256).Hash -eq $NtSha) {
+                    $NtOk = $true
+                }
+            } catch {
+                Write-Warning "NeuTTS download unavailable: $NtUrl"
+            }
+            if ($NtOk) {
+                $NtEx = Join-Path $NtTmp "ex"
+                New-Item -ItemType Directory -Force -Path $NtEx | Out-Null
+                tar -xzf $NtTar -C $NtEx
+                if ($LASTEXITCODE -ne 0) { throw "tar extraction failed for $NtTar" }
+                $NtDll = Get-ChildItem -Path $NtEx -Filter "neutts.dll" -Recurse | Select-Object -First 1
+                if ($NtDll) {
+                    Copy-Item $NtDll.FullName $NtSentinel -Force
+                }
+                $NtData = Get-ChildItem -Path $NtEx -Directory -Filter "neutts-data" -Recurse | Select-Object -First 1
+                if ($NtData) {
+                    if (Test-Path $NtDataSentinel) { Remove-Item -Recurse -Force $NtDataSentinel }
+                    Copy-Item -Recurse $NtData.FullName $NtDataSentinel
+                }
+                Write-Host "✓ Copied NeuTTS DLL & neutts-data -> $NativeDir"
+            } else {
+                Write-Warning "NeuTTS 2.0.0 Windows x64 runtime unavailable; skipping optional NeuTTS native files"
+            }
+        } finally {
+            Remove-Item -Recurse -Force $NtTmp -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 # Check uniffi-bindgen-cs (v0.12.0+v0.32.0 matches uniffi 0.32.x in core/yuyue-core)

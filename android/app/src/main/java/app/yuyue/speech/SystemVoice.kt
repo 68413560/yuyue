@@ -1486,8 +1486,9 @@ object Voices {
         return emptyList()
     }
 
-    /** Default narrator voice when Kokoro is ready. */
+    /** Default narrator voice when NeuTTS or Kokoro is ready. */
     fun defaultNarrator(tag: String): BookVoice? {
+        NeuTtsModel.defaultNarrator(tag)?.let { return it }
         if (!CardVoice.speaksLanguage(tag)) return null
         return KokoroModel.defaultNarrator(tag)
     }
@@ -1495,6 +1496,9 @@ object Voices {
     suspend fun all(tag: String, bookID: String? = null): List<BookVoice> {
         val _book = bookID
         val app = runCatching { app.yuyue.YuyueApp.instance }.getOrNull()
+        val neutts = if (app != null && NeuTtsModel.canRun(app.library.dataDir)) {
+            NeuTtsModel.voices(app.library.dataDir, tag)
+        } else emptyList()
         val kokoro = if (app != null && KokoroModel.canRun(app.library.dataDir)) {
             KokoroModel.voices(app.library.core, app.library.dataDir, tag)
         } else emptyList()
@@ -1502,12 +1506,16 @@ object Voices {
             .filter { it.speaks(tag) }
             .sortedWith(compareByDescending<SystemVoice> { it.isSystemDefault }.thenByDescending { it.isOffline })
         val cloud = CloudVoice.all().filter { it.speaks(tag) }
-        return kokoro + cloud + sys
+        return neutts + kokoro + cloud + sys
     }
 
     suspend fun find(id: String, bookID: String? = null): BookVoice? {
         val app = runCatching { app.yuyue.YuyueApp.instance }.getOrNull()
         return when {
+            id.startsWith("neutts.") -> {
+                if (app == null) null
+                else NeuTtsModel.find(app.library.dataDir, id)
+            }
             id.startsWith("kokoro.") -> {
                 if (app == null || !KokoroModel.canRun(app.library.dataDir)) null
                 else KokoroModel.voices(app.library.core, app.library.dataDir).firstOrNull { it.id == id }

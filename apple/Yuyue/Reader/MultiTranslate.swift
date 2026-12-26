@@ -146,10 +146,17 @@ struct TranslateBrandOrb: View {
         case .provider(.zhipuFree): ("智", nil, Color(hex: "#2563EB"))
         case .provider(.siliconFlowFree): ("硅", nil, Color(hex: "#7C3AED"))
         case .provider(.xiaomiMimo): ("米", nil, Color(hex: "#FF6900"))
+        case .provider(.tencentHunyuan): ("混", nil, Color(hex: "#0052D9"))
         case .provider(.tencentTmt): ("腾", nil, Color(hex: "#006EFF"))
         case .provider(.volcengineMt): ("火", nil, Color(hex: "#EA580C"))
+        case .provider(.aliyunMt): ("阿", nil, Color(hex: "#FF6A00"))
         case .provider(.baiduFanyi): ("百", nil, Color(hex: "#2932E1"))
+        case .provider(.caiyunFanyi): ("彩", nil, Color(hex: "#10B981"))
+        case .provider(.niuTrans): ("牛", nil, Color(hex: "#0284C7"))
+        case .provider(.youdaoFanyi): ("有", nil, Color(hex: "#E11D48"))
         case .provider(.deepLFree): ("D", nil, dark ? Color(hex: "#60A5FA") : Color(hex: "#0F2B46"))
+        case .provider(.deepLx): ("DX", nil, dark ? Color(hex: "#38BDF8") : Color(hex: "#0369A1"))
+        case .provider(.openAiCompatible): ("AI", nil, Color(hex: "#0F766E"))
         case .provider(.customHttp): ("{}", nil, Color(hex: "#059669"))
         case .companionAI: (nil, "sparkle", Color(hex: "#7C3AED"))
         }
@@ -457,8 +464,8 @@ actor TranslateHttpClient {
         // Only true structured-array batch APIs belong here. `microsoftEdge` uses Bing Web v3
         // (`ttranslatev3`), which concatenates lines into a single URL-encoded `text` parameter
         // with a strict character limit and an LLM backend that may alter line breaks.
-        case .tencentTmt, .volcengineMt, .deepLFree: true
-        case .microsoftEdge, .googleFree, .bilibiliTranslate, .myMemory, .lingva, .zhipuFree, .siliconFlowFree, .xiaomiMimo, .baiduFanyi, .customHttp: false
+        case .tencentTmt, .volcengineMt, .caiyunFanyi, .deepLFree: true
+        case .microsoftEdge, .googleFree, .bilibiliTranslate, .myMemory, .lingva, .zhipuFree, .siliconFlowFree, .xiaomiMimo, .tencentHunyuan, .aliyunMt, .baiduFanyi, .niuTrans, .youdaoFanyi, .deepLx, .openAiCompatible, .customHttp: false
         }
     }
 }
@@ -1383,11 +1390,15 @@ enum TranslatePingState: Equatable {
 extension TranslateProviderConfig: @retroactive Identifiable {}
 
 private func translateKindIsFreeLLM(_ kind: TranslateProviderKind) -> Bool {
-    kind == .zhipuFree || kind == .siliconFlowFree || kind == .xiaomiMimo
+    kind == .zhipuFree || kind == .siliconFlowFree || kind == .xiaomiMimo || kind == .tencentHunyuan
 }
 
 private func translateKindHasModel(_ kind: TranslateProviderKind) -> Bool {
-    kind == .bilibiliTranslate || translateKindIsFreeLLM(kind)
+    kind == .bilibiliTranslate || kind == .openAiCompatible || translateKindIsFreeLLM(kind)
+}
+
+private func translateKindRequiresEndpoint(_ kind: TranslateProviderKind) -> Bool {
+    kind == .customHttp || kind == .openAiCompatible
 }
 
 func translateProviderSubtitle(_ p: TranslateProviderConfig) -> String {
@@ -1408,19 +1419,27 @@ func translateProviderSubtitle(_ p: TranslateProviderConfig) -> String {
         return hasKey ? String(localized: "已填邮箱 · 每日 5 万字免费") : pricing.detail
     case .lingva:
         return p.endpoint.isEmpty ? "https://lingva.ml" : p.endpoint
-    case .zhipuFree, .siliconFlowFree, .xiaomiMimo:
+    case .zhipuFree, .siliconFlowFree, .xiaomiMimo, .tencentHunyuan:
         let model = p.bodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? pricing.defaultModel
             : p.bodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
         return hasKey ? String(localized: "已填本机密钥 · \(model)") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .openAiCompatible:
+        let model = p.bodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? pricing.defaultModel
+            : p.bodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = p.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        return host.isEmpty ? model : "\(model) · \(host)"
     case .tencentTmt:
         return hasKey ? String(localized: "已填 SecretId · \(p.endpoint.isEmpty ? "ap-guangzhou" : p.endpoint)") : String(localized: "\(pricing.badge) · 未填密钥")
-    case .volcengineMt:
+    case .volcengineMt, .aliyunMt:
         return hasKey ? String(localized: "已填本机访问密钥") : String(localized: "\(pricing.badge) · 未填密钥")
-    case .baiduFanyi:
+    case .baiduFanyi, .youdaoFanyi:
         return hasKey ? String(localized: "已填本机 APP ID") : String(localized: "\(pricing.badge) · 未填密钥")
-    case .deepLFree:
-        return hasKey ? String(localized: "已保存本机 API 密钥") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .caiyunFanyi, .niuTrans, .deepLFree:
+        return hasKey ? String(localized: "已保存本机密钥") : String(localized: "\(pricing.badge) · 未填密钥")
+    case .deepLx:
+        return p.endpoint.isEmpty ? "http://127.0.0.1:1188/translate" : p.endpoint
     case .customHttp:
         return p.endpoint.isEmpty ? pricing.detail : p.endpoint
     }
@@ -1437,14 +1456,21 @@ private func translateKindTitle(_ kind: TranslateProviderKind) -> String {
     case .bilibiliTranslate: String(localized: "bilibili 翻译")
     case .myMemory: "MyMemory"
     case .lingva: "Lingva"
+    case .tencentHunyuan: String(localized: "腾讯混元")
     case .zhipuFree: String(localized: "智谱 GLM-4-Flash")
     case .siliconFlowFree: String(localized: "硅基流动免费模型")
     case .xiaomiMimo: String(localized: "小米 MiMo")
     case .tencentTmt: String(localized: "腾讯云翻译")
     case .volcengineMt: String(localized: "火山翻译")
+    case .aliyunMt: String(localized: "阿里翻译")
     case .baiduFanyi: String(localized: "百度翻译")
+    case .caiyunFanyi: String(localized: "彩云小译")
+    case .niuTrans: String(localized: "小牛翻译")
+    case .youdaoFanyi: String(localized: "有道翻译")
     case .deepLFree: "DeepL"
-    case .customHttp: String(localized: "自定义添加")
+    case .deepLx: "DeepLX"
+    case .openAiCompatible: String(localized: "OpenAI 兼容")
+    case .customHttp: String(localized: "自定义 HTTP 接口")
     }
 }
 
@@ -1452,17 +1478,24 @@ private func translateKindHint(_ kind: TranslateProviderKind) -> String {
     switch kind {
     case .microsoftEdge: String(localized: "开箱免配置免费使用（必应 Web v3 接口，支持批量翻译）；仅网络受限时填写自建镜像地址。")
     case .googleFree: String(localized: "默认直连 Google 翻译，也可填入自建反向代理镜像地址。")
-    case .bilibiliTranslate: String(localized: "B站开源 Index-Translate 免费公网接口，免密钥开箱即用；默认 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。")
+    case .bilibiliTranslate: String(localized: "B 站开源 Index-Translate 免费公网接口，免密钥开箱即用；默认 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。")
     case .myMemory: String(localized: "免密钥每日 5,000 字免费；选填邮箱可将免费额度提升至每日 50,000 字。")
     case .lingva: String(localized: "开源 Google 翻译前端代理；公共节点偶发限流，建议替换为你自己的实例地址。")
-    case .zhipuFree: String(localized: "智谱开放平台官方永久免费模型（默认 glm-4-flash）；API 密钥仅保存在当前设备，不同步、不上传。")
+    case .tencentHunyuan: String(localized: "腾讯混元 OpenAI 兼容接口（默认 hunyuan-lite 免费，也可填 hunyuan-translation）；密钥仅保存在当前设备。")
+    case .zhipuFree: String(localized: "智谱开放平台官方永久免费模型（默认 glm-4-flash）；密钥仅保存在当前设备，不同步、不上传。")
     case .siliconFlowFree: String(localized: "硅基流动官方永久免费模型（默认 Qwen/Qwen2.5-7B-Instruct，也可填 Qwen/Qwen3-8B 等）；密钥仅存本机。")
     case .xiaomiMimo: String(localized: "小米 MiMo 开放平台限时免费模型（默认 mimo-v2-flash）；密钥仅存本机，限时活动以官方公告为准。")
     case .tencentTmt: String(localized: "每月 500 万字符免费额度；SecretId 与 SecretKey 仅保存在当前设备，不同步、不上传。")
     case .volcengineMt: String(localized: "每月 200 万字符免费额度，支持批量；AccessKeyId 与 SecretAccessKey 仅存本机。")
+    case .aliyunMt: String(localized: "阿里云机器翻译每月 100 万字符免费额度；AccessKeyId 与 AccessKeySecret 仅保存在当前设备。")
     case .baiduFanyi: String(localized: "百度翻译开放平台每月免费字符额度；APP ID 与密钥仅保存在当前设备。")
+    case .caiyunFanyi: String(localized: "彩云小译支持中、英、日互译与批量翻译；密钥仅保存在当前设备。")
+    case .niuTrans: String(localized: "小牛翻译开放平台每日 20 万字符免费；密钥仅保存在当前设备。")
+    case .youdaoFanyi: String(localized: "有道智云翻译支持词典释义与音标；APP ID 与应用密钥仅保存在当前设备。")
     case .deepLFree: String(localized: "每月 50 万字符免费，自动识别免费版（以 :fx 结尾）与专业版密钥；密钥仅存本机。")
-    case .customHttp: String(localized: "支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 DeepLX 与 LibreTranslate。")
+    case .deepLx: String(localized: "填入自建或代理 DeepLX 服务地址即可使用；未开启鉴权时访问密钥留空即可。")
+    case .openAiCompatible: String(localized: "填入接口根地址（自动补全 /chat/completions）与模型名，兼容 OpenAI、DeepSeek、通义千问、豆包、中转站与本地 Ollama（本机免密钥可留空）。")
+    case .customHttp: String(localized: "支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 LibreTranslate 或自定义 JSON 翻译接口。")
     }
 }
 
@@ -1476,7 +1509,7 @@ private func translateKindNeedsSecret(_ kind: TranslateProviderKind) -> Bool {
 
 private func translateDefaultName(_ kind: TranslateProviderKind) -> String {
     switch kind {
-    case .customHttp: ""
+    case .customHttp, .openAiCompatible: ""
     default: translateKindTitle(kind)
     }
 }
@@ -1485,6 +1518,7 @@ private func translateDefaultEndpoint(_ kind: TranslateProviderKind) -> String {
     switch kind {
     case .tencentTmt: "ap-guangzhou"
     case .lingva: "https://lingva.ml"
+    case .deepLx: "http://127.0.0.1:1188/translate"
     default: ""
     }
 }
@@ -2392,15 +2426,21 @@ private struct TranslateProviderFormCard<Footer: View>: View {
                 PanelField(
                     label: String(localized: "名称"),
                     text: $name,
-                    prompt: kind == .customHttp ? customFormat.namePlaceholder : String(localized: "显示名称"),
+                    prompt: kind == .customHttp
+                        ? customFormat.namePlaceholder
+                        : (kind == .openAiCompatible ? String(localized: "如「DeepSeek 翻译」") : String(localized: "显示名称")),
                     mono: false,
                     submit: onSubmit
                 )
                 if kind == .bilibiliTranslate {
                     PanelField(label: String(localized: "模型"), text: $bodyTemplate, prompt: pricing.defaultModel, submit: onSubmit)
                     PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
+                } else if kind == .openAiCompatible {
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: "https://api.openai.com/v1", submit: onSubmit)
+                    PanelField(label: String(localized: "密钥"), text: $apiKey, prompt: String(localized: "本地 Ollama 可留空"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "模型"), text: $bodyTemplate, prompt: pricing.defaultModel, submit: onSubmit)
                 } else if translateKindIsFreeLLM(kind) {
-                    PanelField(label: String(localized: "API 密钥"), text: $apiKey, prompt: String(localized: "粘贴免费 API 密钥"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "密钥"), text: $apiKey, prompt: String(localized: "粘贴免费密钥"), secure: true, revealable: true, submit: onSubmit)
                     PanelField(label: String(localized: "模型"), text: $bodyTemplate, prompt: pricing.defaultModel, submit: onSubmit)
                     PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
                 } else if kind == .tencentTmt {
@@ -2411,13 +2451,23 @@ private struct TranslateProviderFormCard<Footer: View>: View {
                     PanelField(label: "AccessKeyId", text: $apiKey, prompt: "AKLT…", submit: onSubmit)
                     PanelField(label: "SecretAccessKey", text: $apiSecret, prompt: String(localized: "粘贴密钥"), secure: true, revealable: true, submit: onSubmit)
                     PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
-                } else if kind == .baiduFanyi {
-                    PanelField(label: "APP ID", text: $apiKey, prompt: String(localized: "数字 APP ID"), submit: onSubmit)
+                } else if kind == .aliyunMt {
+                    PanelField(label: "AccessKeyId", text: $apiKey, prompt: "LTAI…", submit: onSubmit)
+                    PanelField(label: "AccessKeySecret", text: $apiSecret, prompt: String(localized: "粘贴密钥"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连杭州节点"), submit: onSubmit)
+                } else if kind == .baiduFanyi || kind == .youdaoFanyi {
+                    PanelField(label: "APP ID", text: $apiKey, prompt: String(localized: "输入应用 ID"), submit: onSubmit)
                     PanelField(label: String(localized: "密钥"), text: $apiSecret, prompt: String(localized: "粘贴密钥"), secure: true, revealable: true, submit: onSubmit)
                     PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
+                } else if kind == .caiyunFanyi || kind == .niuTrans {
+                    PanelField(label: String(localized: "密钥"), text: $apiKey, prompt: String(localized: "粘贴密钥"), secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连官方"), submit: onSubmit)
                 } else if kind == .deepLFree {
-                    PanelField(label: String(localized: "API 密钥"), text: $apiKey, prompt: "xxxx…:fx", secure: true, revealable: true, submit: onSubmit)
+                    PanelField(label: String(localized: "密钥"), text: $apiKey, prompt: "xxxx…:fx", secure: true, revealable: true, submit: onSubmit)
                     PanelField(label: String(localized: "代理地址"), text: $endpoint, prompt: String(localized: "可不填"), submit: onSubmit)
+                } else if kind == .deepLx {
+                    PanelField(label: String(localized: "接口地址"), text: $endpoint, prompt: "http://127.0.0.1:1188/translate", submit: onSubmit)
+                    PanelField(label: String(localized: "访问密钥"), text: $apiKey, prompt: String(localized: "选填，未设鉴权可留空"), secure: true, revealable: true, submit: onSubmit)
                 } else if kind == .myMemory {
                     PanelField(label: String(localized: "邮箱"), text: $apiKey, prompt: String(localized: "选填，提额至 5 万字/日"), submit: onSubmit)
                     PanelField(label: String(localized: "镜像地址"), text: $endpoint, prompt: String(localized: "可不填，留空直连"), submit: onSubmit)
@@ -2467,7 +2517,7 @@ private struct TranslateProviderFormCard<Footer: View>: View {
                 footer()
             }
             if kind == .customHttp && customFormat != .advanced {
-                PanelHint(String(localized: "只需填写名称与接口地址即可测试连接；如服务端开启了鉴权再填访问密钥，无需手写 JSON 模板。"))
+                PanelHint(String(localized: "只需填写名称与接口地址即可测试连接；如服务端开启了鉴权再填访问密钥，无需手写配置模板。"))
             } else {
                 PanelHint(translateKindHint(kind))
             }
@@ -2496,8 +2546,9 @@ private struct TranslateProviderAddSheet: View {
 
     private static let groups: [GroupDef] = [
         GroupDef(id: "free", title: String(localized: "免密钥免费"), kinds: [.microsoftEdge, .googleFree, .bilibiliTranslate, .myMemory, .lingva]),
-        GroupDef(id: "llm", title: String(localized: "免费 / 限时免费大模型"), kinds: [.zhipuFree, .siliconFlowFree, .xiaomiMimo]),
-        GroupDef(id: "quota", title: String(localized: "官方免费额度"), kinds: [.tencentTmt, .volcengineMt, .baiduFanyi, .deepLFree]),
+        GroupDef(id: "llm", title: String(localized: "免费 / 限时免费大模型"), kinds: [.tencentHunyuan, .zhipuFree, .siliconFlowFree, .xiaomiMimo]),
+        GroupDef(id: "quota", title: String(localized: "官方免费额度"), kinds: [.tencentTmt, .volcengineMt, .aliyunMt, .baiduFanyi, .caiyunFanyi, .niuTrans, .youdaoFanyi, .deepLFree]),
+        GroupDef(id: "selfhost", title: String(localized: "自定义大模型与代理"), kinds: [.openAiCompatible, .deepLx]),
     ]
 
     let core: YuyueCore
@@ -2642,10 +2693,10 @@ private struct TranslateProviderAddSheet: View {
                         .foregroundStyle(YYColor.t2)
                         .frame(width: YYUI.s(22), height: YYUI.s(22))
                     VStack(alignment: .leading, spacing: YYUI.s(1)) {
-                        Text("自定义翻译接口")
+                        Text("自定义 HTTP 接口")
                             .font(YYUI.font(11.5, .medium))
                             .foregroundStyle(YYColor.t1)
-                        Text("兼容 DeepLX、LibreTranslate 或任意 HTTP JSON 翻译接口")
+                        Text("LibreTranslate 或其他自定义 JSON 翻译接口")
                             .font(YYUI.font(10))
                             .foregroundStyle(YYColor.t3)
                             .lineLimit(1)
@@ -2670,7 +2721,7 @@ private struct TranslateProviderAddSheet: View {
         if translateKindNeedsSecret(kind) && apiSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return false
         }
-        if kind == .customHttp && endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if translateKindRequiresEndpoint(kind) && endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return false
         }
         return true
@@ -2723,7 +2774,7 @@ private struct TranslateProviderAddSheet: View {
                                     if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                         return String(localized: "先填名称")
                                     }
-                                    if kind == .customHttp && endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    if translateKindRequiresEndpoint(kind) && endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                         return String(localized: "先填地址")
                                     }
                                     return translateKindNeedsKey(kind) ? String(localized: "先填密钥") : String(localized: "先填必填项")
@@ -2749,7 +2800,7 @@ private struct TranslateProviderAddSheet: View {
                     }
 
                     if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        && (kind != .customHttp || !endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        && (!translateKindRequiresEndpoint(kind) || !endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         && !checking {
                         Button("跳过检查，直接添加") {
                             saveProvider(kind, latencyMs: nil)

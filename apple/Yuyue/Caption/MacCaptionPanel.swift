@@ -1917,7 +1917,7 @@ private struct MacCaptionOverlayRoot: View {
                 engine.updateStyleParam("dockSide", value: isLeftDock ? "right" : "left")
             }
         }
-        Button(String(localized: "切换为灵动岛")) {
+        Button(String(localized: "切换为顶部胶囊")) {
             controller.closePopover()
             engine.setPresentationMode(.island)
         }
@@ -2682,7 +2682,7 @@ private struct MacCaptionQuickSheet: View {
                     onClose()
                     engine.setPresentationMode(.island)
                 } label: {
-                    Text(String(localized: "切灵动岛"))
+                    Text(String(localized: "切顶部胶囊"))
                         .font(.yy(size: 11, weight: .medium))
                         .foregroundStyle(YYColor.t1)
                         .lineLimit(1)
@@ -2692,7 +2692,7 @@ private struct MacCaptionQuickSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(border, lineWidth: 0.75))
                 }
                 .buttonStyle(.plain)
-                .help(String(localized: "切换至顶部刘海 / 灵动岛样式"))
+                .help(String(localized: "切换至顶部胶囊样式"))
 
                 Spacer(minLength: 4)
 

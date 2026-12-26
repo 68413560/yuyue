@@ -24,9 +24,9 @@ struct CaptionSettingsNavRow: View {
         let s = engine.settings
         #if os(macOS)
         let enabledDetail: String = engine.presentationMode == .island
-            ? "\(String(localized: "刘海灵动岛")) · \(s.triggerMode.displayName)"
+            ? "\(String(localized: "顶部胶囊")) · \(s.triggerMode.displayName)"
             : "\(s.style.displayName) · \(s.triggerMode.displayName)"
-        let disabledDetail = String(localized: "自由浮卡与刘海灵动岛，支持 17 款同步书词样式")
+        let disabledDetail = String(localized: "自由浮卡与顶部胶囊，支持 17 款同步书词样式")
         #else
         let enabledDetail = "\(s.style.displayName) · \(s.triggerMode.displayName)"
         let disabledDetail = String(localized: "17 款悬浮书词样式与跨应用画中画伴听")
@@ -532,8 +532,8 @@ struct MacCaptionSettingsInspector: View {
     }
 }
 
-/// Live pure-baseline Dynamic Island / Notch preview shown in `MacCaptionSettingsInspector`
-/// whenever the user selects `刘海灵动岛` mode.
+/// Live pure-baseline Top Capsule preview shown in `MacCaptionSettingsInspector`
+/// whenever the user selects `顶部胶囊` mode.
 private struct MacIslandSettingsPreviewCard: View {
     @Environment(\.colorScheme) private var scheme
     private var engine: CaptionEngine { .shared }
@@ -709,10 +709,10 @@ private struct MacIslandSettingsPreviewCard: View {
             )
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(String(localized: "灵动岛说明"))
+                Text(String(localized: "顶部胶囊说明"))
                     .font(.yy(size: 12, weight: .semibold))
                     .foregroundStyle(YYColor.t1)
-                Text(String(localized: "贴顶融入 MacBook 刘海凹槽，悬停即可展开逐词书词与逐句刻度条；点左下角倍速条可一键切速，滚轮滑动也能直接调速。"))
+                Text(String(localized: "支持贴合屏幕顶部边缘（兼容 MacBook 顶部凹槽）或悬浮在菜单栏下方，悬停即可展开逐词字幕与逐句刻度条；点左下角倍速条可快捷切速，滚轮滑动也能直接调速。"))
                     .font(.yy(size: 11))
                     .lineSpacing(3)
                     .foregroundStyle(YYColor.t2)
@@ -736,7 +736,7 @@ private struct MacIslandSettingsPreviewCard: View {
                     engine.toggleEnabledFromUI()
                 } label: {
                     HStack(spacing: 4) {
-                        Text(engine.shouldDisplayOverlay ? String(localized: "隐藏桌面灵动岛") : String(localized: "在桌面显示灵动岛"))
+                        Text(engine.shouldDisplayOverlay ? String(localized: "隐藏顶部胶囊") : String(localized: "在桌面显示顶部胶囊"))
                             .foregroundStyle(YYColor.t1)
                         Image(systemName: engine.shouldDisplayOverlay ? "eye.slash" : "arrow.up.right")
                             .font(.system(size: 10, weight: .medium))
@@ -766,7 +766,7 @@ struct CaptionPresentationTabs: View {
         let current = engine.presentationMode
         HStack(spacing: 2) {
             modeButton(.card, title: String(localized: "自由浮卡"), selected: current == .card)
-            modeButton(.island, title: String(localized: "刘海灵动岛"), selected: current == .island)
+            modeButton(.island, title: String(localized: "顶部胶囊"), selected: current == .island)
         }
         .padding(2.5)
         .background(YYColor.inset, in: .rect(cornerRadius: 9.5))
@@ -923,7 +923,7 @@ struct CaptionSettingsSections: View {
                             HStack(spacing: 4) {
                                 Text(
                                     isMacIsland
-                                        ? (engine.shouldDisplayOverlay ? String(localized: "隐藏灵动岛") : String(localized: "显示灵动岛"))
+                                        ? (engine.shouldDisplayOverlay ? String(localized: "隐藏顶部胶囊") : String(localized: "显示顶部胶囊"))
                                         : (engine.shouldDisplayOverlay ? String(localized: "隐藏浮窗") : String(localized: "在桌面显示"))
                                 )
                                 Image(systemName: engine.shouldDisplayOverlay ? "eye.slash" : "arrow.up.right")
@@ -1014,17 +1014,17 @@ struct CaptionSettingsSections: View {
             if isMacIsland {
                 sectionHeader(
                     String(localized: "形态与展开"),
-                    note: String(localized: "自动适配 MacBook 刘海凹槽与外接显示器")
+                    note: String(localized: "支持贴合屏幕顶部边缘，或悬浮在菜单栏下方")
                 )
                 dividedCard {
                     captionRow(
                         String(localized: "顶部样式"),
-                        detail: String(localized: "贴合刘海融入凹槽，悬浮胶囊停在菜单栏下方")
+                        detail: String(localized: "紧贴顶部会贴合屏幕顶缘（兼容刘海屏），悬浮留白停在菜单栏下方")
                     ) {
                         YYSegments(
                             items: [
-                                (CaptionIslandShape.notch, String(localized: "贴合刘海")),
-                                (.floating, String(localized: "悬浮胶囊")),
+                                (CaptionIslandShape.notch, String(localized: "紧贴顶部")),
+                                (.floating, String(localized: "悬浮留白")),
                             ],
                             selection: Binding(
                                 get: { engine.islandShape },

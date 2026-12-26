@@ -499,7 +499,12 @@ class FloatingCaptionService : Service() {
                     pushFullState(animateLine = false)
                 }
             }
-            loadUrl("file:///android_asset/caption.html")
+            val inlineHtml = CaptionWebBundle.inlineHtml(this@FloatingCaptionService)
+            if (inlineHtml != null) {
+                loadDataWithBaseURL("https://appassets.androidplatform.net/", inlineHtml, "text/html", "utf-8", null)
+            } else {
+                loadUrl("file:///android_asset/caption.html")
+            }
         }
         webView = wv
 
@@ -1559,7 +1564,7 @@ class FloatingCaptionService : Service() {
         menu.menu.add(3, 201, 201, t("切换词效样式"))
         menu.menu.add(
             3, 202, 202,
-            if (CaptionManager.presentationMode == CaptionPresentationMode.ISLAND) t("切换为自由浮卡") else t("切换为灵动岛"),
+            if (CaptionManager.presentationMode == CaptionPresentationMode.ISLAND) t("切换为自由浮卡") else t("切换为顶部胶囊"),
         )
         menu.setOnMenuItemClickListener { item ->
             resetControlsHideTimer()
@@ -2727,7 +2732,7 @@ class FloatingCaptionService : Service() {
                 setTextColor(pal.ink)
             })
             textCol.addView(TextView(this).apply {
-                text = t("选一本书，直接在灵动岛伴听")
+                text = t("选一本书，直接在顶部胶囊伴听")
                 textSize = 11f
                 setTextColor(pal.muted)
             })

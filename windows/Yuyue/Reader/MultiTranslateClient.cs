@@ -207,6 +207,7 @@ public sealed class MultiTranslateClient
         // with a strict character limit and an LLM backend that may alter line breaks.
         kind is TranslateProviderKind.TencentTmt
             or TranslateProviderKind.VolcengineMt
+            or TranslateProviderKind.CaiyunFanyi
             or TranslateProviderKind.DeepLFree;
 
     public async Task<(string?[] Results, string? Error)> TranslateBatchAsync(
@@ -298,10 +299,16 @@ public static class TranslateUI
     public static bool IsFreeLlm(TranslateProviderKind kind) =>
         kind is TranslateProviderKind.ZhipuFree
             or TranslateProviderKind.SiliconFlowFree
-            or TranslateProviderKind.XiaomiMimo;
+            or TranslateProviderKind.XiaomiMimo
+            or TranslateProviderKind.TencentHunyuan;
 
     public static bool HasModel(TranslateProviderKind kind) =>
-        kind == TranslateProviderKind.BilibiliTranslate || IsFreeLlm(kind);
+        kind == TranslateProviderKind.BilibiliTranslate
+            || kind == TranslateProviderKind.OpenAiCompatible
+            || IsFreeLlm(kind);
+
+    private static bool RequiresEndpoint(TranslateProviderKind kind) =>
+        kind is TranslateProviderKind.CustomHttp or TranslateProviderKind.OpenAiCompatible;
 
     public static string ResolveLanguageLabel(string code, TranslateLanguageOption[] languages)
     {
@@ -351,10 +358,17 @@ public static class TranslateUI
                 TranslateProviderKind.ZhipuFree => ("智", Color.FromArgb(255, 37, 99, 235)),
                 TranslateProviderKind.SiliconFlowFree => ("硅", Color.FromArgb(255, 124, 58, 237)),
                 TranslateProviderKind.XiaomiMimo => ("米", Color.FromArgb(255, 255, 105, 0)),
+                TranslateProviderKind.TencentHunyuan => ("混", Color.FromArgb(255, 0, 82, 217)),
                 TranslateProviderKind.TencentTmt => ("腾", Color.FromArgb(255, 0, 110, 255)),
                 TranslateProviderKind.VolcengineMt => ("火", Color.FromArgb(255, 234, 88, 12)),
+                TranslateProviderKind.AliyunMt => ("阿", Color.FromArgb(255, 255, 106, 0)),
                 TranslateProviderKind.BaiduFanyi => ("百", Color.FromArgb(255, 41, 50, 225)),
+                TranslateProviderKind.CaiyunFanyi => ("彩", Color.FromArgb(255, 16, 185, 129)),
+                TranslateProviderKind.NiuTrans => ("牛", Color.FromArgb(255, 2, 132, 199)),
+                TranslateProviderKind.YoudaoFanyi => ("有", Color.FromArgb(255, 225, 29, 72)),
                 TranslateProviderKind.DeepLFree => ("D", dark ? Color.FromArgb(255, 96, 165, 250) : Color.FromArgb(255, 15, 43, 70)),
+                TranslateProviderKind.DeepLx => ("DX", dark ? Color.FromArgb(255, 56, 189, 248) : Color.FromArgb(255, 3, 105, 161)),
+                TranslateProviderKind.OpenAiCompatible => ("AI", Color.FromArgb(255, 15, 118, 110)),
                 TranslateProviderKind.CustomHttp => ("{}", Color.FromArgb(255, 5, 150, 105)),
                 _ => ("译", Color.FromArgb(255, 71, 85, 105)),
             };
@@ -422,14 +436,23 @@ public static class TranslateUI
                     : (string.IsNullOrWhiteSpace(p.Endpoint) ? pricing.Detail : p.Endpoint),
             TranslateProviderKind.MyMemory => hasKey ? L10n.T("已填邮箱 · 每日 5 万字免费") : pricing.Detail,
             TranslateProviderKind.Lingva => string.IsNullOrWhiteSpace(p.Endpoint) ? "https://lingva.ml" : p.Endpoint,
-            TranslateProviderKind.ZhipuFree or TranslateProviderKind.SiliconFlowFree or TranslateProviderKind.XiaomiMimo =>
+            TranslateProviderKind.ZhipuFree or TranslateProviderKind.SiliconFlowFree or TranslateProviderKind.XiaomiMimo or TranslateProviderKind.TencentHunyuan =>
                 hasKey
                     ? $"{L10n.T("已填本机密钥")} · {(string.IsNullOrWhiteSpace(p.BodyTemplate) ? pricing.DefaultModel : p.BodyTemplate.Trim())}"
                     : $"{pricing.Badge} · {L10n.T("未填密钥")}",
+            TranslateProviderKind.OpenAiCompatible =>
+                string.IsNullOrWhiteSpace(p.Endpoint)
+                    ? (string.IsNullOrWhiteSpace(p.BodyTemplate) ? pricing.DefaultModel : p.BodyTemplate.Trim())
+                    : $"{(string.IsNullOrWhiteSpace(p.BodyTemplate) ? pricing.DefaultModel : p.BodyTemplate.Trim())} · {p.Endpoint.Trim()}",
             TranslateProviderKind.TencentTmt => hasKey ? L10n.T("腾讯云 TMT · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
             TranslateProviderKind.VolcengineMt => hasKey ? L10n.T("火山翻译 · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
+            TranslateProviderKind.AliyunMt => hasKey ? L10n.T("阿里翻译 · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
             TranslateProviderKind.BaiduFanyi => hasKey ? L10n.T("百度翻译 · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
-            TranslateProviderKind.DeepLFree => hasKey ? L10n.T("DeepL API · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
+            TranslateProviderKind.CaiyunFanyi => hasKey ? L10n.T("彩云小译 · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
+            TranslateProviderKind.NiuTrans => hasKey ? L10n.T("小牛翻译 · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
+            TranslateProviderKind.YoudaoFanyi => hasKey ? L10n.T("有道翻译 · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
+            TranslateProviderKind.DeepLFree => hasKey ? L10n.T("DeepL · 已配置本机密钥") : $"{pricing.Badge} · {L10n.T("未填密钥")}",
+            TranslateProviderKind.DeepLx => string.IsNullOrWhiteSpace(p.Endpoint) ? "http://127.0.0.1:1188/translate" : p.Endpoint,
             TranslateProviderKind.CustomHttp => string.IsNullOrWhiteSpace(p.Endpoint) ? pricing.Detail : p.Endpoint,
             _ => pricing.Detail,
         };
@@ -1056,14 +1079,21 @@ public static class TranslateUI
             TranslateProviderKind.BilibiliTranslate => L10n.T("bilibili 翻译"),
             TranslateProviderKind.MyMemory => "MyMemory",
             TranslateProviderKind.Lingva => "Lingva",
+            TranslateProviderKind.TencentHunyuan => L10n.T("腾讯混元"),
             TranslateProviderKind.ZhipuFree => L10n.T("智谱 GLM-4-Flash"),
             TranslateProviderKind.SiliconFlowFree => L10n.T("硅基流动免费模型"),
             TranslateProviderKind.XiaomiMimo => L10n.T("小米 MiMo"),
             TranslateProviderKind.TencentTmt => L10n.T("腾讯云翻译"),
             TranslateProviderKind.VolcengineMt => L10n.T("火山翻译"),
+            TranslateProviderKind.AliyunMt => L10n.T("阿里翻译"),
             TranslateProviderKind.BaiduFanyi => L10n.T("百度翻译"),
+            TranslateProviderKind.CaiyunFanyi => L10n.T("彩云小译"),
+            TranslateProviderKind.NiuTrans => L10n.T("小牛翻译"),
+            TranslateProviderKind.YoudaoFanyi => L10n.T("有道翻译"),
             TranslateProviderKind.DeepLFree => "DeepL",
-            _ => L10n.T("自定义添加"),
+            TranslateProviderKind.DeepLx => "DeepLX",
+            TranslateProviderKind.OpenAiCompatible => L10n.T("OpenAI 兼容"),
+            _ => L10n.T("自定义 HTTP 接口"),
         };
 
         static string KindHint(TranslateProviderKind k) => k switch
@@ -1073,14 +1103,21 @@ public static class TranslateUI
             TranslateProviderKind.BilibiliTranslate => L10n.T("B 站开源 Index-Translate 免费公网接口，免密钥开箱即用；默认 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。"),
             TranslateProviderKind.MyMemory => L10n.T("免密钥每日 5,000 字免费；选填邮箱可将免费额度提升至每日 50,000 字。"),
             TranslateProviderKind.Lingva => L10n.T("开源 Google 翻译前端代理；公共节点偶发限流，建议替换为你自己的实例地址。"),
-            TranslateProviderKind.ZhipuFree => L10n.T("智谱开放平台官方永久免费模型（默认 glm-4-flash）；API 密钥仅保存在当前设备，不同步、不上传。"),
+            TranslateProviderKind.TencentHunyuan => L10n.T("腾讯混元 OpenAI 兼容接口（默认 hunyuan-lite 免费，也可填 hunyuan-translation）；密钥仅保存在当前设备。"),
+            TranslateProviderKind.ZhipuFree => L10n.T("智谱开放平台官方永久免费模型（默认 glm-4-flash）；密钥仅保存在当前设备，不同步、不上传。"),
             TranslateProviderKind.SiliconFlowFree => L10n.T("硅基流动官方永久免费模型（默认 Qwen/Qwen2.5-7B-Instruct，也可填 Qwen/Qwen3-8B 等）；密钥仅存本机。"),
             TranslateProviderKind.XiaomiMimo => L10n.T("小米 MiMo 开放平台限时免费模型（默认 mimo-v2-flash）；密钥仅存本机，限时活动以官方公告为准。"),
             TranslateProviderKind.TencentTmt => L10n.T("每月 500 万字符免费额度；SecretId 与 SecretKey 仅保存在当前设备，不同步、不上传。"),
             TranslateProviderKind.VolcengineMt => L10n.T("每月 200 万字符免费额度，支持批量；AccessKeyId 与 SecretAccessKey 仅存本机。"),
+            TranslateProviderKind.AliyunMt => L10n.T("阿里云机器翻译每月 100 万字符免费额度；AccessKeyId 与 AccessKeySecret 仅保存在当前设备。"),
             TranslateProviderKind.BaiduFanyi => L10n.T("百度翻译开放平台每月免费字符额度；APP ID 与密钥仅保存在当前设备。"),
+            TranslateProviderKind.CaiyunFanyi => L10n.T("彩云小译支持中、英、日互译与批量翻译；密钥仅保存在当前设备。"),
+            TranslateProviderKind.NiuTrans => L10n.T("小牛翻译开放平台每日 20 万字符免费；密钥仅保存在当前设备。"),
+            TranslateProviderKind.YoudaoFanyi => L10n.T("有道智云翻译支持词典释义与音标；APP ID 与应用密钥仅保存在当前设备。"),
             TranslateProviderKind.DeepLFree => L10n.T("每月 50 万字符免费，自动识别免费版（以 :fx 结尾）与专业版密钥；密钥仅存本机。"),
-            _ => L10n.T("支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 DeepLX 与 LibreTranslate。"),
+            TranslateProviderKind.DeepLx => L10n.T("填入自建或代理 DeepLX 服务地址即可使用；未开启鉴权时访问密钥留空即可。"),
+            TranslateProviderKind.OpenAiCompatible => L10n.T("填入接口根地址（自动补全 /chat/completions）与模型名，兼容 OpenAI、DeepSeek、通义千问、豆包、中转站与本地 Ollama（本机免密钥可留空）。"),
+            _ => L10n.T("支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 LibreTranslate 或自定义 JSON 翻译接口。"),
         };
 
         Button MakeCardAction(string text, SolidColorBrush foreground)
@@ -1104,21 +1141,24 @@ public static class TranslateUI
 
         UIElement BuildForm(TranslateProviderKind k, bool isAdd)
         {
-            dlg.Title = isAdd ? (k == TranslateProviderKind.CustomHttp ? L10n.T("自定义翻译接口") : KindTitle(k)) : existing!.Name;
+            dlg.Title = isAdd ? KindTitle(k) : existing!.Name;
             var pricing = YuyueCoreMethods.TranslateProviderPricing(k);
             var tc = ThemeHelper.TintColors(library.Prefs.Tint, dark);
             var credsInit = existing is not null ? library.GetTranslateCredentials(existing.Id) : new TranslateCredentials("", "", "");
-            string defName = k == TranslateProviderKind.CustomHttp ? "" : KindTitle(k);
+            string defName = k is TranslateProviderKind.CustomHttp or TranslateProviderKind.OpenAiCompatible ? "" : KindTitle(k);
             string defEndpoint = k switch
             {
                 TranslateProviderKind.TencentTmt => "ap-guangzhou",
                 TranslateProviderKind.Lingva => "https://lingva.ml",
+                TranslateProviderKind.DeepLx => "http://127.0.0.1:1188/translate",
                 _ => "",
             };
             var nameBox = new TextBox
             {
                 Header = L10n.T("名称"),
-                PlaceholderText = k == TranslateProviderKind.CustomHttp ? L10n.T("如「我的 DeepLX」") : L10n.T("显示名称"),
+                PlaceholderText = k == TranslateProviderKind.CustomHttp
+                    ? L10n.T("如「我的 LibreTranslate」")
+                    : (k == TranslateProviderKind.OpenAiCompatible ? L10n.T("如「DeepSeek 翻译」") : L10n.T("显示名称")),
                 Text = isAdd ? defName : existing!.Name,
             };
             string endpointLabel = k switch
@@ -1126,30 +1166,37 @@ public static class TranslateUI
                 TranslateProviderKind.TencentTmt => L10n.T("地域"),
                 TranslateProviderKind.DeepLFree => L10n.T("代理地址（选填）"),
                 TranslateProviderKind.Lingva => L10n.T("实例地址"),
-                TranslateProviderKind.CustomHttp => L10n.T("接口地址"),
-                TranslateProviderKind.BilibiliTranslate or TranslateProviderKind.ZhipuFree or TranslateProviderKind.SiliconFlowFree or TranslateProviderKind.XiaomiMimo
-                    or TranslateProviderKind.VolcengineMt or TranslateProviderKind.BaiduFanyi => L10n.T("接口地址（选填）"),
+                TranslateProviderKind.CustomHttp or TranslateProviderKind.OpenAiCompatible or TranslateProviderKind.DeepLx => L10n.T("接口地址"),
+                TranslateProviderKind.BilibiliTranslate or TranslateProviderKind.ZhipuFree or TranslateProviderKind.SiliconFlowFree or TranslateProviderKind.XiaomiMimo or TranslateProviderKind.TencentHunyuan
+                    or TranslateProviderKind.VolcengineMt or TranslateProviderKind.AliyunMt or TranslateProviderKind.BaiduFanyi or TranslateProviderKind.CaiyunFanyi or TranslateProviderKind.NiuTrans or TranslateProviderKind.YoudaoFanyi => L10n.T("接口地址（选填）"),
                 _ => L10n.T("镜像地址（选填）"),
             };
             var endpointBox = new TextBox
             {
                 Header = endpointLabel,
-                PlaceholderText = k == TranslateProviderKind.CustomHttp ? "http://127.0.0.1:1188/translate" : "",
+                PlaceholderText = k switch
+                {
+                    TranslateProviderKind.DeepLx or TranslateProviderKind.CustomHttp => "http://127.0.0.1:1188/translate",
+                    TranslateProviderKind.OpenAiCompatible => "https://api.openai.com/v1",
+                    _ => "",
+                },
                 Text = isAdd ? defEndpoint : existing!.Endpoint,
             };
             string keyHeader = k switch
             {
                 TranslateProviderKind.TencentTmt => "SecretId",
-                TranslateProviderKind.VolcengineMt => "AccessKeyId",
-                TranslateProviderKind.BaiduFanyi => "APP ID",
+                TranslateProviderKind.VolcengineMt or TranslateProviderKind.AliyunMt => "AccessKeyId",
+                TranslateProviderKind.BaiduFanyi or TranslateProviderKind.YoudaoFanyi => "APP ID",
                 TranslateProviderKind.MyMemory => L10n.T("邮箱（选填，提额至 5 万字/日）"),
-                TranslateProviderKind.CustomHttp => L10n.T("访问密钥（选填）"),
-                _ => L10n.T("API 密钥"),
+                TranslateProviderKind.CustomHttp or TranslateProviderKind.DeepLx => L10n.T("访问密钥（选填）"),
+                TranslateProviderKind.OpenAiCompatible => L10n.T("密钥（本地 Ollama 可留空）"),
+                _ => L10n.T("密钥"),
             };
             string secretHeader = k switch
             {
                 TranslateProviderKind.VolcengineMt => "SecretAccessKey",
-                TranslateProviderKind.BaiduFanyi => L10n.T("密钥"),
+                TranslateProviderKind.AliyunMt => "AccessKeySecret",
+                TranslateProviderKind.BaiduFanyi or TranslateProviderKind.YoudaoFanyi => L10n.T("密钥"),
                 _ => "SecretKey",
             };
             var keyBox = new PasswordBox
@@ -1162,13 +1209,13 @@ public static class TranslateUI
                 Header = keyHeader,
                 Text = isAdd ? "" : credsInit.ApiKey,
             };
-            bool usePlainKey = k is TranslateProviderKind.MyMemory or TranslateProviderKind.TencentTmt or TranslateProviderKind.VolcengineMt or TranslateProviderKind.BaiduFanyi;
+            bool usePlainKey = k is TranslateProviderKind.MyMemory or TranslateProviderKind.TencentTmt or TranslateProviderKind.VolcengineMt or TranslateProviderKind.AliyunMt or TranslateProviderKind.BaiduFanyi or TranslateProviderKind.YoudaoFanyi;
             string CurrentApiKey() => (usePlainKey ? plainKeyBox.Text : keyBox.Password).Trim();
 
             var secretBox = new PasswordBox { Header = secretHeader, Password = isAdd ? "" : credsInit.ApiSecret };
             var modelBox = new TextBox
             {
-                Header = L10n.T("模型（留空使用默认免费模型）"),
+                Header = k == TranslateProviderKind.OpenAiCompatible ? L10n.T("模型") : L10n.T("模型（留空使用默认免费模型）"),
                 PlaceholderText = pricing.DefaultModel,
                 Text = isAdd ? "" : existing!.BodyTemplate,
             };
@@ -1323,22 +1370,33 @@ public static class TranslateUI
                 cardInner.Children.Add(modelBox);
                 cardInner.Children.Add(endpointBox);
             }
+            else if (k == TranslateProviderKind.OpenAiCompatible)
+            {
+                cardInner.Children.Add(endpointBox);
+                cardInner.Children.Add(keyBox);
+                cardInner.Children.Add(modelBox);
+            }
             else if (IsFreeLlm(k))
             {
                 cardInner.Children.Add(keyBox);
                 cardInner.Children.Add(modelBox);
                 cardInner.Children.Add(endpointBox);
             }
-            else if (k is TranslateProviderKind.TencentTmt or TranslateProviderKind.VolcengineMt or TranslateProviderKind.BaiduFanyi)
+            else if (k is TranslateProviderKind.TencentTmt or TranslateProviderKind.VolcengineMt or TranslateProviderKind.AliyunMt or TranslateProviderKind.BaiduFanyi or TranslateProviderKind.YoudaoFanyi)
             {
                 cardInner.Children.Add(plainKeyBox);
                 cardInner.Children.Add(secretBox);
                 cardInner.Children.Add(endpointBox);
             }
-            else if (k == TranslateProviderKind.DeepLFree)
+            else if (k is TranslateProviderKind.CaiyunFanyi or TranslateProviderKind.NiuTrans or TranslateProviderKind.DeepLFree)
             {
                 cardInner.Children.Add(keyBox);
                 cardInner.Children.Add(endpointBox);
+            }
+            else if (k == TranslateProviderKind.DeepLx)
+            {
+                cardInner.Children.Add(endpointBox);
+                cardInner.Children.Add(keyBox);
             }
             else if (k == TranslateProviderKind.MyMemory)
             {
@@ -1421,7 +1479,7 @@ public static class TranslateUI
                     bool filled = hasName
                         && (!pricing.NeedsKey || !string.IsNullOrWhiteSpace(CurrentApiKey()))
                         && (!pricing.NeedsSecret || !string.IsNullOrWhiteSpace(secretBox.Password))
-                        && (k != TranslateProviderKind.CustomHttp || !string.IsNullOrWhiteSpace(endpointBox.Text));
+                        && (!RequiresEndpoint(k) || !string.IsNullOrWhiteSpace(endpointBox.Text));
                     checkAddBtn.IsEnabled = filled;
                     skipBtn.Visibility = hasName ? Visibility.Visible : Visibility.Collapsed;
                 }
@@ -1554,8 +1612,9 @@ public static class TranslateUI
             var groups = new (string Title, TranslateProviderKind[] Kinds)[]
             {
                 (L10n.T("免密钥免费"), [TranslateProviderKind.MicrosoftEdge, TranslateProviderKind.GoogleFree, TranslateProviderKind.BilibiliTranslate, TranslateProviderKind.MyMemory, TranslateProviderKind.Lingva]),
-                (L10n.T("免费 / 限时免费大模型"), [TranslateProviderKind.ZhipuFree, TranslateProviderKind.SiliconFlowFree, TranslateProviderKind.XiaomiMimo]),
-                (L10n.T("官方免费额度"), [TranslateProviderKind.TencentTmt, TranslateProviderKind.VolcengineMt, TranslateProviderKind.BaiduFanyi, TranslateProviderKind.DeepLFree]),
+                (L10n.T("免费 / 限时免费大模型"), [TranslateProviderKind.TencentHunyuan, TranslateProviderKind.ZhipuFree, TranslateProviderKind.SiliconFlowFree, TranslateProviderKind.XiaomiMimo]),
+                (L10n.T("官方免费额度"), [TranslateProviderKind.TencentTmt, TranslateProviderKind.VolcengineMt, TranslateProviderKind.AliyunMt, TranslateProviderKind.BaiduFanyi, TranslateProviderKind.CaiyunFanyi, TranslateProviderKind.NiuTrans, TranslateProviderKind.YoudaoFanyi, TranslateProviderKind.DeepLFree]),
+                (L10n.T("自定义大模型与代理"), [TranslateProviderKind.OpenAiCompatible, TranslateProviderKind.DeepLx]),
             };
             foreach (var (gTitle, gKinds) in groups)
             {
@@ -1602,8 +1661,8 @@ public static class TranslateUI
             }
 
             var footerInner = new StackPanel { Spacing = 1 };
-            footerInner.Children.Add(new TextBlock { Text = $"+  {L10n.T("自定义翻译接口")}", FontSize = 12, Foreground = t1Brush });
-            footerInner.Children.Add(new TextBlock { Text = L10n.T("兼容 DeepLX、LibreTranslate 或任意 HTTP JSON 翻译接口"), FontSize = 10.5, Foreground = t3Brush });
+            footerInner.Children.Add(new TextBlock { Text = $"+  {L10n.T("自定义 HTTP 接口")}", FontSize = 12, Foreground = t1Brush });
+            footerInner.Children.Add(new TextBlock { Text = L10n.T("LibreTranslate 或其他自定义 JSON 翻译接口"), FontSize = 10.5, Foreground = t3Brush });
             var customFooter = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,

@@ -110,7 +110,7 @@ struct AudiobookScreen: View {
 
     private var paper: YYPaper { appearance.paper }
     private var paperAccent: Color {
-        ReaderMediaPalette.accent(for: paper)
+        ReaderMediaPalette.accent(for: paper, tint: tint)
     }
 
     private var liveTranscriptKey: String {
@@ -1328,7 +1328,7 @@ struct AudiobookScreen: View {
         loadingText: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
-        let accent = ReaderMediaPalette.accent(for: paper)
+        let accent = ReaderMediaPalette.accent(for: paper, tint: tint)
         return GlassTool(
             title: title,
             symbol: symbol,
@@ -1338,7 +1338,7 @@ struct AudiobookScreen: View {
             loading: loading,
             loadingText: loadingText,
             accent: accent,
-            soft: ReaderMediaPalette.accentWash(for: paper),
+            soft: ReaderMediaPalette.accentWash(for: paper, tint: tint),
             ink: paper.ink,
             action: action
         )

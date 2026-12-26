@@ -1372,8 +1372,8 @@ public sealed partial class SettingsView
         var capMeta = global::Yuyue.UI.Shell.DesktopCaptionService.GetStyleMeta(capCfg.Style);
         bool capIsland = capSvc.PresentationMode == global::Yuyue.UI.Shell.CaptionPresentationMode.Island;
         string capSummary = capCfg.Enabled
-            ? (capIsland ? L10n.T("刘海灵动岛 · 贴顶悬浮与快捷调速") : $"{L10n.T(capMeta.Name)} · {L10n.T(capMeta.Tag)}")
-            : L10n.T("自由浮卡与刘海灵动岛，支持 17 款同步书词样式");
+            ? (capIsland ? L10n.T("顶部胶囊 · 贴顶悬浮与快捷调速") : $"{L10n.T(capMeta.Name)} · {L10n.T(capMeta.Tag)}")
+            : L10n.T("自由浮卡与顶部胶囊，支持 17 款同步书词样式");
         var capSw = new ToggleSwitch { IsOn = capCfg.Enabled, MinWidth = 0, OnContent = null, OffContent = null };
         capSw.Toggled += (_, _) =>
         {
@@ -1684,6 +1684,40 @@ public sealed partial class SettingsView
 
     private void UpdateVoiceModelCards()
     {
+        if (_neuTtsCard is not null && _neuTtsBtn is not null)
+        {
+            bool unsupported = !NeuTtsVoiceModel.RuntimeAvailable() || _library.NeuTts.State == NeuTtsStateKind.Unsupported;
+            bool neuOk = _library.NeuTts.IsReadyToSpeak;
+            bool neuDl = _library.NeuTts.State == NeuTtsStateKind.Downloading;
+            bool neuFail = _library.NeuTts.State == NeuTtsStateKind.Failed;
+            var desiredNeuStyle = (Style)Application.Current.Resources[(neuOk || neuDl || unsupported) ? "YYFluentButtonStyle" : "YYFluentAccentButtonStyle"];
+            if (!ReferenceEquals(_neuTtsBtn.Style, desiredNeuStyle))
+                _neuTtsBtn.Style = desiredNeuStyle;
+            int neuTotal = Math.Max(22, _library.NeuTts.GetAllSpeakers().Count);
+            _neuTtsBtn.Visibility = neuOk ? Visibility.Collapsed : Visibility.Visible;
+            _neuTtsBtn.Content = unsupported
+                ? L10n.T("当前环境不支持")
+                : neuDl
+                    ? $"{L10n.T("下载中")} {(int)Math.Round(_library.NeuTts.DownloadProgress * 100)}%"
+                    : neuFail
+                        ? L10n.T("重试下载 (67 MB)")
+                        : L10n.T("下载离线模型 (67 MB)");
+            _neuTtsBtn.IsEnabled = !unsupported && !neuOk && !neuDl;
+            if (_neuTtsListenBtn is not null)
+                _neuTtsListenBtn.Visibility = neuOk ? Visibility.Visible : Visibility.Collapsed;
+            if (_neuTtsCancelBtn is not null)
+                _neuTtsCancelBtn.Visibility = neuDl ? Visibility.Visible : Visibility.Collapsed;
+            if (_neuTtsRemoveBtn is not null)
+                _neuTtsRemoveBtn.Visibility = neuOk ? Visibility.Visible : Visibility.Collapsed;
+            _neuTtsCard.Description = unsupported
+                ? L10n.T("当前设备暂不支持 NeuTTS 离线语音引擎（需 x64 AVX2）")
+                : neuOk
+                    ? L10n.Tr($"已就绪 · 9 语 {neuTotal} 个离线音色，断网可用", $"Ready · {neuTotal} offline voices across 9 languages")
+                    : (neuDl || neuFail) && !string.IsNullOrWhiteSpace(_library.NeuTts.StatusMessage)
+                        ? _library.NeuTts.StatusMessage
+                        : L10n.T("9 语超轻量离线神经旁白（中/英/日/韩/法/德/西/意/葡 · 67 MB）");
+        }
+
         if (_kokoroCard is not null && _kokoroBtn is not null)
         {
             bool kokoroOk = _library.Kokoro.IsInstalled;
@@ -1791,6 +1825,11 @@ public sealed partial class SettingsView
 
         if (_storageModelsCard is not null)
         {
+            string neuStatus = _library.NeuTts.IsInstalled
+                ? "已安装 (67 MB)"
+                : _library.NeuTts.State == NeuTtsStateKind.Downloading
+                    ? $"下载中 {(int)Math.Round(_library.NeuTts.DownloadProgress * 100)}%"
+                    : "未下载";
             string kokoroStatus = _library.Kokoro.IsInstalled
                 ? "已安装 (125 MB)"
                 : _library.Kokoro.State == KokoroStateKind.Downloading
@@ -1805,7 +1844,7 @@ public sealed partial class SettingsView
                 : Speech.CohereListener.State == Speech.CohereStateKind.Downloading
                     ? $"下载中 {(int)Math.Round(Speech.CohereListener.DownloadProgress * 100)}%"
                     : "未下载";
-            _storageModelsCard.Description = $"语阅离线语音：{kokoroStatus} · Cohere 2.0 识别：{cohereStatus}";
+            _storageModelsCard.Description = $"NeuTTS 离线语音：{neuStatus} · 语阅离线语音：{kokoroStatus} · Cohere 2.0 识别：{cohereStatus}";
         }
     }
 
@@ -1828,18 +1867,22 @@ public sealed partial class SettingsView
                 string? brand = hit.Kind == SpeechVoiceKind.Cloud && CloudVoiceService.TryParseFullId(hit.Id, out var cp, out _)
                     ? CloudVoiceEntry.ProviderKey(cp)
                     : null;
-                string srcKey = hit.Kind is SpeechVoiceKind.Kokoro or SpeechVoiceKind.BuiltinCard or SpeechVoiceKind.BookCard
-                    ? "kokoro"
-                    : hit.Kind == SpeechVoiceKind.ClonedCard
-                        ? "cloned"
-                        : brand is not null ? $"cloud.{brand}" : "system";
+                string srcKey = hit.Kind == SpeechVoiceKind.NeuTts
+                    ? "neutts"
+                    : hit.Kind is SpeechVoiceKind.Kokoro or SpeechVoiceKind.BuiltinCard or SpeechVoiceKind.BookCard
+                        ? "kokoro"
+                        : hit.Kind == SpeechVoiceKind.ClonedCard
+                            ? "cloned"
+                            : brand is not null ? $"cloud.{brand}" : "system";
                 string glyph = hit.Kind == SpeechVoiceKind.ClonedCard ? "mic" : (brand is not null ? "cloud" : "wave");
                 return (hit.Label.TrimStart('✦', '☁', ' '), brand, glyph, hit.Id, srcKey);
             }
         }
 
-        // Auto fallback resolution matching AudioPlayer.SetVoice("") exact priority: Kokoro -> Free -> Edge -> System
+        // Auto fallback resolution matching AudioPlayer.SetVoice("") exact priority: NeuTTS -> Kokoro -> Free -> Edge -> System
         string lang = isEnglish ? "en" : "zh-Hans";
+        if (_library.NeuTts.IsReadyToSpeak && _library.NeuTts.DefaultNarrator(lang) is { } nDef)
+            return ($"{L10n.T("自动")} · {nDef.Name}（NeuTTS 离线）", null, "wave", nDef.Id, "neutts");
         if (_library.Kokoro.IsInstalled && _library.Kokoro.DefaultNarrator(lang) is { } kDef)
             return ($"{L10n.T("自动")} · {kDef.Name}（Kokoro 离线）", null, "wave", kDef.Id, "kokoro");
         if (_library.CloudVoices.IsConfigured(CloudTtsProvider.Free))
@@ -2089,7 +2132,7 @@ public sealed partial class SettingsView
         voiceHeadRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         voiceHeadRow.Children.Add(new TextBlock
         {
-            Text = $"{L10n.T("声音来源")} ({activeSources.Count + 1})",
+            Text = $"{L10n.T("声音来源")} ({activeSources.Count + 2})",
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = ThemeHelper.Brush(pVoice.T2),
@@ -2183,6 +2226,68 @@ public sealed partial class SettingsView
                 languageFilter: "all",
                 initialSourceFilter: sourceKey);
         }
+
+        // NeuTTS Mini 1 offline 9-language neural voice source card
+        var neuTtsActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var neuTtsListenBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYFluentButtonStyle"],
+            Height = 28,
+            MinHeight = 28,
+            Content = L10n.T("试听音色"),
+            Visibility = Visibility.Collapsed,
+        };
+        neuTtsListenBtn.Click += async (_, _) => await OpenSourceAuditionAsync("neutts", L10n.T("NeuTTS 离线语音"));
+        var neuTtsBtn = new Button();
+        neuTtsBtn.Click += (_, _) =>
+        {
+            _ = _library.NeuTts.DownloadAsync();
+            _ownerWindow.ShowToast("正在后台下载 NeuTTS 离线语音…");
+            UpdateVoiceModelCards();
+        };
+        var neuTtsCancelBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
+            Content = L10n.T("取消"),
+            Visibility = Visibility.Collapsed,
+        };
+        neuTtsCancelBtn.Click += (_, _) =>
+        {
+            _library.NeuTts.CancelDownload();
+            UpdateVoiceModelCards();
+        };
+        var neuTtsRemoveBtn = new Button
+        {
+            Style = (Style)Application.Current.Resources["YYTextActionButtonStyle"],
+            Height = 28,
+            MinHeight = 28,
+            Content = L10n.T("清理"),
+            Foreground = ThemeHelper.Brush(pVoice.Danger),
+            Visibility = Visibility.Collapsed,
+        };
+        neuTtsRemoveBtn.Click += (_, _) =>
+        {
+            _library.NeuTts.DeleteInstalledModel();
+            ShowSettingsSavedToast("已移除 NeuTTS 离线语音模型");
+            RenderActivePage();
+        };
+        neuTtsActs.Children.Add(neuTtsListenBtn);
+        neuTtsActs.Children.Add(neuTtsBtn);
+        neuTtsActs.Children.Add(neuTtsCancelBtn);
+        neuTtsActs.Children.Add(neuTtsRemoveBtn);
+        var neuTtsCard = new FluentSettingsCard(
+            "NeuTTS 离线语音",
+            "9 语超轻量离线神经旁白（中/英/日/韩/法/德/西/意/葡 · 67 MB）",
+            "wave",
+            neuTtsActs,
+            onClick: _library.NeuTts.IsReadyToSpeak ? () => _ = OpenSourceAuditionAsync("neutts", L10n.T("NeuTTS 离线语音")) : null,
+            dark: dark);
+        _neuTtsCard = neuTtsCard;
+        _neuTtsBtn = neuTtsBtn;
+        _neuTtsListenBtn = neuTtsListenBtn;
+        _neuTtsCancelBtn = neuTtsCancelBtn;
+        _neuTtsRemoveBtn = neuTtsRemoveBtn;
+        PageBodyStack.Children.Add(neuTtsCard);
 
         // Kokoro offline neural voice source card
         var kokoroActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };

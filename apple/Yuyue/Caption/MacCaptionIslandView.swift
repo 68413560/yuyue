@@ -925,8 +925,8 @@ struct MacCaptionIslandOverlayView: View {
                     .font(.yy(size: 13.5, weight: .semibold))
                     .foregroundStyle(p.primaryInk)
                 Text(hasBooks
-                     ? String(localized: "点右侧「选书听书」，直接在灵动岛伴听")
-                     : String(localized: "导入书籍后即可开启灵动岛伴听"))
+                     ? String(localized: "点右侧「选书听书」，直接在顶部胶囊伴听")
+                     : String(localized: "导入书籍后即可开启顶部胶囊伴听"))
                     .font(.yy(size: 11))
                     .foregroundStyle(p.mutedInk)
                     .lineLimit(1)
@@ -1173,7 +1173,7 @@ struct MacCaptionIslandOverlayView: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .help(String(localized: "灵动岛快捷设置"))
+                    .help(String(localized: "顶部胶囊设置"))
 
                     Button {
                         engine.hideTemporarily()
@@ -1185,7 +1185,7 @@ struct MacCaptionIslandOverlayView: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .help(String(localized: "隐藏灵动岛"))
+                    .help(String(localized: "隐藏顶部胶囊"))
                 }
             }
             .frame(height: 36)
@@ -1281,7 +1281,7 @@ struct MacCaptionIslandOverlayView: View {
         let ringColor: Color = p.darkSurface ? accent.opacity(0.85) : p.primaryInk.opacity(0.58)
 
         VStack(alignment: .leading, spacing: 9) {
-            // Row 1: 贴合刘海 / 悬浮胶囊
+            // Row 1: 紧贴顶部 / 悬浮留白
             HStack(spacing: 10) {
                 Text(String(localized: "顶部样式"))
                     .font(.yy(size: 11, weight: .medium))
@@ -1289,14 +1289,14 @@ struct MacCaptionIslandOverlayView: View {
                     .frame(width: 48, alignment: .leading)
                 islandSegmentTrack(trackBg: trackBg) {
                     islandSegmentItem(
-                        String(localized: "贴合刘海"),
+                        String(localized: "紧贴顶部"),
                         active: engine.islandShape == .notch,
                         activeBg: activePillBg,
                         activeBorder: activePillBorder,
                         palette: p
                     ) { engine.setIslandShape(.notch) }
                     islandSegmentItem(
-                        String(localized: "悬浮胶囊"),
+                        String(localized: "悬浮留白"),
                         active: engine.islandShape == .floating,
                         activeBg: activePillBg,
                         activeBorder: activePillBorder,
@@ -1728,7 +1728,7 @@ struct MacCaptionIslandOverlayView: View {
         Button(engine.islandCompact == .lyrics ? String(localized: "收起时仅显示封面与声波") : String(localized: "收起时显示单行书词")) {
             engine.setIslandCompact(engine.islandCompact == .lyrics ? .minimal : .lyrics)
         }
-        Button(engine.islandShape == .notch ? String(localized: "切换为悬浮胶囊") : String(localized: "切换为贴合刘海")) {
+        Button(engine.islandShape == .notch ? String(localized: "切换为悬浮留白") : String(localized: "切换为紧贴顶部")) {
             engine.setIslandShape(engine.islandShape == .notch ? .floating : .notch)
         }
         Button(String(localized: "切换为自由浮卡")) {
@@ -1739,7 +1739,7 @@ struct MacCaptionIslandOverlayView: View {
         Button(String(localized: "桌面书词完整设置…")) {
             engine.openCaptionSettings()
         }
-        Button(String(localized: "隐藏灵动岛")) {
+        Button(String(localized: "隐藏顶部胶囊")) {
             engine.hideTemporarily()
         }
     }

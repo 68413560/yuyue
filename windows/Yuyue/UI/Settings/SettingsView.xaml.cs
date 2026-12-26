@@ -136,6 +136,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _searchDebounceTimer?.Stop();
         _library.PrefsSaved -= OnLibraryPrefsSaved;
         _library.ReaderSettingsSaved -= OnLibraryReaderSettingsSaved;
+        _library.NeuTts.StateChanged -= OnVoiceModelStateChanged;
         _library.Kokoro.StateChanged -= OnVoiceModelStateChanged;
         Speech.CohereListener.StateChanged -= OnVoiceModelStateChanged;
         _library.Fonts.Changed -= OnFontShelfChanged;
@@ -176,6 +177,11 @@ public sealed partial class SettingsView : UserControl, ITabContent
     private CancellationTokenSource? _oneDriveAuthCts;
     private CancellationTokenSource? _openRouterAuthCts;
 
+    private FluentSettingsCard? _neuTtsCard;
+    private Button? _neuTtsBtn;
+    private Button? _neuTtsListenBtn;
+    private Button? _neuTtsCancelBtn;
+    private Button? _neuTtsRemoveBtn;
     private FluentSettingsCard? _kokoroCard;
     private Button? _kokoroBtn;
     private Button? _kokoroCancelBtn;
@@ -228,6 +234,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         CaptureSettingsSnapshots();
         _library.PrefsSaved += OnLibraryPrefsSaved;
         _library.ReaderSettingsSaved += OnLibraryReaderSettingsSaved;
+        _library.NeuTts.StateChanged += OnVoiceModelStateChanged;
         _library.Kokoro.StateChanged += OnVoiceModelStateChanged;
         Speech.CohereListener.StateChanged += OnVoiceModelStateChanged;
         _library.Fonts.Changed += OnFontShelfChanged;
@@ -545,6 +552,11 @@ public sealed partial class SettingsView : UserControl, ITabContent
     private void RenderActivePage()
     {
         bool dark = ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        _neuTtsCard = null;
+        _neuTtsBtn = null;
+        _neuTtsListenBtn = null;
+        _neuTtsCancelBtn = null;
+        _neuTtsRemoveBtn = null;
         _kokoroCard = null;
         _kokoroBtn = null;
         _kokoroCancelBtn = null;

@@ -15,6 +15,7 @@ namespace Yuyue.Speech;
 
 public enum SpeechVoiceKind
 {
+    NeuTts,
     Kokoro,
     BuiltinCard,
     ClonedCard,
@@ -127,6 +128,7 @@ public sealed class AudioPlayer : IDisposable
     private const int MaxMediaRecoveryAttempts = 2;
     internal static readonly int[] TransientSynthesisRetryDelaysMs = [1000, 2500];
     private string _language = "zh-Hans";
+    private string? _selectedNeuTtsId;
     private string? _selectedKokoroId;
     private string? _selectedCardId;
     private string? _selectedCloudId;
@@ -202,6 +204,8 @@ public sealed class AudioPlayer : IDisposable
     {
         get
         {
+            if (!string.IsNullOrEmpty(_selectedNeuTtsId))
+                return "local_neutts";
             if (!string.IsNullOrEmpty(_selectedKokoroId))
                 return "local_kokoro";
             if (!string.IsNullOrEmpty(_selectedCloudId) &&
@@ -234,6 +238,8 @@ public sealed class AudioPlayer : IDisposable
 
         if (CloudVoiceService.TryParseFullId(raw, out var cp, out _))
             return CloudVoiceEntry.ProviderKey(cp);
+        if (raw.StartsWith("neutts.", StringComparison.Ordinal))
+            return "local_neutts";
         if (raw.StartsWith("kokoro.", StringComparison.Ordinal))
             return "local_kokoro";
         if (raw.StartsWith("card.", StringComparison.Ordinal) || raw.StartsWith("cloned.", StringComparison.Ordinal))
@@ -252,6 +258,8 @@ public sealed class AudioPlayer : IDisposable
         }
         if (string.IsNullOrWhiteSpace(raw) && library is not null)
         {
+            if (library.NeuTts.IsReadyToSpeak && library.NeuTts.DefaultNarrator(lang) is not null)
+                return "local_neutts";
             if (library.Kokoro.IsInstalled && CardVoiceEngine.SpeaksLanguage(lang) && library.Kokoro.DefaultNarrator(lang) is not null)
                 return "local_kokoro";
             if (library.CloudVoices.IsConfigured(CloudTtsProvider.Free))
@@ -508,6 +516,15 @@ public sealed class AudioPlayer : IDisposable
     {
         var list = new List<SpeechVoiceOption>();
 
+        if (library.NeuTts.IsReadyToSpeak)
+        {
+            foreach (var s in library.NeuTts.GetAllSpeakers())
+            {
+                string? g = s.Gender == CharacterGender.M ? "male" : (s.Gender == CharacterGender.F ? "female" : null);
+                list.Add(new SpeechVoiceOption(s.Id, $"✦ {s.Name}（NeuTTS 离线 · {s.Summary}）", true, SpeechVoiceKind.NeuTts, g, s.Lang));
+            }
+        }
+
         if (library.Kokoro.IsInstalled)
         {
             foreach (var s in library.Kokoro.GetAllSpeakers())
@@ -579,6 +596,7 @@ public sealed class AudioPlayer : IDisposable
 
         if (_library is not null)
         {
+            _library.NeuTts.Ready += OnOfflineModelReady;
             _library.Kokoro.Ready += OnOfflineModelReady;
         }
     }
@@ -598,12 +616,16 @@ public sealed class AudioPlayer : IDisposable
                 }
                 return;
             }
-            if (!string.IsNullOrWhiteSpace(_library.Prefs.GetVoiceForLanguage(_language)) && _library.Kokoro.ReadyOfflineVoice is null)
+            if (!string.IsNullOrWhiteSpace(_library.Prefs.GetVoiceForLanguage(_language))
+                && _library.NeuTts.ReadyOfflineVoice is null
+                && _library.Kokoro.ReadyOfflineVoice is null)
                 return;
-            if (_selectedKokoroId is not null || _selectedCardId is not null)
+            if (_selectedNeuTtsId is not null || _selectedKokoroId is not null || _selectedCardId is not null)
                 return;
 
-            string? candidate = _library.Kokoro.ReadyOfflineVoice
+            string? candidate = _library.NeuTts.ReadyOfflineVoice
+                ?? _library.Kokoro.ReadyOfflineVoice
+                ?? (_library.NeuTts.IsReadyToSpeak ? _library.NeuTts.DefaultNarrator(_language)?.Id : null)
                 ?? (_library.Kokoro.IsInstalled ? _library.Kokoro.DefaultNarrator(_language)?.Id : null);
             if (!string.IsNullOrEmpty(candidate) && ReadyOfflineVoice != candidate)
             {
@@ -619,6 +641,7 @@ public sealed class AudioPlayer : IDisposable
     {
         string? next = ReadyOfflineVoice;
         ReadyOfflineVoice = null;
+        _library?.NeuTts.AcceptReadyOfflineVoice();
         _library?.Kokoro.AcceptReadyOfflineVoice();
         ReadyOfflineVoiceChanged?.Invoke(null);
         if (!string.IsNullOrEmpty(next))
@@ -631,6 +654,7 @@ public sealed class AudioPlayer : IDisposable
     public void DismissReadyOfflineVoice()
     {
         ReadyOfflineVoice = null;
+        _library?.NeuTts.DismissReadyOfflineVoice();
         _library?.Kokoro.DismissReadyOfflineVoice();
         ReadyOfflineVoiceChanged?.Invoke(null);
     }
@@ -1487,7 +1511,7 @@ public sealed class AudioPlayer : IDisposable
         string spec = $"{_language}|{raw}";
         if (_configuredVoiceSpec is not null
             && string.Equals(_configuredVoiceSpec, spec, StringComparison.Ordinal)
-            && (_selectedKokoroId is not null || _selectedCardId is not null || _selectedCloudId is not null || _selectedSystemVoice is not null))
+            && (_selectedNeuTtsId is not null || _selectedKokoroId is not null || _selectedCardId is not null || _selectedCloudId is not null || _selectedSystemVoice is not null))
         {
             return;
         }
@@ -1496,6 +1520,7 @@ public sealed class AudioPlayer : IDisposable
         ClearPrefetch();
         _loadedPlayerSentence = -1;
         _loadedPlayerAudioKey = null;
+        _selectedNeuTtsId = null;
         _selectedKokoroId = null;
         _selectedCardId = null;
         _selectedCloudId = null;
@@ -1512,6 +1537,12 @@ public sealed class AudioPlayer : IDisposable
             var entry = _library?.CloudVoices.GetVoices(cp).FirstOrDefault(x => x.VoiceId == cvId);
             _voiceDisplayName = entry is not null ? $"{entry.DisplayName} · 云端语音" : $"{cvId} · 云端语音";
         }
+        else if (raw.StartsWith("neutts.", StringComparison.Ordinal))
+        {
+            var speaker = _library?.NeuTts.FindSpeaker(raw);
+            _selectedNeuTtsId = speaker?.Id ?? raw;
+            _voiceDisplayName = speaker is not null ? $"{speaker.Name} · NeuTTS 离线" : "NeuTTS 离线";
+        }
         else if (raw.StartsWith("kokoro.", StringComparison.Ordinal))
         {
             var speaker = _library?.Kokoro.FindSpeaker(raw);
@@ -1523,6 +1554,15 @@ public sealed class AudioPlayer : IDisposable
             var card = FindCard(raw);
             _selectedCardId = card?.Id ?? raw;
             _voiceDisplayName = card is not null ? $"{card.Name} · 离线人声" : "离线人声";
+        }
+        else if (string.IsNullOrWhiteSpace(raw) && _library?.NeuTts.IsReadyToSpeak == true && NeuTtsVoiceModel.SupportsLanguage(_language))
+        {
+            var nNarrator = _library.NeuTts.DefaultNarrator(_language);
+            if (nNarrator is not null)
+            {
+                _selectedNeuTtsId = nNarrator.Id;
+                _voiceDisplayName = $"{nNarrator.Name} · NeuTTS 离线";
+            }
         }
         else if (string.IsNullOrWhiteSpace(raw) && _library?.Kokoro.IsInstalled == true && CardVoiceEngine.SpeaksLanguage(_language))
         {
@@ -1550,7 +1590,7 @@ public sealed class AudioPlayer : IDisposable
             KokoroEngine.Instance.Prewarm(_library.Core, _library.Kokoro);
         }
 
-        if (_selectedKokoroId is null && _selectedCardId is null && _selectedCloudId is null)
+        if (_selectedNeuTtsId is null && _selectedKokoroId is null && _selectedCardId is null && _selectedCloudId is null)
         {
             string sysId = raw.StartsWith("sys:", StringComparison.Ordinal) ? raw[4..] : raw;
             var voices = AvailableVoices;
@@ -1584,6 +1624,7 @@ public sealed class AudioPlayer : IDisposable
         _configuredVoiceSpec = null;
         _loadedPlayerSentence = -1;
         _loadedPlayerAudioKey = null;
+        _selectedNeuTtsId = null;
         _selectedKokoroId = null;
         _selectedCardId = null;
         _selectedCloudId = null;
@@ -1685,6 +1726,9 @@ public sealed class AudioPlayer : IDisposable
 
         if (CloudVoiceService.TryParseFullId(norm, out var cp, out _))
             return library.CloudVoices.IsConfigured(cp);
+
+        if (norm.StartsWith("neutts.", StringComparison.Ordinal))
+            return library.NeuTts.IsReadyToSpeak && library.NeuTts.FindSpeaker(norm) is not null;
 
         if (norm.StartsWith("kokoro.", StringComparison.Ordinal))
             return library.Kokoro.IsInstalled && library.Kokoro.FindSpeaker(norm) is not null;
@@ -2443,6 +2487,7 @@ public sealed class AudioPlayer : IDisposable
         else
         {
             lock (ActivePlayersGate) ActivePlayers.Remove(this);
+            _library?.NeuTts.FlushDeferredVoiceIfIdle();
             _library?.Kokoro.FlushDeferredVoiceIfIdle();
             SyncAmbientPlayback(false);
         }
@@ -2666,7 +2711,7 @@ public sealed class AudioPlayer : IDisposable
         if (_singleSentenceMode || !_playing || IsUsingPairedRecording || _sentences.Count == 0) return;
 
         int delayMs = overrideDelayMs
-            ?? ((_selectedKokoroId is not null || _selectedCardId is not null) ? 140 : 0);
+            ?? ((_selectedNeuTtsId is not null || _selectedKokoroId is not null || _selectedCardId is not null) ? 140 : 0);
 
         if (delayMs <= 0)
         {
@@ -2712,7 +2757,7 @@ public sealed class AudioPlayer : IDisposable
         if (_singleSentenceMode || !_playing || IsUsingPairedRecording || _sentences.Count == 0) return;
         // Step mode pre-renders at most the single next sentence (N+1) so pressing Next speaks instantly without queuing ahead.
         // Continuous mode uses a larger lookahead for local neural voices (Kokoro / CardVoice) to keep 15–60s buffered (1:1 Player.swift).
-        int lookaheadCount = _stepBySentence ? 1 : ((_selectedKokoroId is not null || _selectedCardId is not null) ? 4 : 2);
+        int lookaheadCount = _stepBySentence ? 1 : ((_selectedNeuTtsId is not null || _selectedKokoroId is not null || _selectedCardId is not null) ? 4 : 2);
 
         lock (_prefetchLock)
         {
@@ -2802,6 +2847,7 @@ public sealed class AudioPlayer : IDisposable
         _loadedPlayerAudioKey = null;
         lock (ActivePlayersGate) ActivePlayers.Remove(this);
         ReadyOfflineVoice = null;
+        _library?.NeuTts.FlushDeferredVoiceIfIdle();
         _library?.Kokoro.FlushDeferredVoiceIfIdle();
         _currentRawDurationMs = 0;
         _isSleepFading = false;
@@ -2856,6 +2902,7 @@ public sealed class AudioPlayer : IDisposable
         string text, string? overrideVoiceId, CancellationToken ct, string? plainOverride = null, CloudVoiceActing? acting = null, bool reportErrors = true)
     {
         string? cloudId = _selectedCloudId;
+        string? neuTtsId = _selectedNeuTtsId;
         string? kokoroId = _selectedKokoroId;
         string? cardId = _selectedCardId;
         string? sysVoiceId = null;
@@ -2866,18 +2913,28 @@ public sealed class AudioPlayer : IDisposable
             if (CloudVoiceService.TryParseFullId(normOverride, out _, out _))
             {
                 cloudId = normOverride;
+                neuTtsId = null;
+                kokoroId = null;
+                cardId = null;
+            }
+            else if (normOverride.StartsWith("neutts.", StringComparison.Ordinal))
+            {
+                neuTtsId = normOverride;
+                cloudId = null;
                 kokoroId = null;
                 cardId = null;
             }
             else if (normOverride.StartsWith("kokoro.", StringComparison.Ordinal))
             {
                 kokoroId = normOverride;
+                neuTtsId = null;
                 cloudId = null;
                 cardId = null;
             }
             else if (normOverride.StartsWith("card.", StringComparison.Ordinal) || normOverride.StartsWith("cloned.", StringComparison.Ordinal))
             {
                 cardId = normOverride;
+                neuTtsId = null;
                 kokoroId = null;
                 cloudId = null;
             }
@@ -2885,9 +2942,39 @@ public sealed class AudioPlayer : IDisposable
             {
                 sysVoiceId = normOverride[4..];
                 cloudId = null;
+                neuTtsId = null;
                 kokoroId = null;
                 cardId = null;
             }
+        }
+
+        if (!string.IsNullOrEmpty(neuTtsId))
+        {
+            if (_library is null)
+                return null;
+            var speaker = _library.NeuTts.FindSpeaker(neuTtsId)
+                ?? throw new UserFacingException("找不到所选的 NeuTTS 离线语音，请重新选择声音");
+            if (!NeuTtsVoiceModel.RuntimeAvailable())
+                throw new UserFacingException("当前环境暂不支持 NeuTTS 离线语音");
+            if (!_library.NeuTts.IsInstalled)
+                throw new UserFacingException("NeuTTS 离线语音包尚未下载，请先在「设置 · 朗读」中下载");
+            if (!NeuTtsVoiceModel.SupportsLanguage(_language))
+                throw new UserFacingException("当前离线语音暂不支持该语种，请更换音色");
+
+            byte[]? wav;
+            try
+            {
+                wav = await NeuTtsEngineHost.Instance.SynthesizeWavAsync(
+                    _library.NeuTts, _library.DataDir, speaker, text, _language, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (UserFacingException) { throw; }
+            catch (Exception ex)
+            {
+                throw new UserFacingException(UserErrorFormatter.Format(ex, "离线语音朗读暂时中断，请重试或切换其他声音"), ex);
+            }
+            if (wav is { Length: > 44 }) return wav;
+            throw new UserFacingException("离线语音合成失败，请重试或切换其他声音");
         }
 
         if (!string.IsNullOrEmpty(kokoroId))
@@ -3744,6 +3831,7 @@ public sealed class AudioPlayer : IDisposable
         _disposed = true;
         if (_library is not null)
         {
+            _library.NeuTts.Ready -= OnOfflineModelReady;
             _library.Kokoro.Ready -= OnOfflineModelReady;
         }
         try { _tickTimer?.Stop(); } catch { }

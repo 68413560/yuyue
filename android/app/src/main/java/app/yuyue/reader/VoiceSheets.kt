@@ -59,6 +59,8 @@ import app.yuyue.speech.ClonedVoices
 import app.yuyue.speech.CloudVoice
 import app.yuyue.speech.KokoroModel
 import app.yuyue.speech.KokoroVoice
+import app.yuyue.speech.NeuTtsModel
+import app.yuyue.speech.NeuTtsVoice
 import app.yuyue.speech.Player
 import app.yuyue.speech.SystemVoice
 import app.yuyue.speech.Voices
@@ -146,6 +148,89 @@ fun PrepareBetterVoiceRow(core: YuyueCore, dataDir: File, language: String) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { KokoroModel.startDownload(core, dataDir) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PrepareNeuTtsRow(dataDir: File, language: String) {
+    if (!NeuTtsModel.supportsLanguage(language) || NeuTtsModel.deviceUnsupported) return
+    val st = NeuTtsModel.state
+    if (st is NeuTtsModel.State.Ready || NeuTtsModel.installed(dataDir)) return
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(YY.c.bg)
+            .border(0.5.dp, YY.c.line, RoundedCornerShape(10.dp))
+            .padding(horizontal = 11.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when {
+            !NeuTtsModel.runtimeAvailable || st is NeuTtsModel.State.Unsupported -> {
+                Text(t("当前构建暂未内置 NeuTTS 原生推理库"), fontSize = 11.5.sp, color = YY.c.t3, modifier = Modifier.weight(1f))
+            }
+            st is NeuTtsModel.State.Downloading -> {
+                val pct = (st.progress * 100).roundToInt().coerceIn(0, 99)
+                Text(
+                    t("正在下载 NeuTTS 离线语音 %lld%%", pct.toLong()),
+                    fontSize = 11.5.sp,
+                    color = YY.c.t2,
+                    style = YY.tnum,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .width(72.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(YY.c.inset),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(st.progress.toFloat().coerceIn(0.03f, 1f))
+                            .height(3.dp)
+                            .background(YY.tint.accent),
+                    )
+                }
+                Text(
+                    t("取消"),
+                    fontSize = 11.sp,
+                    color = YY.c.t3,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { NeuTtsModel.cancelDownload() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+            st is NeuTtsModel.State.Failed -> {
+                Text(t("NeuTTS 离线语音下载失败"), fontSize = 11.5.sp, color = YY.c.t2, modifier = Modifier.weight(1f))
+                Text(
+                    t("再试"),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = YY.c.danger,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { NeuTtsModel.startDownload(dataDir) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            else -> {
+                Text(t("NeuTTS 离线语音 · 67 MB"), fontSize = 11.5.sp, color = YY.c.t2, modifier = Modifier.weight(1f))
+                Text(
+                    t("下载"),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = YY.tint.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { NeuTtsModel.startDownload(dataDir) }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -355,6 +440,8 @@ fun VoiceGroupsContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val kokoroState = KokoroModel.state
+    val neuTtsState = NeuTtsModel.state
+    var neuTtsVoices by remember { mutableStateOf<List<NeuTtsVoice>>(emptyList()) }
     var kokoroVoices by remember { mutableStateOf<List<KokoroVoice>>(emptyList()) }
     var recommended by remember { mutableStateOf<List<VoiceCard>>(emptyList()) }
     var clonedCards by remember { mutableStateOf<List<VoiceCard>>(emptyList()) }
@@ -392,11 +479,12 @@ fun VoiceGroupsContent(
 
     DisposableEffect(Unit) { onDispose { stopLocalPreview() } }
 
-    LaunchedEffect(language, bookID, refreshKey, resumeTick, kokoroState::class) {
+    LaunchedEffect(language, bookID, refreshKey, resumeTick, kokoroState::class, neuTtsState::class) {
         if (resumeTick > 0) SystemVoice.Engine.refresh(context) else SystemVoice.Engine.init(context)
         ClonedVoices.init(context)
         withContext(Dispatchers.IO) {
             KokoroModel.register(core, dataDir)
+            val neu = NeuTtsModel.voices(dataDir, language)
             val kok = KokoroModel.voices(core, dataDir, language)
             val rec = emptyList<VoiceCard>()
             val cCards = core.cardsCloned()
@@ -405,6 +493,7 @@ fun VoiceGroupsContent(
             val sys = SystemVoice.Engine.voices()
                 .filter { it.speaks(language) }
                 .sortedWith(compareByDescending<SystemVoice> { it.isSystemDefault }.thenByDescending { it.isOffline })
+            neuTtsVoices = neu
             kokoroVoices = kok
             recommended = rec
             clonedCards = cCards
@@ -486,6 +575,7 @@ fun VoiceGroupsContent(
         if (previewFailedKey == key) previewError ?: t("试听暂不可用，请检查网络或稍后再试") else null
 
     val hasFollowRow = roleName != null && onPickFollowNarrator != null
+    val showNeuTts = NeuTtsModel.supportsLanguage(language) && !NeuTtsModel.deviceUnsupported
     val showRecommended = CardVoice.speaksLanguage(language)
 
     if (roleName != null && onPickFollowNarrator != null) {
@@ -510,13 +600,30 @@ fun VoiceGroupsContent(
     }
 
     // 1. 本机离线
+    if (showNeuTts) {
+        NeuTtsVoiceGroupSection(
+            dataDir = dataDir,
+            language = language,
+            neuTtsVoices = neuTtsVoices,
+            roleName = roleName,
+            roles = roles,
+            selectedId = selectedId,
+            readyVoiceId = readyVoiceId,
+            hasAboveSection = hasFollowRow,
+            previewStateOf = ::previewStateOf,
+            previewErrorOf = ::previewErrorOf,
+            onPreview = { playPreview(it) },
+            onPickVoice = onPickVoice,
+        )
+    }
+
     if (showRecommended) {
         val defaultKokoroId = if (language.lowercase().startsWith("en")) "kokoro.af_maple" else "kokoro.zf_001"
         val primaryNarratorId = if (kokoroVoices.isNotEmpty()) defaultKokoroId else if (language.lowercase().startsWith("en")) "card.b.33" else "card.b.01"
         YYLabel(
-            t("本机离线"),
+            t("本机离线 · Kokoro"),
             if (kokoroVoices.isNotEmpty() || recommended.isNotEmpty()) t("跨端离线好声音") else null,
-            top = if (!hasFollowRow) 4.dp else YY.s(18),
+            top = if (!hasFollowRow && !showNeuTts) 4.dp else YY.s(18),
         )
         YYGroup {
             when {
@@ -951,5 +1058,113 @@ internal fun previewSampleLine(raw: String?, language: String): String {
     val cut = cleaned.indexOfAny(breaks, startIndex = minCut)
     if (cut in minCut..maxLen) return cleaned.substring(0, cut + 1)
     return cleaned.take(maxLen)
+}
+
+@Composable
+private fun NeuTtsVoiceGroupSection(
+    dataDir: File,
+    language: String,
+    neuTtsVoices: List<NeuTtsVoice>,
+    roleName: String?,
+    roles: List<CastCharacter>,
+    selectedId: String?,
+    readyVoiceId: String?,
+    hasAboveSection: Boolean,
+    previewStateOf: (String) -> PreviewState,
+    previewErrorOf: (String) -> String?,
+    onPreview: (BookVoice) -> Unit,
+    onPickVoice: (BookVoice) -> Unit,
+) {
+    val st = NeuTtsModel.state
+    YYLabel(
+        t("NeuTTS 离线语音"),
+        if (neuTtsVoices.isNotEmpty()) t("9 语自然离线旁白") else null,
+        top = if (!hasAboveSection) 4.dp else YY.s(18),
+    )
+    YYGroup {
+        when {
+            !NeuTtsModel.runtimeAvailable || st is NeuTtsModel.State.Unsupported -> {
+                row {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("当前构建暂未内置 NeuTTS 原生推理库"), fontSize = 12.sp, color = YY.c.t3)
+                    }
+                }
+            }
+            neuTtsVoices.isEmpty() -> {
+                row {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (st) {
+                            is NeuTtsModel.State.Downloading -> {
+                                val pct = (st.progress * 100).roundToInt().coerceIn(0, 99)
+                                Column(Modifier.weight(1f)) {
+                                    Text(t("正在下载 NeuTTS 离线语音 %lld%%", pct.toLong()), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1, style = YY.tnum)
+                                    Text(t("9 语 22 音色 · 断网可用"), fontSize = 10.5.sp, color = YY.c.t3)
+                                }
+                                YYButton(t("取消"), kind = ButtonKind.Raised, size = ButtonSize.Small) {
+                                    NeuTtsModel.cancelDownload()
+                                }
+                            }
+                            NeuTtsModel.State.Failed -> {
+                                Column(Modifier.weight(1f)) {
+                                    Text(t("NeuTTS 离线语音下载失败"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
+                                    Text(t("检查网络后重试"), fontSize = 10.5.sp, color = YY.c.t3)
+                                }
+                                YYButton(t("再试"), kind = ButtonKind.Main, size = ButtonSize.Small) {
+                                    NeuTtsModel.startDownload(dataDir)
+                                }
+                            }
+                            else -> {
+                                Column(Modifier.weight(1f)) {
+                                    Text(t("NeuTTS 离线语音 · 67 MB"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
+                                    Text(t("9 语 22 音色 · 断网可用"), fontSize = 10.5.sp, color = YY.c.t3)
+                                }
+                                YYButton(t("下载"), kind = ButtonKind.Main, size = ButtonSize.Small) {
+                                    NeuTtsModel.startDownload(dataDir)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                val primaryId = neuTtsVoices.firstOrNull { it.spec.narrator }?.id ?: neuTtsVoices.first().id
+                for (nv in neuTtsVoices) {
+                    val used = roles.filter { it.voiceOverride == nv.id && it.name != roleName }.map { it.name }
+                    val isReady = nv.id == readyVoiceId
+                    val isDef = nv.id == primaryId
+                    val badge = when {
+                        isReady -> t("刚下好")
+                        isDef -> t("默认旁白")
+                        nv.spec.narrator -> t("旁白")
+                        else -> null
+                    }
+                    val sub = if (used.isNotEmpty()) {
+                        t("%@在用", used.joinToString(t("、"))) + " · " + nv.summaryLine
+                    } else {
+                        nv.summaryLine
+                    }
+                    row {
+                        VoiceChoiceRow(
+                            avatar = nv.name.take(1).ifEmpty { "语" },
+                            title = nv.name,
+                            badge = badge,
+                            badgeAccent = isReady || isDef,
+                            subtitle = sub,
+                            selected = selectedId == nv.id,
+                            previewState = previewStateOf(nv.id),
+                            error = previewErrorOf(nv.id),
+                            onPreview = { onPreview(nv) },
+                            onMore = null,
+                            onClick = { onPickVoice(nv) },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 

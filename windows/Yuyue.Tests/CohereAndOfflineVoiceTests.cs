@@ -165,4 +165,17 @@ public sealed class CohereAndOfflineVoiceTests
         Assert.Single(global);
         Assert.Equal(hf, global[0]);
     }
+
+    [Fact]
+    public void NeuTtsVoiceModelLanguageNormalizationAndEngineClassificationWork()
+    {
+        Assert.True(NeuTtsVoiceModel.SupportsLanguage("zh-Hans"));
+        Assert.True(NeuTtsVoiceModel.SupportsLanguage("en-GB"));
+        Assert.True(NeuTtsVoiceModel.SupportsLanguage("ja-JP"));
+        Assert.False(NeuTtsVoiceModel.SupportsLanguage("th"));
+        Assert.Equal("zh", NeuTtsVoiceModel.PrimaryLanguage("zh-Hans"));
+        Assert.Equal("en-GB", NeuTtsVoiceModel.NormalizeLanguage("en_GB"));
+        Assert.Equal("local_neutts", AudioPlayer.ResolveTtsEngineKey(null, "neutts.mei", "zh"));
+        Assert.Equal("local_neutts", AirTrafficClient.NormalizeTtsEngine("neutts.mei"));
+    }
 }

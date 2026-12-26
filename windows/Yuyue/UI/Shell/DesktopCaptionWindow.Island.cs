@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
@@ -17,27 +16,20 @@ using Yuyue.Design;
 namespace Yuyue.UI.Shell;
 
 /// <summary>
-/// Pure-baseline top-docked Notch / Dynamic Island mode for <see cref="DesktopCaptionWindow"/>:
-/// compact ears / live sweeping lyric chin, hover-expand or click-expand into the baseline `.la` card,
-/// maximize-window dodge (auto-shrinks to a slim top bar when a maximized app is underneath),
-/// clean clickable sentence tick bar / segmented audiobook bar (zero highlight button/dots),
-/// and inline 1-tap speed preset strip + mouse-wheel speed stepping.
+/// Frameless transparent top-capsule presentation mode for <see cref="DesktopCaptionWindow"/>:
+/// bezel-attached hanging silhouette with smooth concave quarter-circle top shoulders or
+/// detached floating pill, fullscreen auto-hide, maximized/snapped top-center dodge, top-edge
+/// hover reach with dwell/leave hysteresis, non-activating click controls, live token-sweeping
+/// serif captions, clickable sentence tick bar, and inline speed preset strip.
 /// </summary>
 public sealed partial class DesktopCaptionWindow
 {
-    private const uint MONITOR_DEFAULTTONEAREST = 2;
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsZoomed(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+    private const long IslandHoverDwellMs = 180;
+    private const long IslandHoverLeaveDelayMs = 280;
+    private const long IslandScreenPollIntervalMs = 240;
 
     private CaptionPresentationMode? _builtPresentationMode;
+    private CaptionIslandShape? _builtIslandShape;
     private bool? _builtIslandExpanded;
     private bool? _builtIslandSpeedStripOpen;
     private bool? _builtIslandSettingsOpen;
@@ -48,8 +40,12 @@ public sealed partial class DesktopCaptionWindow
     private bool _islandSpeedStripOpen;
     private bool _islandSettingsOpen;
     private bool _islandMaxDodged;
-    private DispatcherTimer? _islandHoverEnterTimer;
-    private DispatcherTimer? _islandHoverLeaveTimer;
+    private bool _islandFullscreenHidden;
+    private readonly TopCapsuleHoverDwell _islandHoverDwell = new();
+    private long? _islandLeaveStartedMs;
+    private long _lastScreenStatePollMs;
+    private RectInt32? _islandEnvelopeRect;
+    private TopCapsuleEnvelopeLayout? _islandLastLayout;
     private DispatcherTimer? _islandEqTimer;
     private int _islandEqPhase;
 
@@ -65,19 +61,35 @@ public sealed partial class DesktopCaptionWindow
     private BackdropPalette ResolveIslandBackdrop()
     {
         var basePal = ResolveBackdrop(hovered: _islandExpanded || HasOpenPopover);
-        if (_service.Backdrop == CaptionBackdropPreset.Frost && !IsDarkTheme && _service.IslandShape == CaptionIslandShape.Notch)
+        bool isNotch = _service.IslandShape == CaptionIslandShape.Notch;
+        if (_service.Backdrop == CaptionBackdropPreset.Frost && !IsDarkTheme && isNotch)
         {
-            byte a = (byte)Math.Round(Math.Clamp(_service.BackdropOpacity, 0.88, 0.96) * 255.0);
+            byte a = (byte)Math.Round(Math.Clamp(_service.BackdropOpacity, 0.97, 0.99) * 255.0);
             return new BackdropPalette(
                 DarkSurface: true,
                 Fill: Color.FromArgb(a, 14, 17, 15),
-                Border: Color.FromArgb(46, 255, 255, 255),
+                Border: Color.FromArgb(42, 255, 255, 255),
                 Ink: Color.FromArgb(255, 241, 240, 232),
                 Muted: Color.FromArgb(168, 226, 232, 224),
                 Pill: Color.FromArgb(34, 255, 255, 255),
                 Hairline: Color.FromArgb(40, 255, 255, 255),
                 Accent: Color.FromArgb(255, 159, 211, 174));
         }
+
+        // Keep bezel-attached notch surfaces rich and opaque enough so underlying controls never ghost through lyrics.
+        if (isNotch)
+        {
+            byte minAlpha = (byte)Math.Round(Math.Clamp(_service.BackdropOpacity, 0.97, 0.99) * 255.0);
+            byte a = Math.Max(basePal.Fill.A, minAlpha);
+            basePal = basePal with { Fill = Color.FromArgb(a, basePal.Fill.R, basePal.Fill.G, basePal.Fill.B) };
+        }
+        else
+        {
+            byte minAlpha = (byte)Math.Round(Math.Clamp(_service.BackdropOpacity, 0.86, 0.96) * 255.0);
+            byte a = Math.Max(basePal.Fill.A, minAlpha);
+            basePal = basePal with { Fill = Color.FromArgb(a, basePal.Fill.R, basePal.Fill.G, basePal.Fill.B) };
+        }
+
         if (basePal.DarkSurface && _service.Backdrop is CaptionBackdropPreset.Pine or CaptionBackdropPreset.Obsidian or CaptionBackdropPreset.Frost)
         {
             return basePal with { Accent = Color.FromArgb(255, 159, 211, 174) };
@@ -110,48 +122,19 @@ public sealed partial class DesktopCaptionWindow
 
     private void HandleIslandPointerEntered()
     {
-        if (!IsIslandMode || _service.Locked) return;
-        _islandHoverLeaveTimer?.Stop();
+        if (!IsIslandMode || _service.Locked || _islandFullscreenHidden) return;
+        _islandLeaveStartedMs = null;
         if (_islandMaxDodged)
         {
             _islandMaxDodged = false;
             RebuildIslandAndSync();
         }
-        if (_service.IslandHoverExpand && !_islandExpanded)
-        {
-            _islandHoverEnterTimer ??= CreateOneShotTimer(150, () =>
-            {
-                if (_hovered && IsIslandMode && !_service.Locked)
-                    SetIslandExpanded(true);
-            });
-            _islandHoverEnterTimer.Stop();
-            _islandHoverEnterTimer.Start();
-        }
     }
 
     private void HandleIslandPointerExited()
     {
-        if (!IsIslandMode) return;
-        _islandHoverEnterTimer?.Stop();
-        if (!_islandExpanded || HasOpenPopover || _islandSettingsOpen) return;
-        _islandHoverLeaveTimer ??= CreateOneShotTimer(260, () =>
-        {
-            if (!_hovered && !HasOpenPopover && !_islandSettingsOpen && IsIslandMode)
-                SetIslandExpanded(false);
-        });
-        _islandHoverLeaveTimer.Stop();
-        _islandHoverLeaveTimer.Start();
-    }
-
-    private DispatcherTimer CreateOneShotTimer(int delayMs, Action callback)
-    {
-        var t = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(delayMs) };
-        t.Tick += (sender, _) =>
-        {
-            ((DispatcherTimer)sender!).Stop();
-            if (!_closed) callback();
-        };
-        return t;
+        // Leave collapse is coordinated via real screen coordinates in PollIslandPresenceAndScreenState
+        // so moving across child controls or popovers never flickers.
     }
 
     private void SetIslandExpanded(bool expanded)
@@ -163,7 +146,25 @@ public sealed partial class DesktopCaptionWindow
         }
         if (_islandExpanded == expanded) return;
         _islandExpanded = expanded;
+        _islandLeaveStartedMs = null;
         RebuildIslandAndSync();
+        if (expanded)
+        {
+            YYMotion.AnimatePopoverEnter(
+                _islandStage,
+                anchorX: 0.5f,
+                anchorY: 0.0f,
+                fromY: -4.0f,
+                reduced: YYMotion.IsReducedMotion(),
+                durationMs: YYDuration.PopoverMs);
+        }
+    }
+
+    private void CollapseIslandManually()
+    {
+        _islandHoverDwell.BlockUntilLeave();
+        _islandLeaveStartedMs = null;
+        SetIslandExpanded(false);
     }
 
     private void ToggleIslandSpeedStrip()
@@ -190,32 +191,127 @@ public sealed partial class DesktopCaptionWindow
         SyncGeometry(snap: false);
     }
 
-    private void PollIslandMaximizeDodge()
+    private void PollIslandPresenceAndScreenState()
     {
-        if (!IsIslandMode || !_service.IslandMaxDodge || _islandExpanded || HasOpenPopover || _hovered)
+        if (!IsIslandMode)
         {
+            if (_islandMaxDodged || _islandFullscreenHidden)
+            {
+                _islandMaxDodged = false;
+                _islandFullscreenHidden = false;
+                ApplyWindowAlpha();
+            }
+            return;
+        }
+        if (AppWindow is null) return;
+
+        IntPtr myHwnd = _hwnd != IntPtr.Zero ? _hwnd : WindowNative.GetWindowHandle(this);
+        if (myHwnd == IntPtr.Zero) return;
+
+        long nowMs = Environment.TickCount64;
+        var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
+
+        bool inHoverZone = false;
+        if (!_islandFullscreenHidden && !_pauseFaded && GetCursorPos(out var pt))
+        {
+            if (_islandLastLayout is TopCapsuleEnvelopeLayout lay)
+            {
+                inHoverZone = TopCapsuleHoverDwell.IsPointInTopHoverZone(
+                    pt.X, pt.Y,
+                    lay.ScreenLeft, lay.ScreenTop, lay.ScreenRight, lay.ScreenBottom,
+                    display.OuterBounds.Y);
+            }
+            else if (GetWindowRect(myHwnd, out var rc))
+            {
+                inHoverZone = TopCapsuleHoverDwell.IsPointInTopHoverZone(
+                    pt.X, pt.Y,
+                    rc.Left, rc.Top, rc.Right, rc.Bottom,
+                    display.OuterBounds.Y);
+            }
+        }
+
+        // Throttled Z-order monitor scan for fullscreen auto-hide and maximize/snap dodge.
+        if (nowMs - _lastScreenStatePollMs >= IslandScreenPollIntervalMs)
+        {
+            _lastScreenStatePollMs = nowMs;
+            try
+            {
+                var screenState = TopCapsuleScreenState.QueryMonitorScreenState(myHwnd, display.OuterBounds);
+                if (_islandFullscreenHidden != screenState.IsFullscreen)
+                {
+                    _islandFullscreenHidden = screenState.IsFullscreen;
+                    if (_islandFullscreenHidden)
+                    {
+                        ClosePopovers();
+                        _islandHoverDwell.Reset();
+                        _islandLeaveStartedMs = null;
+                        if (_islandExpanded)
+                        {
+                            _islandExpanded = false;
+                            _islandSpeedStripOpen = false;
+                            _islandSettingsOpen = false;
+                            RebuildIslandAndSync();
+                        }
+                    }
+                    ApplyWindowAlpha();
+                    if (_islandFullscreenHidden) return;
+                }
+
+                bool shouldDodge = !_islandFullscreenHidden
+                    && _service.IslandMaxDodge
+                    && !_islandExpanded
+                    && !HasOpenPopover
+                    && !inHoverZone
+                    && !_hovered
+                    && screenState.IsMaximizedOrSnapped;
+
+                if (_islandMaxDodged != shouldDodge)
+                {
+                    _islandMaxDodged = shouldDodge;
+                    RebuildIslandAndSync();
+                }
+            }
+            catch { }
+        }
+
+        if (_islandFullscreenHidden || _pauseFaded || _service.Locked)
+        {
+            _islandHoverDwell.Reset();
+            _islandLeaveStartedMs = null;
+            return;
+        }
+
+        if (inHoverZone)
+        {
+            _islandLeaveStartedMs = null;
             if (_islandMaxDodged)
             {
                 _islandMaxDodged = false;
                 RebuildIslandAndSync();
             }
-            return;
-        }
-        try
-        {
-            IntPtr myHwnd = _hwnd != IntPtr.Zero ? _hwnd : WindowNative.GetWindowHandle(this);
-            IntPtr fg = GetForegroundWindow();
-            bool shouldDodge = fg != IntPtr.Zero
-                && fg != myHwnd
-                && IsZoomed(fg)
-                && MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(myHwnd, MONITOR_DEFAULTTONEAREST);
-            if (_islandMaxDodged != shouldDodge)
+            if (_service.IslandHoverExpand && !_islandExpanded)
             {
-                _islandMaxDodged = shouldDodge;
-                RebuildIslandAndSync();
+                if (_islandHoverDwell.Update(inside: true, nowMs, IslandHoverDwellMs))
+                    SetIslandExpanded(true);
             }
         }
-        catch { }
+        else
+        {
+            _islandHoverDwell.Update(inside: false, nowMs, IslandHoverDwellMs);
+            if (_islandExpanded && !HasOpenPopover && !_islandSettingsOpen)
+            {
+                _islandLeaveStartedMs ??= nowMs;
+                if (nowMs - _islandLeaveStartedMs.Value >= IslandHoverLeaveDelayMs)
+                {
+                    _islandLeaveStartedMs = null;
+                    SetIslandExpanded(false);
+                }
+            }
+            else
+            {
+                _islandLeaveStartedMs = null;
+            }
+        }
     }
 
     private (double Width, double Height) IslandDimensions()
@@ -230,29 +326,86 @@ public sealed partial class DesktopCaptionWindow
         }
         if (_islandMaxDodged)
         {
-            return (168.0, 12.0);
+            return (116.0, 5.0);
         }
-        if (isIdle || _service.IslandCompact == CaptionIslandCompactMode.Minimal)
+        if (isIdle)
         {
-            return (220.0, 36.0);
+            return (164.0, 30.0);
         }
-        return (376.0, 72.0);
+        if (_service.IslandCompact == CaptionIslandCompactMode.Minimal)
+        {
+            return (184.0, 32.0);
+        }
+        return (352.0, 62.0);
     }
 
     private void SyncIslandGeometry(double scale)
     {
         if (AppWindow is null) return;
         var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
-        var bounds = _service.IslandShape == CaptionIslandShape.Notch ? display.OuterBounds : display.WorkArea;
-        var (wDip, hDip) = IslandDimensions();
-        int wPx = Math.Max(48, (int)Math.Round(wDip * scale));
-        int hPx = Math.Max(10, (int)Math.Round(hDip * scale));
-        int xPx = bounds.X + Math.Max(0, (bounds.Width - wPx) / 2);
-        int yPx = _service.IslandShape == CaptionIslandShape.Notch
-            ? bounds.Y
-            : bounds.Y + (int)Math.Round(8 * scale);
+        bool topFlush = _service.IslandShape == CaptionIslandShape.Notch;
+        var (bodyWDip, hDip) = IslandDimensions();
+        bool useShoulders = topFlush && !_islandMaxDodged;
+        double shoulderDip = useShoulders ? TopCapsuleShapeGeometry.ShoulderSizeDip : 0.0;
+        double totalWDip = bodyWDip + shoulderDip * 2.0;
+        double topOffsetDip = topFlush ? 0.0 : TopCapsuleShapeGeometry.FloatingTopOffsetDip;
 
-        AppWindow.MoveAndResize(new RectInt32(xPx, yPx, wPx, hPx));
+        var layout = TopCapsuleShapeGeometry.ComputeEnvelopeLayout(
+            display.OuterBounds,
+            scale,
+            totalWDip,
+            hDip,
+            shoulderDip,
+            topOffsetDip);
+        _islandLastLayout = layout;
+
+        var envRect = new RectInt32(layout.EnvelopeX, layout.EnvelopeY, layout.EnvelopeWidth, layout.EnvelopeHeight);
+        if (_islandEnvelopeRect != envRect)
+        {
+            _islandEnvelopeRect = envRect;
+            AppWindow.MoveAndResize(envRect);
+            if (_hwnd != IntPtr.Zero)
+            {
+                TransparentWindowBackdrop.ApplyFramelessStyles(_hwnd);
+                TransparentWindowBackdrop.ClearClientDc(_hwnd);
+            }
+        }
+
+        _islandStage.HorizontalAlignment = HorizontalAlignment.Center;
+        _islandStage.VerticalAlignment = VerticalAlignment.Top;
+        _islandStage.Width = totalWDip;
+        _islandStage.Height = hDip;
+        _islandStage.Margin = new Thickness(0, topOffsetDip, 0, 0);
+
+        if (topFlush)
+        {
+            double bottomRadiusDip = _islandMaxDodged ? 3.5 : (_islandExpanded ? 20.0 : 14.0);
+            _islandOutlinePath.Visibility = Visibility.Visible;
+            _islandOutlinePath.Width = totalWDip;
+            _islandOutlinePath.Height = hDip;
+            _islandOutlinePath.Data = TopCapsuleShapeGeometry.BuildNotchOutlineGeometry(
+                totalWDip, hDip, shoulderDip, bottomRadiusDip);
+
+            _islandRimPath.Width = totalWDip;
+            _islandRimPath.Height = hDip;
+            _islandRimPath.Data = TopCapsuleShapeGeometry.BuildNotchOpenRimGeometry(
+                totalWDip, hDip, shoulderDip, bottomRadiusDip);
+
+            _cardBorder.Margin = new Thickness(shoulderDip, 0, shoulderDip, 0);
+            _cardBorder.CornerRadius = new CornerRadius(0, 0, bottomRadiusDip, bottomRadiusDip);
+            _cardBorder.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            _islandOutlinePath.Visibility = Visibility.Collapsed;
+            _islandRimPath.Visibility = Visibility.Collapsed;
+            _cardBorder.Margin = new Thickness(0);
+            _cardBorder.CornerRadius = new CornerRadius(_islandExpanded ? 20 : 15);
+            _cardBorder.BorderThickness = new Thickness(1);
+        }
+
+        if (_hwnd != IntPtr.Zero)
+            TopCapsuleShapeGeometry.ApplyCapsuleWindowRegion(_hwnd, layout);
     }
 
     private void BuildIslandLayout(bool isIdle)
@@ -285,42 +438,73 @@ public sealed partial class DesktopCaptionWindow
         var accent = IslandAccent(pal);
         var live = _service.DisplayLine;
 
-        // Maximize-dodged slim non-intrusive bar at top center
+        // Maximize/snap-dodged slim non-intrusive hairline at top center
         if (_islandMaxDodged && !_islandExpanded)
         {
-            _cardBody.Padding = new Thickness(12, 0, 12, 0);
-            var bar = new Border
+            _cardBody.Padding = new Thickness(0);
+            var hit = new Grid
             {
-                Height = 4,
-                Width = 56,
-                CornerRadius = new CornerRadius(2),
-                Background = new SolidColorBrush(accent),
-                Opacity = 0.72,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Background = new SolidColorBrush(Colors.Transparent),
             };
-            _cardBody.Children.Add(bar);
+            hit.Tapped += (_, e) =>
+            {
+                e.Handled = true;
+                _islandMaxDodged = false;
+                SetIslandExpanded(true);
+            };
+            if (_service.IsSessionActive && _service.IsPlaying)
+            {
+                hit.Children.Add(new Border
+                {
+                    Height = 2.0,
+                    Width = 28.0,
+                    CornerRadius = new CornerRadius(1.0),
+                    Background = new SolidColorBrush(accent),
+                    Opacity = 0.85,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
+            _cardBody.Children.Add(hit);
             return;
         }
 
-        // Compact Ears / Live Lyric Chin
+        // Compact Top Capsule / Live Lyric Row (centered without a fake notch gap on Windows)
         if (!_islandExpanded)
         {
-            _cardBody.Padding = new Thickness(14, 5, 14, 5);
-            _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
+            _cardBody.Padding = new Thickness(12, 4, 12, 4);
+            _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
             bool showChin = !isIdle && _service.IslandCompact == CaptionIslandCompactMode.Lyrics;
             if (showChin)
                 _cardBody.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            var earRow = new Grid { ColumnSpacing = 8 };
-            earRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            earRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            earRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            earRow.Tapped += (_, e) => { e.Handled = true; SetIslandExpanded(true); };
-
             if (isIdle)
             {
-                earRow.Children.Add(new TextBlock
+                var idleHit = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Background = new SolidColorBrush(Colors.Transparent),
+                };
+                idleHit.Tapped += (_, e) => { e.Handled = true; SetIslandExpanded(true); };
+                var idlePill = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 7,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                idlePill.Children.Add(new Border
+                {
+                    Width = 6,
+                    Height = 6,
+                    CornerRadius = new CornerRadius(3),
+                    Background = new SolidColorBrush(accent),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                idlePill.Children.Add(new TextBlock
                 {
                     Text = L10n.T("语阅伴听"),
                     FontSize = 11.5,
@@ -328,52 +512,90 @@ public sealed partial class DesktopCaptionWindow
                     Foreground = new SolidColorBrush(pal.Ink),
                     VerticalAlignment = VerticalAlignment.Center,
                 });
-                var pickLbl = new TextBlock
+                idlePill.Children.Add(new Border
+                {
+                    Width = 1,
+                    Height = 10,
+                    Background = new SolidColorBrush(pal.Hairline),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                idlePill.Children.Add(new TextBlock
                 {
                     Text = L10n.T("选书"),
                     FontSize = 11,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(accent),
                     VerticalAlignment = VerticalAlignment.Center,
+                });
+                idleHit.Children.Add(idlePill);
+                _cardBody.Children.Add(idleHit);
+            }
+            else if (!showChin)
+            {
+                var minHit = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Background = new SolidColorBrush(Colors.Transparent),
                 };
-                Grid.SetColumn(pickLbl, 2);
-                earRow.Children.Add(pickLbl);
+                minHit.Tapped += (_, e) => { e.Handled = true; SetIslandExpanded(true); };
+                var minPill = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 7,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                minPill.Children.Add(BuildIslandCover(live.IsUnpairedAudiobook ? 16 : 12, live.IsUnpairedAudiobook ? 16 : 18, live.IsUnpairedAudiobook, pal.DarkSurface));
+                minPill.Children.Add(new TextBlock
+                {
+                    Text = string.IsNullOrEmpty(live.BookTitle) ? L10n.T("语阅") : live.BookTitle,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = new SolidColorBrush(pal.Ink),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MaxWidth = 96,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                minPill.Children.Add(BuildIslandEqualizer(accent, maxHeight: 10));
+                minHit.Children.Add(minPill);
+                _cardBody.Children.Add(minHit);
             }
             else
             {
+                var earRow = new Grid { ColumnSpacing = 8 };
+                earRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                earRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                earRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                earRow.Tapped += (_, e) => { e.Handled = true; SetIslandExpanded(true); };
+
                 var leftWing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
-                leftWing.Children.Add(BuildIslandCover(live.IsUnpairedAudiobook ? 18 : 14, live.IsUnpairedAudiobook ? 18 : 20, live.IsUnpairedAudiobook, pal.DarkSurface));
-                if (!showChin)
+                leftWing.Children.Add(BuildIslandCover(live.IsUnpairedAudiobook ? 16 : 12, live.IsUnpairedAudiobook ? 16 : 18, live.IsUnpairedAudiobook, pal.DarkSurface));
+                leftWing.Children.Add(new TextBlock
                 {
-                    leftWing.Children.Add(new TextBlock
-                    {
-                        Text = string.IsNullOrEmpty(live.BookTitle) ? L10n.T("语阅") : live.BookTitle,
-                        FontSize = 11,
-                        FontWeight = FontWeights.Medium,
-                        Foreground = new SolidColorBrush(pal.Ink),
-                        VerticalAlignment = VerticalAlignment.Center,
-                        MaxWidth = 116,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                    });
-                }
+                    Text = string.IsNullOrEmpty(live.BookTitle) ? L10n.T("语阅") : live.BookTitle,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = new SolidColorBrush(pal.Muted),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MaxWidth = 160,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
                 earRow.Children.Add(leftWing);
 
                 var rightWing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                if (showChin)
+                rightWing.Children.Add(new TextBlock
                 {
-                    rightWing.Children.Add(new TextBlock
-                    {
-                        Text = DesktopCaptionService.RateLabel(_service.PlaybackRate),
-                        FontSize = 10,
-                        Foreground = new SolidColorBrush(pal.Muted),
-                        VerticalAlignment = VerticalAlignment.Center,
-                    });
-                }
-                rightWing.Children.Add(BuildIslandEqualizer(accent, maxHeight: 11));
+                    Text = DesktopCaptionService.RateLabel(_service.PlaybackRate),
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(pal.Muted),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                rightWing.Children.Add(BuildIslandEqualizer(accent, maxHeight: 10));
                 Grid.SetColumn(rightWing, 2);
                 earRow.Children.Add(rightWing);
+                _cardBody.Children.Add(earRow);
             }
-            _cardBody.Children.Add(earRow);
 
             if (showChin)
             {
@@ -455,11 +677,17 @@ public sealed partial class DesktopCaptionWindow
         };
         toCardBtn.Click += (_, _) =>
         {
+            _islandHoverDwell.BlockUntilLeave();
             _islandExpanded = false;
             _islandSpeedStripOpen = false;
             _service.SetPresentationMode(CaptionPresentationMode.Card);
         };
         topRight.Children.Add(toCardBtn);
+        topRight.Children.Add(MakeFlatIconBtn(
+            YYIcons.Make("chevron-up", 11, new SolidColorBrush(pal.Muted)),
+            22,
+            L10n.T("收起"),
+            CollapseIslandManually));
         Grid.SetColumn(topRight, 2);
         topStrip.Children.Add(topRight);
         _cardBody.Children.Add(topStrip);
@@ -488,7 +716,7 @@ public sealed partial class DesktopCaptionWindow
             });
             copy.Children.Add(new TextBlock
             {
-                Text = L10n.T("选一本书，直接在灵动岛伴听"),
+                Text = L10n.T("选一本书，直接在顶部胶囊伴听"),
                 FontSize = 11.5,
                 Foreground = new SolidColorBrush(pal.Muted),
             });
@@ -660,8 +888,8 @@ public sealed partial class DesktopCaptionWindow
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        rightBtns.Children.Add(MakeFlatIconBtn(YYIcons.Make("sliders", 12, new SolidColorBrush(_islandSettingsOpen ? accent : pal.Muted)), 26, L10n.T("灵动岛快捷设置"), ToggleIslandSettings));
-        rightBtns.Children.Add(MakeFlatIconBtn(YYIcons.Make("xmark", 11, new SolidColorBrush(pal.Muted)), 24, L10n.T("隐藏灵动岛"), Close));
+        rightBtns.Children.Add(MakeFlatIconBtn(YYIcons.Make("sliders", 12, new SolidColorBrush(_islandSettingsOpen ? accent : pal.Muted)), 26, L10n.T("顶部胶囊设置"), ToggleIslandSettings));
+        rightBtns.Children.Add(MakeFlatIconBtn(YYIcons.Make("xmark", 11, new SolidColorBrush(pal.Muted)), 24, L10n.T("隐藏顶部胶囊"), Close));
         ctl.Children.Add(rightBtns);
 
         body.Children.Add(ctl);
@@ -740,14 +968,14 @@ public sealed partial class DesktopCaptionWindow
         panel.Children.Add(MakeLabeledRow(
             L10n.T("形态"),
             MakeSegmentTrack(
-                MakeSegItem(L10n.T("贴顶刘海"), _service.IslandShape == CaptionIslandShape.Notch, () => _service.SetIslandShape(CaptionIslandShape.Notch)),
-                MakeSegItem(L10n.T("顶置胶囊"), _service.IslandShape == CaptionIslandShape.Floating, () => _service.SetIslandShape(CaptionIslandShape.Floating)))));
+                MakeSegItem(L10n.T("紧贴顶部"), _service.IslandShape == CaptionIslandShape.Notch, () => _service.SetIslandShape(CaptionIslandShape.Notch)),
+                MakeSegItem(L10n.T("悬浮留白"), _service.IslandShape == CaptionIslandShape.Floating, () => _service.SetIslandShape(CaptionIslandShape.Floating)))));
 
         panel.Children.Add(MakeLabeledRow(
             L10n.T("收起态"),
             MakeSegmentTrack(
-                MakeSegItem(L10n.T("常驻书词檐"), _service.IslandCompact == CaptionIslandCompactMode.Lyrics, () => _service.SetIslandCompact(CaptionIslandCompactMode.Lyrics)),
-                MakeSegItem(L10n.T("极简耳翼"), _service.IslandCompact == CaptionIslandCompactMode.Minimal, () => _service.SetIslandCompact(CaptionIslandCompactMode.Minimal)))));
+                MakeSegItem(L10n.T("单行书词"), _service.IslandCompact == CaptionIslandCompactMode.Lyrics, () => _service.SetIslandCompact(CaptionIslandCompactMode.Lyrics)),
+                MakeSegItem(L10n.T("仅封面与声波"), _service.IslandCompact == CaptionIslandCompactMode.Minimal, () => _service.SetIslandCompact(CaptionIslandCompactMode.Minimal)))));
 
         // Row 3: 行数 + 悬停展开 / 最大化避让
         var behaviorRow = new Grid { ColumnSpacing = 8 };
@@ -1269,8 +1497,8 @@ public sealed partial class DesktopCaptionWindow
 
     private void DisposeIslandTimers()
     {
-        try { _islandHoverEnterTimer?.Stop(); _islandHoverEnterTimer = null; } catch { }
-        try { _islandHoverLeaveTimer?.Stop(); _islandHoverLeaveTimer = null; } catch { }
+        _islandHoverDwell.Reset();
+        _islandLeaveStartedMs = null;
         try { _islandEqTimer?.Stop(); _islandEqTimer = null; } catch { }
     }
 }

@@ -184,10 +184,17 @@ enum class TranslateOrbSource {
     ZHIPU_FREE,
     SILICON_FLOW_FREE,
     XIAOMI_MIMO,
+    TENCENT_HUNYUAN,
     TENCENT_TMT,
     VOLCENGINE_MT,
+    ALIYUN_MT,
     BAIDU_FANYI,
+    CAIYUN_FANYI,
+    NIU_TRANS,
+    YOUDAO_FANYI,
     DEEPL_FREE,
+    DEEP_LX,
+    OPEN_AI_COMPATIBLE,
     CUSTOM_HTTP,
     COMPANION_AI;
 
@@ -201,10 +208,17 @@ enum class TranslateOrbSource {
             TranslateProviderKind.ZHIPU_FREE -> ZHIPU_FREE
             TranslateProviderKind.SILICON_FLOW_FREE -> SILICON_FLOW_FREE
             TranslateProviderKind.XIAOMI_MIMO -> XIAOMI_MIMO
+            TranslateProviderKind.TENCENT_HUNYUAN -> TENCENT_HUNYUAN
             TranslateProviderKind.TENCENT_TMT -> TENCENT_TMT
             TranslateProviderKind.VOLCENGINE_MT -> VOLCENGINE_MT
+            TranslateProviderKind.ALIYUN_MT -> ALIYUN_MT
             TranslateProviderKind.BAIDU_FANYI -> BAIDU_FANYI
+            TranslateProviderKind.CAIYUN_FANYI -> CAIYUN_FANYI
+            TranslateProviderKind.NIU_TRANS -> NIU_TRANS
+            TranslateProviderKind.YOUDAO_FANYI -> YOUDAO_FANYI
             TranslateProviderKind.DEEP_L_FREE -> DEEPL_FREE
+            TranslateProviderKind.DEEP_LX -> DEEP_LX
+            TranslateProviderKind.OPEN_AI_COMPATIBLE -> OPEN_AI_COMPATIBLE
             TranslateProviderKind.CUSTOM_HTTP -> CUSTOM_HTTP
         }
     }
@@ -222,10 +236,17 @@ fun TranslateBrandOrb(source: TranslateOrbSource, size: Dp = 20.dp) {
         TranslateOrbSource.ZHIPU_FREE -> Triple("智", false, Color(0xFF2563EB))
         TranslateOrbSource.SILICON_FLOW_FREE -> Triple("硅", false, Color(0xFF7C3AED))
         TranslateOrbSource.XIAOMI_MIMO -> Triple("米", false, Color(0xFFFF6900))
+        TranslateOrbSource.TENCENT_HUNYUAN -> Triple("混", false, Color(0xFF0052D9))
         TranslateOrbSource.TENCENT_TMT -> Triple("腾", false, Color(0xFF006EFF))
         TranslateOrbSource.VOLCENGINE_MT -> Triple("火", false, Color(0xFFEA580C))
+        TranslateOrbSource.ALIYUN_MT -> Triple("阿", false, Color(0xFFFF6A00))
         TranslateOrbSource.BAIDU_FANYI -> Triple("百", false, Color(0xFF2932E1))
+        TranslateOrbSource.CAIYUN_FANYI -> Triple("彩", false, Color(0xFF10B981))
+        TranslateOrbSource.NIU_TRANS -> Triple("牛", false, Color(0xFF0284C7))
+        TranslateOrbSource.YOUDAO_FANYI -> Triple("有", false, Color(0xFFE11D48))
         TranslateOrbSource.DEEPL_FREE -> Triple("D", false, if (dark) Color(0xFF60A5FA) else Color(0xFF0F2B46))
+        TranslateOrbSource.DEEP_LX -> Triple("DX", false, if (dark) Color(0xFF38BDF8) else Color(0xFF0369A1))
+        TranslateOrbSource.OPEN_AI_COMPATIBLE -> Triple("AI", false, Color(0xFF0F766E))
         TranslateOrbSource.CUSTOM_HTTP -> Triple("{}", false, Color(0xFF059669))
         TranslateOrbSource.COMPANION_AI -> Triple("", true, Color(0xFF7C3AED))
     }
@@ -484,6 +505,7 @@ object TranslateHttpClient {
         // with a strict character limit and an LLM backend that may alter line breaks.
         TranslateProviderKind.TENCENT_TMT,
         TranslateProviderKind.VOLCENGINE_MT,
+        TranslateProviderKind.CAIYUN_FANYI,
         TranslateProviderKind.DEEP_L_FREE -> true
         TranslateProviderKind.MICROSOFT_EDGE,
         TranslateProviderKind.GOOGLE_FREE,
@@ -493,7 +515,13 @@ object TranslateHttpClient {
         TranslateProviderKind.ZHIPU_FREE,
         TranslateProviderKind.SILICON_FLOW_FREE,
         TranslateProviderKind.XIAOMI_MIMO,
+        TranslateProviderKind.TENCENT_HUNYUAN,
+        TranslateProviderKind.ALIYUN_MT,
         TranslateProviderKind.BAIDU_FANYI,
+        TranslateProviderKind.NIU_TRANS,
+        TranslateProviderKind.YOUDAO_FANYI,
+        TranslateProviderKind.DEEP_LX,
+        TranslateProviderKind.OPEN_AI_COMPATIBLE,
         TranslateProviderKind.CUSTOM_HTTP -> false
     }
 
@@ -1602,10 +1630,16 @@ fun TranslateSettingsSection(core: YuyueCore) {
 private fun kindIsFreeLLM(kind: TranslateProviderKind): Boolean =
     kind == TranslateProviderKind.ZHIPU_FREE ||
         kind == TranslateProviderKind.SILICON_FLOW_FREE ||
-        kind == TranslateProviderKind.XIAOMI_MIMO
+        kind == TranslateProviderKind.XIAOMI_MIMO ||
+        kind == TranslateProviderKind.TENCENT_HUNYUAN
 
 private fun kindHasModel(kind: TranslateProviderKind): Boolean =
-    kind == TranslateProviderKind.BILIBILI_TRANSLATE || kindIsFreeLLM(kind)
+    kind == TranslateProviderKind.BILIBILI_TRANSLATE ||
+        kind == TranslateProviderKind.OPEN_AI_COMPATIBLE ||
+        kindIsFreeLLM(kind)
+
+private fun kindRequiresEndpoint(kind: TranslateProviderKind): Boolean =
+    kind == TranslateProviderKind.CUSTOM_HTTP || kind == TranslateProviderKind.OPEN_AI_COMPATIBLE
 
 internal fun providerSubtitle(p: TranslateProviderConfig): String {
     val pricing = translateProviderPricing(p.kind)
@@ -1621,14 +1655,25 @@ internal fun providerSubtitle(p: TranslateProviderConfig): String {
         TranslateProviderKind.LINGVA -> p.endpoint.ifEmpty { "https://lingva.ml" }
         TranslateProviderKind.ZHIPU_FREE,
         TranslateProviderKind.SILICON_FLOW_FREE,
-        TranslateProviderKind.XIAOMI_MIMO -> {
+        TranslateProviderKind.XIAOMI_MIMO,
+        TranslateProviderKind.TENCENT_HUNYUAN -> {
             val model = p.bodyTemplate.trim().ifEmpty { pricing.defaultModel }
             if (hasKey) t("已填本机密钥 · %@", model) else t("%@ · 未填密钥", pricing.badge)
         }
+        TranslateProviderKind.OPEN_AI_COMPATIBLE -> {
+            val model = p.bodyTemplate.trim().ifEmpty { pricing.defaultModel }
+            val host = p.endpoint.trim()
+            if (host.isEmpty()) model else "$model · $host"
+        }
         TranslateProviderKind.TENCENT_TMT -> if (hasKey) t("已保存本机 SecretId") else t("%@ · 未填密钥", pricing.badge)
-        TranslateProviderKind.VOLCENGINE_MT -> if (hasKey) t("已保存本机 AccessKey") else t("%@ · 未填密钥", pricing.badge)
-        TranslateProviderKind.BAIDU_FANYI -> if (hasKey) t("已保存本机 APP ID") else t("%@ · 未填密钥", pricing.badge)
-        TranslateProviderKind.DEEP_L_FREE -> if (hasKey) t("已保存本机 API 密钥") else t("%@ · 未填密钥", pricing.badge)
+        TranslateProviderKind.VOLCENGINE_MT,
+        TranslateProviderKind.ALIYUN_MT -> if (hasKey) t("已保存本机 AccessKey") else t("%@ · 未填密钥", pricing.badge)
+        TranslateProviderKind.BAIDU_FANYI,
+        TranslateProviderKind.YOUDAO_FANYI -> if (hasKey) t("已保存本机 APP ID") else t("%@ · 未填密钥", pricing.badge)
+        TranslateProviderKind.CAIYUN_FANYI,
+        TranslateProviderKind.NIU_TRANS,
+        TranslateProviderKind.DEEP_L_FREE -> if (hasKey) t("已保存本机密钥") else t("%@ · 未填密钥", pricing.badge)
+        TranslateProviderKind.DEEP_LX -> p.endpoint.ifEmpty { "http://127.0.0.1:1188/translate" }
         TranslateProviderKind.CUSTOM_HTTP -> p.endpoint.ifEmpty { pricing.detail }
     }
 }
@@ -1639,14 +1684,21 @@ private fun kindTitle(kind: TranslateProviderKind): String = when (kind) {
     TranslateProviderKind.BILIBILI_TRANSLATE -> t("bilibili 翻译")
     TranslateProviderKind.MY_MEMORY -> "MyMemory"
     TranslateProviderKind.LINGVA -> "Lingva"
+    TranslateProviderKind.TENCENT_HUNYUAN -> t("腾讯混元")
     TranslateProviderKind.ZHIPU_FREE -> t("智谱 GLM-4-Flash")
     TranslateProviderKind.SILICON_FLOW_FREE -> t("硅基流动免费模型")
     TranslateProviderKind.XIAOMI_MIMO -> t("小米 MiMo")
     TranslateProviderKind.TENCENT_TMT -> t("腾讯云翻译")
     TranslateProviderKind.VOLCENGINE_MT -> t("火山翻译")
+    TranslateProviderKind.ALIYUN_MT -> t("阿里翻译")
     TranslateProviderKind.BAIDU_FANYI -> t("百度翻译")
+    TranslateProviderKind.CAIYUN_FANYI -> t("彩云小译")
+    TranslateProviderKind.NIU_TRANS -> t("小牛翻译")
+    TranslateProviderKind.YOUDAO_FANYI -> t("有道翻译")
     TranslateProviderKind.DEEP_L_FREE -> "DeepL"
-    TranslateProviderKind.CUSTOM_HTTP -> t("自定义添加")
+    TranslateProviderKind.DEEP_LX -> "DeepLX"
+    TranslateProviderKind.OPEN_AI_COMPATIBLE -> t("OpenAI 兼容")
+    TranslateProviderKind.CUSTOM_HTTP -> t("自定义 HTTP 接口")
 }
 
 private fun kindTag(kind: TranslateProviderKind): String =
@@ -1658,14 +1710,21 @@ private fun kindHint(kind: TranslateProviderKind): String = when (kind) {
     TranslateProviderKind.BILIBILI_TRANSLATE -> t("B 站开源 Index-Translate 免费公网接口，免密钥开箱即用；默认 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。")
     TranslateProviderKind.MY_MEMORY -> t("免密钥每日 5,000 字免费；选填邮箱可将免费额度提升至每日 50,000 字。")
     TranslateProviderKind.LINGVA -> t("开源 Google 翻译前端代理；公共节点偶发限流，建议替换为你自己的实例地址。")
-    TranslateProviderKind.ZHIPU_FREE -> t("智谱开放平台官方永久免费模型（默认 glm-4-flash）；API 密钥仅保存在当前设备，不同步、不上传。")
+    TranslateProviderKind.TENCENT_HUNYUAN -> t("腾讯混元 OpenAI 兼容接口（默认 hunyuan-lite 免费，也可填 hunyuan-translation）；密钥仅保存在当前设备。")
+    TranslateProviderKind.ZHIPU_FREE -> t("智谱开放平台官方永久免费模型（默认 glm-4-flash）；密钥仅保存在当前设备，不同步、不上传。")
     TranslateProviderKind.SILICON_FLOW_FREE -> t("硅基流动官方永久免费模型（默认 Qwen/Qwen2.5-7B-Instruct，也可填 Qwen/Qwen3-8B 等）；密钥仅存本机。")
     TranslateProviderKind.XIAOMI_MIMO -> t("小米 MiMo 开放平台限时免费模型（默认 mimo-v2-flash）；密钥仅存本机，限时活动以官方公告为准。")
     TranslateProviderKind.TENCENT_TMT -> t("每月 500 万字符免费额度；SecretId 与 SecretKey 仅保存在当前设备，不同步、不上传。")
     TranslateProviderKind.VOLCENGINE_MT -> t("每月 200 万字符免费额度，支持批量；AccessKeyId 与 SecretAccessKey 仅存本机。")
+    TranslateProviderKind.ALIYUN_MT -> t("阿里云机器翻译每月 100 万字符免费额度；AccessKeyId 与 AccessKeySecret 仅保存在当前设备。")
     TranslateProviderKind.BAIDU_FANYI -> t("百度翻译开放平台每月免费字符额度；APP ID 与密钥仅保存在当前设备。")
+    TranslateProviderKind.CAIYUN_FANYI -> t("彩云小译支持中、英、日互译与批量翻译；密钥仅保存在当前设备。")
+    TranslateProviderKind.NIU_TRANS -> t("小牛翻译开放平台每日 20 万字符免费；密钥仅保存在当前设备。")
+    TranslateProviderKind.YOUDAO_FANYI -> t("有道智云翻译支持词典释义与音标；APP ID 与应用密钥仅保存在当前设备。")
     TranslateProviderKind.DEEP_L_FREE -> t("每月 50 万字符免费，自动识别免费版（以 :fx 结尾）与专业版密钥；密钥仅存本机。")
-    TranslateProviderKind.CUSTOM_HTTP -> t("支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 DeepLX 与 LibreTranslate。")
+    TranslateProviderKind.DEEP_LX -> t("填入自建或代理 DeepLX 服务地址即可使用；未开启鉴权时访问密钥留空即可。")
+    TranslateProviderKind.OPEN_AI_COMPATIBLE -> t("填入接口根地址（自动补全 /chat/completions）与模型名，兼容 OpenAI、DeepSeek、通义千问、豆包、中转站与本地 Ollama（本机免密钥可留空）。")
+    TranslateProviderKind.CUSTOM_HTTP -> t("支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 LibreTranslate 或自定义 JSON 翻译接口。")
 }
 
 private fun kindNeedsKey(kind: TranslateProviderKind): Boolean =
@@ -1752,6 +1811,8 @@ private fun TranslateProviderFormFields(
             CustomTranslateHttpFormat.libreTranslate -> t("如「我的 LibreTranslate」")
             CustomTranslateHttpFormat.advanced -> t("如「自建翻译接口」")
         }
+    } else if (kind == TranslateProviderKind.OPEN_AI_COMPATIBLE) {
+        t("如「DeepSeek 翻译」")
     } else {
         t("显示名称")
     }
@@ -1817,9 +1878,17 @@ private fun TranslateProviderFormFields(
                 ForeignPanelDivider()
                 ForeignPanelField(t("接口地址"), endpoint, onEndpoint, t("可不填，留空直连官方"))
             }
+            kind == TranslateProviderKind.OPEN_AI_COMPATIBLE -> {
+                ForeignPanelDivider()
+                ForeignPanelField(t("接口地址"), endpoint, onEndpoint, "https://api.openai.com/v1")
+                ForeignPanelDivider()
+                ForeignPanelField(t("密钥"), apiKey, onApiKey, t("本地 Ollama 可留空"), secret = true)
+                ForeignPanelDivider()
+                ForeignPanelField(t("模型"), bodyTemplate, onBody, pricing.defaultModel)
+            }
             kindIsFreeLLM(kind) -> {
                 ForeignPanelDivider()
-                ForeignPanelField(t("API 密钥"), apiKey, onApiKey, t("粘贴免费 API 密钥"), secret = true)
+                ForeignPanelField(t("密钥"), apiKey, onApiKey, t("粘贴免费密钥"), secret = true)
                 ForeignPanelDivider()
                 ForeignPanelField(t("模型"), bodyTemplate, onBody, pricing.defaultModel)
                 ForeignPanelDivider()
@@ -1841,19 +1910,39 @@ private fun TranslateProviderFormFields(
                 ForeignPanelDivider()
                 ForeignPanelField(t("接口地址"), endpoint, onEndpoint, t("可不填，留空直连官方"))
             }
-            kind == TranslateProviderKind.BAIDU_FANYI -> {
+            kind == TranslateProviderKind.ALIYUN_MT -> {
                 ForeignPanelDivider()
-                ForeignPanelField("APP ID", apiKey, onApiKey, t("数字 APP ID"))
+                ForeignPanelField("AccessKeyId", apiKey, onApiKey, "LTAI…")
+                ForeignPanelDivider()
+                ForeignPanelField("AccessKeySecret", apiSecret, onApiSecret, t("粘贴密钥"), secret = true)
+                ForeignPanelDivider()
+                ForeignPanelField(t("接口地址"), endpoint, onEndpoint, t("可不填，留空直连杭州节点"))
+            }
+            kind == TranslateProviderKind.BAIDU_FANYI || kind == TranslateProviderKind.YOUDAO_FANYI -> {
+                ForeignPanelDivider()
+                ForeignPanelField("APP ID", apiKey, onApiKey, t("输入应用 ID"))
                 ForeignPanelDivider()
                 ForeignPanelField(t("密钥"), apiSecret, onApiSecret, t("粘贴密钥"), secret = true)
                 ForeignPanelDivider()
                 ForeignPanelField(t("接口地址"), endpoint, onEndpoint, t("可不填，留空直连官方"))
             }
+            kind == TranslateProviderKind.CAIYUN_FANYI || kind == TranslateProviderKind.NIU_TRANS -> {
+                ForeignPanelDivider()
+                ForeignPanelField(t("密钥"), apiKey, onApiKey, t("粘贴密钥"), secret = true)
+                ForeignPanelDivider()
+                ForeignPanelField(t("接口地址"), endpoint, onEndpoint, t("可不填，留空直连官方"))
+            }
             kind == TranslateProviderKind.DEEP_L_FREE -> {
                 ForeignPanelDivider()
-                ForeignPanelField(t("API 密钥"), apiKey, onApiKey, "xxxx…:fx", secret = true)
+                ForeignPanelField(t("密钥"), apiKey, onApiKey, "xxxx…:fx", secret = true)
                 ForeignPanelDivider()
                 ForeignPanelField(t("代理地址"), endpoint, onEndpoint, t("可不填"))
+            }
+            kind == TranslateProviderKind.DEEP_LX -> {
+                ForeignPanelDivider()
+                ForeignPanelField(t("接口地址"), endpoint, onEndpoint, "http://127.0.0.1:1188/translate")
+                ForeignPanelDivider()
+                ForeignPanelField(t("访问密钥"), apiKey, onApiKey, t("选填，未设鉴权可留空"), secret = true)
             }
             kind == TranslateProviderKind.MY_MEMORY -> {
                 ForeignPanelDivider()
@@ -1900,7 +1989,7 @@ private fun TranslateProviderFormFields(
         footer()
     }
     val hintText = if (kind == TranslateProviderKind.CUSTOM_HTTP && customFormat != CustomTranslateHttpFormat.advanced) {
-        t("只需填写名称与接口地址即可测试连接；如服务端开启了鉴权再填访问密钥，无需手写 JSON 模板。")
+        t("只需填写名称与接口地址即可测试连接；如服务端开启了鉴权再填访问密钥，无需手写配置模板。")
     } else {
         kindHint(kind)
     }
@@ -1943,10 +2032,11 @@ private fun TranslateProviderAddSheet(
     fun openKind(k: TranslateProviderKind) {
         cancelCheck()
         pickedKind = k
-        name = if (k == TranslateProviderKind.CUSTOM_HTTP) "" else kindTitle(k)
+        name = if (k == TranslateProviderKind.CUSTOM_HTTP || k == TranslateProviderKind.OPEN_AI_COMPATIBLE) "" else kindTitle(k)
         endpoint = when (k) {
             TranslateProviderKind.TENCENT_TMT -> "ap-guangzhou"
             TranslateProviderKind.LINGVA -> "https://lingva.ml"
+            TranslateProviderKind.DEEP_LX -> "http://127.0.0.1:1188/translate"
             else -> ""
         }
         httpMethod = "POST"
@@ -1990,6 +2080,7 @@ private fun TranslateProviderAddSheet(
                         TranslateProviderKind.LINGVA,
                     ),
                     t("免费 / 限时免费大模型") to listOf(
+                        TranslateProviderKind.TENCENT_HUNYUAN,
                         TranslateProviderKind.ZHIPU_FREE,
                         TranslateProviderKind.SILICON_FLOW_FREE,
                         TranslateProviderKind.XIAOMI_MIMO,
@@ -1997,8 +2088,16 @@ private fun TranslateProviderAddSheet(
                     t("官方免费额度") to listOf(
                         TranslateProviderKind.TENCENT_TMT,
                         TranslateProviderKind.VOLCENGINE_MT,
+                        TranslateProviderKind.ALIYUN_MT,
                         TranslateProviderKind.BAIDU_FANYI,
+                        TranslateProviderKind.CAIYUN_FANYI,
+                        TranslateProviderKind.NIU_TRANS,
+                        TranslateProviderKind.YOUDAO_FANYI,
                         TranslateProviderKind.DEEP_L_FREE,
+                    ),
+                    t("自定义大模型与代理") to listOf(
+                        TranslateProviderKind.OPEN_AI_COMPATIBLE,
+                        TranslateProviderKind.DEEP_LX,
                     ),
                 )
                 for ((gTitle, kinds) in groups) {
@@ -2053,8 +2152,8 @@ private fun TranslateProviderAddSheet(
                 ) {
                     Icon(Icons.add, null, tint = YY.c.t2, modifier = Modifier.size(16.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(t("自定义翻译接口"), fontSize = 12.5.sp, color = YY.c.t1)
-                        Text(t("兼容 DeepLX、LibreTranslate 或任意 HTTP JSON 翻译接口"), fontSize = 10.5.sp, color = YY.c.t3, maxLines = 1)
+                        Text(t("自定义 HTTP 接口"), fontSize = 12.5.sp, color = YY.c.t1)
+                        Text(t("LibreTranslate 或其他自定义 JSON 翻译接口"), fontSize = 10.5.sp, color = YY.c.t3, maxLines = 1)
                     }
                     Icon(Icons.chevronRight, null, tint = YY.c.t3, modifier = Modifier.size(11.dp))
                 }
@@ -2062,7 +2161,7 @@ private fun TranslateProviderAddSheet(
                 val filled = name.isNotBlank()
                     && (!kindNeedsKey(k) || apiKey.isNotBlank())
                     && (!kindNeedsSecret(k) || apiSecret.isNotBlank())
-                    && (k != TranslateProviderKind.CUSTOM_HTTP || endpoint.isNotBlank())
+                    && (!kindRequiresEndpoint(k) || endpoint.isNotBlank())
                 fun buildDraft() = TranslateProviderConfig(
                     id = "",
                     name = name.trim(),
@@ -2130,7 +2229,7 @@ private fun TranslateProviderAddSheet(
                         } else if (!filled) {
                             val reason = when {
                                 name.isBlank() -> t("先填名称")
-                                k == TranslateProviderKind.CUSTOM_HTTP && endpoint.isBlank() -> t("先填地址")
+                                kindRequiresEndpoint(k) && endpoint.isBlank() -> t("先填地址")
                                 kindNeedsKey(k) -> t("先填密钥")
                                 else -> t("先填必填项")
                             }
@@ -2139,7 +2238,7 @@ private fun TranslateProviderAddSheet(
                     }
                 }
                 errorMsg?.let { Text(it, fontSize = 11.5.sp, color = YY.c.danger, modifier = Modifier.padding(horizontal = 6.dp)) }
-                if (name.isNotBlank() && (k != TranslateProviderKind.CUSTOM_HTTP || endpoint.isNotBlank()) && !checking) {
+                if (name.isNotBlank() && (!kindRequiresEndpoint(k) || endpoint.isNotBlank()) && !checking) {
                     Text(
                         t("跳过检查，直接添加"),
                         fontSize = 12.sp,

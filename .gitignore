@@ -31,6 +31,7 @@ android/app/build/
 android/local.properties
 __pycache__/
 android/app/src/main/jniLibs/
+android/app/src/main/assets/neutts-data/
 android/app/src/main/java/uniffi/
 android/.kotlin/
 android/keystore.properties

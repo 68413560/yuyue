@@ -682,8 +682,14 @@ fun StoragePage(library: Library) {
         if (voiceModel > 0) {
             Spacer(Modifier.height(YY.s(12)))
             YYGroup {
-                row { DetailRow(t("离线朗读模型 · %@", size(voiceModel)), t("Kokoro 离线语音模型；移除后可在听书设置里重新下载")) }
-                row { DestructiveRow(t("移除"), enabled = app.yuyue.speech.KokoroModel.state !is app.yuyue.speech.KokoroModel.State.Downloading) { asking = "voiceModel" } }
+                row { DetailRow(t("离线朗读模型 · %@", size(voiceModel)), t("NeuTTS / Kokoro 离线语音模型；移除后可在听书设置里重新下载")) }
+                row {
+                    DestructiveRow(
+                        t("移除"),
+                        enabled = app.yuyue.speech.KokoroModel.state !is app.yuyue.speech.KokoroModel.State.Downloading
+                            && app.yuyue.speech.NeuTtsModel.state !is app.yuyue.speech.NeuTtsModel.State.Downloading,
+                    ) { asking = "voiceModel" }
+                }
             }
         }
         if (cohere > 0) {
@@ -741,17 +747,19 @@ fun StoragePage(library: Library) {
                 scope.launch {
                     withContext(Dispatchers.IO) {
                         app.yuyue.speech.KokoroVoice.Engine.close()
+                        app.yuyue.speech.NeuTtsVoice.Engine.close()
                         File(library.dataDir, "cast-vc-cache").deleteRecursively()
                         val modelsDir = File(library.dataDir, "models")
                         val cohereNames = app.yuyue.speech.CohereListener.allManagedModelFiles
                             .flatMap { listOf(it, ".$it.part") }
                             .toSet()
                         modelsDir.listFiles()?.forEach { f ->
-                            if (f.name !in cohereNames) {
+                            if (f.name !in cohereNames && f.name != app.yuyue.speech.NeuTtsModel.DATA_FOLDER_NAME) {
                                 f.deleteRecursively()
                             }
                         }
                         app.yuyue.speech.KokoroModel.refresh(library.dataDir)
+                        app.yuyue.speech.NeuTtsModel.refresh(library.dataDir)
                     }
                     version++
                 }

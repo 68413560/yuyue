@@ -23,6 +23,7 @@ public sealed class WebSearchAndTranslateTests
         Assert.True(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.TencentTmt));
         Assert.True(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.VolcengineMt));
         Assert.True(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.DeepLFree));
+        Assert.True(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.CaiyunFanyi));
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.GoogleFree));
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.BilibiliTranslate));
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.MyMemory));
@@ -30,6 +31,12 @@ public sealed class WebSearchAndTranslateTests
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.ZhipuFree));
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.SiliconFlowFree));
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.XiaomiMimo));
+        Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.TencentHunyuan));
+        Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.AliyunMt));
+        Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.NiuTrans));
+        Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.YoudaoFanyi));
+        Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.DeepLx));
+        Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.OpenAiCompatible));
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.BaiduFanyi));
         Assert.False(MultiTranslateClient.SupportsNativeBatch(TranslateProviderKind.CustomHttp));
 

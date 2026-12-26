@@ -2165,7 +2165,7 @@ struct MacShelfView: View {
         let updates = UpdateCenter.shared
         if let note = library.toast {
             UndoToast(toast: note, undo: { library.undo() })
-                .padding(.top, 10)
+                .padding(.top, 20)
                 .transition(UndoToast.transition)
                 .id(note.id)
         } else if updates.showsFloatingCapsule,
@@ -2187,7 +2187,7 @@ struct MacShelfView: View {
                 onRemindLater: { updates.remindLater() },
                 onSkip: { updates.skip() }
             )
-            .padding(.top, 10)
+            .padding(.top, 20)
             .transition(UndoToast.transition)
             .id(updates.floatingCapsuleIdentity)
         }
