@@ -31,12 +31,15 @@ test('vertical-rl paginates with exact H pitch, right-side ruby, clean overlays,
     const y = (window as any).yy;
     const g = y.geometry();
     const cs = getComputedStyle(document.documentElement);
+    const bodyCs = getComputedStyle(document.body);
     const ruby = document.querySelector('ruby')!;
     const rt = ruby.querySelector('rt')!;
     const baseRect = ruby.querySelector('.s')!.getBoundingClientRect();
     const rtRect = rt.getBoundingClientRect();
     return {
       writingMode: cs.writingMode,
+      columnCount: bodyCs.columnCount,
+      columnWidth: bodyCs.columnWidth,
       pageCount: g.pageCount,
       scrollWidth: se.scrollWidth,
       scrollHeight: se.scrollHeight,
@@ -50,6 +53,9 @@ test('vertical-rl paginates with exact H pitch, right-side ruby, clean overlays,
   });
 
   expect(geom.writingMode).toBe('vertical-rl');
+  expect(geom.columnCount).toBe('1');
+  expect(geom.columnWidth).not.toBe('auto');
+  expect(parseFloat(geom.columnWidth)).toBeGreaterThan(0);
   expect(geom.pageCount).toBeGreaterThanOrEqual(4);
   expect(geom.scrollWidth).toBe(geom.W);
   expect(geom.scrollHeight).toBe(geom.pageCount * geom.H);

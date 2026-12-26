@@ -394,3 +394,54 @@ test('zero/tiny initial viewport defers pagination without exploding markers and
   await page.waitForTimeout(100);
   expect((await checkPaginated(page)).problems).toEqual([]);
 });
+
+test('paginated body uses non-auto column-width (WebKit < 26.2 bug 299836) and preserves 1-col, 2-col, and scrolled layouts', async ({ page }) => {
+  // iPhone XS viewport (375×812), single-column native paging on a TXT fixture (beiying).
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, 'beiying/s/0.html?paging=native');
+  const single = await page.evaluate(() => {
+    const cs = getComputedStyle(document.body);
+    return {
+      columnCount: cs.columnCount,
+      columnWidth: cs.columnWidth,
+      pageCount: (window as any).yy.geometry().pageCount,
+    };
+  });
+  expect(single.columnCount).toBe('1');
+  expect(single.columnWidth).not.toBe('auto');
+  expect(parseFloat(single.columnWidth)).toBeGreaterThan(0);
+  expect(single.pageCount).toBeGreaterThan(1);
+  expect((await checkPaginated(page)).problems).toEqual([]);
+
+  // Switching to scrolled resets both column-count and column-width to auto.
+  await page.evaluate(() => (window as any).yy.applySettings({ mode: 'scrolled' }));
+  const scrolled = await page.evaluate(() => {
+    const cs = getComputedStyle(document.body);
+    return { columnCount: cs.columnCount, columnWidth: cs.columnWidth };
+  });
+  expect(scrolled).toEqual({ columnCount: 'auto', columnWidth: 'auto' });
+
+  // Odd-width 2-column spread must still resolve to 2 distinct columns without subpixel collapse.
+  await page.setViewportSize({ width: 1025, height: 700 });
+  await open(page, 'hlm/s/2.html');
+  await page.evaluate(() => (window as any).yy.applySettings({ cols: 2, margin: 40 }));
+  const spread = await page.evaluate(() => {
+    const cs = getComputedStyle(document.body);
+    const frags = Array.from(document.querySelectorAll('#yy-content .s[data-s]'));
+    let leftCol = 0;
+    let rightCol = 0;
+    for (const f of frags) {
+      for (const r of Array.from(f.getClientRects())) {
+        if (r.width === 0 && r.height === 0) continue;
+        if (r.left >= 0 && r.right <= innerWidth / 2 + 1) leftCol++;
+        else if (r.left >= innerWidth / 2 - 1 && r.right <= innerWidth + 1) rightCol++;
+      }
+    }
+    return { columnCount: cs.columnCount, columnWidth: cs.columnWidth, leftCol, rightCol };
+  });
+  expect(spread.columnCount).toBe('2');
+  expect(spread.columnWidth).not.toBe('auto');
+  expect(spread.leftCol).toBeGreaterThan(0);
+  expect(spread.rightCol).toBeGreaterThan(0);
+  expect((await checkPaginated(page)).problems).toEqual([]);
+});

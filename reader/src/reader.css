@@ -144,8 +144,12 @@ html[data-yy-mode="paginated"] body {
   overflow: visible !important;
   -webkit-column-count: var(--yy-cols);
   column-count: var(--yy-cols) !important;
-  -webkit-column-width: auto;
-  column-width: auto !important;
+  /* Non-auto column-width forces WebKit < Safari 26.2 (iOS 17/18/26.0-26.1, macOS 14/15/26.0-26.1;
+     WebKit bug 299836 / rdar://161611444) to create a RenderMultiColumnFlow when --yy-cols is 1.
+     With column-count also set, CSS Multicol §3.4 still resolves N = --yy-cols and exact column
+     width W / cols - 2 * margin across WebKit, Blink, and Gecko. */
+  -webkit-column-width: 1px;
+  column-width: 1px !important;
   -webkit-column-gap: calc(2 * var(--yy-margin));
   column-gap: calc(2 * var(--yy-margin)) !important;
   column-fill: auto !important;
@@ -170,6 +174,8 @@ html[data-yy-mode="scrolled"] body {
   padding: var(--yy-top) var(--yy-right) var(--yy-bottom) var(--yy-left) !important;
   -webkit-column-count: auto;
   column-count: auto !important;
+  -webkit-column-width: auto;
+  column-width: auto !important;
 }
 html[data-yy-mode="scrolled"] yy-pages { display: none !important; }
 
@@ -2489,8 +2495,9 @@ html[data-yy-writing="vertical"] body {
   overflow: visible !important;
   -webkit-column-count: 1 !important;
   column-count: 1 !important;
-  -webkit-column-width: auto !important;
-  column-width: auto !important;
+  /* Non-auto column-width: see horizontal paginated rule above (WebKit < Safari 26.2 bug 299836). */
+  -webkit-column-width: 1px !important;
+  column-width: 1px !important;
   -webkit-column-gap: calc(var(--yy-top) + var(--yy-bottom)) !important;
   column-gap: calc(var(--yy-top) + var(--yy-bottom)) !important;
   column-fill: auto !important;
