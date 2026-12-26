@@ -155,6 +155,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
     private uint _accumListenSec;
     private DispatcherTimer? _alertTimer;
     private Action? _alertAction;
+    private bool _alertIsPersistentAudioError;
     private readonly BookOpeningIndicator _bookOpening = new();
     private readonly PageTurnOverlay _pageTurnOverlay = new();
     private long _pageTurnToken;
@@ -2070,6 +2071,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
     {
         ReaderAlertText.Text = L10n.T(msg);
         _alertAction = action;
+        _alertIsPersistentAudioError = false;
         if (!string.IsNullOrWhiteSpace(actionLabel) && action is not null)
         {
             ReaderAlertActionBtn.Content = L10n.T(actionLabel);
@@ -2079,16 +2081,24 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         {
             ReaderAlertActionBtn.Visibility = Visibility.Collapsed;
         }
+        ReaderAlertDismissBtn.Visibility = seconds <= 0 ? Visibility.Visible : Visibility.Collapsed;
         ReaderAlertBanner.Visibility = Visibility.Visible;
         _alertTimer?.Stop();
-        _alertTimer = new DispatcherTimer { Interval = System.TimeSpan.FromSeconds(seconds) };
-        _alertTimer.Tick += (_, _) =>
+        if (seconds > 0)
         {
-            _alertTimer.Stop();
-            ReaderAlertBanner.Visibility = Visibility.Collapsed;
-            _alertAction = null;
-        };
-        _alertTimer.Start();
+            _alertTimer = new DispatcherTimer { Interval = System.TimeSpan.FromSeconds(seconds) };
+            _alertTimer.Tick += (_, _) => DismissReaderAlert();
+            _alertTimer.Start();
+        }
+    }
+
+    private void DismissReaderAlert()
+    {
+        _alertTimer?.Stop();
+        ReaderAlertBanner.Visibility = Visibility.Collapsed;
+        ReaderAlertDismissBtn.Visibility = Visibility.Collapsed;
+        _alertAction = null;
+        _alertIsPersistentAudioError = false;
     }
 
     private void CheckInitialContextCards()
@@ -3047,10 +3057,12 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
 
     private void ReaderAlertAction_Click(object sender, RoutedEventArgs e)
     {
-        ReaderAlertBanner.Visibility = Visibility.Collapsed;
-        _alertTimer?.Stop();
-        _alertAction?.Invoke();
+        var act = _alertAction;
+        DismissReaderAlert();
+        act?.Invoke();
     }
+
+    private void ReaderAlertDismiss_Click(object sender, RoutedEventArgs e) => DismissReaderAlert();
 
     private bool IsPaneTabActiveAndVisible()
     {

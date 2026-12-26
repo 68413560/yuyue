@@ -2346,7 +2346,11 @@ public sealed class CloudVoiceService
                 response_format = "mp3",
             }), Encoding.UTF8, "application/json");
             using var resp = await Http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) throw new UserFacingException(await FormatHttpErrorAsync("微软 Edge", resp));
+            if (!resp.IsSuccessStatusCode)
+            {
+                bool transient = (int)resp.StatusCode is 408 or 429 or >= 500;
+                throw new UserFacingException(await FormatHttpErrorAsync("微软 Edge", resp), isTransient: transient);
+            }
             return await resp.Content.ReadAsByteArrayAsync(ct);
         }
 
@@ -2373,7 +2377,7 @@ public sealed class CloudVoiceService
             {
                 byte[]? freeWav = await FetchFreeOnlineWavAsync(voiceId, plain, language, ct);
                 if (freeWav is null || freeWav.Length <= 44)
-                    throw new UserFacingException("在线公共线路当前繁忙，请稍后再试或切换其他声音");
+                    throw new UserFacingException("在线公共线路当前繁忙，请稍后再试或切换其他声音", isTransient: true);
                 return freeWav;
             }
 
@@ -3016,6 +3020,31 @@ public sealed class CloudVoiceService
             .Take(8)
             .ToArray();
 
+        bool sequential = provider is CloudTtsProvider.Edge or CloudTtsProvider.Free;
+        if (sequential)
+        {
+            int consecutiveFailures = 0;
+            foreach (string sentence in pending)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    await SynthesizeWavAsync(fullVoiceId, sentence, language, null, ct);
+                    consecutiveFailures = 0;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    if (!AudioPlayer.IsTransientSynthesisFailure(ex) || ++consecutiveFailures >= 2)
+                        break;
+                }
+            }
+            return;
+        }
+
         for (int i = 0; i < pending.Length; i += 2)
         {
             ct.ThrowIfCancellationRequested();
@@ -3031,6 +3060,10 @@ public sealed class CloudVoiceService
                 {
                     await SynthesizeWavAsync(fullVoiceId, pending[i], language, null, ct);
                 }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
             }
             catch
             {

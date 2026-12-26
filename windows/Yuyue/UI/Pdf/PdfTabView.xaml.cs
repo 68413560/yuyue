@@ -40,6 +40,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
     private readonly DispatcherTimer _progressSaveTimer;
     private DispatcherTimer? _pdfAlertTimer;
     private Action? _pdfAlertAction;
+    private bool _pdfAlertIsPersistentAudioError;
     private Action? _lastPdfMarkUndoAction;
 
     private string? _pdfPath;
@@ -223,6 +224,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         _audio.SentenceProgressSynced += OnAudioSentenceProgressSynced;
         _audio.PlayStateChanged += OnAudioPlayStateChanged;
         _audio.SectionFinished += OnAudioSectionFinished;
+        _audio.SynthesisError += OnAudioSynthesisError;
         _audio.VolumeChanged += () => DispatcherQueue.TryEnqueue(UpdateTtsIcons);
         BuildVolumeFlyout();
 
@@ -363,6 +365,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             if (_listeningPage >= 0) RefreshPageOverlay(_listeningPage);
             if (playing)
             {
+                if (_pdfAlertIsPersistentAudioError) DismissPdfAlert();
                 App.CurrentApp.ClaimAudioPlayback(this, () => { if (!_disposed) _audio.Pause(); });
                 App.CurrentApp.SetActiveMiniPlayerSource(this);
             }
@@ -389,6 +392,26 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
             {
                 DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Pdf);
             }
+        });
+    }
+
+    private void OnAudioSynthesisError(string err)
+    {
+        if (_disposed) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            ShowPdfAlert(
+                $"朗读遇到问题：{err}",
+                actionLabel: "重试",
+                action: () =>
+                {
+                    if (_disposed) return;
+                    if (_audio.CurrentSentence >= 0) _audio.ReplayCurrent();
+                    else StartReadCurrentPage();
+                },
+                seconds: 0);
+            _pdfAlertIsPersistentAudioError = true;
         });
     }
 
@@ -1417,6 +1440,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
     {
         PdfAlertText.Text = L10n.T(msg);
         _pdfAlertAction = action;
+        _pdfAlertIsPersistentAudioError = false;
         if (!string.IsNullOrWhiteSpace(actionLabel) && action is not null)
         {
             PdfAlertActionBtn.Content = L10n.T(actionLabel);
@@ -1426,17 +1450,25 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         {
             PdfAlertActionBtn.Visibility = Visibility.Collapsed;
         }
+        PdfAlertDismissBtn.Visibility = seconds <= 0 ? Visibility.Visible : Visibility.Collapsed;
         UiTypography.ApplyTree(PdfAlertBanner);
         PdfAlertBanner.Visibility = Visibility.Visible;
         _pdfAlertTimer?.Stop();
-        _pdfAlertTimer = new DispatcherTimer { Interval = System.TimeSpan.FromSeconds(seconds) };
-        _pdfAlertTimer.Tick += (_, _) =>
+        if (seconds > 0)
         {
-            _pdfAlertTimer.Stop();
-            PdfAlertBanner.Visibility = Visibility.Collapsed;
-            _pdfAlertAction = null;
-        };
-        _pdfAlertTimer.Start();
+            _pdfAlertTimer = new DispatcherTimer { Interval = System.TimeSpan.FromSeconds(seconds) };
+            _pdfAlertTimer.Tick += (_, _) => DismissPdfAlert();
+            _pdfAlertTimer.Start();
+        }
+    }
+
+    private void DismissPdfAlert()
+    {
+        _pdfAlertTimer?.Stop();
+        PdfAlertBanner.Visibility = Visibility.Collapsed;
+        PdfAlertDismissBtn.Visibility = Visibility.Collapsed;
+        _pdfAlertAction = null;
+        _pdfAlertIsPersistentAudioError = false;
     }
 
     private void ShowUndoablePdfMarkAlert(string message, Action undoWork, int seconds = 6)
@@ -1471,12 +1503,12 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
 
     private void PdfAlertAction_Click(object sender, RoutedEventArgs e)
     {
-        PdfAlertBanner.Visibility = Visibility.Collapsed;
-        _pdfAlertTimer?.Stop();
         var act = _pdfAlertAction;
-        _pdfAlertAction = null;
+        DismissPdfAlert();
         act?.Invoke();
     }
+
+    private void PdfAlertDismiss_Click(object sender, RoutedEventArgs e) => DismissPdfAlert();
 
     // Event handlers
     private void UpdateWorkspaceFrame()
@@ -1945,6 +1977,7 @@ public sealed partial class PdfTabView : UserControl, ITabContent, IMiniPlayerSo
         _audio.SentenceProgressSynced -= OnAudioSentenceProgressSynced;
         _audio.PlayStateChanged -= OnAudioPlayStateChanged;
         _audio.SectionFinished -= OnAudioSectionFinished;
+        _audio.SynthesisError -= OnAudioSynthesisError;
         try { DesktopCaptionService.Shared.EndPlayback(CaptionSourceKind.Pdf); } catch { }
         try { App.CurrentApp.ClearActiveMiniPlayerSource(this); } catch { }
         try { App.CurrentApp.ReleaseAudioClaim(this); } catch { }

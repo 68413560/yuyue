@@ -1,5 +1,8 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Net.WebSockets;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Media;
 using Windows.Media.Core;
@@ -109,6 +112,20 @@ public sealed class AudioPlayer : IDisposable
     private string? _configuredVoiceSpec;
     private int _loadedPlayerSentence = -1;
     private string? _loadedPlayerAudioKey;
+    private MediaSource? _mountedSource;
+    private long _mediaGeneration;
+    private bool _mediaOpenedForGeneration;
+    private bool _pendingAutoPlayOnOpen;
+    private double? _pendingPairedSeekSec;
+    private DateTime _sourceMountedUtc = DateTime.UtcNow;
+    private DateTime? _mediaOpenedUtc;
+    private double _watchdogLastPositionMs = -1;
+    private DateTime? _watchdogStallSinceUtc;
+    private bool _watchdogNudged;
+    private int _mediaRecoveryAttempts;
+    private bool _disposed;
+    private const int MaxMediaRecoveryAttempts = 2;
+    internal static readonly int[] TransientSynthesisRetryDelaysMs = [1000, 2500];
     private string _language = "zh-Hans";
     private string? _selectedKokoroId;
     private string? _selectedCardId;
@@ -309,6 +326,91 @@ public sealed class AudioPlayer : IDisposable
             : SmartRewindTarget.PreviousSentence;
     }
 
+    internal enum PlaybackWatchdogAction
+    {
+        None,
+        NudgePlay,
+        ReloadSentence,
+        CompleteAsEnded,
+    }
+
+    internal static PlaybackWatchdogAction EvaluatePlaybackWatchdog(
+        bool mediaOpened,
+        double secondsSinceMount,
+        double secondsSinceOpen,
+        bool isPlaybackPlaying,
+        bool isPlaybackOpeningOrBuffering,
+        double positionMs,
+        double rawDurationMs,
+        double secondsPositionStuck,
+        bool alreadyNudged)
+    {
+        if (!mediaOpened)
+        {
+            return secondsSinceMount >= 2.5
+                ? PlaybackWatchdogAction.ReloadSentence
+                : PlaybackWatchdogAction.None;
+        }
+
+        if (rawDurationMs > 0
+            && positionMs > 0
+            && positionMs >= rawDurationMs - Math.Min(150.0, rawDurationMs * 0.25)
+            && ((!isPlaybackPlaying && !isPlaybackOpeningOrBuffering && secondsSinceOpen >= 0.3)
+                || secondsPositionStuck >= 1.2))
+        {
+            return PlaybackWatchdogAction.CompleteAsEnded;
+        }
+
+        if (!isPlaybackPlaying && !isPlaybackOpeningOrBuffering && secondsSinceOpen >= 0.45)
+        {
+            if (!alreadyNudged)
+                return PlaybackWatchdogAction.NudgePlay;
+            if (secondsPositionStuck >= 1.5)
+                return PlaybackWatchdogAction.ReloadSentence;
+            return PlaybackWatchdogAction.None;
+        }
+
+        if (secondsPositionStuck >= 3.0)
+            return PlaybackWatchdogAction.ReloadSentence;
+
+        return PlaybackWatchdogAction.None;
+    }
+
+    internal static bool IsTransientSynthesisFailure(Exception? ex)
+    {
+        var cur = ex;
+        for (int depth = 0; depth < 8 && cur is not null; depth++)
+        {
+            if (cur is BudgetExceededException or UnauthorizedAccessException)
+                return false;
+            if (cur is CompanionClient.HttpStatusException http)
+                return http.StatusCode is 408 or 429 or >= 500;
+            if (cur is UserFacingException ufe)
+            {
+                if (ufe.IsTransient) return true;
+                if (ufe.InnerException is null) return false;
+                cur = ufe.InnerException;
+                continue;
+            }
+            if (cur is TimeoutException
+                or HttpRequestException
+                or WebSocketException
+                or IOException
+                or TaskCanceledException)
+            {
+                return true;
+            }
+            if (cur is AggregateException agg)
+            {
+                var flat = agg.Flatten();
+                cur = flat.InnerExceptions.Count > 0 ? flat.InnerExceptions[0] : null;
+                continue;
+            }
+            cur = cur.InnerException;
+        }
+        return false;
+    }
+
     public int SleepMode => _sleepMode;
     public int SleepSelectedMinutes => _sleepSelectedMinutes;
     public bool FollowSystemVolume => _followSystemVolume;
@@ -453,9 +555,11 @@ public sealed class AudioPlayer : IDisposable
         _player = new MediaPlayer
         {
             AudioCategory = MediaPlayerAudioCategory.Speech,
-            AutoPlay = true,
+            AutoPlay = false,
         };
         _player.CommandManager.IsEnabled = false;
+        _player.MediaOpened += OnMediaOpened;
+        _player.MediaFailed += OnMediaFailed;
         _player.MediaEnded += OnMediaEnded;
 
         var smtc = _player.SystemMediaTransportControls;
@@ -960,16 +1064,23 @@ public sealed class AudioPlayer : IDisposable
                 }
             }
 
-            if (_pairedFileIndex != fileIdx || _player.Source is null)
+            if (_pairedFileIndex != fileIdx || _mountedSource is null)
             {
                 _pairedFileIndex = fileIdx;
-                _player.AutoPlay = autoPlay;
-                _player.Source = MediaSource.CreateFromUri(new Uri(playPath));
+                MountPlayerSource(MediaSource.CreateFromUri(new Uri(playPath)), autoPlay: autoPlay, pairedSeekSec: localSec);
             }
-            ApplyCurrentVolume();
-            _player.PlaybackSession.PlaybackRate = _rate;
-            _player.PlaybackSession.Position = System.TimeSpan.FromSeconds(localSec);
-            if (autoPlay) _player.Play();
+            else if (_mediaOpenedForGeneration)
+            {
+                ApplyCurrentVolume();
+                try { _player.PlaybackSession.PlaybackRate = _rate; } catch { }
+                try { _player.PlaybackSession.Position = System.TimeSpan.FromSeconds(localSec); } catch { }
+                if (autoPlay) _player.Play();
+            }
+            else
+            {
+                _pendingPairedSeekSec = localSec;
+                _pendingAutoPlayOnOpen = autoPlay;
+            }
             EnsureTickTimer();
         }
         catch (Exception ex)
@@ -1079,22 +1190,69 @@ public sealed class AudioPlayer : IDisposable
             }
         }
 
-        // 2. Standard TTS hardware playback-head drift sync so reader/PDF highlights stay locked to actual sound
-        if (!IsUsingPairedRecording && _playing && _currentIndex >= 0 && _currentRawDurationMs > 0 && _player.Source is not null)
+        // 2. Standard TTS hardware playback-head drift sync + WinRT MediaPlayer stall recovery watchdog
+        if (!IsUsingPairedRecording && _playing && _currentIndex >= 0 && _currentRawDurationMs > 0 && _mountedSource is not null)
         {
             try
             {
-                int totalMs = CurrentSentenceDurationMs;
-                int actualMs = Math.Clamp((int)(_player.PlaybackSession.Position.TotalMilliseconds / Math.Max(0.5, _rate)), 0, totalMs);
-                double predictedMs = _lastSyncedSentence == _currentIndex
-                    ? Math.Min(totalMs, _lastSyncedElapsedMs + (DateTime.UtcNow - _lastSyncedAtUtc).TotalMilliseconds)
-                    : -1_000.0;
-                if (Math.Abs(actualMs - predictedMs) >= 45.0)
+                var nowUtc = DateTime.UtcNow;
+                var session = _player.PlaybackSession;
+                var state = session.PlaybackState;
+                double rawPosMs = Math.Max(0, session.Position.TotalMilliseconds);
+
+                if (_mediaOpenedForGeneration)
                 {
-                    _lastSyncedSentence = _currentIndex;
-                    _lastSyncedElapsedMs = actualMs;
-                    _lastSyncedAtUtc = DateTime.UtcNow;
-                    SentenceProgressSynced?.Invoke(_currentIndex, totalMs, actualMs, true);
+                    if (_watchdogLastPositionMs < 0 || Math.Abs(rawPosMs - _watchdogLastPositionMs) >= 10.0)
+                    {
+                        _watchdogLastPositionMs = rawPosMs;
+                        _watchdogStallSinceUtc = nowUtc;
+                        if (rawPosMs >= 150.0)
+                            _mediaRecoveryAttempts = 0;
+                    }
+
+                    int totalMs = CurrentSentenceDurationMs;
+                    int actualMs = Math.Clamp((int)(rawPosMs / Math.Max(0.5, _rate)), 0, totalMs);
+                    double predictedMs = _lastSyncedSentence == _currentIndex
+                        ? Math.Min(totalMs, _lastSyncedElapsedMs + (nowUtc - _lastSyncedAtUtc).TotalMilliseconds)
+                        : -1_000.0;
+                    if (Math.Abs(actualMs - predictedMs) >= 45.0)
+                    {
+                        _lastSyncedSentence = _currentIndex;
+                        _lastSyncedElapsedMs = actualMs;
+                        _lastSyncedAtUtc = nowUtc;
+                        SentenceProgressSynced?.Invoke(_currentIndex, totalMs, actualMs, true);
+                    }
+                }
+
+                double secSinceMount = (nowUtc - _sourceMountedUtc).TotalSeconds;
+                double secSinceOpen = _mediaOpenedUtc is DateTime openedAt ? (nowUtc - openedAt).TotalSeconds : 0;
+                double secStuck = _watchdogStallSinceUtc is DateTime stuckAt ? (nowUtc - stuckAt).TotalSeconds : 0;
+                var action = EvaluatePlaybackWatchdog(
+                    mediaOpened: _mediaOpenedForGeneration,
+                    secondsSinceMount: secSinceMount,
+                    secondsSinceOpen: secSinceOpen,
+                    isPlaybackPlaying: state == MediaPlaybackState.Playing,
+                    isPlaybackOpeningOrBuffering: state is MediaPlaybackState.Opening or MediaPlaybackState.Buffering,
+                    positionMs: rawPosMs,
+                    rawDurationMs: _currentRawDurationMs,
+                    secondsPositionStuck: secStuck,
+                    alreadyNudged: _watchdogNudged);
+
+                switch (action)
+                {
+                    case PlaybackWatchdogAction.NudgePlay:
+                        _watchdogNudged = true;
+                        _watchdogStallSinceUtc = nowUtc;
+                        ApplyCurrentVolume();
+                        try { session.PlaybackRate = _rate; } catch { }
+                        try { _player.Play(); } catch { }
+                        break;
+                    case PlaybackWatchdogAction.ReloadSentence:
+                        TriggerMediaRecovery();
+                        return;
+                    case PlaybackWatchdogAction.CompleteAsEnded:
+                        HandleMediaEndedCore(Volatile.Read(ref _mediaGeneration));
+                        return;
                 }
             }
             catch { }
@@ -1417,12 +1575,7 @@ public sealed class AudioPlayer : IDisposable
         else if (!_playing && !IsUsingPairedRecording && _sentences.Count > 0)
         {
             _currentRawDurationMs = 0;
-            try
-            {
-                _player.Pause();
-                _player.Source = null;
-            }
-            catch { }
+            ClearMountedSource(pauseFirst: true);
         }
     }
 
@@ -1736,8 +1889,11 @@ public sealed class AudioPlayer : IDisposable
     public void SetRate(double rate)
     {
         _rate = Math.Clamp(rate, 0.5, 3.0);
-        _player.PlaybackSession.PlaybackRate = _rate;
-        if (_playing && !IsUsingPairedRecording && _currentIndex >= 0 && _currentRawDurationMs > 0)
+        if (_mediaOpenedForGeneration)
+        {
+            try { _player.PlaybackSession.PlaybackRate = _rate; } catch { }
+        }
+        if (_playing && !IsUsingPairedRecording && _currentIndex >= 0 && _currentRawDurationMs > 0 && _mediaOpenedForGeneration)
         {
             int totalMs = CurrentSentenceDurationMs;
             int elapsedMs = Math.Clamp((int)(_player.PlaybackSession.Position.TotalMilliseconds / _rate), 0, totalMs);
@@ -1825,7 +1981,7 @@ public sealed class AudioPlayer : IDisposable
         {
             _loadedPlayerSentence = -1;
             _loadedPlayerAudioKey = null;
-            try { _player.Source = null; } catch { }
+            ClearMountedSource(pauseFirst: false);
         }
     }
 
@@ -1859,6 +2015,7 @@ public sealed class AudioPlayer : IDisposable
     {
         if (!_playing) return;
         _playing = false;
+        _pendingAutoPlayOnOpen = false;
         _pausedAtSentenceEnd = false;
         _cts?.Cancel();
         if (_stepBySentence) PruneLookaheadForStepPause(_currentIndex + 1);
@@ -1872,7 +2029,7 @@ public sealed class AudioPlayer : IDisposable
         else if (!_singleSentenceMode && _currentIndex >= 0)
         {
             double heardSec = 0;
-            if (_currentRawDurationMs > 0 && _player.Source is not null)
+            if (_currentRawDurationMs > 0 && _mountedSource is not null && _mediaOpenedForGeneration)
             {
                 try { heardSec = Math.Max(0, _player.PlaybackSession.Position.TotalSeconds / Math.Max(0.25, _rate)); }
                 catch { heardSec = 0; }
@@ -1964,27 +2121,53 @@ public sealed class AudioPlayer : IDisposable
                     catch { }
                 }
             }
-            _player.PlaybackSession.PlaybackRate = _rate;
-            _player.Play();
+            if (_mountedSource is null && _pairedRecording is not null)
+            {
+                SeekRecordingTo(Math.Max(0, _pairedGlobalPosSec));
+                EnsureTickTimer();
+                return;
+            }
+            if (_mediaOpenedForGeneration)
+            {
+                ApplyCurrentVolume();
+                try { _player.PlaybackSession.PlaybackRate = _rate; } catch { }
+                try { _player.Play(); } catch { }
+            }
+            else
+            {
+                _pendingAutoPlayOnOpen = true;
+            }
             EnsureTickTimer();
             return;
         }
 
-        if (_player.Source is null || _currentRawDurationMs <= 0)
+        if (_mountedSource is null || _currentRawDurationMs <= 0)
         {
             _ = SpeakCurrentAsync();
             return;
         }
-        _player.PlaybackSession.PlaybackRate = _rate;
-        _player.Play();
-        if (_currentRawDurationMs > 0)
+        if (_mediaOpenedForGeneration)
         {
-            int totalMs = CurrentSentenceDurationMs;
-            int elapsedMs = Math.Clamp((int)(_player.PlaybackSession.Position.TotalMilliseconds / _rate), 0, totalMs);
-            _lastSyncedSentence = _currentIndex;
-            _lastSyncedElapsedMs = elapsedMs;
-            _lastSyncedAtUtc = DateTime.UtcNow;
-            SentenceProgressSynced?.Invoke(_currentIndex, totalMs, elapsedMs, true);
+            ApplyCurrentVolume();
+            try { _player.PlaybackSession.PlaybackRate = _rate; } catch { }
+            try { _player.Play(); } catch { }
+            _mediaOpenedUtc ??= DateTime.UtcNow;
+            _watchdogLastPositionMs = -1;
+            _watchdogStallSinceUtc = null;
+            _watchdogNudged = false;
+            if (_currentRawDurationMs > 0)
+            {
+                int totalMs = CurrentSentenceDurationMs;
+                int elapsedMs = Math.Clamp((int)(_player.PlaybackSession.Position.TotalMilliseconds / _rate), 0, totalMs);
+                _lastSyncedSentence = _currentIndex;
+                _lastSyncedElapsedMs = elapsedMs;
+                _lastSyncedAtUtc = DateTime.UtcNow;
+                SentenceProgressSynced?.Invoke(_currentIndex, totalMs, elapsedMs, true);
+            }
+        }
+        else
+        {
+            _pendingAutoPlayOnOpen = true;
         }
         ScheduleLookaheadDebounced(_currentIndex + 1);
     }
@@ -1996,10 +2179,11 @@ public sealed class AudioPlayer : IDisposable
         _ttsPausedUtc = null;
         _ttsPausedHeardSec = 0;
 
-        // 0ms fast replay when the current sentence's MediaSource is still mounted on _player (e.g. PausedAtEnd / ←)
+        // 0ms fast replay when the current sentence's MediaSource is still mounted and opened on _player (e.g. PausedAtEnd / ←)
         if (!IsUsingPairedRecording
             && _currentIndex < _sentences.Count
-            && _player.Source is not null
+            && _mountedSource is not null
+            && _mediaOpenedForGeneration
             && _loadedPlayerSentence == _currentIndex
             && _currentRawDurationMs > 0)
         {
@@ -2014,6 +2198,10 @@ public sealed class AudioPlayer : IDisposable
                 _playing = true;
                 _sleepLastTickUtc = DateTime.UtcNow;
                 _sentenceStartedUtc = DateTime.UtcNow;
+                _mediaOpenedUtc = _sentenceStartedUtc;
+                _watchdogLastPositionMs = -1;
+                _watchdogStallSinceUtc = null;
+                _watchdogNudged = false;
                 int durMs = CurrentSentenceDurationMs;
                 _lastSyncedSentence = _currentIndex;
                 _lastSyncedElapsedMs = 0;
@@ -2021,6 +2209,7 @@ public sealed class AudioPlayer : IDisposable
                 if (!wasPlayingFast) NotifyPlayingState(true);
                 try
                 {
+                    ApplyCurrentVolume();
                     _player.PlaybackSession.Position = System.TimeSpan.Zero;
                     _player.PlaybackSession.PlaybackRate = _rate;
                     _player.Play();
@@ -2119,12 +2308,7 @@ public sealed class AudioPlayer : IDisposable
             : Math.Max(0, index);
         _sentenceStartedUtc = DateTime.UtcNow;
         RestoreVolume();
-        try
-        {
-            _player.Pause();
-            _player.Source = null;
-        }
-        catch { }
+        ClearMountedSource(pauseFirst: true);
         SentenceStarted?.Invoke(_currentIndex, 0, false);
         NotifyPlayingState(false);
     }
@@ -2163,7 +2347,7 @@ public sealed class AudioPlayer : IDisposable
                 _loadedPlayerSentence = -1;
                 _loadedPlayerAudioKey = null;
                 _sentenceStartedUtc = DateTime.UtcNow;
-                try { _player.Pause(); _player.Source = null; } catch { }
+                ClearMountedSource(pauseFirst: true);
                 SentenceStarted?.Invoke(_currentIndex, 0, false);
                 return;
             }
@@ -2223,7 +2407,7 @@ public sealed class AudioPlayer : IDisposable
             _loadedPlayerSentence = -1;
             _loadedPlayerAudioKey = null;
             _sentenceStartedUtc = DateTime.UtcNow;
-            try { _player.Pause(); _player.Source = null; } catch { }
+            ClearMountedSource(pauseFirst: true);
             SentenceStarted?.Invoke(_currentIndex, 0, false);
             return;
         }
@@ -2623,10 +2807,9 @@ public sealed class AudioPlayer : IDisposable
         _isSleepFading = false;
         RestoreVolume();
         _library?.SystemIntegration.SetAudioPlaying(this, false);
+        ClearMountedSource(pauseFirst: true);
         try
         {
-            _player.Pause();
-            _player.Source = null;
             _player.SystemMediaTransportControls.PlaybackStatus = MediaPlaybackStatus.Stopped;
         }
         catch { }
@@ -2728,7 +2911,7 @@ public sealed class AudioPlayer : IDisposable
                 wav = await KokoroEngine.Instance.SynthesizeWavAsync(
                     _library.Core, _library.Kokoro, _library.DataDir, speaker, text, _language, ct);
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 throw new UserFacingException(UserErrorFormatter.Format(ex, "离线语音朗读暂时中断，请重试或切换其他声音"), ex);
@@ -2746,13 +2929,17 @@ public sealed class AudioPlayer : IDisposable
             {
                 wav = await _library.CloudVoices.SynthesizeWavAsync(cloudId, text, _language, acting, ct);
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (UserFacingException) { throw; }
             catch (Exception ex)
             {
-                throw new UserFacingException($"云端语音暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或密钥配置")}），已暂停朗读", ex);
+                throw new UserFacingException(
+                    $"云端语音暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或密钥配置")}），已暂停朗读",
+                    ex,
+                    isTransient: IsTransientSynthesisFailure(ex));
             }
             if (wav is { Length: > 44 }) return wav;
-            throw new UserFacingException("云端语音未返回有效音频，已暂停朗读");
+            throw new UserFacingException("云端语音未返回有效音频，已暂停朗读", isTransient: true);
         }
 
         if (!string.IsNullOrEmpty(cardId) && _library is not null)
@@ -2768,13 +2955,16 @@ public sealed class AudioPlayer : IDisposable
                 {
                     wav = await _library.CloudVoices.SynthesizeWavAsync($"cloud.elevenlabs.{elId}", text, _language, acting, ct);
                     if (wav is { Length: > 44 }) return wav;
-                    throw new UserFacingException("ElevenLabs 未返回音频数据，已暂停朗读；请稍后重试或切换其他声音");
+                    throw new UserFacingException("ElevenLabs 未返回音频数据，已暂停朗读；请稍后重试或切换其他声音", isTransient: true);
                 }
-                catch (OperationCanceledException) { throw; }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (UserFacingException) { throw; }
                 catch (Exception ex)
                 {
-                    throw new UserFacingException($"云端克隆语音暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或配置")}），已暂停朗读；请稍后重试或切换其他声音", ex);
+                    throw new UserFacingException(
+                        $"云端克隆语音暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或配置")}），已暂停朗读；请稍后重试或切换其他声音",
+                        ex,
+                        isTransient: IsTransientSynthesisFailure(ex));
                 }
             }
 
@@ -2795,11 +2985,14 @@ public sealed class AudioPlayer : IDisposable
                         }
                     }
                 }
-                catch (OperationCanceledException) { throw; }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (UserFacingException) { throw; }
                 catch (Exception ex)
                 {
-                    throw new UserFacingException($"Fish Audio 零样本克隆暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或配置")}），已暂停朗读；请稍后重试或切换其他声音", ex);
+                    throw new UserFacingException(
+                        $"Fish Audio 声音克隆暂不可用（{UserErrorFormatter.Format(ex, "请检查网络或配置")}），已暂停朗读；请稍后重试或切换其他声音",
+                        ex,
+                        isTransient: IsTransientSynthesisFailure(ex));
                 }
             }
 
@@ -2811,32 +3004,39 @@ public sealed class AudioPlayer : IDisposable
         using var synthCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         synthCts.CancelAfter(timeoutMs);
 
-        if (sysVoiceId is not null)
+        try
         {
-            using var tempSynth = new SpeechSynthesizer();
-            var match = AvailableVoices.FirstOrDefault(v => v.Id == sysVoiceId);
-            if (match is not null) tempSynth.Voice = match;
-            using var s = await tempSynth.SynthesizeTextToStreamAsync(plain).AsTask(synthCts.Token);
-            var bytes = new byte[s.Size];
-            await s.ReadAsync(bytes.AsBuffer(), (uint)bytes.Length, InputStreamOptions.None).AsTask(synthCts.Token);
-            return bytes;
-        }
-        else
-        {
-            await _synthLock.WaitAsync(synthCts.Token);
-            try
+            if (sysVoiceId is not null)
             {
-                if (_selectedSystemVoice is not null && _synth.Voice?.Id != _selectedSystemVoice.Id)
-                    _synth.Voice = _selectedSystemVoice;
-                using var s = await _synth.SynthesizeTextToStreamAsync(plain).AsTask(synthCts.Token);
+                using var tempSynth = new SpeechSynthesizer();
+                var match = AvailableVoices.FirstOrDefault(v => v.Id == sysVoiceId);
+                if (match is not null) tempSynth.Voice = match;
+                using var s = await tempSynth.SynthesizeTextToStreamAsync(plain).AsTask(synthCts.Token);
                 var bytes = new byte[s.Size];
                 await s.ReadAsync(bytes.AsBuffer(), (uint)bytes.Length, InputStreamOptions.None).AsTask(synthCts.Token);
                 return bytes;
             }
-            finally
+            else
             {
-                _synthLock.Release();
+                await _synthLock.WaitAsync(synthCts.Token);
+                try
+                {
+                    if (_selectedSystemVoice is not null && _synth.Voice?.Id != _selectedSystemVoice.Id)
+                        _synth.Voice = _selectedSystemVoice;
+                    using var s = await _synth.SynthesizeTextToStreamAsync(plain).AsTask(synthCts.Token);
+                    var bytes = new byte[s.Size];
+                    await s.ReadAsync(bytes.AsBuffer(), (uint)bytes.Length, InputStreamOptions.None).AsTask(synthCts.Token);
+                    return bytes;
+                }
+                finally
+                {
+                    _synthLock.Release();
+                }
             }
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("请求超时，请稍后重试", ex);
         }
     }
 
@@ -3012,28 +3212,196 @@ public sealed class AudioPlayer : IDisposable
         int timeoutMs = Math.Clamp((int)((20.0 + plain.Length * 0.3) * 1000.0), 10_000, 60_000);
         using var synthCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         synthCts.CancelAfter(timeoutMs);
-        SpeechSynthesisStream stream;
-        await _synthLock.WaitAsync(synthCts.Token);
         try
         {
-            _selectedSystemVoice ??= BestSystemVoice(_language);
-            if (_selectedSystemVoice is not null && _synth.Voice?.Id != _selectedSystemVoice.Id)
-                _synth.Voice = _selectedSystemVoice;
-            stream = await _synth.SynthesizeTextToStreamAsync(plain).AsTask(synthCts.Token);
+            SpeechSynthesisStream stream;
+            await _synthLock.WaitAsync(synthCts.Token);
+            try
+            {
+                _selectedSystemVoice ??= BestSystemVoice(_language);
+                if (_selectedSystemVoice is not null && _synth.Voice?.Id != _selectedSystemVoice.Id)
+                    _synth.Voice = _selectedSystemVoice;
+                stream = await _synth.SynthesizeTextToStreamAsync(plain).AsTask(synthCts.Token);
+            }
+            finally
+            {
+                _synthLock.Release();
+            }
+            using (stream)
+            {
+                byte[] wav = new byte[stream.Size];
+                await stream.ReadAsync(wav.AsBuffer(), (uint)wav.Length, InputStreamOptions.None).AsTask(synthCts.Token);
+                return await CacheAndWrapAsync(wav, contentType: stream.ContentType);
+            }
         }
-        finally
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
-            _synthLock.Release();
-        }
-        using (stream)
-        {
-            byte[] wav = new byte[stream.Size];
-            await stream.ReadAsync(wav.AsBuffer(), (uint)wav.Length, InputStreamOptions.None).AsTask(synthCts.Token);
-            return await CacheAndWrapAsync(wav, contentType: stream.ContentType);
+            throw new TimeoutException("请求超时，请稍后重试", ex);
         }
     }
 
-    private async Task SpeakCurrentAsync()
+    private void ClearMountedSource(bool pauseFirst = true)
+    {
+        Interlocked.Increment(ref _mediaGeneration);
+        _mediaOpenedForGeneration = false;
+        _pendingAutoPlayOnOpen = false;
+        _pendingPairedSeekSec = null;
+        _mediaOpenedUtc = null;
+        _watchdogLastPositionMs = -1;
+        _watchdogStallSinceUtc = null;
+        _watchdogNudged = false;
+        var prev = _mountedSource;
+        _mountedSource = null;
+        try
+        {
+            if (pauseFirst) _player.Pause();
+            _player.Source = null;
+        }
+        catch { }
+        if (prev is not null)
+        {
+            try { prev.Dispose(); } catch { }
+        }
+    }
+
+    private long MountPlayerSource(MediaSource nextSource, bool autoPlay, double? pairedSeekSec = null)
+    {
+        long gen = Interlocked.Increment(ref _mediaGeneration);
+        _mediaOpenedForGeneration = false;
+        _pendingAutoPlayOnOpen = autoPlay;
+        _pendingPairedSeekSec = pairedSeekSec;
+        _sourceMountedUtc = DateTime.UtcNow;
+        _mediaOpenedUtc = null;
+        _watchdogLastPositionMs = -1;
+        _watchdogStallSinceUtc = null;
+        _watchdogNudged = false;
+
+        var prev = _mountedSource;
+        _mountedSource = nextSource;
+        try
+        {
+            if (prev is not null)
+                _player.Source = null;
+            _player.AutoPlay = false;
+            _player.Source = nextSource;
+        }
+        catch
+        {
+            if (ReferenceEquals(_mountedSource, nextSource))
+                _mountedSource = null;
+            try { nextSource.Dispose(); } catch { }
+            throw;
+        }
+        finally
+        {
+            if (prev is not null && !ReferenceEquals(prev, nextSource))
+            {
+                try { prev.Dispose(); } catch { }
+            }
+        }
+        return gen;
+    }
+
+    private void OnMediaOpened(MediaPlayer sender, object args)
+    {
+        long gen = Volatile.Read(ref _mediaGeneration);
+        void Handle()
+        {
+            if (_disposed || gen != Volatile.Read(ref _mediaGeneration) || _mountedSource is null) return;
+            _mediaOpenedForGeneration = true;
+            _mediaOpenedUtc = DateTime.UtcNow;
+            _watchdogLastPositionMs = -1;
+            _watchdogStallSinceUtc = null;
+            _watchdogNudged = false;
+            ApplyCurrentVolume();
+            try { _player.PlaybackSession.PlaybackRate = _rate; } catch { }
+            if (IsUsingPairedRecording && _pendingPairedSeekSec is double seekSec)
+            {
+                _pendingPairedSeekSec = null;
+                try
+                {
+                    double clamped = seekSec;
+                    var natDur = _player.PlaybackSession.NaturalDuration;
+                    if (natDur > System.TimeSpan.Zero)
+                        clamped = Math.Clamp(seekSec, 0, Math.Max(0, natDur.TotalSeconds - 0.1));
+                    _player.PlaybackSession.Position = System.TimeSpan.FromSeconds(clamped);
+                }
+                catch { }
+            }
+            if (_playing && _pendingAutoPlayOnOpen)
+            {
+                _pendingAutoPlayOnOpen = false;
+                try { _player.Play(); } catch { }
+                if (!IsUsingPairedRecording && _currentIndex >= 0 && _currentRawDurationMs > 0)
+                {
+                    _sentenceStartedUtc = DateTime.UtcNow;
+                    int durMs = CurrentSentenceDurationMs;
+                    _lastSyncedSentence = _currentIndex;
+                    _lastSyncedElapsedMs = 0;
+                    _lastSyncedAtUtc = _sentenceStartedUtc;
+                    SentenceStarted?.Invoke(_currentIndex, durMs, true);
+                }
+            }
+        }
+        if (_uiQueue is not null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(Handle);
+        else Handle();
+    }
+
+    private void OnMediaFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
+    {
+        long gen = Volatile.Read(ref _mediaGeneration);
+        void Handle()
+        {
+            if (_disposed || !_playing || gen != Volatile.Read(ref _mediaGeneration)) return;
+            if (IsUsingPairedRecording)
+            {
+                Pause();
+                ClearMountedSource(pauseFirst: false);
+                SynthesisError?.Invoke("音频播放失败，请检查文件或播放设备后重试");
+                return;
+            }
+            TriggerMediaRecovery();
+        }
+        if (_uiQueue is not null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(Handle);
+        else Handle();
+    }
+
+    private void TriggerMediaRecovery()
+    {
+        if (_disposed || !_playing || IsUsingPairedRecording) return;
+        if (_mediaRecoveryAttempts < MaxMediaRecoveryAttempts)
+        {
+            _mediaRecoveryAttempts++;
+            int retryIdx = _currentIndex;
+            int delayMs = _mediaRecoveryAttempts * 250;
+            ClearMountedSource(pauseFirst: true);
+            long gen = Volatile.Read(ref _mediaGeneration);
+            _loadedPlayerSentence = -1;
+            _loadedPlayerAudioKey = null;
+            _ = Task.Run(async () =>
+            {
+                try { await Task.Delay(delayMs); } catch { return; }
+                void Retry()
+                {
+                    if (_disposed || !_playing || _currentIndex != retryIdx || gen != Volatile.Read(ref _mediaGeneration))
+                        return;
+                    _ = SpeakCurrentAsync(fromMediaEnded: false, resetMediaRecovery: false);
+                }
+                if (_uiQueue is not null) _uiQueue.TryEnqueue(Retry);
+                else Retry();
+            });
+            return;
+        }
+
+        _mediaRecoveryAttempts = 0;
+        Pause();
+        _loadedPlayerSentence = -1;
+        _loadedPlayerAudioKey = null;
+        ClearMountedSource(pauseFirst: false);
+        SynthesisError?.Invoke("音频播放失败，请检查文件或播放设备后重试");
+    }
+
+    private async Task SpeakCurrentAsync(bool fromMediaEnded = false, bool resetMediaRecovery = true)
     {
         _cts?.Cancel();
         _cts?.Dispose();
@@ -3043,9 +3411,11 @@ public sealed class AudioPlayer : IDisposable
         _currentRawDurationMs = 0;
         _loadedPlayerSentence = -1;
         _loadedPlayerAudioKey = null;
+        if (resetMediaRecovery) _mediaRecoveryAttempts = 0;
         lock (_prefetchLock) CancelLookaheadDelayLocked();
-        try { _player.Pause(); } catch { }
+        ClearMountedSource(pauseFirst: !fromMediaEnded);
 
+        int synthRetries = 0;
         while (_currentIndex >= 0 && _currentIndex < _sentences.Count)
         {
             if (token.IsCancellationRequested || !_playing) return;
@@ -3101,34 +3471,40 @@ public sealed class AudioPlayer : IDisposable
 
                 _currentRawDurationMs = clip.RawDurationMs;
                 _sentenceStartedUtc = DateTime.UtcNow;
-                int durMs = CurrentSentenceDurationMs;
                 _lastSyncedSentence = _currentIndex;
                 _lastSyncedElapsedMs = 0;
                 _lastSyncedAtUtc = _sentenceStartedUtc;
 
                 _loadedPlayerSentence = _currentIndex;
                 _loadedPlayerAudioKey = recentKey;
-                _player.Source = clip.Source;
-                _player.PlaybackSession.PlaybackRate = _rate;
                 UpdateSmtcMetadata();
-                _player.Play();
-                SentenceStarted?.Invoke(_currentIndex, durMs, true);
+                MountPlayerSource(clip.Source, autoPlay: true);
                 ScheduleLookaheadDebounced(_currentIndex + 1);
                 return;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 return;
             }
             catch (Exception ex)
             {
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || !_playing) return;
+                if (!_singleSentenceMode
+                    && synthRetries < TransientSynthesisRetryDelaysMs.Length
+                    && IsTransientSynthesisFailure(ex))
+                {
+                    int delayMs = TransientSynthesisRetryDelaysMs[synthRetries++];
+                    try { await Task.Delay(delayMs, token); }
+                    catch (OperationCanceledException) { return; }
+                    if (token.IsCancellationRequested || !_playing) return;
+                    continue;
+                }
                 // Never silently substitute a single sentence with Windows system robot voice or skip ahead;
                 // pause cleanly on the current sentence and let the listener retry or switch voices explicitly.
                 Pause();
                 _loadedPlayerSentence = -1;
                 _loadedPlayerAudioKey = null;
-                try { _player.Source = null; } catch { }
+                ClearMountedSource(pauseFirst: false);
                 SynthesisError?.Invoke(UserErrorFormatter.Format(ex, "朗读暂时中断，请重试或切换其他声音"));
                 return;
             }
@@ -3141,15 +3517,19 @@ public sealed class AudioPlayer : IDisposable
         }
     }
 
-    private void OnMediaEnded(MediaPlayer sender, object args)
+    private void OnMediaEnded(MediaPlayer sender, object args) =>
+        HandleMediaEndedCore(Volatile.Read(ref _mediaGeneration));
+
+    private void HandleMediaEndedCore(long gen)
     {
-        if (!_playing) return;
+        if (_disposed || !_playing || gen != Volatile.Read(ref _mediaGeneration)) return;
 
         // Paired recording track ended -> advance to next file seamlessly, or stop cleanly at end of audiobook
         if (IsUsingPairedRecording && _pairedRecording is not null)
         {
             void NextTrack()
             {
+                if (_disposed || !_playing || gen != Volatile.Read(ref _mediaGeneration)) return;
                 double trackEnd = _pairedFileIndex >= 0 && _pairedFileIndex < _pairedFileOffsets.Length && _pairedFileIndex < _pairedRecording.Files.Length
                     ? _pairedFileOffsets[_pairedFileIndex] + _pairedRecording.Files[_pairedFileIndex].Seconds
                     : _pairedGlobalPosSec;
@@ -3180,7 +3560,7 @@ public sealed class AudioPlayer : IDisposable
                     }
                 }
             }
-            if (_uiQueue is not null) _uiQueue.TryEnqueue(NextTrack);
+            if (_uiQueue is not null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(NextTrack);
             else NextTrack();
             return;
         }
@@ -3215,13 +3595,14 @@ public sealed class AudioPlayer : IDisposable
             _sleepRemainingSec = 0;
             void FinishStop()
             {
+                if (_disposed || gen != Volatile.Read(ref _mediaGeneration)) return;
                 Pause();
                 RestoreVolume();
                 SleepStateChanged?.Invoke();
                 if (wasSleep) SleepStopped?.Invoke("已定时停在句尾并记住位置");
                 SentenceFinished?.Invoke();
             }
-            if (_uiQueue is not null) _uiQueue.TryEnqueue(FinishStop);
+            if (_uiQueue is not null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(FinishStop);
             else FinishStop();
             return;
         }
@@ -3233,12 +3614,13 @@ public sealed class AudioPlayer : IDisposable
             _sleepRemainingSec = 0;
             void FinishChapterSleep()
             {
+                if (_disposed || gen != Volatile.Read(ref _mediaGeneration)) return;
                 Pause();
                 RestoreVolume();
                 SleepStateChanged?.Invoke();
                 SleepStopped?.Invoke("本章播完，已暂停并记住位置");
             }
-            if (_uiQueue is not null) _uiQueue.TryEnqueue(FinishChapterSleep);
+            if (_uiQueue is not null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(FinishChapterSleep);
             else FinishChapterSleep();
             return;
         }
@@ -3250,17 +3632,17 @@ public sealed class AudioPlayer : IDisposable
             int doneDurMs = Math.Max(1, CurrentSentenceDurationMs);
             void FinishStepPause()
             {
-                if (!_playing || !ReferenceEquals(_cts, completedRequest)) return;
+                if (_disposed || !_playing || !ReferenceEquals(_cts, completedRequest) || gen != Volatile.Read(ref _mediaGeneration)) return;
                 PauseAtSentenceEnd(doneDurMs);
             }
-            if (_uiQueue is not null) _uiQueue.TryEnqueue(FinishStepPause);
+            if (_uiQueue is not null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(FinishStepPause);
             else FinishStepPause();
             return;
         }
 
         void Advance()
         {
-            if (!_playing) return;
+            if (_disposed || !_playing || gen != Volatile.Read(ref _mediaGeneration)) return;
             if (_stopAfterSentence)
             {
                 _stopAfterSentence = false;
@@ -3293,7 +3675,7 @@ public sealed class AudioPlayer : IDisposable
             if (nextIdx < _sentences.Count)
             {
                 _currentIndex = nextIdx;
-                _ = SpeakCurrentAsync();
+                _ = SpeakCurrentAsync(fromMediaEnded: true);
             }
             else
             {
@@ -3301,7 +3683,7 @@ public sealed class AudioPlayer : IDisposable
             }
         }
 
-        if (_uiQueue is not null) _uiQueue.TryEnqueue(Advance);
+        if (_uiQueue is not null && !_uiQueue.HasThreadAccess) _uiQueue.TryEnqueue(Advance);
         else Advance();
     }
 
@@ -3359,6 +3741,7 @@ public sealed class AudioPlayer : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         if (_library is not null)
         {
             _library.Kokoro.Ready -= OnOfflineModelReady;
@@ -3366,6 +3749,8 @@ public sealed class AudioPlayer : IDisposable
         try { _tickTimer?.Stop(); } catch { }
         StopInternal(notify: false);
         try { _ambientPlayer?.Pause(); _ambientPlayer?.Dispose(); } catch { }
+        _player.MediaOpened -= OnMediaOpened;
+        _player.MediaFailed -= OnMediaFailed;
         _player.MediaEnded -= OnMediaEnded;
         _player.Dispose();
         bool locked = false;

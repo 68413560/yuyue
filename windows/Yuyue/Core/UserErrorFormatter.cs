@@ -12,8 +12,18 @@ namespace Yuyue.Core;
 /// </summary>
 public sealed class UserFacingException : InvalidOperationException
 {
-    public UserFacingException(string message) : base(message) { }
-    public UserFacingException(string message, Exception? innerException) : base(message, innerException) { }
+    public bool IsTransient { get; }
+
+    public UserFacingException(string message, bool isTransient = false) : base(message)
+    {
+        IsTransient = isTransient;
+    }
+
+    public UserFacingException(string message, Exception? innerException, bool isTransient = false)
+        : base(message, innerException)
+    {
+        IsTransient = isTransient;
+    }
 }
 
 /// <summary>

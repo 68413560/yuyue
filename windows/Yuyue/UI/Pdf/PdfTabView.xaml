@@ -257,6 +257,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                         <TextBlock x:Name="PdfAlertText" FontSize="12" Foreground="{ThemeResource YYText1Brush}" VerticalAlignment="Center" />
                         <Button x:Name="PdfAlertActionBtn" Visibility="Collapsed" Style="{StaticResource YYTextActionButtonStyle}" Foreground="{ThemeResource YYAccentBrush}" FontSize="11.5" Click="PdfAlertAction_Click" />
+                        <Button x:Name="PdfAlertDismissBtn" Visibility="Collapsed" Style="{StaticResource YYToolbarIconButtonStyle}" Width="22" Height="22" MinWidth="22" MinHeight="22" Padding="0" Content="×" ToolTipService.ToolTip="关闭" Click="PdfAlertDismiss_Click" />
                     </StackPanel>
                 </Border>
 

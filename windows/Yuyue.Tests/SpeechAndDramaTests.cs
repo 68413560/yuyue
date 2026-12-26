@@ -1,4 +1,7 @@
 using System.Buffers.Binary;
+using System.IO;
+using System.Net.Http;
+using System.Net.WebSockets;
 using Xunit;
 using Yuyue.Core;
 using Yuyue.Reader;
@@ -205,6 +208,183 @@ public sealed class SpeechAndDramaTests : IDisposable
         Assert.Equal(
             AudioPlayer.SmartRewindTarget.None,
             AudioPlayer.EvaluateSmartRewindTarget(stepMode: true, enabled: true, pausedSeconds: 300.0, heardSeconds: 0.0));
+    }
+
+    [Fact]
+    public void AudioPlayer_EvaluatePlaybackWatchdog_HandlesUnopenedStalledNudgedAndMissedMediaEnded()
+    {
+        // Unopened source waits up to 2.5s before reloading
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.None,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: false, secondsSinceMount: 1.0, secondsSinceOpen: 0,
+                isPlaybackPlaying: false, isPlaybackOpeningOrBuffering: true,
+                positionMs: 0, rawDurationMs: 2500, secondsPositionStuck: 0, alreadyNudged: false));
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.ReloadSentence,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: false, secondsSinceMount: 2.5, secondsSinceOpen: 0,
+                isPlaybackPlaying: false, isPlaybackOpeningOrBuffering: true,
+                positionMs: 0, rawDurationMs: 2500, secondsPositionStuck: 0, alreadyNudged: false));
+
+        // Opened but stuck paused -> nudge once, then reload if still stuck
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.NudgePlay,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: true, secondsSinceMount: 0.6, secondsSinceOpen: 0.5,
+                isPlaybackPlaying: false, isPlaybackOpeningOrBuffering: false,
+                positionMs: 0, rawDurationMs: 2500, secondsPositionStuck: 0.5, alreadyNudged: false));
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.ReloadSentence,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: true, secondsSinceMount: 2.2, secondsSinceOpen: 2.1,
+                isPlaybackPlaying: false, isPlaybackOpeningOrBuffering: false,
+                positionMs: 0, rawDurationMs: 2500, secondsPositionStuck: 1.6, alreadyNudged: true));
+
+        // Opened & reports Playing, but position stuck at 0 for >= 3.0s -> reload (WinRT MF sink stall)
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.ReloadSentence,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: true, secondsSinceMount: 3.2, secondsSinceOpen: 3.1,
+                isPlaybackPlaying: true, isPlaybackOpeningOrBuffering: false,
+                positionMs: 0, rawDurationMs: 2500, secondsPositionStuck: 3.0, alreadyNudged: false));
+
+        // Ultra-short clip (< 150ms) at position 0 right after open must NOT falsely complete
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.None,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: true, secondsSinceMount: 0.15, secondsSinceOpen: 0.1,
+                isPlaybackPlaying: false, isPlaybackOpeningOrBuffering: false,
+                positionMs: 0, rawDurationMs: 140, secondsPositionStuck: 0.1, alreadyNudged: false));
+
+        // Ultra-short clip that genuinely played to the end and stopped -> CompleteAsEnded
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.CompleteAsEnded,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: true, secondsSinceMount: 0.6, secondsSinceOpen: 0.5,
+                isPlaybackPlaying: false, isPlaybackOpeningOrBuffering: false,
+                positionMs: 120, rawDurationMs: 140, secondsPositionStuck: 0.2, alreadyNudged: false));
+
+        // Normal clip stuck near the tail after MediaEnded dropped -> CompleteAsEnded
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.CompleteAsEnded,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: true, secondsSinceMount: 4.5, secondsSinceOpen: 4.4,
+                isPlaybackPlaying: true, isPlaybackOpeningOrBuffering: false,
+                positionMs: 2900, rawDurationMs: 3000, secondsPositionStuck: 1.3, alreadyNudged: false));
+
+        // Healthy active playback -> None
+        Assert.Equal(
+            AudioPlayer.PlaybackWatchdogAction.None,
+            AudioPlayer.EvaluatePlaybackWatchdog(
+                mediaOpened: true, secondsSinceMount: 1.2, secondsSinceOpen: 1.1,
+                isPlaybackPlaying: true, isPlaybackOpeningOrBuffering: false,
+                positionMs: 1000, rawDurationMs: 3000, secondsPositionStuck: 0.1, alreadyNudged: false));
+    }
+
+    [Fact]
+    public void AudioPlayer_IsTransientSynthesisFailure_ClassifiesTypedExceptionsWithoutStringMatching()
+    {
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new TimeoutException("timeout")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new HttpRequestException("net")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new WebSocketException("ws")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new IOException("io")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new TaskCanceledException("http timeout")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new UserFacingException("transient", isTransient: true)));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new UserFacingException("wrapped", new TimeoutException())));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new CompanionClient.HttpStatusException(408, "timeout")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new CompanionClient.HttpStatusException(429, "rate limit")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new CompanionClient.HttpStatusException(503, "unavailable")));
+        Assert.True(AudioPlayer.IsTransientSynthesisFailure(new AggregateException(new WebSocketException("ws"))));
+
+        Assert.False(AudioPlayer.IsTransientSynthesisFailure(null));
+        Assert.False(AudioPlayer.IsTransientSynthesisFailure(new UserFacingException("bad key", isTransient: false)));
+        Assert.False(AudioPlayer.IsTransientSynthesisFailure(new BudgetExceededException("daily limit", isTts: true)));
+        Assert.False(AudioPlayer.IsTransientSynthesisFailure(new UnauthorizedAccessException("denied")));
+        Assert.False(AudioPlayer.IsTransientSynthesisFailure(new CompanionClient.HttpStatusException(401, "unauthorized")));
+        Assert.False(AudioPlayer.IsTransientSynthesisFailure(new CompanionClient.HttpStatusException(402, "no credit")));
+        Assert.False(AudioPlayer.IsTransientSynthesisFailure(new InvalidOperationException("generic")));
+    }
+
+    [Fact]
+    public async Task EdgeTtsClient_ExecuteChunkWithRetryAsync_WrapsFinalTimeoutRetriesTransientsAndRespectsCallerCancel()
+    {
+        // 1. All attempts hit per-attempt timeout (OperationCanceledException while caller ct is not cancelled)
+        //    -> retries all 4 attempts, syncs clock 3 times, and throws TimeoutException (never raw OperationCanceledException).
+        int timeoutAttempts = 0;
+        int timeoutClockSyncs = 0;
+        await Assert.ThrowsAsync<TimeoutException>(() => EdgeTtsClient.ExecuteChunkWithRetryAsync(
+            attemptAsync: _ =>
+            {
+                timeoutAttempts++;
+                throw new OperationCanceledException("attempt timeout");
+            },
+            syncClockSkewAsync: _ =>
+            {
+                timeoutClockSyncs++;
+                return Task.FromResult(true);
+            },
+            retryDelaysMs: [0, 0, 0],
+            ct: CancellationToken.None));
+        Assert.Equal(4, timeoutAttempts);
+        Assert.Equal(3, timeoutClockSyncs);
+
+        // 2. Caller cancellation aborts immediately after 1 attempt without retrying or syncing clock.
+        using var callerCts = new CancellationTokenSource();
+        int cancelAttempts = 0;
+        int cancelClockSyncs = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => EdgeTtsClient.ExecuteChunkWithRetryAsync(
+            attemptAsync: token =>
+            {
+                cancelAttempts++;
+                callerCts.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(Array.Empty<byte>());
+            },
+            syncClockSkewAsync: _ =>
+            {
+                cancelClockSyncs++;
+                return Task.FromResult(true);
+            },
+            retryDelaysMs: [0, 0, 0],
+            ct: callerCts.Token));
+        Assert.Equal(1, cancelAttempts);
+        Assert.Equal(0, cancelClockSyncs);
+
+        // 3. Transient WebSocketException + transient UserFacingException recover on attempt 3.
+        int transientAttempts = 0;
+        int transientClockSyncs = 0;
+        byte[] audio = await EdgeTtsClient.ExecuteChunkWithRetryAsync(
+            attemptAsync: _ =>
+            {
+                transientAttempts++;
+                if (transientAttempts == 1) throw new WebSocketException("reset");
+                if (transientAttempts == 2) throw new UserFacingException("dropped", isTransient: true);
+                return Task.FromResult(new byte[] { 1, 2, 3 });
+            },
+            syncClockSkewAsync: _ =>
+            {
+                transientClockSyncs++;
+                return Task.FromResult(true);
+            },
+            retryDelaysMs: [0, 0, 0],
+            ct: CancellationToken.None);
+        Assert.Equal(new byte[] { 1, 2, 3 }, audio);
+        Assert.Equal(3, transientAttempts);
+        Assert.Equal(1, transientClockSyncs);
+
+        // 4. Non-transient UserFacingException fails immediately without retries.
+        int fatalAttempts = 0;
+        await Assert.ThrowsAsync<UserFacingException>(() => EdgeTtsClient.ExecuteChunkWithRetryAsync(
+            attemptAsync: _ =>
+            {
+                fatalAttempts++;
+                throw new UserFacingException("invalid config", isTransient: false);
+            },
+            syncClockSkewAsync: _ => Task.FromResult(true),
+            retryDelaysMs: [0, 0, 0],
+            ct: CancellationToken.None));
+        Assert.Equal(1, fatalAttempts);
     }
 
     [Fact]

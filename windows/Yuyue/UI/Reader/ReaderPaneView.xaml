@@ -1050,6 +1050,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                         <TextBlock x:Name="ReaderAlertText" FontSize="12" Foreground="{ThemeResource YYText1Brush}" VerticalAlignment="Center" />
                         <Button x:Name="ReaderAlertActionBtn" Visibility="Collapsed" Style="{StaticResource YYTextActionButtonStyle}" Foreground="{ThemeResource YYAccentBrush}" FontSize="11.5" Click="ReaderAlertAction_Click" />
+                        <Button x:Name="ReaderAlertDismissBtn" Visibility="Collapsed" Style="{StaticResource YYToolbarIconButtonStyle}" Width="22" Height="22" MinWidth="22" MinHeight="22" Padding="0" Content="×" ToolTipService.ToolTip="关闭" Click="ReaderAlertDismiss_Click" />
                     </StackPanel>
                 </Border>
 

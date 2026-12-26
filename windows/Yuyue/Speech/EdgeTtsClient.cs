@@ -25,8 +25,11 @@ public static class EdgeTtsClient
     private const long TicksPerSecond = 10_000_000L;
     private static readonly object SkewLock = new();
     private static double _clockSkewSeconds;
-    /// <summary>Global WebSocket concurrency cap (&lt;= 3) to avoid Microsoft Edge throttling during multi-voice playback.</summary>
-    private static readonly SemaphoreSlim ConcurrencyGate = new(3, 3);
+    private static DateTime _lastClockSyncUtc = DateTime.MinValue;
+    private static readonly TimeSpan ClockSyncCooldown = TimeSpan.FromSeconds(10);
+    internal static readonly int[] RetryBackoffMs = [300, 900, 2000];
+    /// <summary>Global WebSocket concurrency cap (&lt;= 2) to avoid Microsoft Edge throttling during background prefetch + playback.</summary>
+    private static readonly SemaphoreSlim ConcurrencyGate = new(2, 2);
 
     public static async Task<byte[]> SynthesizeMp3Async(
         string text,
@@ -52,63 +55,98 @@ public static class EdgeTtsClient
 
         byte[] combined = CloudVoiceService.CombineMp3Chunks(parts);
         if (combined.Length == 0)
-            throw new InvalidOperationException("微软 Edge 返回空音频数据");
+            throw new UserFacingException(L10n.T("微软 Edge 语音连接中断，请重试"), isTransient: true);
         return combined;
     }
 
-    private static async Task<byte[]> SynthesizeChunkWithRetryAsync(
-        string text,
-        string fullVoice,
-        string xmlLang,
+    internal static async Task<byte[]> ExecuteChunkWithRetryAsync(
+        Func<CancellationToken, Task<byte[]>> attemptAsync,
+        Func<CancellationToken, Task<bool>> syncClockSkewAsync,
+        IReadOnlyList<int> retryDelaysMs,
         CancellationToken ct)
     {
+        int maxAttempts = Math.Max(1, retryDelaysMs.Count + 1);
         Exception? lastErr = null;
-        for (int attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
+            bool shouldSyncClock = false;
             try
             {
-                await ConcurrencyGate.WaitAsync(ct);
-                try
-                {
-                    return await SynthesizeSingleChunkAsync(text, fullVoice, xmlLang, ct);
-                }
-                finally
-                {
-                    ConcurrencyGate.Release();
-                }
+                return await attemptAsync(ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
-            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && attempt == 0)
+            catch (OperationCanceledException ex)
             {
                 lastErr = new TimeoutException("微软 Edge 语音连接超时", ex);
-                await TrySyncClockSkewAsync(ct);
-                await Task.Delay(220, ct);
+                shouldSyncClock = true;
             }
-            catch (WebSocketException ex) when (attempt == 0)
+            catch (WebSocketException ex)
             {
                 lastErr = ex;
-                await TrySyncClockSkewAsync(ct);
-                await Task.Delay(220, ct);
+                shouldSyncClock = true;
+            }
+            catch (UserFacingException ex) when (!ex.IsTransient)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 lastErr = ex;
-                if (attempt == 0)
-                {
-                    await Task.Delay(220, ct);
-                    continue;
-                }
             }
+
+            if (attempt + 1 >= maxAttempts)
+                break;
+
+            if (shouldSyncClock)
+            {
+                try { await syncClockSkewAsync(ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch { }
+            }
+
+            int delayMs = retryDelaysMs[attempt];
+            if (delayMs > 0)
+                await Task.Delay(delayMs, ct);
         }
-        throw lastErr ?? new InvalidOperationException("微软 Edge 语音连接失败");
+
+        throw lastErr ?? new UserFacingException(L10n.T("微软 Edge 语音连接中断，请重试"), isTransient: true);
     }
+
+    private static Task<byte[]> SynthesizeChunkWithRetryAsync(
+        string text,
+        string fullVoice,
+        string xmlLang,
+        CancellationToken ct) =>
+        ExecuteChunkWithRetryAsync(
+            async token =>
+            {
+                await ConcurrencyGate.WaitAsync(token);
+                try
+                {
+                    return await SynthesizeSingleChunkAsync(text, fullVoice, xmlLang, token);
+                }
+                finally
+                {
+                    ConcurrencyGate.Release();
+                }
+            },
+            TrySyncClockSkewAsync,
+            RetryBackoffMs,
+            ct);
 
     internal static async Task<bool> TrySyncClockSkewAsync(CancellationToken ct = default)
     {
+        lock (SkewLock)
+        {
+            if (DateTime.UtcNow - _lastClockSyncUtc < ClockSyncCooldown)
+                return false;
+            _lastClockSyncUtc = DateTime.UtcNow;
+        }
+
         string[] probeUrls =
         [
             "https://www.bing.com",
@@ -155,6 +193,7 @@ public static class EdgeTtsClient
         var uri = new Uri($"{WssBaseUrl}?TrustedClientToken={TrustedClientToken}&ConnectionId={connId}&Sec-MS-GEC={gec}&Sec-MS-GEC-Version={SecMsGecVersion}");
 
         using var ws = new ClientWebSocket();
+        ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
         ws.Options.SetRequestHeader("Pragma", "no-cache");
         ws.Options.SetRequestHeader("Cache-Control", "no-cache");
         ws.Options.SetRequestHeader("Origin", OriginHeader);
@@ -163,7 +202,7 @@ public static class EdgeTtsClient
         ws.Options.SetRequestHeader("Cookie", $"muid={RandomHex32().ToUpperInvariant()};");
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
         var token = timeoutCts.Token;
 
         await ws.ConnectAsync(uri, token);
@@ -246,8 +285,8 @@ public static class EdgeTtsClient
         catch { }
 
         token.ThrowIfCancellationRequested();
-        if (!turnEnded)
-            throw new UserFacingException(L10n.T("微软 Edge 语音连接中断，请重试"));
+        if (!turnEnded || audioOut.Length == 0)
+            throw new UserFacingException(L10n.T("微软 Edge 语音连接中断，请重试"), isTransient: true);
 
         return audioOut.ToArray();
     }

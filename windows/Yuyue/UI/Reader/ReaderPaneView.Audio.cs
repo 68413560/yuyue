@@ -391,6 +391,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             if (_disposed) return;
             if (playing)
             {
+                if (_alertIsPersistentAudioError) DismissReaderAlert();
                 App.CurrentApp.ClaimAudioPlayback(this, () => _audio.Pause());
                 App.CurrentApp.SetActiveMiniPlayerSource(this);
             }
@@ -468,7 +469,18 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
         DispatcherQueue.TryEnqueue(() =>
         {
             if (_disposed) return;
-            ShowReaderAlert($"朗读遇到问题：{err}");
+            ShowReaderAlert(
+                $"朗读遇到问题：{err}",
+                actionLabel: "重试",
+                action: () =>
+                {
+                    if (_disposed) return;
+                    if (_audio.IsUsingPairedRecording) _audio.Resume();
+                    else if (_audio.CurrentSentence >= 0) _audio.ReplayCurrent();
+                    else StartListenFromCurrentPage();
+                },
+                seconds: 0);
+            _alertIsPersistentAudioError = true;
         });
     }
 
