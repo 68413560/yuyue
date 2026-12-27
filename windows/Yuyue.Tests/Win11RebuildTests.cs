@@ -583,11 +583,12 @@ public sealed class Win11RebuildTests : IDisposable
         Assert.Equal(global::Yuyue.UI.Shell.MainWindow.ActiveTabSurfaceKind.Canvas, setClosed);
         Assert.True(global::Yuyue.UI.Shell.MainWindow.ShouldExtendActiveTabSeam(setClosed, isLeftSidebarOpen: false));
 
-        // Reader / PDF fuse into paper; extend 1px seam only when full-width paper is directly below (TOC closed)
+        // Reader / PDF fuse into paper; extend 1px seam when TOC is closed OR when TOC docks below the full-width paper TopBar (prototype-win11 Reader)
         var readerClosed = global::Yuyue.UI.Shell.MainWindow.ResolveActiveTabSurface("reader", hasPaperChrome: true, isLeftSidebarOpen: false);
         Assert.Equal(global::Yuyue.UI.Shell.MainWindow.ActiveTabSurfaceKind.Paper, readerClosed);
         Assert.True(global::Yuyue.UI.Shell.MainWindow.ShouldExtendActiveTabSeam(readerClosed, isLeftSidebarOpen: false));
         Assert.False(global::Yuyue.UI.Shell.MainWindow.ShouldExtendActiveTabSeam(readerClosed, isLeftSidebarOpen: true));
+        Assert.True(global::Yuyue.UI.Shell.MainWindow.ShouldExtendActiveTabSeam(readerClosed, isLeftSidebarOpen: true, leftSidebarDockedBelowTopBar: true));
 
         // Audiobook fuses into full-width Canvas with 1px seam bridge
         var audio = global::Yuyue.UI.Shell.MainWindow.ResolveActiveTabSurface("audiobook", hasPaperChrome: false, isLeftSidebarOpen: false);
@@ -598,6 +599,67 @@ public sealed class Win11RebuildTests : IDisposable
         Assert.Equal(944, global::Yuyue.UI.Shell.MainWindow.ComputeTabStripMaxWidth(1200), 3);
         Assert.Equal(120, global::Yuyue.UI.Shell.MainWindow.ComputeTabStripMaxWidth(320), 3);
         Assert.True(double.IsPositiveInfinity(global::Yuyue.UI.Shell.MainWindow.ComputeTabStripMaxWidth(0)));
+    }
+
+    [Fact]
+    public void MainWindow_TabReorderMath_RespectsPinnedTabsAndMixedWidths()
+    {
+        var slots = new global::Yuyue.UI.Shell.MainWindow.TabSlot[]
+        {
+            new(0, 80, IsPinned: true),     // 0: 书架 (pinned)
+            new(80, 112, IsPinned: false),  // 1: narrow book
+            new(192, 204, IsPinned: false), // 2: wide book (mid=294)
+            new(396, 120, IsPinned: false), // 3: trailing book (mid=456)
+        };
+
+        Assert.Equal(1, global::Yuyue.UI.Shell.MainWindow.FindFirstMovableTabIndex(slots));
+
+        // Pinned tab cannot move
+        Assert.Equal(0.0, global::Yuyue.UI.Shell.MainWindow.ClampTabDragOffset(slots, 0, 120), 3);
+        Assert.Equal(0, global::Yuyue.UI.Shell.MainWindow.ComputeTabReorderTargetIndex(slots, 0, 120));
+
+        // Narrow tab 1 dragged left clamps cleanly at pinned boundary (x=80 -> minDx=0)
+        Assert.Equal(0.0, global::Yuyue.UI.Shell.MainWindow.ClampTabDragOffset(slots, 1, -60), 3);
+
+        // Narrow tab 1 dragged right past wide tab 2 (mid=294 -> dragRight = 192 + dx > 294 -> dx > 102)
+        Assert.Equal(1, global::Yuyue.UI.Shell.MainWindow.ComputeTabReorderTargetIndex(slots, 1, 90));
+        Assert.Equal(2, global::Yuyue.UI.Shell.MainWindow.ComputeTabReorderTargetIndex(slots, 1, 110));
+        // Continuing past tab 3 (mid=456 -> dragRight = 192 + dx > 456 -> dx > 264)
+        Assert.Equal(3, global::Yuyue.UI.Shell.MainWindow.ComputeTabReorderTargetIndex(slots, 1, 280));
+        // Clamped right limit: totalRight=516, originRight=192 -> maxDx=324
+        Assert.Equal(324.0, global::Yuyue.UI.Shell.MainWindow.ClampTabDragOffset(slots, 1, 999), 3);
+
+        // Wide tab 2 (192..396) dragged left past narrow tab 1 (80..192, mid=136 -> dragLeft = 192 + dx < 136 -> dx < -56)
+        Assert.Equal(-112.0, global::Yuyue.UI.Shell.MainWindow.ClampTabDragOffset(slots, 2, -250), 3);
+        Assert.Equal(2, global::Yuyue.UI.Shell.MainWindow.ComputeTabReorderTargetIndex(slots, 2, -40));
+        Assert.Equal(1, global::Yuyue.UI.Shell.MainWindow.ComputeTabReorderTargetIndex(slots, 2, -70));
+        Assert.Equal(1, global::Yuyue.UI.Shell.MainWindow.ComputeTabReorderTargetIndex(slots, 2, -112));
+
+        // Sibling shift directions
+        Assert.Equal(0.0, global::Yuyue.UI.Shell.MainWindow.ComputeSiblingShiftX(0, 1, 3, 112), 3);
+        Assert.Equal(-112.0, global::Yuyue.UI.Shell.MainWindow.ComputeSiblingShiftX(2, 1, 3, 112), 3);
+        Assert.Equal(-112.0, global::Yuyue.UI.Shell.MainWindow.ComputeSiblingShiftX(3, 1, 3, 112), 3);
+        Assert.Equal(204.0, global::Yuyue.UI.Shell.MainWindow.ComputeSiblingShiftX(1, 2, 1, 204), 3);
+        Assert.Equal(0.0, global::Yuyue.UI.Shell.MainWindow.ComputeSiblingShiftX(3, 2, 1, 204), 3);
+
+        // In-place list reorder respects pinned tabs and clamps out-of-range targets
+        var tabs = new List<(string Id, bool Pinned)>
+        {
+            ("shelf", true),
+            ("a", false),
+            ("b", false),
+            ("c", false),
+        };
+        Assert.False(global::Yuyue.UI.Shell.MainWindow.TryMoveTabItem(tabs, static t => t.Pinned, 0, 2));
+        Assert.True(global::Yuyue.UI.Shell.MainWindow.TryMoveTabItem(tabs, static t => t.Pinned, 1, 3));
+        Assert.Equal(new[] { "shelf", "b", "c", "a" }, tabs.Select(t => t.Id).ToArray());
+
+        // Attempting to move onto pinned index 0 clamps cleanly to index 1
+        Assert.True(global::Yuyue.UI.Shell.MainWindow.TryMoveTabItem(tabs, static t => t.Pinned, 3, 0));
+        Assert.Equal(new[] { "shelf", "a", "b", "c" }, tabs.Select(t => t.Id).ToArray());
+
+        // Moving to same slot is a clean no-op
+        Assert.False(global::Yuyue.UI.Shell.MainWindow.TryMoveTabItem(tabs, static t => t.Pinned, 1, 1));
     }
 
     [Fact]

@@ -472,28 +472,20 @@ internal static class RulesStudioChrome
             };
         }
 
-        // Native Windows right-click context menu
-        var ctx = new MenuFlyout();
-        var editMi = new MenuFlyoutItem { Text = L10n.T("编辑") };
-        editMi.Click += (_, _) => onSelect();
-        ctx.Items.Add(editMi);
-        if (onMoveUp is not null)
-        {
-            var upMi = new MenuFlyoutItem { Text = L10n.T("上移（提高优先级）") };
-            upMi.Click += (_, _) => onMoveUp();
-            ctx.Items.Add(upMi);
-        }
-        if (onMoveDown is not null)
-        {
-            var downMi = new MenuFlyoutItem { Text = L10n.T("下移（降低优先级）") };
-            downMi.Click += (_, _) => onMoveDown();
-            ctx.Items.Add(downMi);
-        }
-        ctx.Items.Add(new MenuFlyoutSeparator());
-        var delMi = new MenuFlyoutItem { Text = L10n.T("删除"), Foreground = ThemeHelper.Brush(p.Danger) };
-        delMi.Click += (_, _) => onDelete();
-        ctx.Items.Add(delMi);
-        card.ContextFlyout = ctx;
+        // Yuyue left-text, right-icon right-click context menu
+        card.ContextFlyout = YYContextMenu.CreateLazy(
+            () => dark,
+            () => tint,
+            m =>
+            {
+                m.AddItem("编辑", "pencil", onSelect);
+                if (onMoveUp is not null)
+                    m.AddItem("上移（提高优先级）", "arrow-up", onMoveUp);
+                if (onMoveDown is not null)
+                    m.AddItem("下移（降低优先级）", "arrow-down-plain", onMoveDown);
+                m.AddSeparator();
+                m.AddItem("删除", "trash", onDelete, danger: true);
+            });
 
         return card;
     }

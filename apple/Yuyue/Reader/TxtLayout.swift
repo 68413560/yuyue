@@ -78,7 +78,7 @@ struct TxtLayoutView: View {
             if working {
                 ProgressView(String(localized: "正在按新的方式整理这本书…"))
                     .padding(20)
-                    .yyGlass(RoundedRectangle(cornerRadius: 14), fill: .clear, shadow: 0)
+                    .yyGlass(RoundedRectangle(cornerRadius: 14), fill: .clear, material: .regularMaterial, shadow: 0)
                     .transition(.opacity)
             }
         }

@@ -1403,76 +1403,69 @@ public sealed class BookRecordPageBuilder
                     lastContextPos = args.TryGetPosition(btn, out Point pt) ? pt : null;
                 };
 
-                var ctx = new MenuFlyout();
-                if (!book.Record)
-                {
-                    var openMi = new MenuFlyoutItem { Text = L10n.T("跳转至原书页面") };
-                    openMi.Click += (_, _) => _shelf.TryOpenBook(book, section: mk.Section, sentence: (int)mk.Start.Sentence);
-                    ctx.Items.Add(openMi);
-                }
-
-                var editNoteMi = new MenuFlyoutItem { Text = L10n.T(string.IsNullOrWhiteSpace(mk.Note) ? "写想法…" : "编辑想法…") };
-                editNoteMi.Click += async (_, _) =>
-                {
-                    var updated = await ShowThoughtEditorSheetAsync(
-                        _shelf.WindowXamlRoot, dark, _library.Prefs.Tint, mk.Text, mk.Note);
-                    if (updated.Saved)
+                var ctx = YYContextMenu.CreateLazy(
+                    () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+                    () => _library.Prefs.Tint,
+                    menu =>
                     {
-                        _library.SetMarkNote(book.Id, mk.Id, updated.Note);
-                        _shelf.RefreshBooks();
-                    }
-                };
-                ctx.Items.Add(editNoteMi);
+                        if (!book.Record)
+                            menu.AddItem("跳转至原书页面", "book-open", () => _shelf.TryOpenBook(book, section: mk.Section, sentence: (int)mk.Start.Sentence));
 
-                global::Yuyue.Reader.FluentNoteUI.AddStylePickerMenuItem(
-                    ctx,
-                    mk.Style,
-                    dark,
-                    _library.Prefs.Tint,
-                    targetStyle =>
-                    {
-                        if (mk.Style == targetStyle) return;
-                        _library.SetMarkStyle(book.Id, mk.Id, targetStyle);
-                        _shelf.RefreshBooks();
-                    },
-                    anchor: btn,
-                    positionProvider: () => lastContextPos,
-                    placement: FlyoutPlacementMode.BottomEdgeAlignedLeft);
+                        menu.AddItem(string.IsNullOrWhiteSpace(mk.Note) ? "写想法…" : "编辑想法…", "pencil", async () =>
+                        {
+                            var updated = await ShowThoughtEditorSheetAsync(
+                                _shelf.WindowXamlRoot, dark, _library.Prefs.Tint, mk.Text, mk.Note);
+                            if (updated.Saved)
+                            {
+                                _library.SetMarkNote(book.Id, mk.Id, updated.Note);
+                                _shelf.RefreshBooks();
+                            }
+                        });
 
-                var copyMi = new MenuFlyoutItem { Text = L10n.T("复制") };
-                copyMi.Click += (_, _) =>
-                {
-                    var dp = new DataPackage();
-                    dp.SetText(string.IsNullOrWhiteSpace(mk.Note) ? mk.Text : $"{mk.Text}\n—— {mk.Note}");
-                    Clipboard.SetContent(dp);
-                    _shelf.ShowToast("已复制划线", canUndo: false);
-                };
-                ctx.Items.Add(copyMi);
+                        global::Yuyue.Reader.FluentNoteUI.AddStylePickerMenuItem(
+                            menu,
+                            mk.Style,
+                            dark,
+                            _library.Prefs.Tint,
+                            targetStyle =>
+                            {
+                                if (mk.Style == targetStyle) return;
+                                _library.SetMarkStyle(book.Id, mk.Id, targetStyle);
+                                _shelf.RefreshBooks();
+                            },
+                            anchor: btn,
+                            positionProvider: () => lastContextPos,
+                            placement: FlyoutPlacementMode.BottomEdgeAlignedLeft);
 
-                string markChap = ResolveMarkChapter(mk);
-                string? chapArg = string.IsNullOrWhiteSpace(markChap) ? null : markChap;
-                var shareMi = new MenuFlyoutItem { Text = L10n.T("分享书摘…") };
-                shareMi.Click += async (_, _) =>
-                {
-                    if (_shelf.WindowXamlRoot is { } xr)
-                        await Yuyue.Reader.QuoteShareDialog.ShowAsync(
-                            _shelf.OwnerWindow, xr, mk.Text, mk.Note, book.Title, book.Authors.FirstOrDefault(), book.CoverPath, chapter: chapArg, library: _library);
-                };
-                var delMi = new MenuFlyoutItem { Text = L10n.T("删除划线"), Foreground = ThemeHelper.Brush(p.Danger) };
-                delMi.Click += (_, _) =>
-                {
-                    string delId = mk.Id;
-                    _library.DeleteMark(book.Id, delId);
-                    _shelf.RefreshBooks();
-                    _shelf.ShowToast("已删除划线", canUndo: true, isDelete: true, undo: () =>
-                    {
-                        try { _library.Core.RestoreMark(book.Id, delId); _shelf.RefreshBooks(); } catch { }
+                        menu.AddItem("复制", "copy", () =>
+                        {
+                            var dp = new DataPackage();
+                            dp.SetText(string.IsNullOrWhiteSpace(mk.Note) ? mk.Text : $"{mk.Text}\n—— {mk.Note}");
+                            Clipboard.SetContent(dp);
+                            _shelf.ShowToast("已复制划线", canUndo: false);
+                        });
+
+                        string markChap = ResolveMarkChapter(mk);
+                        string? chapArg = string.IsNullOrWhiteSpace(markChap) ? null : markChap;
+                        menu.AddItem("分享书摘…", "share-up", async () =>
+                        {
+                            if (_shelf.WindowXamlRoot is { } xr)
+                                await Yuyue.Reader.QuoteShareDialog.ShowAsync(
+                                    _shelf.OwnerWindow, xr, mk.Text, mk.Note, book.Title, book.Authors.FirstOrDefault(), book.CoverPath, chapter: chapArg, library: _library);
+                        });
+
+                        menu.AddSeparator();
+                        menu.AddItem("删除划线", "trash", () =>
+                        {
+                            string delId = mk.Id;
+                            _library.DeleteMark(book.Id, delId);
+                            _shelf.RefreshBooks();
+                            _shelf.ShowToast("已删除划线", canUndo: true, isDelete: true, undo: () =>
+                            {
+                                try { _library.Core.RestoreMark(book.Id, delId); _shelf.RefreshBooks(); } catch { }
+                            });
+                        }, danger: true);
                     });
-                };
-                ctx.Items.Add(shareMi);
-                ctx.Items.Add(new MenuFlyoutSeparator());
-                ctx.Items.Add(delMi);
-                UiTypography.ApplyFlyout(ctx);
                 btn.ContextFlyout = ctx;
                 if (!book.Record)
                     btn.Click += (_, _) => _shelf.TryOpenBook(book, section: mk.Section, sentence: (int)mk.Start.Sentence);
@@ -1686,61 +1679,45 @@ public sealed class BookRecordPageBuilder
         return stack;
     }
 
-    private MenuFlyout BuildStatusMenuFlyout(BookSummary book, bool dark, YYPalette p, YYTintColors tint)
+    private Flyout BuildStatusMenuFlyout(BookSummary book, bool dark, YYPalette p, YYTintColors tint)
     {
-        var menu = new MenuFlyout();
-        foreach (var (lbl, st) in new[]
-        {
-            ("在读", ReadingStatus.Reading),
-            ("想读", ReadingStatus.Want),
-            ("读过", ReadingStatus.Finished),
-            ("搁置", ReadingStatus.Paused),
-            ("弃读", ReadingStatus.Dropped),
-        })
-        {
-            var target = st;
-            var lblCap = lbl;
-            var item = new ToggleMenuFlyoutItem { Text = L10n.T(lbl), IsChecked = book.Status == target };
-            item.Click += (_, _) =>
+        return YYContextMenu.CreateLazy(
+            () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            () => _library.Prefs.Tint,
+            menu =>
             {
-                if (book.Status == target) return;
-                var prev = book.Status;
-                if (target == ReadingStatus.Finished)
-                    _library.SetFinished(book.Id, true);
-                else if (prev == ReadingStatus.Finished && target == ReadingStatus.Reading)
-                    _library.SetFinished(book.Id, false);
-                else
-                    _library.SetStatus(book.Id, target);
-                _shelf.RefreshBooks();
-                _shelf.ShowToast(
-                    $"已将《{book.Title}》标为「{L10n.T(lblCap)}」",
-                    canUndo: true,
-                    undo: () =>
-                    {
-                        try
+                menu.AddReadingStatusGroup(book.Status, (target, lblCap) =>
+                {
+                    if (book.Status == target) return;
+                    var prev = book.Status;
+                    if (target == ReadingStatus.Finished)
+                        _library.SetFinished(book.Id, true);
+                    else if (prev == ReadingStatus.Finished && target == ReadingStatus.Reading)
+                        _library.SetFinished(book.Id, false);
+                    else
+                        _library.SetStatus(book.Id, target);
+                    _shelf.RefreshBooks();
+                    _shelf.ShowToast(
+                        $"已将《{book.Title}》标为「{L10n.T(lblCap)}」",
+                        canUndo: true,
+                        undo: () =>
                         {
-                            if (prev == ReadingStatus.Finished) _library.SetFinished(book.Id, true);
-                            else if (target == ReadingStatus.Finished && prev == ReadingStatus.Reading) _library.SetFinished(book.Id, false);
-                            else _library.SetStatus(book.Id, prev);
-                            _shelf.RefreshBooks();
-                        }
-                        catch { }
-                    });
-            };
-            menu.Items.Add(item);
-        }
+                            try
+                            {
+                                if (prev == ReadingStatus.Finished) _library.SetFinished(book.Id, true);
+                                else if (target == ReadingStatus.Finished && prev == ReadingStatus.Reading) _library.SetFinished(book.Id, false);
+                                else _library.SetStatus(book.Id, prev);
+                                _shelf.RefreshBooks();
+                            }
+                            catch { }
+                        });
+                });
 
-        menu.Items.Add(new MenuFlyoutSeparator());
-
-        var colItem = new MenuFlyoutItem { Text = L10n.T("加入合集…") };
-        colItem.Click += (_, _) => _shelf.OpenPickCollectionForBook(book);
-        menu.Items.Add(colItem);
-
-        var delItem = new MenuFlyoutItem { Text = L10n.T("删除…"), Foreground = ThemeHelper.Brush(p.Danger) };
-        delItem.Click += (_, _) => _shelf.OpenDeleteForBook(book);
-        menu.Items.Add(delItem);
-
-        return menu;
+                menu.AddSeparator();
+                menu.AddItem("加入合集…", "stack", () => _shelf.OpenPickCollectionForBook(book));
+                menu.AddItem("删除…", "trash", () => _shelf.OpenDeleteForBook(book), danger: true);
+            },
+            placement: FlyoutPlacementMode.BottomEdgeAlignedRight);
     }
 
     internal static async Task<(bool Saved, string? Note)> ShowThoughtEditorSheetAsync(

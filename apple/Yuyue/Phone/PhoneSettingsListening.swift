@@ -54,7 +54,7 @@ struct PhoneListening: View {
                 }
                 .buttonStyle(.plain)
             }
-            YYNote(String(localized: "下载「语阅离线语音（Kokoro）」可断网畅听，也可直接使用设备「系统语音」或免密钥的「百度在线语音」。"))
+            YYNote(String(localized: "下载「NeuTTS」或「Kokoro」离线语音可断网使用，也可直接使用设备「系统语音」或免密钥的「百度在线语音」。"))
             PhoneSettingsHeading(String(localized: "语速"))
             YYGroup {
                 HStack(spacing: YYUI.s(8)) {
@@ -232,7 +232,7 @@ struct PhoneListening: View {
             case .failed:
                 return String(localized: "下载中断 · 点进去继续下载（支持断点续传）")
             default:
-                return String(localized: "一键下载（约 \(NeuTtsModel.totalMegabytes) MB）· 9 语自然语音与本地克隆")
+                return String(localized: "下载离线模型（约 \(NeuTtsModel.totalMegabytes) MB）· 9 语 22 音色与本地克隆")
             }
         case .kokoro:
             if KokoroModel.isInstalled {
@@ -244,7 +244,7 @@ struct PhoneListening: View {
             case .failed:
                 return String(localized: "下载中断 · 点进去继续下载（支持断点续传）")
             default:
-                return String(localized: "一键下载（\(KokoroModel.totalMegabytes) MB）· 跨端离线自然语音")
+                return String(localized: "下载离线模型（\(KokoroModel.totalMegabytes) MB）· 中英 \(source.voiceCount) 音色")
             }
         case .mac:
             return String(localized: "\(source.voiceCount) 个音色 · 免下载，直接调用系统语音")

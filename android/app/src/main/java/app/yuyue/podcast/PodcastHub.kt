@@ -2524,8 +2524,6 @@ class PodcastHub(
                 COMMAND_PLAY_PAUSE,
                 COMMAND_STOP,
                 COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-                COMMAND_SEEK_BACK,
-                COMMAND_SEEK_FORWARD,
                 COMMAND_SEEK_TO_NEXT,
                 COMMAND_SEEK_TO_PREVIOUS,
                 COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
@@ -2545,11 +2543,17 @@ class PodcastHub(
                     .build()
             }
             val sentenceLine = activeSentence(cur.id)?.let { PodcastFormat.sentenceText(it, cur.track) }
+            val subtitleLine = app.yuyue.speech.PlaybackNotificationFormatter.formatSubtitle(
+                line = sentenceLine,
+                author = cur.showTitle,
+                fallback = cur.title,
+            )
             val meta = MediaMetadata.Builder()
                 .setTitle(cur.title)
-                .setArtist(cur.showTitle)
+                .setDisplayTitle(cur.title)
+                .setArtist(subtitleLine)
+                .setSubtitle(subtitleLine)
                 .setAlbumTitle(cur.showTitle)
-                .setSubtitle(sentenceLine ?: cur.showTitle)
                 .apply { cur.artworkUrl?.takeIf { it.isNotBlank() }?.let { setArtworkUri(Uri.parse(it)) } }
                 .build()
             val episodeDuration = this@PodcastHub.duration

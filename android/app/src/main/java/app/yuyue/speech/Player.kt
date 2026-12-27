@@ -616,6 +616,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
         track?.let { applyPlaybackSpeed(it, clamped) }
         resetWatchBaseline(queued.firstOrNull())
         report()
+        Session.update()
         render()
     }
 
@@ -761,7 +762,7 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
 
     private fun missingVoiceGuidance(langTag: String, displayName: String): String =
         if (CardVoice.speaksLanguage(langTag) && !KokoroModel.deviceUnsupported) {
-            t("系统文字转语音暂无%@声音。可以去系统设置切换或下载语音引擎；联网后也可以在「我的 › 朗读」下载语阅离线语音，断网直接听。", displayName)
+            t("系统文字转语音暂无%@声音。可以去系统设置切换或下载语音引擎；联网后也可以在「我的 › 朗读」下载离线语音，断网直接听。", displayName)
         } else {
             t("系统文字转语音暂无%@声音，可以去系统「文字转语音」设置切换或下载语音引擎。", displayName)
         }
@@ -811,6 +812,25 @@ class Player(private val context: Context, private val core: YuyueCore, val deta
         val baseSec = totalSec * (beforeChars.toDouble() / totalChars.toDouble())
         val lineSpanSec = totalSec * (lineChars.toDouble() / totalChars.toDouble())
         return (baseSec + withinSentenceSec.coerceIn(0.0, maxOf(1.0, lineSpanSec))).coerceIn(0.0, totalSec)
+    }
+
+    /** Current playback offset within the active sentence (seconds), exposed for media notifications. */
+    internal fun currentHeardSecondsForSession(): Double = currentHeardSeconds()
+
+    /** Jumps to the sentence matching [fraction] (0..1) of the current chapter when scrubbing the notification bar. */
+    internal fun seekToChapterProgress(fraction: Double) {
+        val s = spot ?: return
+        val list = sentences(s.section)
+        if (list.isEmpty()) return
+        val rawIndex = PlaybackNotificationFormatter.sentenceIndexForProgress(sectionCharPrefix(s.section), fraction) ?: return
+        var idx = rawIndex.coerceIn(0, list.lastIndex)
+        if (!isSpeakable(list[idx])) {
+            val forward = (idx until list.size).firstOrNull { isSpeakable(list[it]) }
+            val backward = (idx downTo 0).firstOrNull { isSpeakable(list[it]) }
+            idx = forward ?: backward ?: return
+        }
+        val target = Spot(s.section, idx)
+        if (state == State.Paused) seekPaused(target.position) else play(target.position)
     }
 
     private fun sectionCharPrefix(section: Int): IntArray = sectionCharPrefixes.getOrPut(section) {

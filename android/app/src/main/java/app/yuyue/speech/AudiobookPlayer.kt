@@ -240,12 +240,40 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         .setSeekForwardIncrementMs((AHEAD * 1000).toLong())
         .build()
 
-    /** What the session hands the notification: 上一曲 / 下一曲 move by seconds, not files. */
+    private var notificationArtwork: ByteArray? = null
+    private var liveNotificationMetadata: MediaMetadata? = null
+    private var lastNotificationMetaKey: String? = null
+    private val sessionPlayerListeners = java.util.concurrent.CopyOnWriteArraySet<androidx.media3.common.Player.Listener>()
+
+    /** What the session hands the notification: 上一曲 / 下一曲 move by sentence (when aligned) or 15s,
+     *  and metadata stays live with the current chapter and sentence. */
     val sessionPlayer: androidx.media3.common.Player = object : ForwardingPlayer(exo) {
+        override fun addListener(listener: androidx.media3.common.Player.Listener) {
+            sessionPlayerListeners.add(listener)
+            super.addListener(listener)
+        }
+
+        override fun removeListener(listener: androidx.media3.common.Player.Listener) {
+            sessionPlayerListeners.remove(listener)
+            super.removeListener(listener)
+        }
+
+        override fun getMediaMetadata(): MediaMetadata = liveNotificationMetadata ?: super.getMediaMetadata()
+
         override fun getAvailableCommands() = super.getAvailableCommands().buildUpon()
-            .add(COMMAND_SEEK_TO_NEXT).add(COMMAND_SEEK_TO_PREVIOUS).add(COMMAND_SEEK_BACK).add(COMMAND_SEEK_FORWARD).build()
-        override fun isCommandAvailable(command: Int) = command in listOf(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD) || super.isCommandAvailable(command)
-        // Headphones and cars send 上一曲 / 下一曲: a sentence, or 15 and 30 seconds. Any key
+            .add(COMMAND_SEEK_TO_NEXT)
+            .add(COMMAND_SEEK_TO_PREVIOUS)
+            .remove(COMMAND_SEEK_BACK)
+            .remove(COMMAND_SEEK_FORWARD)
+            .build()
+
+        override fun isCommandAvailable(command: Int) = when (command) {
+            COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_PREVIOUS -> true
+            COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD -> false
+            else -> super.isCommandAvailable(command)
+        }
+
+        // Headphones and cars send 上一曲 / 下一曲: a sentence, or 15 seconds. Any key
         // while the timer fades out: 10 minutes more instead.
         override fun seekToNext() = key { step(true) }
         override fun seekToNextMediaItem() = key { step(true) }
@@ -256,6 +284,35 @@ class AudiobookPlayer(private val context: Context, private val library: Library
         override fun play() = key { this@AudiobookPlayer.play() }
         override fun pause() = key { this@AudiobookPlayer.pause() }
         override fun setPlayWhenReady(playWhenReady: Boolean) = key { if (playWhenReady) this@AudiobookPlayer.play() else this@AudiobookPlayer.pause() }
+    }
+
+    private fun publishNotificationMetadata(chapterTitle: String, spokenLine: String?) {
+        val headerTitle = PlaybackNotificationFormatter.formatHeaderTitle(summary.title, chapterTitle)
+        val subtitle = PlaybackNotificationFormatter.formatSubtitle(
+            line = spokenLine,
+            author = summary.authors.firstOrNull(),
+            fallback = summary.title,
+        )
+        val key = "$headerTitle\u0000$subtitle"
+        if (key == lastNotificationMetaKey && liveNotificationMetadata != null) return
+        lastNotificationMetaKey = key
+        val meta = MediaMetadata.Builder()
+            .setTitle(headerTitle)
+            .setDisplayTitle(headerTitle)
+            .setArtist(subtitle)
+            .setSubtitle(subtitle)
+            .setAlbumTitle(summary.title)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER)
+            .apply { notificationArtwork?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
+            .build()
+        liveNotificationMetadata = meta
+        val events = androidx.media3.common.Player.Events(
+            androidx.media3.common.FlagSet.Builder().add(androidx.media3.common.Player.EVENT_MEDIA_METADATA_CHANGED).build(),
+        )
+        for (l in sessionPlayerListeners) {
+            l.onMediaMetadataChanged(meta)
+            l.onEvents(sessionPlayer, events)
+        }
     }
 
     private val listener = object : androidx.media3.common.Player.Listener {
@@ -384,7 +441,8 @@ class AudiobookPlayer(private val context: Context, private val library: Library
             val metadata = bookMetadata()
             exo.setMediaItems(r.files.mapIndexed { i, f ->
                 val chapterTitle = title(chapter(starts.getOrElse(i) { 0.0 }))
-                val track = metadata.setTitle(t("%@ · %@", summary.title, chapterTitle)).build()
+                val headerTitle = PlaybackNotificationFormatter.formatHeaderTitle(summary.title, chapterTitle)
+                val track = metadata.setTitle(headerTitle).setDisplayTitle(headerTitle).build()
                 MediaItem.Builder().setUri(android.net.Uri.fromFile(File(f.path))).setMediaId("$bookID/$i").setMediaMetadata(track).build()
             })
             exo.playbackParameters = PlaybackParameters(rate, 1f)
@@ -1157,6 +1215,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
             if (!force && key == lastCaptionKey) return
             lastCaptionKey = key
             val text = all[sentIdx]
+            publishNotificationMetadata(title(chapter), text)
             val prev = if (sentIdx > 0) all[sentIdx - 1] else ""
             val next = if (sentIdx + 1 < all.size) all[sentIdx + 1] else ""
             val bounds = runCatching { core.audiobookSentenceBounds(bookID, time) }.getOrNull()
@@ -1194,6 +1253,7 @@ class AudiobookPlayer(private val context: Context, private val library: Library
             if (!force && key == lastCaptionKey) return
             lastCaptionKey = key
             val chTitle = title(ch)
+            publishNotificationMetadata(chTitle, null)
             val chDur = maxOf(1.0, inChapter.second)
             val allChapters = chapters
             val chWeights = allChapters.map { maxOf(1.0, it.seconds) }
@@ -1322,13 +1382,20 @@ class AudiobookPlayer(private val context: Context, private val library: Library
 
     // MARK: The notification
 
-    /** Album fields shared by every track. Load the cover once when building the queue. */
+    /** Album fields shared by every track. Load the cover once (Binder-safe) when building the queue. */
     private fun bookMetadata(): MediaMetadata.Builder {
+        val art = notificationArtwork ?: PlaybackArtwork.loadBounded(
+            coverPath = summary.coverPath,
+            bookTitle = summary.title,
+            author = summary.authors.firstOrNull(),
+        ).also { notificationArtwork = it }
+        val subtitle = PlaybackNotificationFormatter.formatSubtitle(null, summary.authors.firstOrNull(), summary.title)
         return MediaMetadata.Builder()
-            .setArtist(summary.authors.firstOrNull())
+            .setArtist(subtitle)
+            .setSubtitle(subtitle)
             .setAlbumTitle(summary.title)
             .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER)
-            .apply { summary.coverPath?.let { runCatching { File(it).readBytes() }.getOrNull() }?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
+            .apply { art?.let { setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) } }
     }
 
     fun startService() {

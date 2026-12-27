@@ -2231,6 +2231,98 @@ struct WalkthroughRegressionTests {
             #expect(Set(probe.tokens).count == 1)
         }
     }
+
+    @MainActor @Test func `yyGlass on macOS keeps pure paper tone without behind-window gray material tint`() {
+        let savedGlass = UserDefaults.standard.object(forKey: LiquidGlass.key)
+        let savedEInk = UserDefaults.standard.object(forKey: EInk.key)
+        defer {
+            if let savedGlass {
+                UserDefaults.standard.set(savedGlass, forKey: LiquidGlass.key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: LiquidGlass.key)
+            }
+            if let savedEInk {
+                UserDefaults.standard.set(savedEInk, forKey: EInk.key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: EInk.key)
+            }
+        }
+        UserDefaults.standard.set(false, forKey: LiquidGlass.key)
+        UserDefaults.standard.set(false, forKey: EInk.key)
+
+        func centerRGB(for paper: YYPaper) -> (r: Int, g: Int, b: Int)? {
+            let view = ZStack {
+                paper.bg
+                Color.clear
+                    .frame(width: 120, height: 36)
+                    .yyGlass(Capsule(), fill: paper.glass, line: paper.line, shadow: 0.06, radius: 7, liquid: false)
+            }
+            .frame(width: 200, height: 80)
+            .preferredColorScheme(paper.isDark ? .dark : .light)
+
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            guard let cg = renderer.cgImage else { return nil }
+            let rep = NSBitmapImageRep(cgImage: cg)
+            guard let c = rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2) else {
+                return nil
+            }
+            return (
+                Int((c.redComponent * 255).rounded()),
+                Int((c.greenComponent * 255).rounded()),
+                Int((c.blueComponent * 255).rounded())
+            )
+        }
+
+        let plain = centerRGB(for: .plain)
+        #expect(plain != nil)
+        if let plain {
+            #expect(plain.r >= 254 && plain.g >= 254 && plain.b >= 254)
+        }
+
+        let kami = centerRGB(for: .kami)
+        #expect(kami != nil)
+        if let kami {
+            #expect(kami.r >= 248 && kami.g >= 247 && kami.b >= 241)
+            #expect(kami.r > kami.b)
+        }
+
+        let dark = centerRGB(for: .dark)
+        #expect(dark != nil)
+        if let dark {
+            #expect((28...40).contains(dark.r))
+            #expect((28...40).contains(dark.g))
+            #expect((30...44).contains(dark.b))
+        }
+
+        // Verify default macOS `yyGlass` does not install an AppKit `NSVisualEffectView`
+        // (behind-window `.regularMaterial` is what tinted pure-white capsules gray `#FBFBFB`).
+        func containsVisualEffectView(_ view: NSView) -> Bool {
+            if view is NSVisualEffectView { return true }
+            return view.subviews.contains(where: containsVisualEffectView)
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: -10_000, y: -10_000, width: 200, height: 80),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        defer { window.orderOut(nil) }
+        let host = NSHostingView(
+            rootView: Color.clear
+                .frame(width: 120, height: 36)
+                .yyGlass(Capsule(), fill: YYPaper.plain.glass, line: YYPaper.plain.line, shadow: 0.06, radius: 7, liquid: false)
+        )
+        host.frame = NSRect(x: 0, y: 0, width: 200, height: 80)
+        window.contentView = host
+        window.orderFront(nil)
+        window.layoutIfNeeded()
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        #expect(!containsVisualEffectView(host))
+    }
     #endif
 
     @Test func `global persistent mark index powers Apple notes listing, multi-token search, and rebuild`() async throws {

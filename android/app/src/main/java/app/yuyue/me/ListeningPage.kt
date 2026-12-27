@@ -126,7 +126,7 @@ private fun cloud(id: String) = CloudVoice.Provider.entries.firstOrNull { it.key
 
 internal fun voiceSourceTitle(id: String) = when (id) {
     NEUTTS -> t("NeuTTS 离线语音")
-    NEURAL -> t("语阅离线语音（Kokoro）")
+    NEURAL -> t("Kokoro 离线语音")
     SYSTEM -> t("本机 · 系统语音")
     else -> cloud(id)?.title ?: t("本机 · 系统语音")
 }
@@ -512,7 +512,7 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                                 id == NEURAL -> if (app.yuyue.speech.KokoroModel.installed(lib.dataDir)) {
                                     t("%lld 个音色 · 跨端轻量离线，断网可用", neuralCount)
                                 } else {
-                                    t("一键下载（125 MB）· 跨端离线自然语音")
+                                    t("下载离线模型（125 MB）· 中英 32 音色")
                                 }
                                 id == SYSTEM -> t("%lld 个音色 · 免下载，直接调用本机系统语音", systemCount)
                                 p != null && p == CloudVoice.Provider.Edge -> t("%lld 个微软神经音色 · 免密钥直连，已读缓存在本机", cloudCountsByProvider[p] ?: 0)
@@ -544,7 +544,7 @@ fun ListeningPage(library: Library, open: (String) -> Unit) {
                 }
             }
         }
-        YYNote(t("下载「语阅离线语音」可断网畅听，也可直接使用「本机系统语音」或免密钥的「百度在线语音」。"))
+        YYNote(t("下载「NeuTTS」或「Kokoro」离线语音可断网使用，也可直接使用「本机系统语音」或免密钥的「百度在线语音」。"))
         YYLabel(t("语速"))
         YYGroup {
             row {
@@ -1723,7 +1723,7 @@ fun VoiceSourceSettings(id: String, back: () -> Unit) {
             val usingOffline = cur != null && sourceOf(cur) == NEURAL
             PanelHeader(voiceSourceTitle(NEURAL), t("跨端轻量离线模型"), YY.c.ok) { SourceTile(NEURAL, 34f) }
             YYGroup {
-                row { YYRow(t("旁白模型"), value = if (kokoroReady) t("已就绪 · 16 音色") else t("待下载 · 125 MB")) }
+                row { YYRow(t("旁白模型"), value = if (kokoroReady) t("已就绪 · %lld 音色", count.takeIf { it > 0 }?.toLong() ?: 32L) else t("待下载 · 125 MB")) }
                 if (kokoroReady) {
                     val statusVal = when {
                         usingOffline -> t("已启用 · %@", cur.name)
@@ -2574,7 +2574,7 @@ private fun NeuTtsSourceSettingsBody(
     val usingNeu = current != null && sourceOf(current) == NEUTTS
     var confirmingRemove by remember { mutableStateOf(false) }
 
-    PanelHeader(voiceSourceTitle(NEUTTS), t("9 语超轻量离线神经旁白"), YY.c.ok) { SourceTile(NEUTTS, 34f) }
+    PanelHeader(voiceSourceTitle(NEUTTS), t("9 语轻量离线旁白"), YY.c.ok) { SourceTile(NEUTTS, 34f) }
     YYGroup {
         row {
             YYRow(

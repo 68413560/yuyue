@@ -41,6 +41,7 @@ public sealed class ReaderTabView : UserControl, ITabContent
     public UIElement ViewElement => this;
     public bool SupportsLeftSidebar => true;
     public bool IsLeftSidebarOpen => _primaryPane.IsLeftPaneOpen;
+    public bool LeftSidebarDockedBelowTopBar => true;
     public string LeftSidebarToolTip => _primaryPane.IsLeftPaneOpen
         ? "收起目录、书签与搜索 (Ctrl+B)"
         : "展开目录、书签与搜索 (Ctrl+B)";

@@ -713,6 +713,7 @@ features:
       android:
         status: done
         tests:
+          - android:app/src/test/java/app/yuyue/speech/PlaybackNotificationTest.kt::headerTitleCombinesBookAndChapterLikePrototypeD2
           - manual:testing.md#二.4
       windows:
         status: partial

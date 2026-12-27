@@ -33,6 +33,7 @@ public interface ITabContent : IDisposable
     UIElement ViewElement { get; }
     bool SupportsLeftSidebar => false;
     bool IsLeftSidebarOpen => false;
+    bool LeftSidebarDockedBelowTopBar => false;
     string LeftSidebarToolTip => "显示或隐藏侧栏 (Ctrl+B)";
     void ToggleLeftSidebar() { }
 

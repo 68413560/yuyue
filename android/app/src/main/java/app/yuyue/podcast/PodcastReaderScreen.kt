@@ -133,7 +133,6 @@ fun PodcastReaderScreen(
 
     val issue = hub.issue(issueID)
     if (issue == null) {
-        BackHandler(onBack = onClose)
         Box(Modifier.fillMaxSize().background(YY.c.bg), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.headphones, null, tint = YY.c.t3, modifier = Modifier.size(36.dp))
@@ -427,7 +426,16 @@ fun PodcastReaderScreen(
         controller.onToast = ::showToast
     }
 
-    BackHandler {
+    // Let PredictiveBackSurface handle edge-swipe return when no inline reader overlay is active.
+    val hasInlineBackOverlay = controller.lookup != null ||
+        controller.sentenceTranslation != null ||
+        controller.selection != null ||
+        controller.openMark != null ||
+        controller.searchShown ||
+        shadowing ||
+        drawerTab != null ||
+        interrupting
+    BackHandler(enabled = hasInlineBackOverlay) {
         when {
             controller.lookup != null -> controller.closeLookup()
             controller.sentenceTranslation != null -> controller.sentenceTranslation = null
@@ -439,7 +447,6 @@ fun PodcastReaderScreen(
             }
             drawerTab != null -> drawerTab = null
             interrupting -> closeInterrupt()
-            else -> onClose()
         }
     }
 

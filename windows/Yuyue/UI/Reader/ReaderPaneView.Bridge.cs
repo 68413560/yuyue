@@ -4319,74 +4319,73 @@ public sealed partial class ReaderPaneView
             return;
         }
 
-        var menu = new MenuFlyout();
-        try
+        bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        var menu = YYContextMenu.Build(dark, _library.Prefs.Tint, m =>
         {
-            var chars = _library.Core.CastCharacters(_bookId, _currentSection);
-            foreach (var ch in chars.Take(6))
+            try
             {
-                string charId = ch.Id;
-                string label = line.RoleId == ch.Id ? $"✓ {ch.Name}" : ch.Name;
-                var mi = new MenuFlyoutItem { Text = label };
-                mi.Click += (_, _) =>
+                var chars = _library.Core.CastCharacters(_bookId, _currentSection);
+                foreach (var ch in chars.Take(6))
+                {
+                    string charId = ch.Id;
+                    bool isCur = line.RoleId == ch.Id;
+                    m.AddItem(
+                        ch.Name,
+                        isCur ? "checkmark" : "person-circle",
+                        () =>
+                        {
+                            try
+                            {
+                                _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, new CastLinePick.Character(charId));
+                                RefreshAfterSpeakerEdit();
+                            }
+                            catch { }
+                        },
+                        isBold: isCur,
+                        rawText: true);
+                }
+            }
+            catch { }
+
+            m.AddSeparator();
+
+            m.AddItem("其他角色或新建…", "plus", async () =>
+            {
+                if (RootGrid.XamlRoot is not { } xr) return;
+                var picked = await VoiceCloneAndDramaDialogs.ShowNewOrPickCharacterDialogAsync(xr, _library, _bookId, _currentSection);
+                if (picked is not null && !_disposed)
                 {
                     try
                     {
-                        _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, new CastLinePick.Character(charId));
+                        _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, picked);
                         RefreshAfterSpeakerEdit();
                     }
                     catch { }
-                };
-                menu.Items.Add(mi);
-            }
-        }
-        catch { }
+                }
+            });
 
-        if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
-
-        var otherItem = new MenuFlyoutItem { Text = L10n.T("其他角色或新建…") };
-        otherItem.Click += async (_, _) =>
-        {
-            if (RootGrid.XamlRoot is not { } xr) return;
-            var picked = await VoiceCloneAndDramaDialogs.ShowNewOrPickCharacterDialogAsync(xr, _library, _bookId, _currentSection);
-            if (picked is not null && !_disposed)
+            m.AddItem("众人", "people", () =>
             {
                 try
                 {
-                    _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, picked);
+                    _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, new CastLinePick.Group());
                     RefreshAfterSpeakerEdit();
                 }
                 catch { }
-            }
-        };
-        menu.Items.Add(otherItem);
+            });
 
-        var grpItem = new MenuFlyoutItem { Text = L10n.T("众人") };
-        grpItem.Click += (_, _) =>
-        {
-            try
+            m.AddItem("不是台词（改回旁白）", "xmark-circle", () =>
             {
-                _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, new CastLinePick.Group());
-                RefreshAfterSpeakerEdit();
-            }
-            catch { }
-        };
-        menu.Items.Add(grpItem);
+                try
+                {
+                    _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, new CastLinePick.NotSpeech());
+                    RefreshAfterSpeakerEdit();
+                }
+                catch { }
+            });
+        });
 
-        var narrItem = new MenuFlyoutItem { Text = L10n.T("不是台词（改回旁白）") };
-        narrItem.Click += (_, _) =>
-        {
-            try
-            {
-                _library.Core.CastSetLineSpeaker(_bookId, _currentSection, line.QuoteIndex, new CastLinePick.NotSpeech());
-                RefreshAfterSpeakerEdit();
-            }
-            catch { }
-        };
-        menu.Items.Add(narrItem);
-
-        UiTypography.ApplyFlyout(menu);
-        menu.ShowAt(BookStage, new FlyoutShowOptions { Position = pos });
+        menu.ShowAt(BookStage, new FlyoutShowOptions { Position = pos, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 
     private Mark? ResolveContextMark(string? targetMarkId, int? targetSentence, int? targetOffset)
@@ -4473,160 +4472,162 @@ public sealed partial class ReaderPaneView
 
     private void ShowPageContextMenu(Point pos, int? targetSentence = null, int? targetOffset = null, string? targetMarkId = null, ReaderWord? targetWord = null)
     {
-        var menu = new MenuFlyout();
-        void AddItem(string text, Action onClick)
-        {
-            var mi = new MenuFlyoutItem { Text = L10n.T(text) };
-            mi.Click += (_, _) => onClick();
-            menu.Items.Add(mi);
-        }
-        void AddRawItem(string text, Action onClick)
-        {
-            var mi = new MenuFlyoutItem { Text = text };
-            mi.Click += (_, _) => onClick();
-            menu.Items.Add(mi);
-        }
+        bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        var p = ThemeHelper.Palette(dark);
+        var tc = ThemeHelper.TintColors(_library.Prefs.Tint, dark);
 
         Mark? contextMark = _editingMark ?? (_activeSelection is null ? ResolveContextMark(targetMarkId, targetSentence, targetOffset) : null);
 
-        if (contextMark is { } existingMark)
+        var menu = YYContextMenu.BuildIfNonEmpty(dark, _library.Prefs.Tint, m =>
         {
-            ReaderWord? hitWord = (targetWord is { } tw && !string.IsNullOrWhiteSpace(tw.Text)) ? tw : _editingMarkWord;
-            if (hitWord is { } hw)
+            if (contextMark is { } existingMark)
             {
-                AddRawItem($"{L10n.T("查词典")} “{hw.Text}”", () =>
+                ReaderWord? hitWord = (targetWord is { } tw && !string.IsNullOrWhiteSpace(tw.Text)) ? tw : _editingMarkWord;
+                if (hitWord is { } hw)
                 {
-                    DismissOverlays(clearReaderSelection: true);
-                    ShowWordLookupCard(hw);
-                });
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-            else if (NormalizeLookupQuery(existingMark.Text) is not null)
-            {
-                AddItem("查词典", () => LookupMarkText(existingMark, pos));
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-
-            AddItem(string.IsNullOrWhiteSpace(existingMark.Note) ? "写想法…" : "编辑想法…", () => _ = OpenThoughtEditorAsync(existingMark));
-            if (OfflineVoiceControls.ShadowingFeatureEnabled && !string.IsNullOrWhiteSpace(existingMark.Text))
-                AddItem("跟读", () =>
-                {
-                    string quote = existingMark.Text;
-                    uint sec = existingMark.Section;
-                    DismissOverlays();
-                    OpenSelectionShadowing(quote, contextSentence: null, initialWordInfo: null, forceWord: false, section: sec);
-                });
-
-            bool dark = CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
-            FluentNoteUI.AddStylePickerMenuItem(
-                menu,
-                existingMark.Style,
-                dark,
-                _library.Prefs.Tint,
-                st =>
-                {
-                    if (existingMark.Style == st) return;
-                    ChangeMarkStyleWithUndo(existingMark, st);
-                },
-                anchor: BookStage,
-                positionProvider: () => pos,
-                placement: FlyoutPlacementMode.BottomEdgeAlignedLeft);
-
-            AddItem("复制原文", () =>
-            {
-                CopyTextToClipboard(existingMark.Text, "已复制原文");
-                DismissOverlays();
-            });
-            if (!string.IsNullOrWhiteSpace(existingMark.Note))
-            {
-                string trimmedNote = existingMark.Note.Trim();
-                AddItem("复制想法", () =>
-                {
-                    CopyTextToClipboard(trimmedNote, L10n.T($"已复制想法（{trimmedNote.Length} 字）"));
-                    DismissOverlays();
-                });
-                AddItem("原文 + 想法", () =>
-                {
-                    CopyTextToClipboard(FluentNoteUI.FormatQuoteAndNote(existingMark.Text, existingMark.Note, _detail.Summary.Title, existingMark.Section), "已复制原文与想法");
-                    DismissOverlays();
-                });
-            }
-            AddItem("分享…", async () =>
-            {
-                if (RootGrid.XamlRoot is { } xr)
-                    await QuoteShareDialog.ShowAsync(_ownerWindow, xr, existingMark.Text, existingMark.Note, _detail.Summary.Title, _detail.Summary.Authors.FirstOrDefault(), _detail.Summary.CoverPath, library: _library);
-            });
-            menu.Items.Add(new MenuFlyoutSeparator());
-            if (!string.IsNullOrWhiteSpace(existingMark.Note))
-                AddItem("仅清空想法（留划线）", () => ClearThoughtWithUndo(existingMark));
-            AddItem("取消划线", () => DeleteMarkWithUndo(existingMark));
-        }
-        else if (_activeSelection is { } sel && !string.IsNullOrWhiteSpace(sel.Text))
-        {
-            AddItem("划黄色", () => ApplySelectionStyle(MarkStyle.Yellow));
-            AddItem("划蓝色", () => ApplySelectionStyle(MarkStyle.Blue));
-            AddItem("划粉色", () => ApplySelectionStyle(MarkStyle.Pink));
-            AddItem("划波浪线", () => ApplySelectionStyle(MarkStyle.Wave));
-            AddItem("划下划线", () => ApplySelectionStyle(MarkStyle.Underline));
-            AddItem("划点线", () => ApplySelectionStyle(MarkStyle.Dotted));
-            if (_overlappingSelectionMark is { } overlapMark)
-            {
-                menu.Items.Add(new MenuFlyoutSeparator());
-                AddItem("取消已有划线", () => DeleteMarkWithUndo(overlapMark));
-            }
-            menu.Items.Add(new MenuFlyoutSeparator());
-            AddItem("想法…", () => _ = OpenThoughtEditorAsync());
-            AddItem("从此处朗读", () => SpeakFromSelection_Click(this, new RoutedEventArgs()));
-            if (OfflineVoiceControls.ShadowingFeatureEnabled && !string.IsNullOrWhiteSpace(sel.Text))
-                AddItem("跟读", () => ShadowSelection_Click(this, new RoutedEventArgs()));
-            AddItem("问书伴", () => AskSelection_Click(this, new RoutedEventArgs()));
-            if (NormalizeLookupQuery(sel.Text) is not null)
-                AddItem("查词典", () => LookupSelection_Click(this, new RoutedEventArgs()));
-            AddItem("翻译", () => TranslateSelection_Click(this, new RoutedEventArgs()));
-            AddItem("着色…", () => ColorSelection_Click(this, new RoutedEventArgs()));
-            AddItem("复制", () => CopySelection_Click(this, new RoutedEventArgs()));
-            AddItem("分享…", async () =>
-            {
-                string quote = sel.Text;
-                DismissOverlays();
-                if (RootGrid.XamlRoot is { } xr)
-                    await QuoteShareDialog.ShowAsync(_ownerWindow, xr, quote, null, _detail.Summary.Title, _detail.Summary.Authors.FirstOrDefault(), _detail.Summary.CoverPath, library: _library);
-            });
-        }
-        else
-        {
-            if (targetWord is { } pageWord && !string.IsNullOrWhiteSpace(pageWord.Text))
-            {
-                AddRawItem($"{L10n.T("查词典")} “{pageWord.Text}”", () =>
-                {
-                    DismissOverlays(clearReaderSelection: true);
-                    ShowWordLookupCard(pageWord);
-                });
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-            if (targetSentence is int ts && ts >= 0)
-            {
-                AddItem("从此处朗读", () => StartListenFromSentence(ts));
-                if (_bubblesOn || _dramaModeOn)
-                {
-                    var matchLine = _sectionBubbles.FirstOrDefault(b => ts >= b.First && ts <= b.Last);
-                    if (matchLine is not null)
-                        AddItem("设置说话人…", () => ShowBubbleSpeakerFlyout(matchLine, null, pos));
+                    m.AddItem($"{L10n.T("查词典")} 「{hw.Text}」", "char-book", () =>
+                    {
+                        DismissOverlays(clearReaderSelection: true);
+                        ShowWordLookupCard(hw);
+                    }, rawText: true);
+                    m.AddSeparator();
                 }
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-            AddItem(_audio.IsPlaying ? "暂停朗读" : "从这页读", ToggleListenPlayback);
-            AddItem("添加 / 取消书签", ToggleBookmarkAtCurrentPosition);
-            menu.Items.Add(new MenuFlyoutSeparator());
-            AddItem("书内搜索", () => { OpenLeftPane("search"); FocusLeftSearchBox(); });
-            AddItem("目录", () => OpenLeftPane("toc"));
-            AddItem("笔记", () => OpenRightPane("notes"));
-            AddItem("书伴", () => OpenRightPane("companion"));
-            menu.Items.Add(new MenuFlyoutSeparator());
-            AddItem(_isFullScreen ? "退出沉浸阅读" : "沉浸阅读", () => _ownerWindow.ToggleFullScreen());
-        }
+                else if (NormalizeLookupQuery(existingMark.Text) is not null)
+                {
+                    m.AddItem("查词典", "char-book", () => LookupMarkText(existingMark, pos));
+                    m.AddSeparator();
+                }
 
-        UiTypography.ApplyFlyout(menu);
-        menu.ShowAt(BookStage, new FlyoutShowOptions { Position = pos });
+                m.AddItem(string.IsNullOrWhiteSpace(existingMark.Note) ? "写想法…" : "编辑想法…", "pencil", () => _ = OpenThoughtEditorAsync(existingMark));
+                if (OfflineVoiceControls.ShadowingFeatureEnabled && !string.IsNullOrWhiteSpace(existingMark.Text))
+                {
+                    m.AddItem("跟读", "waveform", () =>
+                    {
+                        string quote = existingMark.Text;
+                        uint sec = existingMark.Section;
+                        DismissOverlays();
+                        OpenSelectionShadowing(quote, contextSentence: null, initialWordInfo: null, forceWord: false, section: sec);
+                    });
+                }
+
+                FluentNoteUI.AddStylePickerMenuItem(
+                    m,
+                    existingMark.Style,
+                    dark,
+                    _library.Prefs.Tint,
+                    st =>
+                    {
+                        if (existingMark.Style == st) return;
+                        ChangeMarkStyleWithUndo(existingMark, st);
+                    },
+                    anchor: BookStage,
+                    positionProvider: () => pos,
+                    placement: FlyoutPlacementMode.BottomEdgeAlignedLeft);
+
+                m.AddItem("复制原文", "copy", () =>
+                {
+                    CopyTextToClipboard(existingMark.Text, "已复制原文");
+                    DismissOverlays();
+                });
+                if (!string.IsNullOrWhiteSpace(existingMark.Note))
+                {
+                    string trimmedNote = existingMark.Note.Trim();
+                    m.AddItem("复制想法", "copy", () =>
+                    {
+                        CopyTextToClipboard(trimmedNote, L10n.T($"已复制想法（{trimmedNote.Length} 字）"));
+                        DismissOverlays();
+                    });
+                    m.AddItem("原文 + 想法", "note-card", () =>
+                    {
+                        CopyTextToClipboard(FluentNoteUI.FormatQuoteAndNote(existingMark.Text, existingMark.Note, _detail.Summary.Title, existingMark.Section), "已复制原文与想法");
+                        DismissOverlays();
+                    });
+                }
+                m.AddItem("分享…", "share-up", async () =>
+                {
+                    if (RootGrid.XamlRoot is { } xr)
+                        await QuoteShareDialog.ShowAsync(_ownerWindow, xr, existingMark.Text, existingMark.Note, _detail.Summary.Title, _detail.Summary.Authors.FirstOrDefault(), _detail.Summary.CoverPath, library: _library);
+                });
+                m.AddSeparator();
+                if (!string.IsNullOrWhiteSpace(existingMark.Note))
+                    m.AddItem("仅清空想法（留划线）", "arrow-undo", () => ClearThoughtWithUndo(existingMark));
+                m.AddItem("取消划线", "trash", () => DeleteMarkWithUndo(existingMark), danger: true);
+            }
+            else if (_activeSelection is { } sel && !string.IsNullOrWhiteSpace(sel.Text))
+            {
+                m.AddItem("划黄色", FluentNoteUI.BuildMarkStyleMenuIcon(MarkStyle.Yellow, dark, p, tc), () => ApplySelectionStyle(MarkStyle.Yellow));
+                m.AddItem("划蓝色", FluentNoteUI.BuildMarkStyleMenuIcon(MarkStyle.Blue, dark, p, tc), () => ApplySelectionStyle(MarkStyle.Blue));
+                m.AddItem("划粉色", FluentNoteUI.BuildMarkStyleMenuIcon(MarkStyle.Pink, dark, p, tc), () => ApplySelectionStyle(MarkStyle.Pink));
+                m.AddItem("划波浪线", FluentNoteUI.BuildMarkStyleMenuIcon(MarkStyle.Wave, dark, p, tc), () => ApplySelectionStyle(MarkStyle.Wave));
+                m.AddItem("划下划线", FluentNoteUI.BuildMarkStyleMenuIcon(MarkStyle.Underline, dark, p, tc), () => ApplySelectionStyle(MarkStyle.Underline));
+                m.AddItem("划点线", FluentNoteUI.BuildMarkStyleMenuIcon(MarkStyle.Dotted, dark, p, tc), () => ApplySelectionStyle(MarkStyle.Dotted));
+                if (_overlappingSelectionMark is { } overlapMark)
+                {
+                    m.AddSeparator();
+                    m.AddItem("取消已有划线", "trash", () => DeleteMarkWithUndo(overlapMark), danger: true);
+                }
+                m.AddSeparator();
+                m.AddItem("想法…", "notes-edit", () => _ = OpenThoughtEditorAsync());
+                m.AddItem("从此处朗读", "speaker", () => SpeakFromSelection_Click(this, new RoutedEventArgs()));
+                if (OfflineVoiceControls.ShadowingFeatureEnabled && !string.IsNullOrWhiteSpace(sel.Text))
+                    m.AddItem("跟读", "waveform", () => ShadowSelection_Click(this, new RoutedEventArgs()));
+                m.AddItem("问书伴", "sparkle", () => AskSelection_Click(this, new RoutedEventArgs()));
+                if (NormalizeLookupQuery(sel.Text) is not null)
+                    m.AddItem("查词典", "char-book", () => LookupSelection_Click(this, new RoutedEventArgs()));
+                m.AddItem("翻译", "translate", () => TranslateSelection_Click(this, new RoutedEventArgs()));
+                m.AddItem("着色…", "drop.halffull", () => ColorSelection_Click(this, new RoutedEventArgs()));
+                m.AddItem("复制", "copy", () => CopySelection_Click(this, new RoutedEventArgs()));
+                m.AddItem("分享…", "share-up", async () =>
+                {
+                    string quote = sel.Text;
+                    DismissOverlays();
+                    if (RootGrid.XamlRoot is { } xr)
+                        await QuoteShareDialog.ShowAsync(_ownerWindow, xr, quote, null, _detail.Summary.Title, _detail.Summary.Authors.FirstOrDefault(), _detail.Summary.CoverPath, library: _library);
+                });
+            }
+            else
+            {
+                if (targetWord is { } pageWord && !string.IsNullOrWhiteSpace(pageWord.Text))
+                {
+                    m.AddItem($"{L10n.T("查词典")} 「{pageWord.Text}」", "char-book", () =>
+                    {
+                        DismissOverlays(clearReaderSelection: true);
+                        ShowWordLookupCard(pageWord);
+                    }, rawText: true);
+                    m.AddSeparator();
+                }
+                if (targetSentence is int ts && ts >= 0)
+                {
+                    m.AddItem("从此处朗读", "speaker", () => StartListenFromSentence(ts));
+                    if (_bubblesOn || _dramaModeOn)
+                    {
+                        var matchLine = _sectionBubbles.FirstOrDefault(b => ts >= b.First && ts <= b.Last);
+                        if (matchLine is not null)
+                            m.AddItem("设置说话人…", "person-circle", () => ShowBubbleSpeakerFlyout(matchLine, null, pos), runAfterClose: true);
+                    }
+                    m.AddSeparator();
+                }
+
+                bool hasBookmark = false;
+                try
+                {
+                    int curSent = CurrentReadingSentence();
+                    hasBookmark = _library.GetBookmarks(_bookId).Any(b => b.Section == _currentSection && Math.Abs((int)b.Sentence - curSent) <= 2);
+                }
+                catch { }
+
+                m.AddItem(_audio.IsPlaying ? "暂停朗读" : "从这页读", _audio.IsPlaying ? "pause" : "headphones", ToggleListenPlayback);
+                m.AddItem("添加 / 取消书签", "bookmark", ToggleBookmarkAtCurrentPosition, iconFilled: hasBookmark);
+                m.AddSeparator();
+                m.AddItem("书内搜索", "search", () => { OpenLeftPane("search"); FocusLeftSearchBox(); });
+                m.AddItem("目录", "list", () => OpenLeftPane("toc"));
+                m.AddItem("笔记", "notes-edit", () => OpenRightPane("notes"));
+                m.AddItem("书伴", "sparkle", () => OpenRightPane("companion"));
+                m.AddSeparator();
+                m.AddItem(_isFullScreen ? "退出沉浸阅读" : "沉浸阅读", "fullscreen", () => _ownerWindow.ToggleFullScreen());
+            }
+        });
+
+        menu?.ShowAt(BookStage, new FlyoutShowOptions { Position = pos, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
     }
 }

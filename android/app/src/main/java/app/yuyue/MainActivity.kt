@@ -207,8 +207,26 @@ class AppActivity : ComponentActivity() {
     }
 
     /** 用语阅打开: books opened or shared from other apps go into the library. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun handle(intent: Intent?) {
         intent ?: return
+        if (intent.action == app.yuyue.speech.PlaybackService.ACTION_OPEN_NOW_PLAYING) {
+            if (library.presented == null) {
+                val activeBookId = app.yuyue.speech.Session.current?.detail?.summary?.id
+                    ?: app.yuyue.speech.Session.audio?.bookID
+                    ?: library.listening
+                if (activeBookId != null) {
+                    library.presented = activeBookId
+                } else {
+                    val activePodcastId = app.yuyue.speech.Session.podcast?.activeIssueID
+                        ?: library.podcastHub.takeIf { library.hasPodcastHub && it.isPlaying }?.activeIssueID
+                    if (activePodcastId != null) {
+                        library.podcastHub.requestedOpenIssueID = activePodcastId
+                    }
+                }
+            }
+            return
+        }
         val uris = mutableListOf<Uri>()
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.data?.let { uris += it }
@@ -339,6 +357,7 @@ fun Root(library: Library) {
 
     // 检查更新: once a day at most (the APK from GitHub only).
     val context = androidx.compose.ui.platform.LocalContext.current
+    PlaybackNotificationPermissionEffect(library)
     LaunchedEffect(Unit) { app.yuyue.update.Updates.checkNow(context) }
     // 通用 › 启动时继续上次阅读: 上次停在书页上，打开 App 就直接回到那一页.
     LaunchedEffect(Unit) {
@@ -456,6 +475,7 @@ fun Root(library: Library) {
                 app.yuyue.design.PredictiveBackSurface(
                     enabled = captionSettingsOpen,
                     reduce = app.yuyue.design.YYMotion.isReduceMotion(),
+                    keepStateOnCommit = true,
                     onBack = { captionSettingsOpen = false },
                 ) {
                     app.yuyue.me.SubPage(t("悬浮书词"), { captionSettingsOpen = false }) {
@@ -545,11 +565,20 @@ fun Root(library: Library) {
                     library.presented = null
                     lastBook = ""
                 }
-                when (shownFormat) {
-                    uniffi.yuyue_core.BookFormat.PDF -> app.yuyue.pdf.PdfScreen(library, id, closeBook)
-                    uniffi.yuyue_core.BookFormat.AUDIO -> app.yuyue.shelf.AudiobookScreen(library, id, closeBook)
-                    null -> Unit
-                    else -> ReaderScreen(library, id, closeBook)
+                app.yuyue.design.PredictiveBackSurface(
+                    enabled = presentedBook != null,
+                    reduce = reduceBook,
+                    style = app.yuyue.design.PredictiveBackStyle.ReaderCard,
+                    keepStateOnCommit = true,
+                    resetKey = presentedBook?.id,
+                    onBack = closeBook,
+                ) {
+                    when (shownFormat) {
+                        uniffi.yuyue_core.BookFormat.PDF -> app.yuyue.pdf.PdfScreen(library, id, closeBook)
+                        uniffi.yuyue_core.BookFormat.AUDIO -> app.yuyue.shelf.AudiobookScreen(library, id, closeBook)
+                        null -> Unit
+                        else -> ReaderScreen(library, id, closeBook)
+                    }
                 }
             }
         }
@@ -567,8 +596,16 @@ fun Root(library: Library) {
             exit = if (reduceBook) androidx.compose.animation.fadeOut(app.yuyue.design.YYMotion.exit()) else androidx.compose.animation.fadeOut(app.yuyue.design.YYMotion.exit()) + androidx.compose.animation.scaleOut(app.yuyue.design.YYMotion.exit(), targetScale = 0.98f),
         ) {
             shownPodcast?.let { issueId ->
-                app.yuyue.podcast.PodcastReaderScreen(library, issueId) {
-                    library.podcastHub.requestedOpenIssueID = null
+                val closePodcast = { library.podcastHub.requestedOpenIssueID = null }
+                app.yuyue.design.PredictiveBackSurface(
+                    enabled = openPodcastID != null,
+                    reduce = reduceBook,
+                    style = app.yuyue.design.PredictiveBackStyle.ReaderCard,
+                    keepStateOnCommit = true,
+                    resetKey = openPodcastID,
+                    onBack = closePodcast,
+                ) {
+                    app.yuyue.podcast.PodcastReaderScreen(library, issueId, closePodcast)
                 }
             }
         }
@@ -828,6 +865,29 @@ private fun RowScope.TabItem(icon: ImageVector, iconOn: ImageVector, title: Stri
             if (switch) Icon(TabIcons.switchChevron, null, tint = color.copy(alpha = if (on) 1f else 0f), modifier = Modifier.size(width = 7.dp, height = 24.dp))
         }
         Text(title, style = YY.font(10f, if (on) FontWeight.SemiBold else FontWeight.Medium).copy(lineHeight = YY.sp(12f)), color = color)
+    }
+}
+
+/** Requests `POST_NOTIFICATIONS` once on Android 13+ when listening starts so the media notification card displays reliably. */
+@Composable
+private fun PlaybackNotificationPermissionEffect(library: Library) {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val podcastPlaying = library.hasPodcastHub && library.podcastHub.isPlaying
+    val listeningActive = library.listening != null || podcastPlaying
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(listeningActive) {
+        if (!listeningActive) return@LaunchedEffect
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) return@LaunchedEffect
+        if (Prefs.isReady && Prefs.bool("notif.playbackPermissionAsked", false)) return@LaunchedEffect
+        if (Prefs.isReady) Prefs.set("notif.playbackPermissionAsked", true)
+        runCatching { launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     }
 }
 

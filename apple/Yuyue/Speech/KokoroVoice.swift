@@ -796,7 +796,7 @@ struct KokoroPrepBanner: View {
                             .foregroundStyle(YYColor.t3)
                     }
                     Spacer(minLength: 8)
-                    action(String(localized: "一键下载"), color: YYTint.standard.accent) { download.start() }
+                    action(String(localized: "下载"), color: YYTint.standard.accent) { download.start() }
                 }
 
             case .failed:

@@ -1201,7 +1201,7 @@ struct MacVoicePanel: View {
                                     Spacer(minLength: 8)
                                     Button("取消") { neuDl.cancel() }.controlSize(.small)
                                 default:
-                                    Text("一键下载 NeuTTS 离线语音（\(NeuTtsModel.totalMegabytes) MB）").foregroundStyle(YYColor.ok)
+                                    Text("下载 NeuTTS 离线语音（\(NeuTtsModel.totalMegabytes) MB）").foregroundStyle(YYColor.ok)
                                     Spacer(minLength: 0)
                                 }
                             } action: {
@@ -1264,7 +1264,7 @@ struct MacVoicePanel: View {
                                 Spacer(minLength: 8)
                                 Button("取消") { kokoroDl.cancel() }.controlSize(.small)
                             default:
-                                Text("一键下载 Kokoro 离线语音（\(KokoroModel.totalMegabytes) MB）").foregroundStyle(YYColor.ok)
+                                Text("下载 Kokoro 离线语音（\(KokoroModel.totalMegabytes) MB）").foregroundStyle(YYColor.ok)
                                 Spacer(minLength: 0)
                             }
                         } action: {

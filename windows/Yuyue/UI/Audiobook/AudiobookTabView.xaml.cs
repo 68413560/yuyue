@@ -1157,10 +1157,10 @@ public sealed partial class AudiobookTabView : UserControl, ITabContent, IMiniPl
                 row.Click += (_, _) => SeekGlobalSeconds(startCap, autoPlay: true);
                 int chIdxCap = i;
                 string currentTitleCap = ch.Title ?? "";
-                var chMenu = new MenuFlyout();
-                var renameMi = new MenuFlyoutItem { Text = L10n.T("重命名") };
-                renameMi.Click += async (_, _) => await PromptRenameChapterAsync(chIdxCap, currentTitleCap);
-                chMenu.Items.Add(renameMi);
+                var chMenu = YYContextMenu.CreateLazy(
+                    () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+                    () => _library.Prefs.Tint,
+                    m => m.AddItem("重命名", "pencil", async () => await PromptRenameChapterAsync(chIdxCap, currentTitleCap)));
                 row.ContextFlyout = chMenu;
                 RightPaneStack.Children.Add(row);
             }

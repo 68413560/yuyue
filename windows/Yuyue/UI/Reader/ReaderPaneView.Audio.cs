@@ -1736,7 +1736,7 @@ public sealed partial class ReaderPaneView : IMiniPlayerSource
             }
 
             AddSection(L10n.T("本机离线 · NeuTTS 离线语音"), filtered.Where(v => v.Kind == SpeechVoiceKind.NeuTts).ToList());
-            AddSection(L10n.T("本机离线 · 语阅离线语音"), filtered.Where(v => v.Kind == SpeechVoiceKind.Kokoro).ToList());
+            AddSection(L10n.T("本机离线 · Kokoro 离线语音"), filtered.Where(v => v.Kind == SpeechVoiceKind.Kokoro).ToList());
             AddSection(L10n.T("我的 · 克隆声音"), filtered.Where(v => v.Kind == SpeechVoiceKind.ClonedCard).ToList());
             AddSection(L10n.T("我的 · 本书角色"), filtered.Where(v => v.Kind == SpeechVoiceKind.BookCard).ToList());
             AddSection(L10n.T("本机离线 · 角色声音"), filtered.Where(v => v.Kind == SpeechVoiceKind.BuiltinCard).ToList());

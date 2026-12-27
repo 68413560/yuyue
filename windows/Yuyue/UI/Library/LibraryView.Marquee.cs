@@ -707,70 +707,34 @@ public sealed partial class LibraryView
             return;
 
         var menu = BuildBatchBookMenuFlyout();
-        UiTypography.ApplyFlyout(menu);
         if (e.TryGetPosition(anchor, out var pos))
-            menu.ShowAt(anchor, new FlyoutShowOptions { Position = pos });
+            menu.ShowAt(anchor, new FlyoutShowOptions { Position = pos, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
         else
             menu.ShowAt(anchor);
         e.Handled = true;
     }
 
-    private MenuFlyout BuildBatchBookMenuFlyout()
+    private Flyout BuildBatchBookMenuFlyout()
     {
-        var menu = new MenuFlyout();
-
-        var openItem = new MenuFlyoutItem
+        bool dark = ThemeHelper.IsDark(_library.Prefs.ToElementTheme());
+        return YYContextMenu.Build(dark, _library.Prefs.Tint, menu =>
         {
-            Text = L10n.T("在新标签打开"),
-            KeyboardAcceleratorTextOverride = "Enter",
-        };
-        openItem.Click += (_, _) => OpenSelectedBooksInTabs();
-        menu.Items.Add(openItem);
-
-        menu.Items.Add(new MenuFlyoutSeparator());
-
-        var statusSub = new MenuFlyoutSubItem { Text = L10n.T("状态") };
-        foreach (var (st, lbl) in new[]
-        {
-            (ReadingStatus.Reading, "在读"),
-            (ReadingStatus.Want, "想读"),
-            (ReadingStatus.Finished, "读过"),
-            (ReadingStatus.Paused, "搁置"),
-            (ReadingStatus.Dropped, "弃读"),
-        })
-        {
-            var sCap = st;
-            var lblCap = lbl;
-            var subItem = new MenuFlyoutItem { Text = L10n.T(lbl) };
-            subItem.Click += (_, _) => ApplyBatchStatus(sCap, lblCap);
-            statusSub.Items.Add(subItem);
-        }
-        menu.Items.Add(statusSub);
-
-        var colItem = new MenuFlyoutItem { Text = L10n.T("加入合集…") };
-        colItem.Click += (_, _) =>
-        {
-            var targets = _keptBooks.Where(b => _selectedBookIds.Contains(b.Id)).ToList();
-            if (targets.Count > 0) _ = ShowPickCollectionDialogAsync(targets);
-        };
-        menu.Items.Add(colItem);
-
-        menu.Items.Add(new MenuFlyoutSeparator());
-
-        var delItem = new MenuFlyoutItem
-        {
-            Text = L10n.T("删除"),
-            KeyboardAcceleratorTextOverride = "Del",
-            Foreground = (Brush)Application.Current.Resources["YYDangerBrush"],
-        };
-        delItem.Click += (_, _) =>
-        {
-            var targets = _keptBooks.Where(b => _selectedBookIds.Contains(b.Id)).ToList();
-            if (targets.Count > 0) _ = HandleDeleteBooksAsync(targets);
-        };
-        menu.Items.Add(delItem);
-
-        return menu;
+            menu.AddItem("在新标签打开", "book-open", OpenSelectedBooksInTabs);
+            menu.AddSeparator();
+            menu.AddReadingStatusGroup(null, ApplyBatchStatus);
+            menu.AddSeparator();
+            menu.AddItem("加入合集…", "stack", () =>
+            {
+                var targets = _keptBooks.Where(b => _selectedBookIds.Contains(b.Id)).ToList();
+                if (targets.Count > 0) _ = ShowPickCollectionDialogAsync(targets);
+            });
+            menu.AddSeparator();
+            menu.AddItem("删除", "trash", () =>
+            {
+                var targets = _keptBooks.Where(b => _selectedBookIds.Contains(b.Id)).ToList();
+                if (targets.Count > 0) _ = HandleDeleteBooksAsync(targets);
+            }, danger: true);
+        });
     }
 
     private void ApplyBatchStatus(ReadingStatus targetStatus, string statusLabel)

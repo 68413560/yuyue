@@ -627,25 +627,19 @@ internal static class WindowsFontPicker
 
         if (onRemove is not null || onDelete is not null)
         {
-            var menu = new MenuFlyout();
-            if (onRemove is not null)
-            {
-                var rmItem = new MenuFlyoutItem { Text = L10n.T("从列表中移除") };
-                rmItem.Click += (_, _) => onRemove();
-                menu.Items.Add(rmItem);
-            }
-            if (onDelete is not null)
-            {
-                if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
-                var delItem = new MenuFlyoutItem
+            tile.ContextFlyout = YYContextMenu.CreateLazy(
+                () => dark,
+                () => library.Prefs.Tint,
+                menu =>
                 {
-                    Text = L10n.T("删除字体文件"),
-                    Foreground = ThemeHelper.Brush(p.Danger),
-                };
-                delItem.Click += (_, _) => onDelete();
-                menu.Items.Add(delItem);
-            }
-            tile.ContextFlyout = menu;
+                    if (onRemove is not null)
+                        menu.AddItem("从列表中移除", "xmark-circle", onRemove);
+                    if (onDelete is not null)
+                    {
+                        menu.AddSeparator();
+                        menu.AddItem("删除字体文件", "trash", onDelete, danger: true);
+                    }
+                });
         }
 
         string tip = failure is not null
@@ -1409,21 +1403,16 @@ internal static class WindowsFontPicker
 
                     if (CanDeleteFont(library, capId))
                     {
-                        var menu = new MenuFlyout();
-                        var delItem = new MenuFlyoutItem
-                        {
-                            Text = L10n.T("删除字体文件"),
-                            Foreground = ThemeHelper.Brush(p.Danger),
-                        };
-                        delItem.Click += (_, _) =>
-                        {
-                            onDeleteFont(capId);
-                            RebuildGroups();
-                            RebuildList();
-                            RebuildPaper();
-                        };
-                        menu.Items.Add(delItem);
-                        itemBorder.ContextFlyout = menu;
+                        itemBorder.ContextFlyout = YYContextMenu.CreateLazy(
+                            () => dark,
+                            () => library.Prefs.Tint,
+                            menu => menu.AddItem("删除字体文件", "trash", () =>
+                            {
+                                onDeleteFont(capId);
+                                RebuildGroups();
+                                RebuildList();
+                                RebuildPaper();
+                            }, danger: true));
                     }
 
                     listStack.Children.Add(itemBorder);

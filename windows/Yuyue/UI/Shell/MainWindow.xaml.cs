@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Input;
@@ -5,6 +6,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -41,7 +43,125 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         Canvas,
     }
 
+    public readonly record struct TabSlot(double Left, double Width, bool IsPinned);
+
     public const double SidebarToggleSlotWidth = 54.0;
+    public const double TabDragStartThresholdDip = 5.0;
+
+    /// <summary>
+    /// Returns the first non-pinned index where movable tabs may be placed.
+    /// </summary>
+    public static int FindFirstMovableTabIndex(IReadOnlyList<TabSlot> slots)
+    {
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (!slots[i].IsPinned)
+                return i;
+        }
+        return slots.Count;
+    }
+
+    /// <summary>
+    /// Clamps the horizontal drag offset of the tab at <paramref name="originIndex"/>
+    /// so it cannot cross pinned tabs on the left or slide past the end of the tab strip.
+    /// </summary>
+    public static double ClampTabDragOffset(IReadOnlyList<TabSlot> slots, int originIndex, double rawDx)
+    {
+        if (originIndex < 0 || originIndex >= slots.Count || slots[originIndex].IsPinned)
+            return 0.0;
+        int minIndex = FindFirstMovableTabIndex(slots);
+        if (originIndex < minIndex || minIndex >= slots.Count)
+            return 0.0;
+
+        var origin = slots[originIndex];
+        double minLeft = slots[minIndex].Left;
+        double lastRight = slots[^1].Left + slots[^1].Width;
+        double minDx = minLeft - origin.Left;
+        double maxDx = Math.Max(minDx, lastRight - (origin.Left + origin.Width));
+        return Math.Clamp(rawDx, minDx, maxDx);
+    }
+
+    /// <summary>
+    /// Computes the live target insertion index as the dragged tab's leading edge crosses sibling midpoints.
+    /// Using leading edge against sibling midpoint stays symmetric even when narrow and wide tabs pass each other.
+    /// </summary>
+    public static int ComputeTabReorderTargetIndex(IReadOnlyList<TabSlot> slots, int originIndex, double clampedDx)
+    {
+        if (originIndex < 0 || originIndex >= slots.Count || slots[originIndex].IsPinned)
+            return originIndex;
+        int minIndex = FindFirstMovableTabIndex(slots);
+        if (originIndex < minIndex || minIndex >= slots.Count)
+            return originIndex;
+
+        var origin = slots[originIndex];
+        int target = originIndex;
+
+        if (clampedDx > 0)
+        {
+            double dragRight = origin.Left + origin.Width + clampedDx;
+            while (target + 1 < slots.Count)
+            {
+                var next = slots[target + 1];
+                double midpoint = next.Left + next.Width * 0.5;
+                if (dragRight > midpoint)
+                    target++;
+                else
+                    break;
+            }
+        }
+        else if (clampedDx < 0)
+        {
+            double dragLeft = origin.Left + clampedDx;
+            while (target - 1 >= minIndex)
+            {
+                var prev = slots[target - 1];
+                double midpoint = prev.Left + prev.Width * 0.5;
+                if (dragLeft < midpoint)
+                    target--;
+                else
+                    break;
+            }
+        }
+
+        return target;
+    }
+
+    /// <summary>
+    /// Returns the horizontal shift for sibling tab <paramref name="slotIndex"/> while dragging
+    /// <paramref name="originIndex"/> over <paramref name="targetIndex"/>.
+    /// </summary>
+    public static double ComputeSiblingShiftX(int slotIndex, int originIndex, int targetIndex, double draggedWidth)
+    {
+        if (slotIndex == originIndex || originIndex == targetIndex)
+            return 0.0;
+        if (originIndex < targetIndex && slotIndex > originIndex && slotIndex <= targetIndex)
+            return -draggedWidth;
+        if (originIndex > targetIndex && slotIndex >= targetIndex && slotIndex < originIndex)
+            return draggedWidth;
+        return 0.0;
+    }
+
+    /// <summary>
+    /// Reorders <paramref name="list"/> in-place respecting pinned leading tabs.
+    /// </summary>
+    public static bool TryMoveTabItem<T>(IList<T> list, Func<T, bool> isPinned, int fromIndex, int toIndex)
+    {
+        if (fromIndex < 0 || fromIndex >= list.Count) return false;
+        if (isPinned(list[fromIndex])) return false;
+
+        int minIndex = 0;
+        while (minIndex < list.Count && isPinned(list[minIndex]))
+            minIndex++;
+        if (minIndex >= list.Count) return false;
+
+        int clampedTo = Math.Clamp(toIndex, minIndex, list.Count - 1);
+        if (clampedTo == fromIndex) return false;
+
+        var item = list[fromIndex];
+        list.RemoveAt(fromIndex);
+        list.Insert(clampedTo, item);
+        return true;
+    }
 
     /// <summary>
     /// Resolves which background surface the active bottom-attached Win11 tab should fuse into
@@ -66,11 +186,14 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
     /// Returns true when the active tab sits directly over a full-width 1px top canvas/paper border
     /// and should extend 1px downward (y=40..41) to bridge the border seamlessly.
     /// </summary>
-    public static bool ShouldExtendActiveTabSeam(ActiveTabSurfaceKind surface, bool isLeftSidebarOpen) =>
+    public static bool ShouldExtendActiveTabSeam(
+        ActiveTabSurfaceKind surface,
+        bool isLeftSidebarOpen,
+        bool leftSidebarDockedBelowTopBar = false) =>
         surface switch
         {
             ActiveTabSurfaceKind.Canvas => true,
-            ActiveTabSurfaceKind.Paper => !isLeftSidebarOpen,
+            ActiveTabSurfaceKind.Paper => !isLeftSidebarOpen || leftSidebarDockedBelowTopBar,
             _ => false,
         };
 
@@ -100,6 +223,14 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
     private ITabContent? _activeTab;
     private ITabContent? _draggingTab;
+    private uint _tabDragPointerId;
+    private bool _tabDragTracking;
+    private bool _tabDragActive;
+    private double _tabDragStartX;
+    private int _tabDragOriginIndex = -1;
+    private int _tabDragTargetIndex = -1;
+    private TabSlot[]? _tabDragSlots;
+    private bool _tabStripRebuildDeferred;
     private bool _isFullScreen;
     private bool _closingInternally;
     private bool _suppressGeometryEvents;
@@ -121,6 +252,16 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
     private DispatcherTimer? _shieldFollowUpTimer;
     private ActiveTabSurfaceKind _lastTabSurface = ActiveTabSurfaceKind.MicaBase;
     private bool _lastTabExtendSeam;
+    private Color _lastStripVeilColor;
+
+    private sealed class TabVisualParts
+    {
+        public required Grid HitHost { get; init; }
+        public required Border TabCard { get; init; }
+        public Panel? VeilMaskHost { get; init; }
+        public Border? TrailingSep { get; init; }
+        public required Brush OpaqueDragBg { get; init; }
+    }
 
     [DllImport("comctl32.dll", SetLastError = true)]
     private static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc pfnSubclass, nuint uIdSubclass, nuint dwRefData);
@@ -209,6 +350,11 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         L10n.Skip(DropOverlaySubtitle);
         DropZoneDashedBorder.StrokeDashArray = new DoubleCollection { 5, 4 };
         ThemeHelper.ApplyElevation(DropOverlayFormatsCard, DropZoneSurface, z: 24f);
+
+        TabStripPanel.PointerMoved += TabStripPanel_PointerMoved;
+        TabStripPanel.PointerReleased += TabStripPanel_PointerReleased;
+        TabStripPanel.PointerCanceled += TabStripPanel_PointerCanceled;
+        TabStripPanel.PointerCaptureLost += TabStripPanel_PointerCaptureLost;
 
         RestoreInitialWindowPlacement(cascadeAnchor);
 
@@ -461,6 +607,7 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
     public void AddTab(ITabContent content, bool select = true, int insertIndex = -1)
     {
+        CancelTabDrag(rebuild: false);
         if (_tabs.Contains(content))
         {
             if (select) SelectTab(content);
@@ -559,6 +706,7 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
     private void DetachTabInternal(ITabContent content, bool disposeContent)
     {
+        CancelTabDrag(rebuild: false);
         int idx = _tabs.IndexOf(content);
         bool wasActive = ReferenceEquals(_activeTab, content);
         if (ReferenceEquals(_draggingTab, content))
@@ -705,7 +853,14 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
     private void RebuildTabStrip()
     {
+        if (_tabDragActive)
+        {
+            _tabStripRebuildDeferred = true;
+            return;
+        }
+        _tabStripRebuildDeferred = false;
         TabStripPanel.Children.Clear();
+        TabStripPanel.ColumnDefinitions.Clear();
 
         bool appDark = ThemeHelper.IsDark(Library.Prefs.ToElementTheme());
         var paper = _activeTab?.ActivePaperChrome;
@@ -714,12 +869,26 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         var tc = ThemeHelper.TintColors(Library.Prefs.Tint, isDark);
 
         bool leftOpen = _activeTab?.IsLeftSidebarOpen == true;
+        bool dockedBelow = _activeTab?.LeftSidebarDockedBelowTopBar == true;
         var surface = ResolveActiveTabSurface(_activeTab?.TabKind, paper is not null, leftOpen);
-        bool extendSeam = ShouldExtendActiveTabSeam(surface, leftOpen);
+        bool extendSeam = ShouldExtendActiveTabSeam(surface, leftOpen, dockedBelow);
         _lastTabSurface = surface;
         _lastTabExtendSeam = extendSeam;
 
         Color stripVeilColor = ComputeTitleBarVeilColor(appDark, paper);
+        _lastStripVeilColor = stripVeilColor;
+        bool usePerTabVeilMask = surface == ActiveTabSurfaceKind.MicaBase;
+        // For opaque Paper/Canvas tabs, paint one unbroken 40px titlebar backdrop behind the whole strip
+        // so dragging tabs never reveals holes or drags opaque corner masks over sibling tabs.
+        // For MicaBase, keep backdrop transparent at rest so live Warm Mica shines through the active tab,
+        // and switch to continuous backdrop cleanly when a drag starts.
+        TabStripBackdrop.Background = usePerTabVeilMask
+            ? new SolidColorBrush(Colors.Transparent)
+            : ThemeHelper.Brush(stripVeilColor);
+
+        Color opaqueMicaBaseColor = isDark
+            ? Color.FromArgb(255, 28, 27, 25)
+            : Color.FromArgb(255, 243, 239, 233);
         Brush activeBgBrush = surface switch
         {
             ActiveTabSurfaceKind.Paper => ThemeHelper.Brush(paper!.PaperBg),
@@ -729,6 +898,9 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
             // MicaBase: Transparent reveals RootGrid's exact live Warm Mica Base directly into the sidebar below.
             _ => new SolidColorBrush(Colors.Transparent),
         };
+        Brush opaqueDragBgBrush = surface == ActiveTabSurfaceKind.MicaBase
+            ? ThemeHelper.Brush(opaqueMicaBaseColor)
+            : activeBgBrush;
         Color activeBorder = surface switch
         {
             ActiveTabSurfaceKind.Paper => paper!.Line,
@@ -770,8 +942,10 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
                 active,
                 extendSeam,
                 showTrailingSep,
+                usePerTabVeilMask,
                 stripVeilColor,
                 activeBgBrush,
+                opaqueDragBgBrush,
                 activeBorder,
                 hoverBg,
                 pressBg,
@@ -779,6 +953,9 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
                 textMuted,
                 sepColor,
                 tc.Accent);
+            TabStripPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(tabItem, i);
+            Canvas.SetZIndex(tabItem, active ? 1 : 0);
             TabStripPanel.Children.Add(tabItem);
         }
         UiTypography.ApplyTree(TabStripPanel);
@@ -790,8 +967,10 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         bool active,
         bool extendSeam,
         bool showTrailingSep,
+        bool usePerTabVeilMask,
         Color stripVeilColor,
         Brush activeBgBrush,
+        Brush opaqueDragBgBrush,
         Color activeBorder,
         Color hoverBg,
         Color pressBg,
@@ -890,16 +1069,16 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         {
             Height = activeSeam ? 41 : 40,
             VerticalAlignment = VerticalAlignment.Top,
-            Background = active ? new SolidColorBrush(Colors.Transparent) : stripVeilBrush,
-            CanDrag = !tab.IsPinned,
-            AllowDrop = true,
+            Background = (usePerTabVeilMask && !active) ? stripVeilBrush : new SolidColorBrush(Colors.Transparent),
         };
 
-        if (active)
+        Grid? veilMaskHost = null;
+        if (usePerTabVeilMask && active)
         {
-            // Paint Mica Alt / Paper Chrome strictly OUTSIDE the active tab's 7,7,0,0 silhouette
+            // Paint Mica Alt strictly OUTSIDE the active tab's 7,7,0,0 silhouette at rest
             // so its interior lets live Warm Mica Base shine straight through into the sidebar with zero seam.
-            hitHost.Children.Add(new Border
+            veilMaskHost = new Grid { IsHitTestVisible = false };
+            veilMaskHost.Children.Add(new Border
             {
                 Height = 8,
                 VerticalAlignment = VerticalAlignment.Top,
@@ -908,7 +1087,7 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
             });
             if (leftGap > 0)
             {
-                hitHost.Children.Add(new Border
+                veilMaskHost.Children.Add(new Border
                 {
                     Width = leftGap,
                     Height = 32,
@@ -919,7 +1098,7 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
                     IsHitTestVisible = false,
                 });
             }
-            hitHost.Children.Add(new Border
+            veilMaskHost.Children.Add(new Border
             {
                 Width = 1,
                 Height = 32,
@@ -934,20 +1113,23 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
             tlCorner.HorizontalAlignment = HorizontalAlignment.Left;
             tlCorner.VerticalAlignment = VerticalAlignment.Top;
             tlCorner.Margin = new Thickness(leftGap, 8, 0, 0);
-            hitHost.Children.Add(tlCorner);
+            veilMaskHost.Children.Add(tlCorner);
 
             var trCorner = CreateInverseCornerCutout(tabCornerRadius, isTopRight: true, stripVeilBrush);
             trCorner.HorizontalAlignment = HorizontalAlignment.Right;
             trCorner.VerticalAlignment = VerticalAlignment.Top;
             trCorner.Margin = new Thickness(0, 8, 1, 0);
-            hitHost.Children.Add(trCorner);
+            veilMaskHost.Children.Add(trCorner);
+
+            hitHost.Children.Add(veilMaskHost);
         }
 
         hitHost.Children.Add(tabCard);
 
+        Border? trailingSep = null;
         if (showTrailingSep)
         {
-            hitHost.Children.Add(new Border
+            trailingSep = new Border
             {
                 Width = 1,
                 Height = 14,
@@ -956,11 +1138,22 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
                 Margin = new Thickness(0, 0, 0, 9),
                 Background = ThemeHelper.Brush(sepColor),
                 IsHitTestVisible = false,
-            });
+            };
+            hitHost.Children.Add(trailingSep);
         }
+
+        hitHost.Tag = new TabVisualParts
+        {
+            HitHost = hitHost,
+            TabCard = tabCard,
+            VeilMaskHost = veilMaskHost,
+            TrailingSep = trailingSep,
+            OpaqueDragBg = opaqueDragBgBrush,
+        };
 
         hitHost.PointerEntered += (_, _) =>
         {
+            if (_tabDragActive) return;
             if (!active)
             {
                 tabCard.Background = ThemeHelper.Brush(hoverBg);
@@ -970,6 +1163,7 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         };
         hitHost.PointerExited += (_, _) =>
         {
+            if (_tabDragActive) return;
             if (!active)
             {
                 tabCard.Background = new SolidColorBrush(Colors.Transparent);
@@ -980,6 +1174,8 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
         hitHost.PointerPressed += (_, e) =>
         {
             if (e.Handled) return;
+            if (closeBtn is not null && IsVisualDescendantOf(e.OriginalSource as DependencyObject, closeBtn))
+                return;
             var props = e.GetCurrentPoint(hitHost).Properties;
             if (!tab.IsPinned && props.IsMiddleButtonPressed)
             {
@@ -989,80 +1185,326 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
             }
             if (props.IsLeftButtonPressed)
             {
+                // Capture pointer on TabStripPanel (which survives RebuildTabStrip) before activating tab,
+                // so dragging an inactive tab never loses capture when SelectTab rebuilds the strip.
+                bool canReorder = !tab.IsPinned && CountMovableTabs() > 1;
+                double pressX = e.GetCurrentPoint(TitleBarChrome).Position.X;
+                bool captured = canReorder && TabStripPanel.CapturePointer(e.Pointer);
                 SelectTab(tab);
+                if (captured)
+                {
+                    int idx = _tabs.IndexOf(tab);
+                    if (idx >= 0)
+                    {
+                        _draggingTab = tab;
+                        _tabDragPointerId = e.Pointer.PointerId;
+                        _tabDragTracking = true;
+                        _tabDragActive = false;
+                        _tabDragStartX = pressX;
+                        _tabDragOriginIndex = idx;
+                        _tabDragTargetIndex = idx;
+                        _tabDragSlots = null;
+                        e.Handled = true;
+                    }
+                    else
+                    {
+                        try { TabStripPanel.ReleasePointerCapture(e.Pointer); } catch { }
+                    }
+                }
             }
         };
 
-        // Drag-to-reorder tabs
-        hitHost.DragStarting += (_, args) =>
-        {
-            _draggingTab = tab;
-            args.Data.RequestedOperation = DataPackageOperation.Move;
-        };
-        hitHost.DropCompleted += (_, _) => _draggingTab = null;
-        hitHost.DragOver += (_, args) =>
-        {
-            if (_draggingTab is not null && !ReferenceEquals(_draggingTab, tab))
-            {
-                args.AcceptedOperation = DataPackageOperation.Move;
-                args.Handled = true;
-            }
-        };
-        hitHost.Drop += (_, args) =>
-        {
-            if (_draggingTab is null || ReferenceEquals(_draggingTab, tab) || _draggingTab.IsPinned) return;
-            int fromIdx = _tabs.IndexOf(_draggingTab);
-            int toIdx = _tabs.IndexOf(tab);
-            if (fromIdx >= 0 && toIdx >= 0)
-            {
-                int clampedTo = Math.Max(_tabs[0].IsPinned ? 1 : 0, toIdx);
-                _tabs.RemoveAt(fromIdx);
-                _tabs.Insert(clampedTo, _draggingTab);
-                RebuildTabStrip();
-            }
-            _draggingTab = null;
-            args.Handled = true;
-        };
-
-        // Native Windows 11 tab context menu
+        // Yuyue tab right-click context menu (left text, right icon)
         hitHost.RightTapped += (_, e) =>
         {
-            var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
-            if (CanTearOutTab(tab))
+            bool menuDark = _activeTab?.ActivePaperChrome?.IsDark ?? ThemeHelper.IsDark(Library.Prefs.ToElementTheme());
+            var menu = YYContextMenu.BuildIfNonEmpty(menuDark, Library.Prefs.Tint, m =>
             {
-                var tearItem = new MenuFlyoutItem { Text = L10n.T("移至独立窗口") };
-                tearItem.Click += (_, _) => TabTearOutRequested?.Invoke(this, tab);
-                menu.Items.Add(tearItem);
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-            if (!tab.IsPinned)
-            {
-                var closeItem = new MenuFlyoutItem { Text = L10n.T("关闭标签页"), KeyboardAcceleratorTextOverride = "Ctrl+W" };
-                closeItem.Click += (_, _) => _ = CloseTabAsync(tab);
-                menu.Items.Add(closeItem);
-            }
-            if (_tabs.Any(t => !t.IsPinned && !ReferenceEquals(t, tab)))
-            {
-                var closeOthers = new MenuFlyoutItem { Text = L10n.T("关闭其他标签页") };
-                closeOthers.Click += async (_, _) =>
+                if (CanTearOutTab(tab))
                 {
-                    foreach (var other in _tabs.Where(t => !t.IsPinned && !ReferenceEquals(t, tab)).ToArray())
-                        await CloseTabAsync(other);
-                };
-                menu.Items.Add(closeOthers);
-            }
-            if (_closedTabHistory.Count > 0)
+                    m.AddItem("移至独立窗口", "detach", () => TabTearOutRequested?.Invoke(this, tab));
+                    m.AddSeparator();
+                }
+                if (!tab.IsPinned)
+                {
+                    m.AddItem("关闭标签页", "xmark", () => _ = CloseTabAsync(tab), shortcut: "Ctrl+W");
+                }
+                if (_tabs.Any(t => !t.IsPinned && !ReferenceEquals(t, tab)))
+                {
+                    m.AddItem("关闭其他标签页", "xmark-circle", async () =>
+                    {
+                        foreach (var other in _tabs.Where(t => !t.IsPinned && !ReferenceEquals(t, tab)).ToArray())
+                            await CloseTabAsync(other);
+                    });
+                }
+                if (_closedTabHistory.Count > 0)
+                {
+                    m.AddSeparator();
+                    m.AddItem("重新打开关闭的标签页", "restore-tab", ReopenLastClosedTab, shortcut: "Ctrl+Shift+T");
+                }
+            });
+            menu?.ShowAt(tabCard, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
             {
-                menu.Items.Add(new MenuFlyoutSeparator());
-                var reopenItem = new MenuFlyoutItem { Text = L10n.T("重新打开关闭的标签页"), KeyboardAcceleratorTextOverride = "Ctrl+Shift+T" };
-                reopenItem.Click += (_, _) => ReopenLastClosedTab();
-                menu.Items.Add(reopenItem);
-            }
-            if (menu.Items.Count > 0)
-                menu.ShowAt(tabCard, e.GetPosition(tabCard));
+                Position = e.GetPosition(tabCard),
+                Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft,
+            });
         };
 
         return hitHost;
+    }
+
+    private static bool IsVisualDescendantOf(DependencyObject? node, DependencyObject ancestor)
+    {
+        for (var cur = node; cur is not null; cur = VisualTreeHelper.GetParent(cur))
+        {
+            if (ReferenceEquals(cur, ancestor))
+                return true;
+        }
+        return false;
+    }
+
+    private int CountMovableTabs()
+    {
+        int count = 0;
+        for (int i = 0; i < _tabs.Count; i++)
+        {
+            if (!_tabs[i].IsPinned)
+                count++;
+        }
+        return count;
+    }
+
+    private static void SetTabElementImmediateTranslationX(UIElement element, double x)
+    {
+        try
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+            var visual = ElementCompositionPreview.GetElementVisual(element);
+            visual.StopAnimation("Translation");
+            visual.Properties.InsertVector3("Translation", new Vector3((float)x, 0f, 0f));
+        }
+        catch { }
+    }
+
+    private bool EnsureTabDragSlots()
+    {
+        if (_tabDragSlots is not null && _tabDragSlots.Length == _tabs.Count)
+            return true;
+        if (TabStripPanel.Children.Count != _tabs.Count)
+            return false;
+
+        bool needsLayout = false;
+        for (int i = 0; i < TabStripPanel.Children.Count; i++)
+        {
+            if (TabStripPanel.Children[i] is FrameworkElement fe && fe.ActualWidth <= 0)
+            {
+                needsLayout = true;
+                break;
+            }
+        }
+        if (needsLayout)
+            TabStripPanel.UpdateLayout();
+
+        var slots = new TabSlot[_tabs.Count];
+        double left = 0.0;
+        for (int i = 0; i < _tabs.Count; i++)
+        {
+            double w = TabStripPanel.Children[i] is FrameworkElement fe && fe.ActualWidth > 0
+                ? fe.ActualWidth
+                : (_tabs[i].IsPinned ? 84.0 : 140.0);
+            slots[i] = new TabSlot(left, w, _tabs[i].IsPinned);
+            left += w;
+        }
+        _tabDragSlots = slots;
+        return true;
+    }
+
+    private void EnterTabDragVisualMode()
+    {
+        TabStripBackdrop.Background = ThemeHelper.Brush(_lastStripVeilColor);
+        for (int i = 0; i < TabStripPanel.Children.Count; i++)
+        {
+            if (TabStripPanel.Children[i] is FrameworkElement fe && fe.Tag is TabVisualParts parts)
+            {
+                parts.HitHost.Background = new SolidColorBrush(Colors.Transparent);
+                if (parts.VeilMaskHost is not null)
+                    parts.VeilMaskHost.Visibility = Visibility.Collapsed;
+                if (parts.TrailingSep is not null)
+                    parts.TrailingSep.Visibility = Visibility.Collapsed;
+                if (i == _tabDragOriginIndex)
+                {
+                    parts.TabCard.Background = parts.OpaqueDragBg;
+                    Canvas.SetZIndex(parts.HitHost, 10);
+                }
+            }
+        }
+    }
+
+    private void ApplySiblingTabDragShifts(int targetIndex)
+    {
+        if (_tabDragSlots is null || _tabDragOriginIndex < 0 || _tabDragOriginIndex >= _tabDragSlots.Length)
+            return;
+        double draggedW = _tabDragSlots[_tabDragOriginIndex].Width;
+        bool reduced = YYMotion.IsReducedMotion();
+        int count = Math.Min(TabStripPanel.Children.Count, _tabDragSlots.Length);
+        for (int i = 0; i < count; i++)
+        {
+            if (i == _tabDragOriginIndex) continue;
+            double shiftX = ComputeSiblingShiftX(i, _tabDragOriginIndex, targetIndex, draggedW);
+            YYMotion.AnimateTranslationSpring(
+                TabStripPanel.Children[i],
+                new Vector3((float)shiftX, 0f, 0f),
+                reduced: reduced,
+                dampingRatio: 1.0f,
+                periodMs: 44);
+        }
+    }
+
+    private void TabStripPanel_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_tabDragTracking || e.Pointer.PointerId != _tabDragPointerId || _draggingTab is null)
+            return;
+
+        double curX = e.GetCurrentPoint(TitleBarChrome).Position.X;
+        double rawDx = curX - _tabDragStartX;
+
+        if (!_tabDragActive)
+        {
+            if (Math.Abs(rawDx) < TabDragStartThresholdDip)
+                return;
+            if (!EnsureTabDragSlots())
+            {
+                CancelTabDrag(rebuild: false);
+                return;
+            }
+            _tabDragActive = true;
+            EnterTabDragVisualMode();
+        }
+
+        if (_tabDragSlots is null || _tabDragOriginIndex < 0 || _tabDragOriginIndex >= TabStripPanel.Children.Count)
+            return;
+
+        double clampedDx = ClampTabDragOffset(_tabDragSlots, _tabDragOriginIndex, rawDx);
+        SetTabElementImmediateTranslationX(TabStripPanel.Children[_tabDragOriginIndex], clampedDx);
+
+        int nextTarget = ComputeTabReorderTargetIndex(_tabDragSlots, _tabDragOriginIndex, clampedDx);
+        if (nextTarget != _tabDragTargetIndex)
+        {
+            _tabDragTargetIndex = nextTarget;
+            ApplySiblingTabDragShifts(nextTarget);
+        }
+        e.Handled = true;
+    }
+
+    private void TabStripPanel_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_tabDragTracking || e.Pointer.PointerId != _tabDragPointerId)
+            return;
+        CompleteTabDrag(commit: true, pointer: e.Pointer);
+        e.Handled = true;
+    }
+
+    private void TabStripPanel_PointerCanceled(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_tabDragTracking || e.Pointer.PointerId != _tabDragPointerId)
+            return;
+        CompleteTabDrag(commit: false, pointer: e.Pointer);
+    }
+
+    private void TabStripPanel_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_tabDragTracking)
+            return;
+        CompleteTabDrag(commit: false, pointer: null);
+    }
+
+    private void CompleteTabDrag(bool commit, Pointer? pointer)
+    {
+        bool wasActive = _tabDragActive;
+        int fromIdx = _tabDragOriginIndex;
+        int toIdx = _tabDragTargetIndex;
+
+        _tabDragTracking = false;
+        _tabDragActive = false;
+        _draggingTab = null;
+        _tabDragOriginIndex = -1;
+        _tabDragTargetIndex = -1;
+        _tabDragSlots = null;
+
+        if (pointer is not null)
+        {
+            try { TabStripPanel.ReleasePointerCapture(pointer); } catch { }
+        }
+        else
+        {
+            try { TabStripPanel.ReleasePointerCaptures(); } catch { }
+        }
+
+        if (!wasActive)
+        {
+            if (_tabStripRebuildDeferred) RebuildTabStrip();
+            return;
+        }
+
+        if (commit && MoveTab(fromIdx, toIdx))
+            return;
+
+        RebuildTabStrip();
+    }
+
+    private void CancelTabDrag(bool rebuild)
+    {
+        if (!_tabDragTracking && !_tabDragActive) return;
+        bool wasActive = _tabDragActive;
+        bool deferred = _tabStripRebuildDeferred;
+        _tabDragTracking = false;
+        _tabDragActive = false;
+        _tabStripRebuildDeferred = false;
+        _draggingTab = null;
+        _tabDragOriginIndex = -1;
+        _tabDragTargetIndex = -1;
+        _tabDragSlots = null;
+        try { TabStripPanel.ReleasePointerCaptures(); } catch { }
+        if (rebuild && (wasActive || deferred))
+            RebuildTabStrip();
+    }
+
+    public bool MoveTab(int fromIndex, int toIndex)
+    {
+        if (!TryMoveTabItem(_tabs, static t => t.IsPinned, fromIndex, toIndex))
+            return false;
+
+        RebuildTabStrip();
+        ScrollTabIntoView(_tabs[Math.Clamp(toIndex, 0, _tabs.Count - 1)]);
+        if (IsPrimaryShell && Library.Prefs.RestoreLastTabs)
+        {
+            Library.Prefs.LastOpenTabs = CaptureOpenTabsState();
+            Library.SavePrefsDebounced(400);
+        }
+        return true;
+    }
+
+    private bool MoveActiveTabBy(int delta)
+    {
+        if (_activeTab is null || _activeTab.IsPinned) return false;
+        int cur = _tabs.IndexOf(_activeTab);
+        if (cur < 0) return false;
+        return MoveTab(cur, cur + delta);
+    }
+
+    private void ScrollTabIntoView(ITabContent? tab)
+    {
+        if (tab is null) return;
+        int idx = _tabs.IndexOf(tab);
+        if (idx < 0 || idx >= TabStripPanel.Children.Count) return;
+        if (TabStripPanel.Children[idx] is FrameworkElement fe)
+        {
+            fe.Loaded += (_, _) =>
+            {
+                try { fe.StartBringIntoView(); } catch { }
+            };
+            try { fe.StartBringIntoView(); } catch { }
+        }
     }
 
     private void UpdateWindowTitle()
@@ -1174,8 +1616,9 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
         if (rebuildIfSurfaceChanged)
         {
+            bool dockedBelow = _activeTab?.LeftSidebarDockedBelowTopBar == true;
             var surface = ResolveActiveTabSurface(_activeTab?.TabKind, paper is not null, sidebarOpen);
-            bool extendSeam = ShouldExtendActiveTabSeam(surface, sidebarOpen);
+            bool extendSeam = ShouldExtendActiveTabSeam(surface, sidebarOpen, dockedBelow);
             if (surface != _lastTabSurface || extendSeam != _lastTabExtendSeam)
                 RebuildTabStrip();
         }
@@ -1374,6 +1817,12 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
 
         if (e.Key == VirtualKey.Escape)
         {
+            if (_tabDragTracking || _tabDragActive)
+            {
+                CancelTabDrag(rebuild: true);
+                e.Handled = true;
+                return;
+            }
             if (IsSettingsOpen && !inTextInput)
             {
                 CloseSettings();
@@ -1438,6 +1887,15 @@ public sealed partial class MainWindow : Window, IDebugScreenshotCapable
                 SelectTab(_tabs[next]);
                 e.Handled = true;
                 return;
+            }
+
+            if (shift && (e.Key == VirtualKey.PageUp || e.Key == VirtualKey.PageDown) && _tabs.Count > 1)
+            {
+                if (MoveActiveTabBy(e.Key == VirtualKey.PageUp ? -1 : 1))
+                {
+                    e.Handled = true;
+                    return;
+                }
             }
 
             if (!shift && e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number9)

@@ -2118,138 +2118,105 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
     }
 
     /// <summary>
-    /// Native Windows 11 <see cref="MenuFlyout"/> for books with left icons and right keyboard accelerator hints.
+    /// Yuyue floating card context menu for books (1:1 with macOS <c>BookMenuCard</c>):
+    /// header with title/author/progress, inline reading status rows, and left-text right-icon action groups.
     /// </summary>
     public FlyoutBase BuildBookMenuFlyout(BookSummary book)
     {
-        var menu = new MenuFlyout();
-        menu.Opening += (_, _) =>
-        {
-            if (menu.Items.Count > 0) return;
+        return YYContextMenu.CreateLazy(
+            () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            () => _library.Prefs.Tint,
+            menu =>
+            {
+                menu.SetHeader(YYContextMenu.BuildBookHeader(book, menu.IsDark, menu.Tint));
 
-            MenuFlyoutItem MakeItem(string text, string icon, Action click, string? shortcut = null, bool danger = false)
-            {
-                var mi = new MenuFlyoutItem { Text = L10n.T(text) };
-                if (!string.IsNullOrEmpty(shortcut)) mi.KeyboardAcceleratorTextOverride = shortcut;
-                if (danger) mi.Foreground = (Brush)Application.Current.Resources["YYDangerBrush"];
-                mi.Click += (_, _) => click();
-                return mi;
-            }
+                menu.AddReadingStatusGroup(book.Status, (st, lbl) => ApplyBookStatusWithFeedback(book, st, lbl));
 
-            if (!book.Record)
-            {
-                string openVerb = book.Format == BookFormat.Audio
-                    ? (book.Progress > 0.001f ? "接着听" : "开始听")
-                    : (book.Progress > 0.001f ? "接着读" : "开始读");
-                menu.Items.Add(MakeItem(openVerb, "book-open", () => TryOpenBook(book), "Enter"));
-                menu.Items.Add(MakeItem("在独立窗口打开", "detach", () => DispatcherQueue.TryEnqueue(() => App.CurrentApp.OpenBookInNewWindow(book.Id))));
-                menu.Items.Add(MakeItem("从头听", "headphones", () => TryOpenBook(book, autoListen: true)));
-                menu.Items.Add(new MenuFlyoutSeparator());
-            }
-
-            var statusSub = new MenuFlyoutSubItem { Text = L10n.T("状态") };
-            foreach (var (st, lbl) in new[]
-            {
-                (ReadingStatus.Reading, "在读"),
-                (ReadingStatus.Want, "想读"),
-                (ReadingStatus.Finished, "读过"),
-                (ReadingStatus.Paused, "搁置"),
-                (ReadingStatus.Dropped, "弃读"),
-            })
-            {
-                var sCap = st;
-                var lblCap = lbl;
-                var subItem = new ToggleMenuFlyoutItem { Text = L10n.T(lbl), IsChecked = book.Status == st };
-                subItem.Click += (_, _) => ApplyBookStatusWithFeedback(book, sCap, lblCap);
-                statusSub.Items.Add(subItem);
-            }
-            menu.Items.Add(statusSub);
-            menu.Items.Add(MakeItem("加入合集…", "stack", () => OpenPickCollectionForBook(book)));
-            if (book.Format != BookFormat.Audio && !book.Record)
-            {
-                menu.Items.Add(MakeItem(_pairedBookIds.Contains(book.Id) ? "有声书…" : "合成听读书…", "headphones", () => _ = ShowPairAudiobookDialogAsync(book)));
-            }
-
-            menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(MakeItem("编辑信息…", "pencil", () => _ = ShowEditBookDialogAsync(book), "F2"));
-            if (book.Available && !book.Record)
-            {
-                menu.Items.Add(MakeItem("在文件资源管理器中显示", "folder", () => RevealInExplorer(book)));
-                if (book.Format != BookFormat.Audio && book.Format != BookFormat.Pdf)
+                if (!book.Record)
                 {
-                    menu.Items.Add(MakeItem("导出带笔记的 EPUB…", "share-up", () => _ = ExportAnnotatedEpubAsync(book)));
+                    menu.AddSeparator();
+                    string openVerb = book.Format == BookFormat.Audio
+                        ? (book.Progress > 0.001f ? "接着听" : "开始听")
+                        : (book.Progress > 0.001f ? "接着读" : "开始读");
+                    menu.AddItem(openVerb, book.Format == BookFormat.Audio ? "headphones" : "book-open", () => TryOpenBook(book));
+                    menu.AddItem("在独立窗口打开", "detach", () => DispatcherQueue.TryEnqueue(() => App.CurrentApp.OpenBookInNewWindow(book.Id)));
+                    menu.AddItem("从头听", "headphones", () => TryOpenBook(book, autoListen: true));
+                    if (book.Format != BookFormat.Audio)
+                    {
+                        menu.AddItem(_pairedBookIds.Contains(book.Id) ? "有声书…" : "合成听读书…", "waveform", () => _ = ShowPairAudiobookDialogAsync(book));
+                    }
                 }
-            }
-            menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(MakeItem("删除", "trash", () => OpenDeleteForBook(book), "Del", danger: true));
-        };
-        return menu;
+
+                menu.AddSeparator();
+                menu.AddItem("编辑信息…", "pencil", () => _ = ShowEditBookDialogAsync(book));
+                menu.AddItem("加入合集…", "stack", () => OpenPickCollectionForBook(book));
+                if (book.Available && !book.Record)
+                {
+                    menu.AddItem("在文件资源管理器中显示", "folder", () => RevealInExplorer(book));
+                    if (book.Format != BookFormat.Audio && book.Format != BookFormat.Pdf)
+                    {
+                        menu.AddItem("导出带笔记的 EPUB…", "share-up", () => _ = ExportAnnotatedEpubAsync(book));
+                    }
+                }
+
+                menu.AddSeparator();
+                menu.AddItem("删除", "trash", () => OpenDeleteForBook(book), danger: true);
+            },
+            minWidth: YYContextMenu.BookHeaderMinWidth);
     }
 
     private void BuildImportSplitFlyout()
     {
-        var flyout = new MenuFlyout();
-        void Add(string text, Action act, string? key = null)
-        {
-            var mi = new MenuFlyoutItem { Text = L10n.T(text) };
-            if (key is not null) mi.KeyboardAcceleratorTextOverride = key;
-            mi.Click += (_, _) => act();
-            flyout.Items.Add(mi);
-        }
-
-        Add("从文件导入…", () => _ = PickAndImportBooksAsync(), "Ctrl+O");
-        Add("关联原文件…", () => _ = PickAndImportBooksAsync(linkSource: true));
-        Add("导入有声书…", () => _ = PickAndImportAudiobookAsync());
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        Add("Wi‑Fi 传书…", ShowWifiTransfer);
-        Add("远程书库 (OPDS / WebDAV)…", ShowRemoteLibrary);
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        Add("导入快照…", () => _ = ImportSnapshotAsync());
-
-        ImportDropdownBtn.Flyout = flyout;
+        ImportDropdownBtn.Flyout = YYContextMenu.CreateLazy(
+            () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            () => _library.Prefs.Tint,
+            menu =>
+            {
+                menu.AddItem("从文件导入…", "folder-plus", () => _ = PickAndImportBooksAsync(), shortcut: "Ctrl+O");
+                menu.AddItem("关联原文件…", "link-chain", () => _ = PickAndImportBooksAsync(linkSource: true));
+                menu.AddItem("导入有声书…", "headphones", () => _ = PickAndImportAudiobookAsync());
+                menu.AddSeparator();
+                menu.AddItem("Wi‑Fi 传书…", "wifi", ShowWifiTransfer);
+                menu.AddItem("远程书库 (OPDS / WebDAV)…", "cloud", ShowRemoteLibrary);
+                menu.AddSeparator();
+                menu.AddItem("导入快照…", "cube", () => _ = ImportSnapshotAsync());
+            },
+            placement: FlyoutPlacementMode.BottomEdgeAlignedRight);
     }
 
     private void BuildSortFlyout()
     {
-        var flyout = new MenuFlyout();
-        (string Key, string Label)[] opts =
+        (string Key, string Label, string Icon)[] opts =
         [
-            ("recent", "最近读过"),
-            ("added", "加入时间"),
-            ("title", "书名"),
-            ("author", "作者"),
-            ("progress", "进度"),
+            ("recent", "最近读过", "clock-history"),
+            ("added", "加入时间", "clock"),
+            ("title", "书名", "book-open"),
+            ("author", "作者", "people"),
+            ("progress", "进度", "chart-bar"),
         ];
-        foreach (var (key, label) in opts)
-        {
-            string k = key;
-            var mi = new MenuFlyoutItem { Text = L10n.T(label) };
-            mi.Click += (_, _) => SetSort(k);
-            flyout.Items.Add(mi);
-        }
-        SortBtn.Flyout = flyout;
+        SortBtn.Flyout = YYContextMenu.CreateLazy(
+            () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            () => _library.Prefs.Tint,
+            menu =>
+            {
+                foreach (var (key, label, icon) in opts)
+                {
+                    string k = key;
+                    bool active = string.Equals(_sortKey, k, StringComparison.OrdinalIgnoreCase);
+                    menu.AddItem(label, active ? "checkmark" : icon, () => SetSort(k), isBold: active);
+                }
+            },
+            placement: FlyoutPlacementMode.BottomEdgeAlignedRight);
         UpdateSortButtonLabel();
     }
 
     private void BuildBatchStatusFlyout()
     {
-        var flyout = new MenuFlyout();
-        foreach (var (st, lbl) in new[]
-        {
-            (ReadingStatus.Reading, "在读"),
-            (ReadingStatus.Want, "想读"),
-            (ReadingStatus.Finished, "读过"),
-            (ReadingStatus.Paused, "搁置"),
-            (ReadingStatus.Dropped, "弃读"),
-        })
-        {
-            var sCap = st;
-            var lblCap = lbl;
-            var mi = new MenuFlyoutItem { Text = L10n.T(lbl) };
-            mi.Click += (_, _) => ApplyBatchStatus(sCap, lblCap);
-            flyout.Items.Add(mi);
-        }
-        BatchStatusBtn.Flyout = flyout;
+        BatchStatusBtn.Flyout = YYContextMenu.CreateLazy(
+            () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            () => _library.Prefs.Tint,
+            menu => menu.AddReadingStatusGroup(null, ApplyBatchStatus),
+            placement: FlyoutPlacementMode.BottomEdgeAlignedLeft);
     }
 
     private void SetSort(string key)
@@ -3022,26 +2989,21 @@ public sealed partial class LibraryView : UserControl, ITabContent, ILibraryHost
         row.Children.Add(actionBtn);
         row.Children.Add(closeBtn);
 
-        var menu = new MenuFlyout();
-        var viewItem = new MenuFlyoutItem { Text = L10n.T("查看更新内容") };
-        viewItem.Click += async (_, _) =>
-        {
-            if (RootGrid.XamlRoot is not null)
-                await _library.Updates.ShowCurrentOfferDialogAsync(RootGrid.XamlRoot);
-        };
-        var hideItem = new MenuFlyoutItem { Text = L10n.T("本次收起") };
-        hideItem.Click += (_, _) => _library.Updates.DismissCapsule();
-        var laterItem = new MenuFlyoutItem { Text = L10n.T("稍后提醒") };
-        laterItem.Click += (_, _) => _library.Updates.RemindLaterCurrentOffer();
-        var skipItem = new MenuFlyoutItem { Text = L10n.T("跳过此版本") };
-        skipItem.Click += (_, _) => _library.Updates.SkipCurrentOffer();
-        menu.Items.Add(viewItem);
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(hideItem);
-        menu.Items.Add(laterItem);
-        menu.Items.Add(skipItem);
-
-        UpdateCapsuleHost.ContextFlyout = menu;
+        UpdateCapsuleHost.ContextFlyout = YYContextMenu.CreateLazy(
+            () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            () => _library.Prefs.Tint,
+            menu =>
+            {
+                menu.AddItem("查看更新内容", "info-circle", async () =>
+                {
+                    if (RootGrid.XamlRoot is not null)
+                        await _library.Updates.ShowCurrentOfferDialogAsync(RootGrid.XamlRoot);
+                });
+                menu.AddSeparator();
+                menu.AddItem("本次收起", "xmark", () => _library.Updates.DismissCapsule());
+                menu.AddItem("稍后提醒", "clock", () => _library.Updates.RemindLaterCurrentOffer());
+                menu.AddItem("跳过此版本", "xmark-circle", () => _library.Updates.SkipCurrentOffer());
+            });
         UpdateCapsuleHost.Child = row;
         UpdateCapsuleHost.Visibility = Visibility.Visible;
     }

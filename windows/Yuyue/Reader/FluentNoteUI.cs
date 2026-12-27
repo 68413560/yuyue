@@ -1128,36 +1128,61 @@ internal static class FluentNoteUI
         return grid;
     }
 
-    public static MenuFlyout BuildCopyFlyout(string quote, string? note, Action<string, string> onCopy, string? bookTitle = null, uint? section = null, string? chapterTitle = null)
+    public static Flyout BuildCopyFlyout(
+        string quote,
+        string? note,
+        Action<string, string> onCopy,
+        string? bookTitle = null,
+        uint? section = null,
+        string? chapterTitle = null,
+        bool? dark = null,
+        YYTint? tint = null)
     {
-        var menu = new MenuFlyout();
-        if (!string.IsNullOrWhiteSpace(note))
+        bool isDark = dark ?? (Application.Current.RequestedTheme == ApplicationTheme.Dark);
+        YYTint resolvedTint = tint ?? YYTints.Default;
+        return YYContextMenu.Build(isDark, resolvedTint, menu =>
         {
-            string trimmed = note.Trim();
-            var copyNote = new MenuFlyoutItem { Text = L10n.T($"复制想法（{trimmed.Length} 字）") };
-            copyNote.Click += (_, _) => onCopy(trimmed, L10n.T($"已复制想法（{trimmed.Length} 字）"));
-            menu.Items.Add(copyNote);
-        }
+            if (!string.IsNullOrWhiteSpace(note))
+            {
+                string trimmed = note.Trim();
+                menu.AddItem(L10n.T($"复制想法（{trimmed.Length} 字）"), "copy", () => onCopy(trimmed, L10n.T($"已复制想法（{trimmed.Length} 字）")), rawText: true);
+            }
 
-        var copyQuote = new MenuFlyoutItem { Text = L10n.T("复制原文") };
-        copyQuote.Click += (_, _) => onCopy(quote, "已复制原文");
-        menu.Items.Add(copyQuote);
+            menu.AddItem("复制原文", "copy", () => onCopy(quote, "已复制原文"));
 
-        if (!string.IsNullOrWhiteSpace(note))
-        {
-            menu.Items.Add(new MenuFlyoutSeparator());
-            var copyBoth = new MenuFlyoutItem { Text = L10n.T("原文 + 想法") };
-            copyBoth.Click += (_, _) => onCopy(FormatQuoteAndNote(quote, note, bookTitle, section, chapterTitle), "已复制原文与想法");
-            menu.Items.Add(copyBoth);
-        }
-        UiTypography.ApplyFlyout(menu);
-        return menu;
+            if (!string.IsNullOrWhiteSpace(note))
+            {
+                menu.AddSeparator();
+                menu.AddItem("原文 + 想法", "note-card", () => onCopy(FormatQuoteAndNote(quote, note, bookTitle, section, chapterTitle), "已复制原文与想法"));
+            }
+        });
     }
 
     /// <summary>
-    /// Native Windows 11 <see cref="MenuFlyout"/> for Note card「…」and right-click context menus.
+    /// Builds a right-side swatch or editorial line glyph icon for a <see cref="MarkStyle"/> row in a context menu.
     /// </summary>
-    public static MenuFlyout BuildNoteMenuFlyout(
+    public static UIElement BuildMarkStyleMenuIcon(MarkStyle style, bool dark, YYPalette p, YYTintColors tc)
+    {
+        if (IsLineMarkStyle(style))
+            return BuildMarkLineGlyph(style, selected: false, dark, p.T1, tc.Accent, width: 15, height: 13);
+
+        return new Border
+        {
+            Width = 11,
+            Height = 11,
+            CornerRadius = new CornerRadius(5.5),
+            Background = ThemeHelper.Brush(MarkStyleSwatchFill(style, dark)),
+            BorderBrush = ThemeHelper.Brush(dark ? Color.FromArgb(64, 255, 255, 255) : Color.FromArgb(44, 0, 0, 0)),
+            BorderThickness = new Thickness(0.75),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+    }
+
+    /// <summary>
+    /// Yuyue left-text, right-icon card menu for Note card「…」and right-click context menus.
+    /// </summary>
+    public static Flyout BuildNoteMenuFlyout(
         Mark mark,
         bool dark,
         YYTint tint,
@@ -1176,91 +1201,52 @@ internal static class FluentNoteUI
         Func<Point?>? stylePositionProvider = null,
         FlyoutPlacementMode stylePlacement = FlyoutPlacementMode.BottomEdgeAlignedRight)
     {
-        var menu = new MenuFlyout();
-        bool populated = false;
-        menu.Opening += (_, _) =>
-        {
-            if (populated) return;
-            populated = true;
-            var p = ThemeHelper.Palette(dark);
-
-            var editItem = new MenuFlyoutItem { Text = L10n.T(string.IsNullOrWhiteSpace(mark.Note) ? "写想法…" : "编辑想法…") };
-            editItem.Click += (_, _) => onEdit();
-            menu.Items.Add(editItem);
-
-            if (onStartMultiSelect is not null)
+        return YYContextMenu.CreateLazy(
+            () => dark,
+            () => tint,
+            menu =>
             {
-                var multiItem = new MenuFlyoutItem { Text = L10n.T("多选…") };
-                multiItem.Click += (_, _) => onStartMultiSelect();
-                menu.Items.Add(multiItem);
-            }
+                menu.AddItem(string.IsNullOrWhiteSpace(mark.Note) ? "写想法…" : "编辑想法…", "pencil", onEdit);
 
-            if (onJumpToBook is not null)
-            {
-                var jumpItem = new MenuFlyoutItem { Text = L10n.T("跳转至原书页面") };
-                jumpItem.Click += (_, _) => onJumpToBook();
-                menu.Items.Add(jumpItem);
-            }
+                if (onStartMultiSelect is not null)
+                    menu.AddItem("多选…", "checklist", onStartMultiSelect);
 
-            if (onAdjustRange is not null)
-            {
-                var rangeItem = new MenuFlyoutItem { Text = L10n.T("在正文调整划线范围") };
-                rangeItem.Click += (_, _) => onAdjustRange();
-                menu.Items.Add(rangeItem);
-            }
+                if (onJumpToBook is not null)
+                    menu.AddItem("跳转至原书页面", "book-open", onJumpToBook);
 
-            var shareItem = new MenuFlyoutItem { Text = L10n.T("分享书摘…") };
-            shareItem.Click += (_, _) => onShare();
-            menu.Items.Add(shareItem);
+                if (onAdjustRange is not null)
+                    menu.AddItem("在正文调整划线范围", "crop", onAdjustRange);
 
-            menu.Items.Add(new MenuFlyoutSeparator());
+                menu.AddItem("分享书摘…", "share-up", onShare);
 
-            var copyQuote = new MenuFlyoutItem { Text = L10n.T("复制原文") };
-            copyQuote.Click += (_, _) => onCopy(mark.Text, "已复制原文");
-            menu.Items.Add(copyQuote);
+                menu.AddSeparator();
 
-            if (!string.IsNullOrWhiteSpace(mark.Note))
-            {
-                string trimmed = mark.Note.Trim();
-                var copyNote = new MenuFlyoutItem { Text = L10n.T("复制想法") };
-                copyNote.Click += (_, _) => onCopy(trimmed, L10n.T($"已复制想法（{trimmed.Length} 字）"));
-                menu.Items.Add(copyNote);
+                menu.AddItem("复制原文", "copy", () => onCopy(mark.Text, "已复制原文"));
 
-                var copyBoth = new MenuFlyoutItem { Text = L10n.T("原文 + 想法") };
-                copyBoth.Click += (_, _) => onCopy(FormatQuoteAndNote(mark.Text, mark.Note, bookTitle, mark.Section, chapterTitle), "已复制原文与想法");
-                menu.Items.Add(copyBoth);
-            }
+                if (!string.IsNullOrWhiteSpace(mark.Note))
+                {
+                    string trimmed = mark.Note.Trim();
+                    menu.AddItem("复制想法", "copy", () => onCopy(trimmed, L10n.T($"已复制想法（{trimmed.Length} 字）")));
+                    menu.AddItem("原文 + 想法", "note-card", () => onCopy(FormatQuoteAndNote(mark.Text, mark.Note, bookTitle, mark.Section, chapterTitle), "已复制原文与想法"));
+                }
 
-            AddStylePickerMenuItem(
-                menu,
-                mark.Style,
-                dark,
-                tint,
-                onChangeStyle,
-                anchor: styleAnchor,
-                positionProvider: stylePositionProvider,
-                placement: stylePlacement);
+                AddStylePickerMenuItem(
+                    menu,
+                    mark.Style,
+                    dark,
+                    tint,
+                    onChangeStyle,
+                    anchor: styleAnchor,
+                    positionProvider: stylePositionProvider,
+                    placement: stylePlacement);
 
-            menu.Items.Add(new MenuFlyoutSeparator());
+                menu.AddSeparator();
 
-            if (!string.IsNullOrWhiteSpace(mark.Note))
-            {
-                var clearItem = new MenuFlyoutItem { Text = L10n.T("仅清空想法（留划线）") };
-                clearItem.Click += (_, _) => onClearThought();
-                menu.Items.Add(clearItem);
-            }
+                if (!string.IsNullOrWhiteSpace(mark.Note))
+                    menu.AddItem("仅清空想法（留划线）", "arrow-undo", onClearThought);
 
-            var deleteItem = new MenuFlyoutItem
-            {
-                Text = L10n.T("删除划线"),
-                Foreground = ThemeHelper.Brush(p.Danger),
-            };
-            deleteItem.Click += (_, _) => onDelete();
-            menu.Items.Add(deleteItem);
-
-            UiTypography.ApplyFlyout(menu);
-        };
-        return menu;
+                menu.AddItem("删除划线", "trash", onDelete, danger: true);
+            });
     }
 
     public static string MarkStyleLabel(MarkStyle style) => style switch
@@ -1424,6 +1410,46 @@ internal static class FluentNoteUI
             currentStyle: null,
             title: L10n.T("批量更改划线样式"),
             placement: FlyoutPlacementMode.Top);
+
+    /// <summary>
+    /// Adds a unified「更改样式…」row to a <see cref="YYContextMenuBuilder"/> that opens the visual 3×2 style picker
+    /// after the menu finishes closing so WinUI 3 light-dismiss layers never race.
+    /// </summary>
+    public static void AddStylePickerMenuItem(
+        YYContextMenuBuilder menu,
+        MarkStyle currentStyle,
+        bool dark,
+        YYTint tint,
+        Action<MarkStyle> onChangeStyle,
+        FrameworkElement? anchor = null,
+        Func<Point?>? positionProvider = null,
+        FlyoutPlacementMode placement = FlyoutPlacementMode.BottomEdgeAlignedRight)
+    {
+        MarkStyle activeStyle = currentStyle;
+        var flyoutRef = menu.Flyout;
+        menu.AddItem(
+            "更改样式…",
+            "highlighter",
+            () =>
+            {
+                var target = anchor ?? flyoutRef.Target;
+                if (target is null) return;
+                var pos = positionProvider?.Invoke();
+                ShowStylePickerFlyoutDeferred(
+                    target,
+                    dark,
+                    tint,
+                    activeStyle,
+                    nextStyle =>
+                    {
+                        activeStyle = nextStyle;
+                        onChangeStyle(nextStyle);
+                    },
+                    position: pos,
+                    placement: placement);
+            },
+            runAfterClose: true);
+    }
 
     /// <summary>
     /// Adds a unified「更改样式…」item to a <see cref="MenuFlyout"/> that opens the visual 3×2 style picker

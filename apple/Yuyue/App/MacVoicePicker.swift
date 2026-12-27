@@ -96,7 +96,7 @@ struct ListeningPage: View {
                 .settingsAnchor(.listeningAddSource)
             }
             .settingsAnchor(.listeningSources, card: true)
-            SettingsNote(String(localized: "下载「NeuTTS」或「Kokoro」离线语音可跨端断网畅听，也可直接使用系统自带语音或免密钥的「百度在线语音」。"))
+            SettingsNote(String(localized: "下载「NeuTTS」或「Kokoro」离线语音可跨端断网使用，也可直接使用系统自带语音或免密钥的「百度在线语音」。"))
             SettingsHeading(String(localized: "语速"), note: String(localized: "读书窗口里调的也是这一个"))
             FlatCard {
                 HStack(spacing: 8) {
@@ -620,15 +620,15 @@ private struct SourceRow: View {
                                 } else if !NeuTtsDownload.shared.runtimeAvailable {
                                     Text("9 语 22 音色（约 \(NeuTtsModel.totalMegabytes) MB）· 支持本地克隆 · 待内置原生引擎")
                                 } else {
-                                    Text("一键下载（约 \(NeuTtsModel.totalMegabytes) MB）· 9 语 22 音色 · 支持本地 8 秒克隆")
+                                    Text("下载离线模型（约 \(NeuTtsModel.totalMegabytes) MB）· 9 语 22 音色 · 支持本地 8 秒克隆")
                                 }
                             case .kokoro:
                                 if KokoroModel.isInstalled {
-                                    Text("\(source.voiceCount) 个中英自然音色 · 跨端轻量离线，无需联网")
+                                    Text("\(source.voiceCount) 个中英离线音色 · 跨端轻量离线，无需联网")
                                 } else if case .downloading(let frac) = KokoroDownload.shared.phase {
                                     Text("正在下载 Kokoro 离线语音 \(Int((frac * 100).rounded()))% · 免费免联网")
                                 } else {
-                                    Text("一键下载（约 \(KokoroModel.totalMegabytes) MB）· \(source.voiceCount) 个中英自然音色")
+                                    Text("下载离线模型（约 \(KokoroModel.totalMegabytes) MB）· 中英 \(source.voiceCount) 个音色")
                                 }
                             case .mac:
                                 Text("\(source.voiceCount) 个音色 · 免下载，直接调用系统语音")

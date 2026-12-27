@@ -132,15 +132,27 @@ extension YYPaper {
     var isEink: Bool { id == YYPaper.eink.id }
 }
 
+private enum YYGlassDefaults {
+    #if os(macOS)
+    /// macOS SwiftUI `Material` uses AppKit behind-window `NSVisualEffectView`, which adds a
+    /// light-gray system tint and bleeds behind-window desktop/app colors into paper capsules
+    /// (pulling `#FFFFFF` 素白 pills down to `#FBFBFB`). Default to `nil` so paper pills stay
+    /// pure paper-colored like the prototype; callers needing system vibrancy pass `material:` explicitly.
+    static let material: Material? = nil
+    #else
+    static let material: Material? = .regularMaterial
+    #endif
+}
+
 extension View {
     /// The glass under something that floats. Off, or before 26, our frost: `fill`
-    /// over the material, a soft shadow, a hairline. `liquid: false` keeps the frost whatever the
-    /// switch says (墨水屏 has no glass).
+    /// over an optional material, a soft shadow, a hairline. `liquid: false` keeps the frost
+    /// whatever the switch says (墨水屏 has no glass).
     func yyGlass(
-        _ shape: some Shape,
+        _ shape: some InsettableShape,
         fill: Color,
         line: Color? = nil,
-        material: Material = .regularMaterial,
+        material: Material? = YYGlassDefaults.material,
         shadow: Double = 0.08, radius: CGFloat = 12, y: CGFloat = 4,
         tint: Color? = nil,
         interactive: Bool = false,
@@ -151,11 +163,11 @@ extension View {
     }
 }
 
-private struct YYGlass<S: Shape>: ViewModifier {
+private struct YYGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     let fill: Color
     let line: Color?
-    let material: Material
+    let material: Material?
     let shadow: Double, radius: CGFloat, y: CGFloat
     let tint: Color?
     let interactive: Bool
@@ -186,23 +198,35 @@ private struct YYGlass<S: Shape>: ViewModifier {
                     ZStack {
                         // Like CSS box-shadow: one shadow, drawn only outside the shape. Put on the glass
                         // itself it would come twice (fill and material) and show through the frost.
-                        shape.fill(.black)
-                            .shadow(color: .black.opacity(shadow), radius: radius, y: y)
-                            .mask {
-                                Rectangle().padding(-(radius * 3 + abs(y)))
-                                    .overlay(shape.blendMode(.destinationOut))
-                                    .compositingGroup()
+                        if shadow > 0 {
+                            shape.fill(.black)
+                                .shadow(color: .black.opacity(shadow), radius: radius, y: y)
+                                .mask {
+                                    Rectangle().padding(-(radius * 3 + abs(y)))
+                                        .overlay(shape.blendMode(.destinationOut))
+                                        .compositingGroup()
+                                }
+                        }
+                        if let material {
+                            shape.fill(fill)
+                                .background(material, in: shape)
+                        } else {
+                            // Pure paper-matched translucent surface without macOS behind-window gray:
+                            // layering a soft under-wash of `fill` raises effective opacity (~0.82 -> ~0.92)
+                            // while preserving the exact RGB hue of `fill` (`#FFFFFF` stays `#FFFFFF` on 素白).
+                            ZStack {
+                                shape.fill(fill.opacity(0.65))
+                                shape.fill(fill)
                             }
-                        shape.fill(fill)
-                            .background(material, in: shape)
+                        }
                     }
                 }
             }
             .overlay {
                 if eink {
-                    shape.stroke(line ?? YYColor.line, lineWidth: 0.75)
+                    shape.strokeBorder(line ?? YYColor.line, lineWidth: 0.75)
                 } else if !usesLiquidGlass, let line {
-                    shape.stroke(line, lineWidth: 0.5)
+                    shape.strokeBorder(line, lineWidth: 0.5)
                 }
             }
     }
@@ -388,6 +412,7 @@ private struct FrostedShelfButton: View {
     let glass: Color
     let line: Color
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     var body: some View {
@@ -401,7 +426,7 @@ private struct FrostedShelfButton: View {
             .padding(.trailing, 14)
             .frame(height: MacToolbar.capsuleHeight)
             .background(hovering ? ink.opacity(0.05) : .clear, in: .capsule)
-            .yyGlass(Capsule(), fill: glass, line: line, shadow: 0.06, radius: 7, liquid: false)
+            .yyGlass(Capsule(), fill: glass, line: line, shadow: scheme == .dark ? 0.3 : 0.06, radius: 7, liquid: false)
             .animation(YYMotion.quick, value: hovering)
             .contentShape(.capsule)
         }

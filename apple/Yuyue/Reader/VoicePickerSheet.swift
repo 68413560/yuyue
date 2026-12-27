@@ -167,7 +167,7 @@ struct VoiceCatalogSections: View {
         return parts.isEmpty ? v.summaryLine : parts.joined(separator: " · ")
     }
 
-    /// 语阅离线语音（Kokoro） · 125 MB / 跨端自然朗读 · 断网可用 · 下载; while it comes, its percent.
+    /// Kokoro 离线语音 · 125 MB / 跨端自然朗读 · 断网可用 · 下载; while it comes, its percent.
     @ViewBuilder private var downloadRow: some View {
         let phase = KokoroDownload.shared.phase
         Button {
@@ -184,7 +184,7 @@ struct VoiceCatalogSections: View {
                     case .failed:
                         Text("离线语音下载失败").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
                     default:
-                        Text("语阅离线语音（Kokoro） · \(KokoroModel.totalMegabytes) MB").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
+                        Text("Kokoro 离线语音 · \(KokoroModel.totalMegabytes) MB").font(YYUI.font(12.5, .semibold)).foregroundStyle(YYColor.t1)
                     }
                     Text(phase == .idle
                         ? String(localized: "点此下载 · 跨端自然朗读，断网可用")

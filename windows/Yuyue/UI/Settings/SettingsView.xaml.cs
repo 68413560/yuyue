@@ -575,6 +575,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
         _fontTilesCard = null;
         _readingPreviewFontId = null;
         _readingPreviewFontReady = false;
+        _companionSelectableRows.Clear();
         DisposeCaptionPreview();
         _storageLoadGen++;
         PageBodyStack.Children.Clear();
@@ -611,9 +612,13 @@ public sealed partial class SettingsView : UserControl, ITabContent
             PageSubtitleText.Text = L10n.T(meta.Subtitle ?? "");
         }
 
-        bool showPreview = _activePage is "reading";
-        SetInspectorVisible(showPreview);
-        if (showPreview) RenderPaperLivePreview(dark);
+        bool showInspector = _activePage is "reading" or "companion";
+        SetInspectorVisible(showInspector, width: _activePage == "companion" ? 336 : 290);
+        InspectorBorder.Padding = _activePage == "companion"
+            ? new Thickness(16, 20, 16, 20)
+            : new Thickness(20, 24, 20, 24);
+        InspectorStack.Spacing = _activePage == "companion" ? 10 : 14;
+        if (_activePage == "reading") RenderPaperLivePreview(dark);
 
         if (_activePage != "shortcuts")
             StopShortcutRecording();
@@ -639,7 +644,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
             default: BuildGeneralPage(dark); break;
         }
         UiTypography.ApplyTree(PageBodyStack);
-        if (showPreview) UiTypography.ApplyTree(InspectorStack);
+        if (showInspector) UiTypography.ApplyTree(InspectorStack);
     }
 
     private void RenderSearchResults(bool dark)
@@ -679,10 +684,10 @@ public sealed partial class SettingsView : UserControl, ITabContent
         }
     }
 
-    private void SetInspectorVisible(bool visible)
+    private void SetInspectorVisible(bool visible, double width = 290)
     {
         InspectorBorder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        InspectorColumn.Width = visible ? new GridLength(290) : new GridLength(0);
+        InspectorColumn.Width = visible ? new GridLength(width) : new GridLength(0);
     }
 
     private void RenderPaperLivePreview(bool dark)
@@ -860,7 +865,7 @@ public sealed partial class SettingsView : UserControl, ITabContent
 
     private void MainScroller_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        double w = Math.Min(760, Math.Max(360, e.NewSize.Width - 56));
+        double w = Math.Min(760, Math.Max(280, e.NewSize.Width - 56));
         if (Math.Abs(PageBodyStack.Width - w) > 1)
             PageBodyStack.Width = w;
     }

@@ -942,7 +942,7 @@ struct PhoneStorage: View {
                         VStack(alignment: .leading, spacing: YYUI.s(1)) {
                             Text("离线朗读模型 · \(Self.size(usage.voiceModelBytes))")
                                 .font(YYUI.font(11.5, .medium).monospacedDigit()).foregroundStyle(YYColor.t1)
-                            Text("Kokoro 离线语音模型；移除后可在朗读设置中重新下载").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
+                            Text("NeuTTS / Kokoro 离线语音模型；移除后可在朗读设置中重新下载").font(YYUI.font(10)).foregroundStyle(YYColor.t3)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
@@ -952,12 +952,14 @@ struct PhoneStorage: View {
                                                    button: String(localized: "移除")) {
                                 StorageUsage.removeVoiceModels(in: library.dataDir)
                                 KokoroDownload.shared.refresh()
+                                NeuTtsDownload.shared.refresh()
                                 Task { await measure() }
                             }
                         }
                         .buttonStyle(YYButtonStyle(kind: .danger, size: .small))
                         .disabled({
                             if case .downloading = KokoroDownload.shared.phase { return true }
+                            if case .downloading = NeuTtsDownload.shared.phase { return true }
                             return false
                         }())
                     }

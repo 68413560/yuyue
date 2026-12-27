@@ -251,13 +251,18 @@ fun AudiobookScreen(library: Library, bookID: String, close: () -> Unit) {
         }
     }
 
-    BackHandler {
+    // Let PredictiveBackSurface handle edge-swipe return to shelf when no inline overlay is active.
+    val hasInlineBackOverlay = controller.lookup != null ||
+        controller.sentenceTranslation != null ||
+        controller.selection != null ||
+        controller.openMark != null ||
+        controller.searchShown
+    BackHandler(enabled = hasInlineBackOverlay) {
         when {
             controller.lookup != null -> controller.closeLookup()
             controller.sentenceTranslation != null -> controller.sentenceTranslation = null
             controller.selection != null || controller.openMark != null -> controller.dismissCards()
             controller.searchShown -> controller.closeSearch()
-            else -> close()
         }
     }
 

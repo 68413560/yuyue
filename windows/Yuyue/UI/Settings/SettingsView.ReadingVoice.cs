@@ -1700,8 +1700,8 @@ public sealed partial class SettingsView
                 : neuDl
                     ? $"{L10n.T("下载中")} {(int)Math.Round(_library.NeuTts.DownloadProgress * 100)}%"
                     : neuFail
-                        ? L10n.T("重试下载 (67 MB)")
-                        : L10n.T("下载离线模型 (67 MB)");
+                        ? L10n.T("重试下载（67 MB）")
+                        : L10n.T("下载离线模型（67 MB）");
             _neuTtsBtn.IsEnabled = !unsupported && !neuOk && !neuDl;
             if (_neuTtsListenBtn is not null)
                 _neuTtsListenBtn.Visibility = neuOk ? Visibility.Visible : Visibility.Collapsed;
@@ -1715,7 +1715,7 @@ public sealed partial class SettingsView
                     ? L10n.Tr($"已就绪 · 9 语 {neuTotal} 个离线音色，断网可用", $"Ready · {neuTotal} offline voices across 9 languages")
                     : (neuDl || neuFail) && !string.IsNullOrWhiteSpace(_library.NeuTts.StatusMessage)
                         ? _library.NeuTts.StatusMessage
-                        : L10n.T("9 语超轻量离线神经旁白（中/英/日/韩/法/德/西/意/葡 · 67 MB）");
+                        : L10n.T("9 语 22 个离线音色（中/英/日/韩/法/德/西/意/葡 · 67 MB）");
         }
 
         if (_kokoroCard is not null && _kokoroBtn is not null)
@@ -1731,20 +1731,20 @@ public sealed partial class SettingsView
             int kokoroZh = kokoroSpeakers.Count(s => s.Lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
             int kokoroEn = kokoroSpeakers.Count(s => s.Lang.StartsWith("en", StringComparison.OrdinalIgnoreCase));
             _kokoroBtn.Content = kokoroOk
-                ? L10n.Tr($"已就绪（{kokoroTotal} 款离线音色）", $"Ready ({kokoroTotal} offline voices)")
+                ? L10n.Tr($"已就绪（{kokoroTotal} 个离线音色）", $"Ready ({kokoroTotal} offline voices)")
                 : kokoroDl
                     ? $"{L10n.T("下载中")} {(int)Math.Round(_library.Kokoro.DownloadProgress * 100)}%"
                     : kokoroFail
-                        ? L10n.T("重试下载 (125 MB)")
-                        : L10n.T("下载离线模型 (125 MB)");
+                        ? L10n.T("重试下载（125 MB）")
+                        : L10n.T("下载离线模型（125 MB）");
             _kokoroBtn.IsEnabled = !kokoroOk && !kokoroDl;
             if (_kokoroCancelBtn is not null)
                 _kokoroCancelBtn.Visibility = kokoroDl ? Visibility.Visible : Visibility.Collapsed;
             _kokoroCard.Description = kokoroOk
-                ? L10n.Tr($"已完成安装，{kokoroZh} 款中文 + {kokoroEn} 款英文高自然度音色断网直用", $"Installed — {kokoroZh} Chinese + {kokoroEn} English natural voices ready offline")
+                ? L10n.Tr($"已就绪 · {kokoroZh} 个中文 + {kokoroEn} 个英文离线音色，断网可用", $"Ready · {kokoroZh} Chinese + {kokoroEn} English offline voices")
                 : (kokoroDl || kokoroFail) && !string.IsNullOrWhiteSpace(_library.Kokoro.StatusMessage)
                     ? _library.Kokoro.StatusMessage
-                    : "免费、离线、接近真人的本地神经网络朗读模型";
+                    : L10n.Tr($"中英 {kokoroTotal} 个离线音色 · 免费、断网可用", $"{kokoroTotal} Chinese & English offline voices · Free, works offline");
         }
 
         if (_cohereCard is not null && _cohereBtn is not null)
@@ -1826,12 +1826,12 @@ public sealed partial class SettingsView
         if (_storageModelsCard is not null)
         {
             string neuStatus = _library.NeuTts.IsInstalled
-                ? "已安装 (67 MB)"
+                ? "已安装（67 MB）"
                 : _library.NeuTts.State == NeuTtsStateKind.Downloading
                     ? $"下载中 {(int)Math.Round(_library.NeuTts.DownloadProgress * 100)}%"
                     : "未下载";
             string kokoroStatus = _library.Kokoro.IsInstalled
-                ? "已安装 (125 MB)"
+                ? "已安装（125 MB）"
                 : _library.Kokoro.State == KokoroStateKind.Downloading
                     ? $"下载中 {(int)Math.Round(_library.Kokoro.DownloadProgress * 100)}%"
                     : "未下载";
@@ -1840,11 +1840,11 @@ public sealed partial class SettingsView
                 ? $"{cohereInstalledBytes / (1024.0 * 1024.0 * 1024.0):0.0} GB"
                 : $"{Math.Max(1, (int)Math.Round(cohereInstalledBytes / (1024.0 * 1024.0)))} MB";
             string cohereStatus = cohereInstalledBytes > 0
-                ? $"已安装 ({cohereSizeText})"
+                ? $"已安装（{cohereSizeText}）"
                 : Speech.CohereListener.State == Speech.CohereStateKind.Downloading
                     ? $"下载中 {(int)Math.Round(Speech.CohereListener.DownloadProgress * 100)}%"
                     : "未下载";
-            _storageModelsCard.Description = $"NeuTTS 离线语音：{neuStatus} · 语阅离线语音：{kokoroStatus} · Cohere 2.0 识别：{cohereStatus}";
+            _storageModelsCard.Description = $"NeuTTS 离线语音：{neuStatus} · Kokoro 离线语音：{kokoroStatus} · Cohere 2.0 识别：{cohereStatus}";
         }
     }
 
@@ -2277,7 +2277,7 @@ public sealed partial class SettingsView
         neuTtsActs.Children.Add(neuTtsRemoveBtn);
         var neuTtsCard = new FluentSettingsCard(
             "NeuTTS 离线语音",
-            "9 语超轻量离线神经旁白（中/英/日/韩/法/德/西/意/葡 · 67 MB）",
+            "9 语 22 个离线音色（中/英/日/韩/法/德/西/意/葡 · 67 MB）",
             "wave",
             neuTtsActs,
             onClick: _library.NeuTts.IsReadyToSpeak ? () => _ = OpenSourceAuditionAsync("neutts", L10n.T("NeuTTS 离线语音")) : null,
@@ -2289,13 +2289,13 @@ public sealed partial class SettingsView
         _neuTtsRemoveBtn = neuTtsRemoveBtn;
         PageBodyStack.Children.Add(neuTtsCard);
 
-        // Kokoro offline neural voice source card
+        // Kokoro offline voice source card
         var kokoroActs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         var kokoroBtn = new Button();
         kokoroBtn.Click += (_, _) =>
         {
             _ = _library.Kokoro.DownloadAsync();
-            _ownerWindow.ShowToast("正在后台下载语阅离线语音…");
+            _ownerWindow.ShowToast("正在后台下载 Kokoro 离线语音…");
             UpdateVoiceModelCards();
         };
         var kokoroCancelBtn = new Button
@@ -2312,11 +2312,11 @@ public sealed partial class SettingsView
         kokoroActs.Children.Add(kokoroBtn);
         kokoroActs.Children.Add(kokoroCancelBtn);
         var kokoroCard = new FluentSettingsCard(
-            "语阅离线语音（Kokoro）",
-            "免费、离线、接近真人的本地神经网络朗读模型",
+            "Kokoro 离线语音",
+            "中英 32 个离线音色 · 免费、断网可用",
             "wave",
             kokoroActs,
-            onClick: _library.Kokoro.IsInstalled ? () => _ = OpenSourceAuditionAsync("kokoro", L10n.T("语阅离线语音")) : null,
+            onClick: _library.Kokoro.IsInstalled ? () => _ = OpenSourceAuditionAsync("kokoro", L10n.T("Kokoro 离线语音")) : null,
             dark: dark);
         _kokoroCard = kokoroCard;
         _kokoroBtn = kokoroBtn;

@@ -54,23 +54,29 @@
                     Click="SidebarToggleBtn_Click" />
             </Grid>
 
-            <!-- 水平多标签滚动区：贴底 7px 上圆角无底边 Win11 TabView 样式（Height=41 供纸面/画布激活标签下探 1px 无缝衔接） -->
-            <ScrollViewer
-                x:Name="TabStripScroller"
-                Grid.Column="1"
-                Height="41"
-                VerticalAlignment="Top"
-                Background="Transparent"
-                HorizontalScrollMode="Auto"
-                HorizontalScrollBarVisibility="Hidden"
-                VerticalScrollMode="Disabled"
-                VerticalScrollBarVisibility="Disabled">
-                <StackPanel
-                    x:Name="TabStripPanel"
-                    Orientation="Horizontal"
-                    Spacing="0"
-                    VerticalAlignment="Stretch" />
-            </ScrollViewer>
+            <!-- 水平多标签滚动区：底层 40px 连续标题栏底板（拖拽时无露底/重叠遮罩） + 贴底 7px 上圆角无底边 Win11 TabView 样式（Height=41 供纸面/画布激活标签下探 1px 无缝衔接） -->
+            <Grid Grid.Column="1" Height="41" VerticalAlignment="Top">
+                <Border
+                    x:Name="TabStripBackdrop"
+                    Height="40"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    IsHitTestVisible="False" />
+                <ScrollViewer
+                    x:Name="TabStripScroller"
+                    Height="41"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    HorizontalScrollMode="Auto"
+                    HorizontalScrollBarVisibility="Hidden"
+                    VerticalScrollMode="Disabled"
+                    VerticalScrollBarVisibility="Disabled">
+                    <Grid
+                        x:Name="TabStripPanel"
+                        Background="Transparent"
+                        VerticalAlignment="Stretch" />
+                </ScrollViewer>
+            </Grid>
 
             <!-- 新建 / 快搜打开按钮 (+)（prototype-win11 26×26 贴底圆角 5px，命中热区 34×40 满高） -->
             <Grid x:Name="AddTabHost" Grid.Column="2" Height="40" VerticalAlignment="Top">

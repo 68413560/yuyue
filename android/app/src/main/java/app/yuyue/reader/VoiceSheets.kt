@@ -126,7 +126,7 @@ fun PrepareBetterVoiceRow(core: YuyueCore, dataDir: File, language: String) {
                 }
             }
             KokoroModel.State.Failed -> {
-                Text(t("离线语音没下下来"), fontSize = 11.5.sp, color = YY.c.t2, modifier = Modifier.weight(1f))
+                Text(t("Kokoro 离线语音下载失败"), fontSize = 11.5.sp, color = YY.c.t2, modifier = Modifier.weight(1f))
                 Text(
                     t("再试"),
                     fontSize = 11.5.sp,
@@ -139,7 +139,7 @@ fun PrepareBetterVoiceRow(core: YuyueCore, dataDir: File, language: String) {
                 )
             }
             else -> {
-                Text(t("语阅离线语音（Kokoro） · 125 MB"), fontSize = 11.5.sp, color = YY.c.t2, modifier = Modifier.weight(1f))
+                Text(t("Kokoro 离线语音 · 125 MB"), fontSize = 11.5.sp, color = YY.c.t2, modifier = Modifier.weight(1f))
                 Text(
                     t("下载"),
                     fontSize = 11.5.sp,
@@ -655,7 +655,7 @@ fun VoiceGroupsContent(
                                 }
                                 KokoroModel.State.Failed -> {
                                     Column(Modifier.weight(1f)) {
-                                        Text(t("离线语音没下下来"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
+                                        Text(t("Kokoro 离线语音下载失败"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
                                         Text(t("连上网再试一次"), fontSize = 10.5.sp, color = YY.c.t3)
                                     }
                                     YYButton(t("再试"), kind = ButtonKind.Main, size = ButtonSize.Small) {
@@ -664,7 +664,7 @@ fun VoiceGroupsContent(
                                 }
                                 else -> {
                                     Column(Modifier.weight(1f)) {
-                                        Text(t("语阅离线语音（Kokoro） · 125 MB"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
+                                        Text(t("Kokoro 离线语音 · 125 MB"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = YY.c.t1)
                                         Text(t("跨端自然朗读 · 断网可用"), fontSize = 10.5.sp, color = YY.c.t3)
                                     }
                                     YYButton(t("下载"), kind = ButtonKind.Main, size = ButtonSize.Small) {

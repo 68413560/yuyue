@@ -2224,22 +2224,23 @@ public sealed partial class PodcastWorkspaceBuilder : IDisposable
                     }
                     sp.Children.Add(noteBox);
 
-                    var ctx = new MenuFlyout();
-                    var jumpMi = new MenuFlyoutItem { Text = L10n.T("跳到原句") };
-                    jumpMi.Click += (_, _) =>
-                    {
-                        CloseDrawer();
-                        OpenIssueAt(item.IssueId, item.T0);
-                        _shelf.RefreshCurrentSubPage();
-                    };
-                    var delMi = new MenuFlyoutItem { Text = L10n.T("删除书摘"), Foreground = ThemeHelper.Brush(p.Danger) };
-                    delMi.Click += (_, _) =>
-                    {
-                        try { _library.Core.PodcastDeleteClip(cid); } catch { }
-                        _shelf.RefreshCurrentSubPage();
-                    };
-                    ctx.Items.Add(jumpMi);
-                    ctx.Items.Add(delMi);
+                    var ctx = YYContextMenu.CreateLazy(
+                        () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+                        () => _library.Prefs.Tint,
+                        m =>
+                        {
+                            m.AddItem("跳到原句", "arrow-up-right", () =>
+                            {
+                                CloseDrawer();
+                                OpenIssueAt(item.IssueId, item.T0);
+                                _shelf.RefreshCurrentSubPage();
+                            });
+                            m.AddItem("删除书摘", "trash", () =>
+                            {
+                                try { _library.Core.PodcastDeleteClip(cid); } catch { }
+                                _shelf.RefreshCurrentSubPage();
+                            }, danger: true);
+                        });
 
                     bodyStack.Children.Add(new Border
                     {
@@ -3258,23 +3259,20 @@ public sealed partial class PodcastWorkspaceBuilder : IDisposable
         Grid.SetColumn(trailActs, 3);
         r.Children.Add(trailActs);
 
-        var ctx = new MenuFlyout();
-        var openMi = new MenuFlyoutItem { Text = L10n.T("展开访谈书页") };
-        openMi.Click += (_, _) => { OpenIssueAt(iid); _shelf.RefreshCurrentSubPage(); };
-        var playMi = new MenuFlyoutItem { Text = isPlayingThis ? L10n.T("暂停") : L10n.T("播放") };
-        playMi.Click += (_, _) => ToggleDeskIssuePlayback(issue);
-        var laterMi = new MenuFlyoutItem { Text = inLater ? L10n.T("移回在听") : L10n.T("存入稍后听") };
-        laterMi.Click += (_, _) =>
-        {
-            try { _library.Core.PodcastSetPlacement(iid, inLater ? PodcastPlacement.Desk : PodcastPlacement.Archive); _shelf.RefreshBooks(); } catch { }
-        };
-        var del = new MenuFlyoutItem { Text = L10n.T("删除"), Foreground = ThemeHelper.Brush(p.Danger) };
-        del.Click += (_, _) => { try { _library.Core.PodcastDeleteIssue(iid); _shelf.RefreshBooks(); } catch { } };
-        ctx.Items.Add(openMi);
-        ctx.Items.Add(playMi);
-        ctx.Items.Add(laterMi);
-        ctx.Items.Add(new MenuFlyoutSeparator());
-        ctx.Items.Add(del);
+        var ctx = YYContextMenu.CreateLazy(
+            () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            () => _library.Prefs.Tint,
+            m =>
+            {
+                m.AddItem("展开访谈书页", "book-open", () => { OpenIssueAt(iid); _shelf.RefreshCurrentSubPage(); });
+                m.AddItem(isPlayingThis ? "暂停" : "播放", isPlayingThis ? "pause" : "play", () => ToggleDeskIssuePlayback(issue));
+                m.AddItem(inLater ? "移回在听" : "存入稍后听", "bookmark", () =>
+                {
+                    try { _library.Core.PodcastSetPlacement(iid, inLater ? PodcastPlacement.Desk : PodcastPlacement.Archive); _shelf.RefreshBooks(); } catch { }
+                }, iconFilled: inLater);
+                m.AddSeparator();
+                m.AddItem("删除", "trash", () => { try { _library.Core.PodcastDeleteIssue(iid); _shelf.RefreshBooks(); } catch { } }, danger: true);
+            });
 
         var rowWrap = new Border
         {
@@ -4267,44 +4265,40 @@ public sealed partial class PodcastWorkspaceBuilder : IDisposable
 
                 row.Children.Add(body);
 
-                var turnCtx = new MenuFlyout();
-                turnCtx.Opening += (_, _) =>
-                {
-                    if (turnCtx.Items.Count > 0) return;
-                    var clipThisMi = new MenuFlyoutItem { Text = L10n.T("原声划线并写随想…") };
-                    clipThisMi.Click += async (_, _) =>
+                var turnCtx = YYContextMenu.CreateLazy(
+                    () => ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+                    () => _library.Prefs.Tint,
+                    m =>
                     {
-                        SetActiveTurnInPlace(idx, bringIntoView: false);
-                        await ClipCurrentTurnAsync(issue.Id, promptThought: true);
-                    };
-                    var askThisMi = new MenuFlyoutItem { Text = L10n.T("在这里插话提问…") };
-                    askThisMi.Click += (_, _) =>
-                    {
-                        SetActiveTurnInPlace(idx, bringIntoView: false);
-                        BeginInterrupt(issue);
-                    };
-                    turnCtx.Items.Add(clipThisMi);
-                    turnCtx.Items.Add(askThisMi);
-
-                    if (isLatin)
-                    {
-                        var candWords = ExtractLookupCandidateWords(primaryText);
-                        if (candWords.Length > 0)
+                        m.AddItem("原声划线并写随想…", "highlighter", async () =>
                         {
-                            var lookupSub = new MenuFlyoutSubItem { Text = L10n.T("查词…") };
-                            foreach (var cw in candWords)
+                            SetActiveTurnInPlace(idx, bringIntoView: false);
+                            await ClipCurrentTurnAsync(issue.Id, promptThought: true);
+                        });
+                        m.AddItem("在这里插话提问…", "bubble-lines", () =>
+                        {
+                            SetActiveTurnInPlace(idx, bringIntoView: false);
+                            BeginInterrupt(issue);
+                        });
+
+                        if (isLatin)
+                        {
+                            var candWords = ExtractLookupCandidateWords(primaryText);
+                            if (candWords.Length > 0)
                             {
-                                string wCopy = cw;
-                                string? cHint = coachTerms.TryGetValue(wCopy, out var gh) ? gh : null;
-                                var wi = new MenuFlyoutItem { Text = wCopy };
-                                wi.Click += (_, _) => ShowVocabPopover(mainTb, wCopy, cHint, primaryText, issue.Id, s.T0, p, tint);
-                                lookupSub.Items.Add(wi);
+                                m.AddSeparator();
+                                m.AddSubMenu("查词…", "char-book", sub =>
+                                {
+                                    foreach (var cw in candWords)
+                                    {
+                                        string wCopy = cw;
+                                        string? cHint = coachTerms.TryGetValue(wCopy, out var gh) ? gh : null;
+                                        sub.AddItem(wCopy, "char-book", () => ShowVocabPopover(mainTb, wCopy, cHint, primaryText, issue.Id, s.T0, p, tint), rawText: true);
+                                    }
+                                });
                             }
-                            turnCtx.Items.Add(new MenuFlyoutSeparator());
-                            turnCtx.Items.Add(lookupSub);
                         }
-                    }
-                };
+                    });
 
                 var turnCard = new Border
                 {

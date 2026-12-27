@@ -2033,7 +2033,7 @@ extension Int64 {
 /// Liquid Glass when it's on (液态玻璃效果), frosted otherwise.
 struct CapsuleGlass: ViewModifier {
     func body(content: Content) -> some View {
-        content.yyGlass(Capsule(), fill: .clear, line: YYColor.line, shadow: 0.08, radius: 10, y: 4)
+        content.yyGlass(Capsule(), fill: .clear, line: YYColor.line, material: .regularMaterial, shadow: 0.08, radius: 10, y: 4)
     }
 }
 

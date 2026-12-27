@@ -104,43 +104,43 @@ public static class PageTurnSoundUi
                     onChanged?.Invoke();
                 };
 
-                var ctx = new MenuFlyout();
-                var renameMi = new MenuFlyoutItem { Text = L10n.T("重命名") };
-                renameMi.Click += async (_, _) =>
-                {
-                    var xr = getXamlRoot?.Invoke() ?? host.XamlRoot;
-                    if (xr is null) return;
-                    string? next = await YYChrome.ShowPromptAsync(
-                        xr,
-                        dark,
-                        "重命名",
-                        placeholder: "名称",
-                        initialText: capCustom.Name,
-                        confirmText: "保存",
-                        cancelText: "取消",
-                        tint: library.Prefs.Tint);
-                    if (!string.IsNullOrWhiteSpace(next) && library.PageTurnSounds.Store.Rename(capCustom.Id, next))
+                btn.ContextFlyout = YYContextMenu.CreateLazy(
+                    () => dark,
+                    () => library.Prefs.Tint,
+                    m =>
                     {
-                        Rebuild();
-                        onChanged?.Invoke();
-                    }
-                };
-                var delMi = new MenuFlyoutItem { Text = L10n.T("删除") };
-                delMi.Click += (_, _) =>
-                {
-                    bool wasSelected = string.Equals(library.Prefs.PageTurnSoundStyle, capCustom.SelectionKey, StringComparison.Ordinal);
-                    library.PageTurnSounds.Store.Delete(capCustom.Id);
-                    if (wasSelected)
-                    {
-                        library.Prefs.PageTurnSoundStyle = PageTurnSoundSynthesizer.ToKey(PageTurnSoundStyle.SoftPaper);
-                        library.SavePrefs();
-                    }
-                    Rebuild();
-                    onChanged?.Invoke();
-                };
-                ctx.Items.Add(renameMi);
-                ctx.Items.Add(delMi);
-                btn.ContextFlyout = ctx;
+                        m.AddItem("重命名", "pencil", async () =>
+                        {
+                            var xr = getXamlRoot?.Invoke() ?? host.XamlRoot;
+                            if (xr is null) return;
+                            string? next = await YYChrome.ShowPromptAsync(
+                                xr,
+                                dark,
+                                "重命名",
+                                placeholder: "名称",
+                                initialText: capCustom.Name,
+                                confirmText: "保存",
+                                cancelText: "取消",
+                                tint: library.Prefs.Tint);
+                            if (!string.IsNullOrWhiteSpace(next) && library.PageTurnSounds.Store.Rename(capCustom.Id, next))
+                            {
+                                Rebuild();
+                                onChanged?.Invoke();
+                            }
+                        });
+                        m.AddItem("删除", "trash", () =>
+                        {
+                            bool wasSelected = string.Equals(library.Prefs.PageTurnSoundStyle, capCustom.SelectionKey, StringComparison.Ordinal);
+                            library.PageTurnSounds.Store.Delete(capCustom.Id);
+                            if (wasSelected)
+                            {
+                                library.Prefs.PageTurnSoundStyle = PageTurnSoundSynthesizer.ToKey(PageTurnSoundStyle.SoftPaper);
+                                library.SavePrefs();
+                            }
+                            Rebuild();
+                            onChanged?.Invoke();
+                        }, danger: true);
+                    });
                 ToolTipService.SetToolTip(btn, $"{capCustom.Name} ({FormatDurationLabel(capCustom.DurationMs)}) · {L10n.T("右键可重命名或删除")}");
                 tiles.Add(btn);
             }

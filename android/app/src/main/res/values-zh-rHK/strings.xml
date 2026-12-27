@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">語閱</string>
+    <string name="playback_notification_channel">聽書播放</string>
 </resources>

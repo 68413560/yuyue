@@ -1077,11 +1077,9 @@ fun PdfScreen(library: Library, bookID: String, close: () -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    BackHandler {
-        when {
-            model.selection != null || model.editingMark != null -> model.clearSelection()
-            else -> close()
-        }
+    // Let PredictiveBackSurface handle edge-swipe return to shelf when no selection/mark card is open.
+    BackHandler(enabled = model.selection != null || model.editingMark != null) {
+        model.clearSelection()
     }
 
     val activity = LocalActivity.current

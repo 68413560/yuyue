@@ -1169,12 +1169,20 @@ public sealed partial class ReaderPaneView
         UiTypography.ApplyTree(RightPaneBody);
     }
 
-    private MenuFlyout BuildCopyFlyout(Mark mark, bool dismissAfter = false, string? chapterTitle = null) =>
-        FluentNoteUI.BuildCopyFlyout(mark.Text, mark.Note, (text, toast) =>
-        {
-            CopyTextToClipboard(text, toast);
-            if (dismissAfter) DismissOverlays();
-        }, _detail.Summary.Title, mark.Section, chapterTitle);
+    private Flyout BuildCopyFlyout(Mark mark, bool dismissAfter = false, string? chapterTitle = null) =>
+        FluentNoteUI.BuildCopyFlyout(
+            mark.Text,
+            mark.Note,
+            (text, toast) =>
+            {
+                CopyTextToClipboard(text, toast);
+                if (dismissAfter) DismissOverlays();
+            },
+            _detail.Summary.Title,
+            mark.Section,
+            chapterTitle,
+            dark: CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+            tint: _library.Prefs.Tint);
 
     private static bool IsNotesPaneCtrlOrShiftPressed(out bool shift)
     {
@@ -2146,7 +2154,7 @@ public sealed partial class ReaderPaneView
         return root;
     }
 
-    private MenuFlyout BuildNoteActions(
+    private Flyout BuildNoteActions(
         Mark mark,
         string? chapterTitle = null,
         FrameworkElement? styleAnchor = null,

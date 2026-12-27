@@ -3218,6 +3218,22 @@
         }
       }
     },
+    "%lld 个中英离线音色 · 跨端轻量离线，无需联网" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Chinese & English offline voices · Lightweight, works offline"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個中英離線音色 · 跨端輕量離線，無需連網"
+          }
+        }
+      }
+    },
     "%lld 个中英自然旁白 · 低内存快速出声 · 完全离线" : {
       "localizations" : {
         "en" : {
@@ -8669,6 +8685,22 @@
         }
       }
     },
+    "B 站开源 Index-Translate 免费公网接口，免密钥开箱即用；默认 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilibili open-source Index-Translate free public API, ready without a key. Defaults to Index-Translate-35B-A3B; also supports Index-Translate-9B and Index-Translate-2B."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "B 站開源 Index-Translate 免費公網接口，免金鑰開箱即用；預設 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。"
+          }
+        }
+      }
+    },
     "BookOrbit KOReader 密码" : {
       "localizations" : {
         "en" : {
@@ -10071,6 +10103,22 @@
         }
       }
     },
+    "Kokoro 离线语音 · %lld MB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kokoro Offline Voices · %lld MB"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kokoro 離線語音 · %lld MB"
+          }
+        }
+      }
+    },
     "Kokoro 离线语音模型；移除后可在朗读设置中重新下载" : {
       "localizations" : {
         "en" : {
@@ -10250,6 +10298,22 @@
         }
       }
     },
+    "LibreTranslate 或其他自定义 JSON 翻译接口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LibreTranslate or other custom JSON translation APIs"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LibreTranslate 或其他自訂 JSON 翻譯接口"
+          }
+        }
+      }
+    },
     "Linux 电脑" : {
       "localizations" : {
         "en" : {
@@ -10376,6 +10440,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MinIO / 自定義"
+          }
+        }
+      }
+    },
+    "NeuTTS / Kokoro 离线语音模型；移除后可在朗读设置中重新下载" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NeuTTS / Kokoro offline voice models; re-download anytime in Listening settings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NeuTTS / Kokoro 離線語音模型；移除後可在朗讀設定中重新下載"
           }
         }
       }
@@ -10884,6 +10964,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OneDrive 返回錯誤（%lld）：%@"
+          }
+        }
+      }
+    },
+    "OpenAI 兼容" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI Compatible"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 兼容"
           }
         }
       }
@@ -15907,6 +16003,22 @@
         }
       }
     },
+    "下载 NeuTTS 离线语音（%lld MB）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download NeuTTS Offline Voices (%lld MB)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載 NeuTTS 離線語音（%lld MB）"
+          }
+        }
+      }
+    },
     "下载 NeuTTS 离线语音（约 %lld MB）" : {
       "localizations" : {
         "en" : {
@@ -15951,6 +16063,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下載《%@》失敗"
+          }
+        }
+      }
+    },
+    "下载「NeuTTS」或「Kokoro」离线语音可断网使用，也可直接使用设备「系统语音」或免密钥的「百度在线语音」。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download NeuTTS or Kokoro offline voices to listen offline, or use your device's System Voices or keyless Baidu Online Voice."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載「NeuTTS」或「Kokoro」離線語音可斷網使用，也可直接使用裝置「系統語音」或免金鑰的「百度線上語音」。"
+          }
+        }
+      }
+    },
+    "下载「NeuTTS」或「Kokoro」离线语音可跨端断网使用，也可直接使用系统自带语音或免密钥的「百度在线语音」。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download NeuTTS or Kokoro offline voices to listen offline across devices, or use System Voices or keyless Baidu Online Voice."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載「NeuTTS」或「Kokoro」離線語音可跨端斷網使用，也可直接使用系統內建語音或免金鑰的「百度線上語音」。"
           }
         }
       }
@@ -16511,6 +16655,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下載本機聲音"
+          }
+        }
+      }
+    },
+    "下载离线模型（%lld MB）· 中英 %lld 音色" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download offline model (%1$lld MB) · %2$lld Chinese & English voices"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載離線模型（%1$lld MB）· 中英 %2$lld 音色"
+          }
+        }
+      }
+    },
+    "下载离线模型（约 %lld MB）· 9 语 22 音色 · 支持本地 8 秒克隆" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download offline model (~%lld MB) · 22 voices in 9 languages · 8s local cloning"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載離線模型（約 %lld MB）· 9 語 22 音色 · 支援本機 8 秒複製"
+          }
+        }
+      }
+    },
+    "下载离线模型（约 %lld MB）· 9 语 22 音色与本地克隆" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download offline model (~%lld MB) · 22 voices in 9 languages & local cloning"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載離線模型（約 %lld MB）· 9 語 22 音色與本機複製"
+          }
+        }
+      }
+    },
+    "下载离线模型（约 %lld MB）· 中英 %lld 个音色" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download offline model (~%1$lld MB) · %2$lld Chinese & English voices"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載離線模型（約 %1$lld MB）· 中英 %2$lld 個音色"
           }
         }
       }
@@ -32290,6 +32498,38 @@
         }
       }
     },
+    "切换为仅封面与声波" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Cover & Waveform Only"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換為僅封面與聲波"
+          }
+        }
+      }
+    },
+    "切换为单行书词" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Single-Line Caption"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換為單行書詞"
+          }
+        }
+      }
+    },
     "切换为常驻书词檐" : {
       "localizations" : {
         "en" : {
@@ -32302,6 +32542,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切換為常駐書詞簷"
+          }
+        }
+      }
+    },
+    "切换为悬浮留白" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Floating Pill"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換為懸浮留白"
           }
         }
       }
@@ -32350,6 +32606,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切換為靈動島"
+          }
+        }
+      }
+    },
+    "切换为紧贴顶部" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Top Flush"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換為緊貼頂部"
           }
         }
       }
@@ -32414,6 +32686,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切換為頂置膠囊"
+          }
+        }
+      }
+    },
+    "切换为顶部胶囊" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換為頂部膠囊"
           }
         }
       }
@@ -32921,6 +33209,22 @@
         }
       }
     },
+    "切换至顶部胶囊样式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Top Capsule style"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換至頂部膠囊樣式"
+          }
+        }
+      }
+    },
     "切换英音或美音" : {
       "localizations" : {
         "en" : {
@@ -33065,6 +33369,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切逐句練"
+          }
+        }
+      }
+    },
+    "切顶部胶囊" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切頂部膠囊"
           }
         }
       }
@@ -40128,6 +40448,22 @@
         }
       }
     },
+    "只需填写名称与接口地址即可测试连接；如服务端开启了鉴权再填访问密钥，无需手写配置模板。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a name and endpoint URL to test the connection. Add an access key only if your server requires authentication."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只需填寫名稱與接口地址即可測試連接；如服務端開啟了鑒權再填訪問金鑰，無需手寫配置模板。"
+          }
+        }
+      }
+    },
     "可不填" : {
       "localizations" : {
         "en" : {
@@ -40188,6 +40524,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可不填，留空直連官方"
+          }
+        }
+      }
+    },
+    "可不填，留空直连杭州节点" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional; leave blank for default Hangzhou endpoint"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可不填，留空直連杭州節點"
           }
         }
       }
@@ -45739,6 +46091,22 @@
         }
       }
     },
+    "在桌面显示顶部胶囊" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Top Capsule on desktop"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在桌面顯示頂部膠囊"
+          }
+        }
+      }
+    },
     "在桌面查看完整大小" : {
       "localizations" : {
         "en" : {
@@ -47039,6 +47407,22 @@
         }
       }
     },
+    "填入接口根地址（自动补全 /chat/completions）与模型名，兼容 OpenAI、DeepSeek、通义千问、豆包、中转站与本地 Ollama（本机免密钥可留空）。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the base URL (/chat/completions is appended automatically) and model name. Compatible with OpenAI, DeepSeek, Qwen, Doubao, relays, and local Ollama (leave key blank for local)."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填入接口根地址（自動補全 /chat/completions）與模型名，兼容 OpenAI、DeepSeek、通義千問、豆包、中轉站與本地 Ollama（本機免金鑰可留空）。"
+          }
+        }
+      }
+    },
     "填入模板" : {
       "localizations" : {
         "en" : {
@@ -47051,6 +47435,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "填入範本"
+          }
+        }
+      }
+    },
+    "填入自建或代理 DeepLX 服务地址即可使用；未开启鉴权时访问密钥留空即可。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter your self-hosted or proxy DeepLX endpoint URL. Leave the access key blank if authentication is not enabled."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填入自建或代理 DeepLX 服務地址即可使用；未開啟鑒權時訪問金鑰留空即可。"
           }
         }
       }
@@ -49622,6 +50022,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "好，繼續 (倒回 3 秒)"
+          }
+        }
+      }
+    },
+    "如「DeepSeek 翻译」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g. DeepSeek Translate"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如「DeepSeek 翻譯」"
           }
         }
       }
@@ -52386,6 +52802,22 @@
         }
       }
     },
+    "导入书籍后即可开启顶部胶囊伴听" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import a book to start listening in the Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入書籍後即可開啟頂部膠囊伴聽"
+          }
+        }
+      }
+    },
     "导入书籍后，即可在桌面伴听并显示书词" : {
       "localizations" : {
         "en" : {
@@ -53785,6 +54217,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "小林"
+          }
+        }
+      }
+    },
+    "小牛翻译" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NiuTrans"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小牛翻譯"
+          }
+        }
+      }
+    },
+    "小牛翻译开放平台每日 20 万字符免费；密钥仅保存在当前设备。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NiuTrans Open Platform offers 200K free characters/day. The key is stored only on this device."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小牛翻譯開放平台每日 20 萬字符免費；金鑰僅保存在當前裝置。"
           }
         }
       }
@@ -55643,6 +56107,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已儲存本機 AccessKey"
+          }
+        }
+      }
+    },
+    "已保存本机密钥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key saved on this device"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存本機金鑰"
           }
         }
       }
@@ -65809,6 +66289,38 @@
         }
       }
     },
+    "彩云小译" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caiyun Translate"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "彩雲小譯"
+          }
+        }
+      }
+    },
+    "彩云小译支持中、英、日互译与批量翻译；密钥仅保存在当前设备。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caiyun Translate supports Chinese, English, and Japanese with batch translation. The key is stored only on this device."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "彩雲小譯支援中、英、日互譯與批量翻譯；金鑰僅保存在當前裝置。"
+          }
+        }
+      }
+    },
     "彩墨屏可关闭以保留原色" : {
       "localizations" : {
         "en" : {
@@ -67657,6 +68169,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "懸浮播放條"
+          }
+        }
+      }
+    },
+    "悬浮留白" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floating"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "懸浮留白"
           }
         }
       }
@@ -75851,6 +76379,22 @@
         }
       }
     },
+    "支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 LibreTranslate 或自定义 JSON 翻译接口。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports template variables {{text}}, {{from}}, {{to_upper}}, and {{key}} for LibreTranslate or custom JSON translation APIs."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支援模板變量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 LibreTranslate 或自訂 JSON 翻譯接口。"
+          }
+        }
+      }
+    },
     "支持翻页、搜索与划线" : {
       "localizations" : {
         "en" : {
@@ -75863,6 +76407,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "支援翻頁、搜索與劃線"
+          }
+        }
+      }
+    },
+    "支持贴合屏幕顶部边缘（兼容 MacBook 顶部凹槽）或悬浮在菜单栏下方，悬停即可展开逐词字幕与逐句刻度条；点左下角倍速条可快捷切速，滚轮滑动也能直接调速。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docks flush to the top edge (fits MacBook notch) or floats below the menu bar. Hover to expand word-by-word captions and sentence progress; click the speed pill or scroll to adjust playback rate."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支援貼合螢幕頂部邊緣（兼容 MacBook 頂部凹槽）或懸浮在菜單欄下方，懸停即可展開逐詞字幕與逐句刻度條；點左下角倍速條可快捷切速，滾輪滑動也能直接調速。"
+          }
+        }
+      }
+    },
+    "支持贴合屏幕顶部边缘，或悬浮在菜单栏下方" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docks flush to the top screen edge or floats below the menu bar"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支援貼合螢幕頂部邊緣，或懸浮在菜單欄下方"
           }
         }
       }
@@ -81116,6 +81692,22 @@
         }
       }
     },
+    "显示顶部胶囊" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示頂部膠囊"
+          }
+        }
+      }
+    },
     "晚上好" : {
       "localizations" : {
         "en" : {
@@ -81354,6 +81946,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "智譜開放平台官方永久免費模型（預設 glm-4-flash）；API 金鑰僅保存在當前裝置，不同步、不上傳。"
+          }
+        }
+      }
+    },
+    "智谱开放平台官方永久免费模型（默认 glm-4-flash）；密钥仅保存在当前设备，不同步、不上传。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zhipu Open Platform free model (defaults to glm-4-flash). The key is stored only on this device and never synced."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智譜開放平台官方永久免費模型（預設 glm-4-flash）；金鑰僅保存在當前裝置，不同步、不上傳。"
           }
         }
       }
@@ -84241,6 +84849,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有更新"
+          }
+        }
+      }
+    },
+    "有道智云翻译支持词典释义与音标；APP ID 与应用密钥仅保存在当前设备。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Youdao Translate supports dictionary definitions and phonetics. APP ID and secret are stored only on this device."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有道智雲翻譯支援詞典釋義與音標；APP ID 與應用金鑰僅保存在當前裝置。"
+          }
+        }
+      }
+    },
+    "有道翻译" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Youdao Translate"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有道翻譯"
           }
         }
       }
@@ -87192,6 +87832,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本週讀完 %lld 本"
+          }
+        }
+      }
+    },
+    "本地 Ollama 可留空" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional for local Ollama"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地 Ollama 可留空"
           }
         }
       }
@@ -101842,6 +102498,22 @@
         }
       }
     },
+    "点右侧「选书听书」，直接在顶部胶囊伴听" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click \"Choose Book\" on the right to start listening in the Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點右側「選書聽書」，直接在頂部膠囊伴聽"
+          }
+        }
+      }
+    },
     "点完成后可以去这一章看看" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -107424,6 +108096,22 @@
         }
       }
     },
+    "离线 NeuTTS / Kokoro、免密钥在线语音、云端与系统音色" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline NeuTTS / Kokoro, keyless online voices, cloud, and system voices"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離線 NeuTTS / Kokoro、免金鑰線上語音、雲端與系統音色"
+          }
+        }
+      }
+    },
     "离线声音「%@」好了" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -111410,6 +112098,22 @@
         }
       }
     },
+    "粘贴免费密钥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste free key"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼上免費金鑰"
+          }
+        }
+      }
+    },
     "粘贴到下方" : {
       "localizations" : {
         "en" : {
@@ -112533,6 +113237,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "緊張"
+          }
+        }
+      }
+    },
+    "紧贴顶部" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top Flush"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "緊貼頂部"
+          }
+        }
+      }
+    },
+    "紧贴顶部会贴合屏幕顶缘（兼容刘海屏），悬浮留白停在菜单栏下方" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top Flush hugs the top edge (fits notch screens); Floating sits just below the menu bar"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "緊貼頂部會貼合螢幕頂緣（兼容劉海屏），懸浮留白停在菜單欄下方"
           }
         }
       }
@@ -116190,6 +116926,38 @@
         }
       }
     },
+    "腾讯混元" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent Hunyuan"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "騰訊混元"
+          }
+        }
+      }
+    },
+    "腾讯混元 OpenAI 兼容接口（默认 hunyuan-lite 免费，也可填 hunyuan-translation）；密钥仅保存在当前设备。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent Hunyuan OpenAI-compatible API (defaults to free hunyuan-lite; hunyuan-translation also supported). The key is stored only on this device."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "騰訊混元 OpenAI 兼容接口（預設 hunyuan-lite 免費，也可填 hunyuan-translation）；金鑰僅保存在當前裝置。"
+          }
+        }
+      }
+    },
     "自动" : {
       "localizations" : {
         "en" : {
@@ -117159,6 +117927,22 @@
         }
       }
     },
+    "自定义 HTTP 接口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom HTTP API"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂 HTTP 接口"
+          }
+        }
+      }
+    },
     "自定义 JSON" : {
       "localizations" : {
         "en" : {
@@ -117268,6 +118052,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自訂單詞上方注釋文字顏色，深色紙張自動適配亮度"
+          }
+        }
+      }
+    },
+    "自定义大模型与代理" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom LLMs & Proxies"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自訂大模型與代理"
           }
         }
       }
@@ -117986,6 +118786,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自由浮卡與瀏海靈動島，支援 17 款同步書詞樣式"
+          }
+        }
+      }
+    },
+    "自由浮卡与顶部胶囊，支持 17 款同步书词样式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floating Card and Top Capsule with 17 synced caption styles"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自由浮卡與頂部膠囊，支援 17 款同步書詞樣式"
           }
         }
       }
@@ -129901,6 +130717,22 @@
         }
       }
     },
+    "输入应用 ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter App ID"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入應用 ID"
+          }
+        }
+      }
+    },
     "输入或粘贴任意文字进行试听对比" : {
       "localizations" : {
         "en" : {
@@ -141001,6 +141833,22 @@
         }
       }
     },
+    "阿里云机器翻译每月 100 万字符免费额度；AccessKeyId 与 AccessKeySecret 仅保存在当前设备。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alibaba Cloud MT includes 1M free characters/month. AccessKeyId and AccessKeySecret are stored only on this device."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阿里雲機器翻譯每月 100 萬字符免費額度；AccessKeyId 與 AccessKeySecret 僅保存在當前裝置。"
+          }
+        }
+      }
+    },
     "阿里云百炼" : {
       "localizations" : {
         "en" : {
@@ -141046,6 +141894,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "阿里百鍊"
+          }
+        }
+      }
+    },
+    "阿里翻译" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alibaba Cloud Translate"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阿里翻譯"
           }
         }
       }
@@ -142031,6 +142895,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隱藏進度、頁碼和剩餘時間"
+          }
+        }
+      }
+    },
+    "隐藏顶部胶囊" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏頂部膠囊"
           }
         }
       }
@@ -143261,6 +144141,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "頂部等寬章節印戳"
+          }
+        }
+      }
+    },
+    "顶部胶囊" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頂部膠囊"
+          }
+        }
+      }
+    },
+    "顶部胶囊设置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top Capsule Settings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頂部膠囊設定"
+          }
+        }
+      }
+    },
+    "顶部胶囊说明" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Top Capsule"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頂部膠囊說明"
           }
         }
       }
@@ -144825,758 +145753,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "；群暉和 Nextcloud 填自己伺服器的位址，出門在外要用外網連得到的那個。"
-          }
-        }
-      }
-    },
-    "B 站开源 Index-Translate 免费公网接口，免密钥开箱即用；默认 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bilibili open-source Index-Translate free public API, ready without a key. Defaults to Index-Translate-35B-A3B; also supports Index-Translate-9B and Index-Translate-2B."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B 站開源 Index-Translate 免費公網接口，免金鑰開箱即用；預設 Index-Translate-35B-A3B，也可改填 Index-Translate-9B / Index-Translate-2B。"
-          }
-        }
-      }
-    },
-    "LibreTranslate 或其他自定义 JSON 翻译接口" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LibreTranslate or other custom JSON translation APIs"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LibreTranslate 或其他自訂 JSON 翻譯接口"
-          }
-        }
-      }
-    },
-    "OpenAI 兼容" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI Compatible"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI 兼容"
-          }
-        }
-      }
-    },
-    "切换为悬浮留白" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Floating Pill"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換為懸浮留白"
-          }
-        }
-      }
-    },
-    "切换为紧贴顶部" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Top Flush"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換為緊貼頂部"
-          }
-        }
-      }
-    },
-    "切换为顶部胶囊" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換為頂部膠囊"
-          }
-        }
-      }
-    },
-    "切换至顶部胶囊样式" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Top Capsule style"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換至頂部膠囊樣式"
-          }
-        }
-      }
-    },
-    "切顶部胶囊" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切頂部膠囊"
-          }
-        }
-      }
-    },
-    "只需填写名称与接口地址即可测试连接；如服务端开启了鉴权再填访问密钥，无需手写配置模板。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter a name and endpoint URL to test the connection. Add an access key only if your server requires authentication."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只需填寫名稱與接口地址即可測試連接；如服務端開啟了鑒權再填訪問金鑰，無需手寫配置模板。"
-          }
-        }
-      }
-    },
-    "可不填，留空直连杭州节点" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optional; leave blank for default Hangzhou endpoint"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可不填，留空直連杭州節點"
-          }
-        }
-      }
-    },
-    "在桌面显示顶部胶囊" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show Top Capsule on desktop"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在桌面顯示頂部膠囊"
-          }
-        }
-      }
-    },
-    "填入接口根地址（自动补全 /chat/completions）与模型名，兼容 OpenAI、DeepSeek、通义千问、豆包、中转站与本地 Ollama（本机免密钥可留空）。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter the base URL (/chat/completions is appended automatically) and model name. Compatible with OpenAI, DeepSeek, Qwen, Doubao, relays, and local Ollama (leave key blank for local)."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "填入接口根地址（自動補全 /chat/completions）與模型名，兼容 OpenAI、DeepSeek、通義千問、豆包、中轉站與本地 Ollama（本機免金鑰可留空）。"
-          }
-        }
-      }
-    },
-    "填入自建或代理 DeepLX 服务地址即可使用；未开启鉴权时访问密钥留空即可。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter your self-hosted or proxy DeepLX endpoint URL. Leave the access key blank if authentication is not enabled."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "填入自建或代理 DeepLX 服務地址即可使用；未開啟鑒權時訪問金鑰留空即可。"
-          }
-        }
-      }
-    },
-    "如「DeepSeek 翻译」" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e.g. DeepSeek Translate"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如「DeepSeek 翻譯」"
-          }
-        }
-      }
-    },
-    "导入书籍后即可开启顶部胶囊伴听" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import a book to start listening in the Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "匯入書籍後即可開啟頂部膠囊伴聽"
-          }
-        }
-      }
-    },
-    "小牛翻译" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "NiuTrans"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "小牛翻譯"
-          }
-        }
-      }
-    },
-    "小牛翻译开放平台每日 20 万字符免费；密钥仅保存在当前设备。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "NiuTrans Open Platform offers 200K free characters/day. The key is stored only on this device."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "小牛翻譯開放平台每日 20 萬字符免費；金鑰僅保存在當前裝置。"
-          }
-        }
-      }
-    },
-    "已保存本机密钥" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Key saved on this device"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已保存本機金鑰"
-          }
-        }
-      }
-    },
-    "彩云小译" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Caiyun Translate"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "彩雲小譯"
-          }
-        }
-      }
-    },
-    "彩云小译支持中、英、日互译与批量翻译；密钥仅保存在当前设备。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Caiyun Translate supports Chinese, English, and Japanese with batch translation. The key is stored only on this device."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "彩雲小譯支援中、英、日互譯與批量翻譯；金鑰僅保存在當前裝置。"
-          }
-        }
-      }
-    },
-    "悬浮留白" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Floating"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "懸浮留白"
-          }
-        }
-      }
-    },
-    "支持模板变量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 LibreTranslate 或自定义 JSON 翻译接口。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supports template variables {{text}}, {{from}}, {{to_upper}}, and {{key}} for LibreTranslate or custom JSON translation APIs."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支援模板變量 {{text}}、{{from}}、{{to_upper}}、{{key}}，兼容 LibreTranslate 或自訂 JSON 翻譯接口。"
-          }
-        }
-      }
-    },
-    "支持贴合屏幕顶部边缘（兼容 MacBook 顶部凹槽）或悬浮在菜单栏下方，悬停即可展开逐词字幕与逐句刻度条；点左下角倍速条可快捷切速，滚轮滑动也能直接调速。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Docks flush to the top edge (fits MacBook notch) or floats below the menu bar. Hover to expand word-by-word captions and sentence progress; click the speed pill or scroll to adjust playback rate."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支援貼合螢幕頂部邊緣（兼容 MacBook 頂部凹槽）或懸浮在菜單欄下方，懸停即可展開逐詞字幕與逐句刻度條；點左下角倍速條可快捷切速，滾輪滑動也能直接調速。"
-          }
-        }
-      }
-    },
-    "支持贴合屏幕顶部边缘，或悬浮在菜单栏下方" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Docks flush to the top screen edge or floats below the menu bar"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支援貼合螢幕頂部邊緣，或懸浮在菜單欄下方"
-          }
-        }
-      }
-    },
-    "显示顶部胶囊" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顯示頂部膠囊"
-          }
-        }
-      }
-    },
-    "智谱开放平台官方永久免费模型（默认 glm-4-flash）；密钥仅保存在当前设备，不同步、不上传。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zhipu Open Platform free model (defaults to glm-4-flash). The key is stored only on this device and never synced."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "智譜開放平台官方永久免費模型（預設 glm-4-flash）；金鑰僅保存在當前裝置，不同步、不上傳。"
-          }
-        }
-      }
-    },
-    "有道智云翻译支持词典释义与音标；APP ID 与应用密钥仅保存在当前设备。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Youdao Translate supports dictionary definitions and phonetics. APP ID and secret are stored only on this device."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道智雲翻譯支援詞典釋義與音標；APP ID 與應用金鑰僅保存在當前裝置。"
-          }
-        }
-      }
-    },
-    "有道翻译" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Youdao Translate"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道翻譯"
-          }
-        }
-      }
-    },
-    "本地 Ollama 可留空" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optional for local Ollama"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地 Ollama 可留空"
-          }
-        }
-      }
-    },
-    "点右侧「选书听书」，直接在顶部胶囊伴听" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click \"Choose Book\" on the right to start listening in the Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點右側「選書聽書」，直接在頂部膠囊伴聽"
-          }
-        }
-      }
-    },
-    "粘贴免费密钥" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paste free key"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "貼上免費金鑰"
-          }
-        }
-      }
-    },
-    "紧贴顶部" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Top Flush"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "緊貼頂部"
-          }
-        }
-      }
-    },
-    "紧贴顶部会贴合屏幕顶缘（兼容刘海屏），悬浮留白停在菜单栏下方" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Top Flush hugs the top edge (fits notch screens); Floating sits just below the menu bar"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "緊貼頂部會貼合螢幕頂緣（兼容劉海屏），懸浮留白停在菜單欄下方"
-          }
-        }
-      }
-    },
-    "腾讯混元" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tencent Hunyuan"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "騰訊混元"
-          }
-        }
-      }
-    },
-    "腾讯混元 OpenAI 兼容接口（默认 hunyuan-lite 免费，也可填 hunyuan-translation）；密钥仅保存在当前设备。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tencent Hunyuan OpenAI-compatible API (defaults to free hunyuan-lite; hunyuan-translation also supported). The key is stored only on this device."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "騰訊混元 OpenAI 兼容接口（預設 hunyuan-lite 免費，也可填 hunyuan-translation）；金鑰僅保存在當前裝置。"
-          }
-        }
-      }
-    },
-    "自定义 HTTP 接口" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Custom HTTP API"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自訂 HTTP 接口"
-          }
-        }
-      }
-    },
-    "自定义大模型与代理" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Custom LLMs & Proxies"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自訂大模型與代理"
-          }
-        }
-      }
-    },
-    "自由浮卡与顶部胶囊，支持 17 款同步书词样式" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Floating Card and Top Capsule with 17 synced caption styles"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自由浮卡與頂部膠囊，支援 17 款同步書詞樣式"
-          }
-        }
-      }
-    },
-    "输入应用 ID" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter App ID"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入應用 ID"
-          }
-        }
-      }
-    },
-    "阿里云机器翻译每月 100 万字符免费额度；AccessKeyId 与 AccessKeySecret 仅保存在当前设备。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alibaba Cloud MT includes 1M free characters/month. AccessKeyId and AccessKeySecret are stored only on this device."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "阿里雲機器翻譯每月 100 萬字符免費額度；AccessKeyId 與 AccessKeySecret 僅保存在當前裝置。"
-          }
-        }
-      }
-    },
-    "阿里翻译" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alibaba Cloud Translate"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "阿里翻譯"
-          }
-        }
-      }
-    },
-    "隐藏顶部胶囊" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隱藏頂部膠囊"
-          }
-        }
-      }
-    },
-    "顶部胶囊" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "頂部膠囊"
-          }
-        }
-      }
-    },
-    "顶部胶囊设置" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Top Capsule Settings"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "頂部膠囊設定"
-          }
-        }
-      }
-    },
-    "顶部胶囊说明" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "About Top Capsule"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "頂部膠囊說明"
-          }
-        }
-      }
-    },
-    "切换为单行书词" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Single-Line Caption"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換為單行書詞"
-          }
-        }
-      }
-    },
-    "切换为仅封面与声波" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Cover & Waveform Only"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換為僅封面與聲波"
           }
         }
       }

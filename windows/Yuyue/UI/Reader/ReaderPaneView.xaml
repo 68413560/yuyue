@@ -14,13 +14,13 @@
             CornerRadius="0">
             <Grid x:Name="MainWorkspaceGrid">
                 <Grid.RowDefinitions>
-                    <RowDefinition x:Name="TopBarRow" Height="40" />
+                    <RowDefinition x:Name="TopBarRow" Height="44" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition x:Name="StatusBarRow" Height="28" />
                 </Grid.RowDefinitions>
 
-                <!-- Row 0: 纸色联动 40px 极轻全宽顶栏（对齐 prototype-win11 .reader-topbar；F11 全屏时隐藏） -->
+                <!-- Row 0: 纸色联动 44px 极轻常驻顶栏（与书架/PDF/有声书统一高度；F11 全屏时平滑隐藏） -->
                 <Grid
                     x:Name="TopBar"
                     Grid.Row="0"
@@ -258,24 +258,18 @@
                         <ColumnDefinition x:Name="RightPaneCol" Width="0" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- 左侧停靠栏（对齐 prototype-win11 .r-dock.left：位于全宽顶栏下方，纸色微调底板 + 右 1px 细线） -->
+                    <!-- 左侧停靠栏（对齐 prototype-win11 .r-dock.left：位于全宽顶栏下方，右侧 1px 细线分隔正文） -->
                     <Grid
                         x:Name="LeftPaneHost"
                         Grid.Column="0"
                         Visibility="Collapsed"
                         BorderThickness="0,0,1,0">
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="38" />
+                            <RowDefinition Height="44" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid
-                            x:Name="LeftPaneHeader"
-                            Grid.Row="0"
-                            Padding="12,0,10,0"
-                            BorderThickness="0,0,0,1"
-                            ColumnSpacing="4"
-                            VerticalAlignment="Stretch">
+                        <Grid Grid.Row="0" Padding="10,0,8,0" ColumnSpacing="4" VerticalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -284,15 +278,14 @@
                             <Button
                                 x:Name="LeftPaneCloseBtn"
                                 Grid.Column="1"
+                                Visibility="Collapsed"
                                 Style="{StaticResource YYToolbarIconButtonStyle}"
-                                Width="24"
-                                Height="24"
-                                MinWidth="24"
-                                MinHeight="24"
+                                Width="26"
+                                Height="26"
+                                MinWidth="26"
+                                MinHeight="26"
                                 Padding="0"
-                                CornerRadius="6"
                                 VerticalAlignment="Center"
-                                ToolTipService.ToolTip="关闭面板"
                                 Click="CloseLeftPane_Click" />
                         </Grid>
 

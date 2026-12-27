@@ -99,8 +99,12 @@ object ImmersivePrefs {
  * turned on by 语阅, and turning it off never ends a Do Not Disturb the reader turned on.
  */
 object DoNotDisturb {
-    private val condition = Uri.parse("condition://app.yuyue/reading")
+    private val condition: Uri get() = Uri.parse("condition://app.yuyue/reading")
     private const val RULE = "dnd.rule"
+
+    /** Pure predicate: Yuyue's own DND rule is active only during foreground immersive reading with linkage enabled. */
+    internal fun shouldEnable(immersive: Boolean, quiet: Boolean, foreground: Boolean): Boolean =
+        immersive && quiet && foreground
 
     fun allowed(context: Context): Boolean = Build.VERSION.SDK_INT >= 29 && manager(context).isNotificationPolicyAccessGranted
 
@@ -177,6 +181,16 @@ object EInk {
         val name = "${Build.MANUFACTURER} ${Build.BRAND} ${Build.MODEL}".lowercase()
         if (makers.any { it in name }) set(true)
     }
+}
+
+/** Keeps Yuyue's own Do Not Disturb rule active only during foreground immersive reading. */
+@Composable
+internal fun ImmersiveDoNotDisturbEffect(immersive: Boolean, foreground: Boolean) {
+    val context = LocalContext.current
+    val quiet by rememberPref(ImmersivePrefs.QUIET, true)
+    val active = DoNotDisturb.shouldEnable(immersive = immersive, quiet = quiet, foreground = foreground)
+    androidx.compose.runtime.LaunchedEffect(active) { DoNotDisturb.set(context, active) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { DoNotDisturb.set(context, false) } }
 }
 
 /** 沉浸阅读: one switch, and what goes with it, each to keep if wanted. From

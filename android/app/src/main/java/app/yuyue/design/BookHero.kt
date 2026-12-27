@@ -20,10 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -158,18 +162,86 @@ fun BookOpenHeroOverlay(
     }
 }
 
-/** Interactive Android Predictive Back container: tracks system edge-swipe 1:1 with live card
- *  slide, slight depth scale, and corner-radius morph; springs back smoothly if cancelled. */
+enum class PredictiveBackStyle {
+    /** Secondary pages (Settings, Notes detail, Wi-Fi, Remote): slide + subtle shrink. */
+    SubPage,
+    /** Full-screen reader surfaces (E-book, PDF, Audiobook, Podcast) returning to the shelf (prototype D3). */
+    ReaderCard,
+}
+
+internal data class PredictiveBackTransform(
+    val scale: Float,
+    val translationXPx: Float,
+    val cornerDp: Float,
+    val shadowDp: Float,
+    val scrimAlpha: Float,
+    val borderAlpha: Float,
+)
+
+/** Pure visual transform math for [PredictiveBackSurface] (JVM unit-testable). */
+internal object PredictiveBackMath {
+    fun evaluate(
+        progress: Float,
+        swipeFromRight: Boolean,
+        widthPx: Float,
+        density: Float,
+        style: PredictiveBackStyle,
+    ): PredictiveBackTransform {
+        val p = progress.coerceIn(0f, 1f)
+        if (p <= 0.001f) {
+            return PredictiveBackTransform(
+                scale = 1f,
+                translationXPx = 0f,
+                cornerDp = 0f,
+                shadowDp = 0f,
+                scrimAlpha = 0f,
+                borderAlpha = 0f,
+            )
+        }
+        val dir = if (swipeFromRight) -1f else 1f
+        return when (style) {
+            PredictiveBackStyle.SubPage -> PredictiveBackTransform(
+                scale = 1f - 0.06f * p,
+                translationXPx = dir * widthPx * 0.22f * p,
+                cornerDp = 22f * p,
+                shadowDp = 16f * p,
+                scrimAlpha = 0.14f * p,
+                borderAlpha = 0.06f * p,
+            )
+            PredictiveBackStyle.ReaderCard -> PredictiveBackTransform(
+                scale = 1f - 0.12f * p,
+                translationXPx = dir * (widthPx * 0.03f + 10f * density) * p,
+                cornerDp = 32f * p,
+                shadowDp = 18f * p,
+                scrimAlpha = 0.22f * p,
+                borderAlpha = 0.08f * p,
+            )
+        }
+    }
+}
+
+/** Interactive Android Predictive Back container: tracks system left/right edge-swipe 1:1 with live
+ *  card scale, inward offset, rounded corners, elevation shadow, and a dim scrim revealing the shelf
+ *  behind; springs back smoothly via critically damped spring if cancelled halfway. */
 @Composable
 fun PredictiveBackSurface(
     enabled: Boolean,
     reduce: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    style: PredictiveBackStyle = PredictiveBackStyle.SubPage,
+    keepStateOnCommit: Boolean = false,
+    resetKey: Any? = null,
     content: @Composable () -> Unit,
 ) {
     val progress = remember { Animatable(0f) }
     var swipeFromRight by remember { mutableStateOf(false) }
+
+    LaunchedEffect(enabled, resetKey) {
+        if (enabled && progress.value > 0f) {
+            progress.snapTo(0f)
+        }
+    }
 
     val eink = LocalEInkOn.current
     if (reduce || eink) {
@@ -182,31 +254,60 @@ fun PredictiveBackSurface(
                     progress.snapTo(event.progress.coerceIn(0f, 1f))
                 }
                 onBack()
-                progress.snapTo(0f)
+                if (!keepStateOnCommit) {
+                    progress.snapTo(0f)
+                }
             } catch (_: CancellationException) {
-                progress.animateTo(0f, YYMotion.tactileSpring())
+                progress.animateTo(0f, YYMotion.layout())
             }
         }
     }
 
-    val p = progress.value
     val density = LocalDensity.current
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
+            .drawBehind {
+                if (reduce || eink) return@drawBehind
+                val p = progress.value
                 if (p > 0.001f) {
-                    val dir = if (swipeFromRight) -1f else 1f
-                    translationX = dir * size.width * 0.22f * p
-                    val s = 1f - 0.06f * p
-                    scaleX = s
-                    scaleY = s
-                    shape = RoundedCornerShape(with(density) { (22f * p).dp })
-                    clip = true
-                    shadowElevation = with(density) { (16f * p).dp.toPx() }
+                    val tx = PredictiveBackMath.evaluate(p, swipeFromRight, size.width, density.density, style)
+                    drawRect(Color(0xFF0A0A0C).copy(alpha = tx.scrimAlpha))
                 }
             },
     ) {
-        content()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (reduce || eink) return@graphicsLayer
+                    val p = progress.value
+                    if (p > 0.001f) {
+                        val tx = PredictiveBackMath.evaluate(p, swipeFromRight, size.width, density.density, style)
+                        translationX = tx.translationXPx
+                        scaleX = tx.scale
+                        scaleY = tx.scale
+                        shape = RoundedCornerShape(with(density) { tx.cornerDp.dp })
+                        clip = true
+                        shadowElevation = with(density) { tx.shadowDp.dp.toPx() }
+                    }
+                }
+                .drawWithContent {
+                    drawContent()
+                    if (reduce || eink) return@drawWithContent
+                    val p = progress.value
+                    if (p > 0.001f) {
+                        val tx = PredictiveBackMath.evaluate(p, swipeFromRight, size.width, density.density, style)
+                        val r = tx.cornerDp.dp.toPx()
+                        drawRoundRect(
+                            color = Color.Black.copy(alpha = tx.borderAlpha),
+                            cornerRadius = CornerRadius(r, r),
+                            style = Stroke(width = 0.5.dp.toPx()),
+                        )
+                    }
+                },
+        ) {
+            content()
+        }
     }
 }

@@ -260,6 +260,9 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
     }
     // Flush & push reading progress immediately when the screen locks or the user switches apps.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var readerForeground by remember {
+        mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
     val restSessionId = remember { java.util.UUID.randomUUID() }
     DisposableEffect(lifecycle, model) {
         RestReminderManager.beginSession(restSessionId) {
@@ -272,8 +275,12 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
         }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_START -> RestReminderManager.setForeground(true)
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    readerForeground = true
+                    RestReminderManager.setForeground(true)
+                }
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    readerForeground = true
                     RestReminderManager.setForeground(true)
                     model.pager.onHostResume(
                         hasActiveSelection = model.selection != null,
@@ -285,6 +292,7 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
                     model.pager.onHostPause()
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    readerForeground = false
                     RestReminderManager.setForeground(false)
                     model.pager.onHostPause()
                     model.flush(refreshShelf = true)
@@ -304,13 +312,20 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
     val fonts = WenKai.version + FontShelf.version
     val initialFonts = remember(model) { fonts }
     LaunchedEffect(fonts) { if (fonts != initialFonts) model.pager.reload() }
-    BackHandler {
+    // Intercept back only for inline overlays; closing the book delegates to MainActivity's
+    // PredictiveBackSurface so left/right edge-swipe shrinks the page 1:1 over the shelf (D3).
+    val hasInlineBackOverlay = model.openImage != null ||
+        model.progressJumpShown ||
+        model.selection != null ||
+        model.openMark != null ||
+        model.openNote != null ||
+        model.searchShown
+    BackHandler(enabled = hasInlineBackOverlay) {
         when {
             model.openImage != null -> model.openImage = null
             model.progressJumpShown -> model.progressJumpShown = false
             model.selection != null || model.openMark != null || model.openNote != null -> model.dismissCards()
             model.searchShown -> model.endSearch()
-            else -> close()
         }
     }
 
@@ -379,8 +394,9 @@ fun ReaderScreen(library: Library, bookID: String, close: () -> Unit) {
         || model.infoShown || model.companionShown || readyVoicePickerShown
         || model.searchShown || thought != null || translating != null || webSearchRequest != null || model.translatingSentence != null
 
-    // 读书时通知不打扰, while 沉浸阅读 is on.
-    LaunchedEffect(model.immersive) { if (ImmersivePrefs.quiet) DoNotDisturb.set(context, model.immersive) }
+    // 读书时通知不打扰: only active during foreground immersive reading; turns off on leaving the page
+    // (even when background listening continues) or switching apps, without touching user-enabled DND.
+    ImmersiveDoNotDisturbEffect(immersive = model.immersive, foreground = readerForeground)
     // Auto-hide summoned chrome after idle (4 s in Focus Reading, 5 s in normal reading)
     // so the full top & bottom bars never stay stuck over the page text.
     LaunchedEffect(model.chromeShown, chromeBusy, model.immersive, chromeActivity) {

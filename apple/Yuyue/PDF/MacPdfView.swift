@@ -339,7 +339,7 @@ struct MacPdfView: View {
         .padding(.vertical, 5)
         .frame(width: speaking ? 368 : 336)
         .animation(YYMotion.standard, value: speaking)
-        .yyGlass(Capsule(), fill: .clear, line: YYColor.line, shadow: model.night ? 0.4 : 0.1)
+        .yyGlass(Capsule(), fill: YYColor.glass, line: YYColor.line, shadow: model.night ? 0.4 : 0.1)
         .colorScheme(model.night ? .dark : .light)
         .accessibilityIdentifier("yy.pdf.capsule")
         .contextMenu {

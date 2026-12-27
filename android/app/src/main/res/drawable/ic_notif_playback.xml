@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome open-book small icon matching prototype D2 (#i-open) for Android media notifications. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M2.7,6.3 C6.15,4.95 9.3,5.1 12.0,7.2 C14.7,5.1 17.85,4.95 21.3,6.3 L21.3,18.9 C17.85,17.55 14.7,17.7 12.0,19.8 C9.3,17.7 6.15,17.55 2.7,18.9 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12.0,7.2 L12.0,19.8" />
+</vector>

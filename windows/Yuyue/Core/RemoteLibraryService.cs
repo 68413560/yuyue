@@ -1439,44 +1439,41 @@ public sealed class RemoteLibraryService
                 bool isBeingEdited = isFormOpen && editingSourceId == src.Id;
                 bool highlightRow = sel || isBeingEdited;
 
-                MenuFlyout MakeSourceFlyout()
-                {
-                    var ctx = new MenuFlyout();
-                    var editMi = new MenuFlyoutItem { Text = L10n.T("编辑此书库源") };
-                    editMi.Click += (_, _) =>
+                Flyout MakeSourceFlyout() => YYContextMenu.CreateLazy(
+                    () => dark,
+                    () => _library.Prefs.Tint,
+                    ctx =>
                     {
-                        editingSourceId = src.Id;
-                        isFormOpen = true;
-                        showAddOrEditFormAction?.Invoke();
-                    };
-                    var delMi = new MenuFlyoutItem { Text = L10n.T("移除此书库源"), Foreground = ThemeHelper.Brush(p.Danger) };
-                    delMi.Click += (_, _) =>
-                    {
-                        RemoveSource(src.Id);
-                        sources = GetSources();
-                        if (activeSrc?.Id == src.Id) activeSrc = sources.FirstOrDefault();
-                        navStack.Clear();
-                        currentSearchTpl = null;
-                        if (editingSourceId == src.Id) editingSourceId = null;
-                        if (sources.Count == 0)
+                        ctx.AddItem("编辑此书库源", "pencil", () =>
                         {
+                            editingSourceId = src.Id;
                             isFormOpen = true;
                             showAddOrEditFormAction?.Invoke();
-                        }
-                        else if (!isFormOpen)
+                        });
+                        ctx.AddItem("移除此书库源", "trash", () =>
                         {
-                            RebuildSourcesSidebar();
-                            _ = LoadUrlAsync();
-                        }
-                        else
-                        {
-                            RebuildSourcesSidebar();
-                        }
-                    };
-                    ctx.Items.Add(editMi);
-                    ctx.Items.Add(delMi);
-                    return ctx;
-                }
+                            RemoveSource(src.Id);
+                            sources = GetSources();
+                            if (activeSrc?.Id == src.Id) activeSrc = sources.FirstOrDefault();
+                            navStack.Clear();
+                            currentSearchTpl = null;
+                            if (editingSourceId == src.Id) editingSourceId = null;
+                            if (sources.Count == 0)
+                            {
+                                isFormOpen = true;
+                                showAddOrEditFormAction?.Invoke();
+                            }
+                            else if (!isFormOpen)
+                            {
+                                RebuildSourcesSidebar();
+                                _ = LoadUrlAsync();
+                            }
+                            else
+                            {
+                                RebuildSourcesSidebar();
+                            }
+                        }, danger: true);
+                    });
 
                 var rowGrid = new Grid { ColumnSpacing = 8 };
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });

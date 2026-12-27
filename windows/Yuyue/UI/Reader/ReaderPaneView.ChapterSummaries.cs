@@ -563,23 +563,21 @@ public sealed partial class ReaderPaneView
             });
             rowStack.Children.Add(bodyTb);
 
-            var ctx = new MenuFlyout();
-            if (rec is not null)
-            {
-                var redoItem = new MenuFlyoutItem { Text = L10n.T("重写摘要") };
-                redoItem.Click += (_, _) => _ = GenerateSingleChapterSummaryAsync(sec);
-                ctx.Items.Add(redoItem);
-
-                var delItem = new MenuFlyoutItem { Text = L10n.T("移除摘要") };
-                delItem.Click += (_, _) => _ = DeleteChapterSummaryAsync(sec);
-                ctx.Items.Add(delItem);
-            }
-            else
-            {
-                var genItem = new MenuFlyoutItem { Text = L10n.T("生成摘要") };
-                genItem.Click += (_, _) => _ = GenerateSingleChapterSummaryAsync(sec);
-                ctx.Items.Add(genItem);
-            }
+            var ctx = YYContextMenu.CreateLazy(
+                () => CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+                () => _library.Prefs.Tint,
+                menu =>
+                {
+                    if (rec is not null)
+                    {
+                        menu.AddItem("重写摘要", "refresh", () => _ = GenerateSingleChapterSummaryAsync(sec));
+                        menu.AddItem("移除摘要", "trash", () => _ = DeleteChapterSummaryAsync(sec), danger: true);
+                    }
+                    else
+                    {
+                        menu.AddItem("生成摘要", "sparkle", () => _ = GenerateSingleChapterSummaryAsync(sec));
+                    }
+                });
 
             var btn = new Button
             {

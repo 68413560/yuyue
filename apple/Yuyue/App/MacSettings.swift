@@ -2357,7 +2357,7 @@ private struct StorageSettings: View {
                     }
                 }
                 if let usage, usage.voiceModelBytes > 0 {
-                    SettingsRow(String(localized: "离线朗读模型"), detail: String(localized: "Kokoro 离线语音模型；移除后可在朗读设置中重新下载")) {
+                    SettingsRow(String(localized: "离线朗读模型"), detail: String(localized: "NeuTTS / Kokoro 离线语音模型；移除后可在朗读设置中重新下载")) {
                         HStack(spacing: 10) {
                             Text(Self.size(usage.voiceModelBytes))
                                 .font(.yy(size: 12)).monospacedDigit().foregroundStyle(YYColor.t2)

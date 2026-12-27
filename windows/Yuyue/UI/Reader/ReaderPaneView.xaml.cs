@@ -738,22 +738,10 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
 
     private void UpdateWorkspaceFrame()
     {
-        bool framedLeft = _leftPaneOpen && !_isSecondarySplitPane && !_isFullScreen;
-        if (framedLeft)
-        {
-            MainWorkspaceBorder.CornerRadius = new CornerRadius(10, 0, 0, 0);
-            MainWorkspaceBorder.BorderThickness = new Thickness(1, 1, 0, 0);
-        }
-        else if (_leftPaneOpen)
-        {
-            MainWorkspaceBorder.CornerRadius = new CornerRadius(0);
-            MainWorkspaceBorder.BorderThickness = new Thickness(1, _isFullScreen ? 0 : 1, 0, 0);
-        }
-        else
-        {
-            MainWorkspaceBorder.CornerRadius = new CornerRadius(0);
-            MainWorkspaceBorder.BorderThickness = new Thickness(0, _isFullScreen ? 0 : 1, 0, 0);
-        }
+        // prototype-win11: full-width paper TopBar sits directly beneath the TitleBar with zero corner cutout;
+        // the left TOC dock lives below TopBar inside WorkspaceGrid.
+        MainWorkspaceBorder.CornerRadius = new CornerRadius(0);
+        MainWorkspaceBorder.BorderThickness = new Thickness(0, _isFullScreen ? 0 : 1, 0, 0);
     }
 
     /// <summary>
@@ -793,7 +781,7 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
 
         RootGrid.RequestedTheme = pDark ? ElementTheme.Dark : ElementTheme.Light;
         ThemeHelper.ApplyControlThemeResources(RootGrid.Resources, pDark, _library.Prefs.Tint);
-        RootGrid.Background = ThemeHelper.Brush(tabStripBg);
+        RootGrid.Background = ThemeHelper.Brush(bg);
         MainWorkspaceBorder.Background = ThemeHelper.Brush(bg);
         _bookOpening.Background = MainWorkspaceBorder.Background;
         MainWorkspaceBorder.BorderBrush = ThemeHelper.Brush(line);
@@ -803,7 +791,8 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
         StatusBarHost.BorderBrush = ThemeHelper.Brush(line);
         TtsBarHost.Background = ThemeHelper.Brush(sidePaneBg);
         TtsBarHost.BorderBrush = ThemeHelper.Brush(line);
-        LeftPaneHost.Background = new SolidColorBrush(Colors.Transparent);
+        LeftPaneHost.Background = ThemeHelper.Brush(sidePaneBg);
+        LeftPaneHost.BorderBrush = ThemeHelper.Brush(line);
         RightPaneHost.Background = ThemeHelper.Brush(sidePaneBg);
         RightPaneHost.BorderBrush = ThemeHelper.Brush(line);
         var compPal = ThemeHelper.Palette(pDark);
@@ -2416,50 +2405,51 @@ public sealed partial class ReaderPaneView : UserControl, IDisposable
                         PushSettingsToReader(save: true);
                         RebuildTypographyKeepingScroll();
                     };
-                    var cpMenu = new MenuFlyout();
-                    var editPaperMi = new MenuFlyoutItem { Text = L10n.T("调整颜色") };
-                    editPaperMi.Click += async (_, _) =>
-                    {
-                        flyoutRef?.Hide();
-                        if (RootGrid.XamlRoot is not { } xr) return;
-                        var edited = await CustomPaperDialog.ShowEditorAsync(
-                            xr,
-                            _library,
-                            existing: cpCap,
-                            onPreview: PreviewCustomPaper,
-                            currentSettings: _settings,
-                            onDeleted: deleted =>
+                    var cpMenu = YYContextMenu.CreateLazy(
+                        () => CurrentPaperChrome?.IsDark ?? ThemeHelper.IsDark(_library.Prefs.ToElementTheme()),
+                        () => _library.Prefs.Tint,
+                        m =>
+                        {
+                            m.AddItem("调整颜色", "sliders", async () =>
                             {
-                                ShowReaderAlert($"已删除「{deleted.Name}」", "撤销", () =>
+                                flyoutRef?.Hide();
+                                if (RootGrid.XamlRoot is not { } xr) return;
+                                var edited = await CustomPaperDialog.ShowEditorAsync(
+                                    xr,
+                                    _library,
+                                    existing: cpCap,
+                                    onPreview: PreviewCustomPaper,
+                                    currentSettings: _settings,
+                                    onDeleted: deleted =>
+                                    {
+                                        ShowReaderAlert($"已删除「{deleted.Name}」", "撤销", () =>
+                                        {
+                                            try { _library.RestoreCustomPaper(deleted.Id); } catch { }
+                                            ShowReaderAlert($"已恢复「{deleted.Name}」");
+                                        });
+                                    });
+                                if (edited is not null)
                                 {
-                                    try { _library.RestoreCustomPaper(deleted.Id); } catch { }
-                                    ShowReaderAlert($"已恢复「{deleted.Name}」");
-                                });
+                                    if (PaperAppearance.PickCustom(_library, edited, _settings, out var updated, perBookOverride: _ownSettings))
+                                        _settings = updated;
+                                    PushSettingsToReader(save: true);
+                                }
                             });
-                        if (edited is not null)
-                        {
-                            if (PaperAppearance.PickCustom(_library, edited, _settings, out var updated, perBookOverride: _ownSettings))
-                                _settings = updated;
-                            PushSettingsToReader(save: true);
-                        }
-                    };
-                    var delPaperMi = new MenuFlyoutItem { Text = L10n.T("删除"), Foreground = ThemeHelper.Brush(p.Danger) };
-                    delPaperMi.Click += (_, _) =>
-                    {
-                        flyoutRef?.Hide();
-                        string deletedId = cpCap.Id;
-                        string deletedName = cpCap.Name;
-                        try { _library.Core.DeleteCustomPaper(deletedId); } catch { }
-                        PaperAppearance.Forget(_library, deletedId);
-                        PushSettingsToReader(save: false);
-                        ShowReaderAlert($"已删除「{deletedName}」", "撤销", () =>
-                        {
-                            try { _library.RestoreCustomPaper(deletedId); } catch { }
-                            ShowReaderAlert($"已恢复「{deletedName}」");
+                            m.AddItem("删除", "trash", () =>
+                            {
+                                flyoutRef?.Hide();
+                                string deletedId = cpCap.Id;
+                                string deletedName = cpCap.Name;
+                                try { _library.Core.DeleteCustomPaper(deletedId); } catch { }
+                                PaperAppearance.Forget(_library, deletedId);
+                                PushSettingsToReader(save: false);
+                                ShowReaderAlert($"已删除「{deletedName}」", "撤销", () =>
+                                {
+                                    try { _library.RestoreCustomPaper(deletedId); } catch { }
+                                    ShowReaderAlert($"已恢复「{deletedName}」");
+                                });
+                            }, danger: true);
                         });
-                    };
-                    cpMenu.Items.Add(editPaperMi);
-                    cpMenu.Items.Add(delPaperMi);
                     cBtn.ContextFlyout = cpMenu;
                     cpWrap.Children.Add(cBtn);
                 }
